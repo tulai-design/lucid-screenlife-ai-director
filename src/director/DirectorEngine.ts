@@ -166,7 +166,7 @@ export class DirectorEngine {
     return document.querySelector<HTMLElement>(`[data-director-id="${CSS.escape(target)}"]`);
   }
 
-  private async resolveTarget(target: string, myRun: number, timeoutMs = 2000): Promise<HTMLElement | null> {
+  private async resolveTarget(target: string, myRun: number, timeoutMs = 3500): Promise<HTMLElement | null> {
     const start = performance.now();
     while (performance.now() - start < timeoutMs) {
       await this.checkPauseAndAbort(myRun);

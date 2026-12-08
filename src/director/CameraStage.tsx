@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CameraEasing, CameraState, GhostCursorState, SubtitleState } from './types';
+import { BusyCursorMode, cursorActivity } from '../utils/cursorActivity';
 
 interface CameraStageProps {
   camera: CameraState;
@@ -64,12 +65,27 @@ export const CameraStage: React.FC<CameraStageProps> = ({
   stageRef,
   children,
 }) => {
+  const [busyMode, setBusyMode] = useState<BusyCursorMode>('idle');
+  const [busyFrame, setBusyFrame] = useState(0);
+
+  useEffect(() => {
+    return cursorActivity.subscribe((mode, frame) => {
+      setBusyMode(mode);
+      setBusyFrame(frame);
+    });
+  }, []);
+
   const isIdentity =
     Math.abs(camera.scale - 1) < 0.001 &&
     Math.abs(camera.tx) < 0.5 &&
     Math.abs(camera.ty) < 0.5;
 
-  const cursorMeta = CURSOR_IMG[cursor.variant] || CURSOR_IMG.default;
+  const cursorMeta =
+    busyMode === 'working'
+      ? { src: `/win7/cursors/anim/working-${busyFrame}.png`, hx: 0, hy: 8 }
+      : busyMode === 'busy'
+        ? { src: `/win7/cursors/anim/busy-${busyFrame}.png`, hx: 16, hy: 15 }
+        : CURSOR_IMG[cursor.variant] || CURSOR_IMG.default;
 
   return (
     <div

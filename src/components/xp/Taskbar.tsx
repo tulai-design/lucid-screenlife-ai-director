@@ -29,6 +29,9 @@ interface TaskbarProps {
   balloon: BalloonNotification | null;
   clockTimeOverride?: string | null;
   clockDateOverride?: string | null;
+  hydrating?: boolean;
+  trayHydrated?: boolean;
+  onAeroPeekChange?: (peeking: boolean) => void;
   onToggleStartMenu: () => void;
   onTaskbarWindowClick: (id: string) => void;
   onShowDesktop: () => void;
@@ -54,6 +57,9 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   balloon,
   clockTimeOverride,
   clockDateOverride,
+  hydrating = false,
+  trayHydrated = true,
+  onAeroPeekChange,
   onToggleStartMenu,
   onTaskbarWindowClick,
   onShowDesktop,
@@ -137,7 +143,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   return (
     <>
       <div
-        className="w7-taskbar"
+        className={`w7-taskbar ${hydrating ? 'hydrating-taskbar' : ''}`}
         onMouseDown={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -178,6 +184,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             return (
               <button
                 key={w.id}
+                data-win-tile-id={w.id}
                 data-director-id={`taskbar.win:${w.appId}`}
                 className={`w7-task-tile ${isActive ? 'active' : ''} ${w.flashing ? 'flashing' : ''}`}
                 onClick={() => onTaskbarWindowClick(w.id)}
@@ -193,7 +200,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
         </div>
 
         {/* Windows 7 Notification Area + Aero Peek */}
-        <div className="w7-tray">
+        <div
+          className="w7-tray"
+          style={{ opacity: trayHydrated ? 1 : 0, transition: 'opacity 320ms ease' }}
+        >
           <button className="w7-tray-icon-btn" title="显示隐藏的图标" style={{ width: 16, fontSize: 10, color: '#FFF' }}>
             ⌃
           </button>
@@ -247,7 +257,16 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           </div>
 
           {/* Iconic Windows 7 Show Desktop / Aero Peek Glass Bar */}
-          <button className="w7-aero-peek" title="显示桌面 (Aero Peek)" onClick={onShowDesktop} />
+          <button
+            className="w7-aero-peek"
+            title="显示桌面 (Aero Peek)"
+            onMouseEnter={() => onAeroPeekChange?.(true)}
+            onMouseLeave={() => onAeroPeekChange?.(false)}
+            onClick={() => {
+              onAeroPeekChange?.(false);
+              onShowDesktop();
+            }}
+          />
         </div>
       </div>
 

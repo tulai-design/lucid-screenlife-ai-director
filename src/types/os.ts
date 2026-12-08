@@ -38,6 +38,9 @@ export interface WindowInstance {
   zIndex: number;
   minimized: boolean;
   maximized: boolean;
+  animState?: 'opening' | 'closing' | 'minimizing' | 'restoring' | 'idle';
+  animDelta?: { dx: number; dy: number };
+  animBounds?: boolean;
   resizable: boolean;
   flashing?: boolean;
   customChrome?: boolean; // true for QQ 2010 custom skin windows

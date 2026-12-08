@@ -43,6 +43,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
   const [bootSubPhase, setBootSubPhase] = useState<'bios' | 'video'>(initialBootSubPhase);
   const [biosLineCount, setBiosLineCount] = useState(1);
   const [loggingIn, setLoggingIn] = useState(false);
+  const [welcomeFadingOut, setWelcomeFadingOut] = useState(false);
   const [password, setPassword] = useState('');
   const [switchMode, setSwitchMode] = useState(false);
   const [showPowerMenu, setShowPowerMenu] = useState(false);
@@ -80,6 +81,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
     }
     if (phase === 'welcome') {
       setLoggingIn(false);
+      setWelcomeFadingOut(false);
       setPassword('');
       setSwitchMode(false);
       setShowPowerMenu(false);
@@ -90,10 +92,16 @@ export const BootScreen: React.FC<BootScreenProps> = ({
     if (e) e.preventDefault();
     if (loggingIn) return;
     setLoggingIn(true);
-    soundEngine.playXpStartup();
-    setTimeout(() => {
+    // Authentic 2010 Windows 7 login pacing: spinner rotates ~2.3s, startup chord swells near handoff, brief DWM fade
+    window.setTimeout(() => {
+      soundEngine.playXpStartup();
+    }, 1250);
+    window.setTimeout(() => {
+      setWelcomeFadingOut(true);
+    }, 2250);
+    window.setTimeout(() => {
       onLoginDesktop();
-    }, 780);
+    }, 2520);
   };
 
   // Stage 1: BIOS POST Loading -> Stage 2: Exact 640x480 Centered Windows 7 Boot Video
@@ -149,7 +157,14 @@ export const BootScreen: React.FC<BootScreenProps> = ({
   // 1:1 Official Windows 7 Ultimate Logon Screen (matching uploaded screenshot!)
   if (phase === 'welcome') {
     return (
-      <div className="w7-logon-screen" onClick={() => setShowPowerMenu(false)}>
+      <div
+        className="w7-logon-screen"
+        style={{
+          opacity: welcomeFadingOut ? 0 : 1,
+          transition: 'opacity 260ms ease',
+        }}
+        onClick={() => setShowPowerMenu(false)}
+      >
         {/* Authentic Sweeping Light Ribbons & Right-Side Botanical Sprig */}
         <svg className="w7-logon-bg-decor" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice">
           <defs>

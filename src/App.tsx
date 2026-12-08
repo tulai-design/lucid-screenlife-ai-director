@@ -31,8 +31,9 @@ import {
   INITIAL_QQ_GROUPS,
 } from './data/qqData';
 import { soundEngine } from './utils/sound';
+import { cursorActivity } from './utils/cursorActivity';
 import { BootScreen, TurnOffDialog } from './components/xp/BootScreen';
-import { Desktop } from './components/xp/Desktop';
+import { Desktop, IconHydrateState } from './components/xp/Desktop';
 import { Taskbar, QQTrayUnreadItem } from './components/xp/Taskbar';
 import { StartMenu } from './components/xp/StartMenu';
 import { renderAppIcon, SnapZone, XpWindow } from './components/xp/XpWindow';
@@ -136,9 +137,18 @@ export const App: React.FC = () => {
   const [clockDateOverride, setClockDateOverride] = useState<string | null>(null);
   const [bootSubPhasePref, setBootSubPhasePref] = useState<'bios' | 'video'>('bios');
   const [bootNonce, setBootNonce] = useState(0);
+  const [aeroPeeking, setAeroPeeking] = useState(false);
+  const [hydratingDesktop, setHydratingDesktop] = useState(false);
+  const [trayHydrated, setTrayHydrated] = useState(true);
+  const [iconHydration, setIconHydration] = useState<Record<string, IconHydrateState> | null>(null);
 
   const phaseRef = useRef(phase);
+  const prevPhaseRef = useRef(phase);
   phaseRef.current = phase;
+  const pendingLaunchesRef = useRef<Set<string>>(new Set());
+  const aeroPeekTimerRef = useRef<number | null>(null);
+  const desktopIconsRef = useRef(desktopIcons);
+  desktopIconsRef.current = desktopIcons;
 
   const showSystemDialog = useCallback((dialog: Omit<SystemDialogRequest, 'id'>) => {
     setSystemDialog({ ...dialog, id: `dlg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` });
@@ -202,26 +212,96 @@ export const App: React.FC = () => {
     }, 6500);
   }, []);
 
-  const focusWindow = useCallback((id: string) => {
-    const z = nextZ();
-    setWindows((prev) =>
-      prev.map((w) => (w.id === id ? { ...w, zIndex: z, minimized: false, flashing: false } : w))
-    );
-    setActiveWinId(id);
+  const computeMinimizeDelta = useCallback((win: WindowInstance): { dx: number; dy: number } => {
+    const winCx = win.maximized ? window.innerWidth / 2 : win.x + win.width / 2;
+    const winCy = win.maximized ? (window.innerHeight - 40) / 2 : win.y + win.height / 2;
+    const tile = document.querySelector<HTMLElement>(`[data-win-tile-id="${win.id}"]`);
+    if (tile) {
+      const rect = tile.getBoundingClientRect();
+      return {
+        dx: rect.left + rect.width / 2 - winCx,
+        dy: rect.top + rect.height / 2 - winCy,
+      };
+    }
+    return { dx: -winCx * 0.25, dy: window.innerHeight - 20 - winCy };
   }, []);
+
+  const focusWindow = useCallback(
+    (id: string) => {
+      const z = nextZ();
+      let wasMinimized = false;
+      setWindows((prev) =>
+        prev.map((w) => {
+          if (w.id !== id) return w;
+          if (w.minimized) {
+            wasMinimized = true;
+            return {
+              ...w,
+              zIndex: z,
+              minimized: false,
+              flashing: false,
+              animState: 'restoring',
+              animDelta: computeMinimizeDelta(w),
+            };
+          }
+          return { ...w, zIndex: z, flashing: false };
+        })
+      );
+      setActiveWinId(id);
+      if (wasMinimized) {
+        window.setTimeout(() => {
+          setWindows((prev) =>
+            prev.map((w) => (w.id === id && w.animState === 'restoring' ? { ...w, animState: 'idle' } : w))
+          );
+        }, 265);
+      }
+    },
+    [computeMinimizeDelta]
+  );
 
   const closeWindow = useCallback((id: string) => {
-    setWindows((prev) => prev.filter((w) => w.id !== id));
+    setWindows((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, animState: 'closing' } : w))
+    );
     setActiveWinId((cur) => (cur === id ? null : cur));
+    window.setTimeout(() => {
+      setWindows((prev) => prev.filter((w) => w.id !== id));
+    }, 215);
   }, []);
 
-  const minimizeWindow = useCallback((id: string) => {
-    setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, minimized: true } : w)));
-    setActiveWinId((cur) => (cur === id ? null : cur));
-  }, []);
+  const minimizeWindow = useCallback(
+    (id: string) => {
+      setWindows((prev) =>
+        prev.map((w) => {
+          if (w.id !== id) return w;
+          return {
+            ...w,
+            animState: 'minimizing',
+            animDelta: computeMinimizeDelta(w),
+          };
+        })
+      );
+      setActiveWinId((cur) => (cur === id ? null : cur));
+      window.setTimeout(() => {
+        setWindows((prev) =>
+          prev.map((w) =>
+            w.id === id && w.animState === 'minimizing'
+              ? { ...w, minimized: true, animState: 'idle' }
+              : w
+          )
+        );
+      }, 265);
+    },
+    [computeMinimizeDelta]
+  );
 
   const toggleMaximize = useCallback((id: string) => {
-    setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)));
+    setWindows((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, maximized: !w.maximized, animBounds: true } : w))
+    );
+    window.setTimeout(() => {
+      setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, animBounds: false } : w)));
+    }, 220);
   }, []);
 
   const updateWindowRect = useCallback(
@@ -230,6 +310,119 @@ export const App: React.FC = () => {
     },
     []
   );
+
+  const handleAeroPeekChange = useCallback((peeking: boolean) => {
+    if (aeroPeekTimerRef.current) {
+      window.clearTimeout(aeroPeekTimerRef.current);
+      aeroPeekTimerRef.current = null;
+    }
+    if (peeking) {
+      aeroPeekTimerRef.current = window.setTimeout(() => setAeroPeeking(true), 220);
+    } else {
+      setAeroPeeking(false);
+    }
+  }, []);
+
+  // Realistic 2010 HDD staggered desktop icon & taskbar hydration when entering desktop from login
+  useEffect(() => {
+    const prev = prevPhaseRef.current;
+    prevPhaseRef.current = phase;
+    if (phase === 'desktop' && (prev === 'welcome' || prev === 'boot')) {
+      const iconsList = desktopIconsRef.current;
+      const timers: number[] = [];
+
+      setHydratingDesktop(true);
+      setTrayHydrated(false);
+      cursorActivity.trigger('working', 1650);
+
+      const initMap: Record<string, IconHydrateState> = {};
+      iconsList.forEach((ic) => {
+        initMap[ic.id] = 'hidden';
+      });
+      setIconHydration(initMap);
+
+      // Batch 1 (320ms): 计算机 & Administrator
+      timers.push(
+        window.setTimeout(() => {
+          setIconHydration((cur) => {
+            if (!cur) return cur;
+            const next = { ...cur };
+            iconsList.slice(0, 2).forEach((ic) => {
+              next[ic.id] = 'ready';
+            });
+            return next;
+          });
+        }, 320)
+      );
+
+      // Batch 2 (650ms placeholder -> 820ms real icon): 回收站 & QQ2010
+      timers.push(
+        window.setTimeout(() => {
+          setIconHydration((cur) => {
+            if (!cur) return cur;
+            const next = { ...cur };
+            iconsList.slice(2, 4).forEach((ic) => {
+              next[ic.id] = 'placeholder';
+            });
+            return next;
+          });
+        }, 650)
+      );
+      timers.push(
+        window.setTimeout(() => {
+          setIconHydration((cur) => {
+            if (!cur) return cur;
+            const next = { ...cur };
+            iconsList.slice(2, 4).forEach((ic) => {
+              next[ic.id] = 'ready';
+            });
+            return next;
+          });
+        }, 830)
+      );
+
+      // Batch 3 (1040ms placeholder -> 1200ms real icon): IE & 扫雷 & remaining icons
+      timers.push(
+        window.setTimeout(() => {
+          setIconHydration((cur) => {
+            if (!cur) return cur;
+            const next = { ...cur };
+            iconsList.slice(4).forEach((ic) => {
+              next[ic.id] = 'placeholder';
+            });
+            return next;
+          });
+        }, 1040)
+      );
+      timers.push(
+        window.setTimeout(() => {
+          setIconHydration((cur) => {
+            if (!cur) return cur;
+            const next = { ...cur };
+            iconsList.slice(4).forEach((ic) => {
+              next[ic.id] = 'ready';
+            });
+            return next;
+          });
+        }, 1210)
+      );
+
+      // Tray icons hydrate at 1360ms
+      timers.push(window.setTimeout(() => setTrayHydrated(true), 1360));
+
+      // Finish desktop hydration at 1700ms
+      timers.push(
+        window.setTimeout(() => {
+          setIconHydration(null);
+          setHydratingDesktop(false);
+        }, 1700)
+      );
+
+      return () => {
+        timers.forEach((t) => window.clearTimeout(t));
+      };
+    }
+  }, [phase]);
 
   const openApp = useCallback(
     (appId: AppId, payload?: Record<string, any>) => {
@@ -658,34 +851,66 @@ export const App: React.FC = () => {
         zIndex: z,
         minimized: false,
         maximized: false,
+        animState: 'opening',
       };
-      setWindows((prev) => [...prev, newWin]);
-      setActiveWinId(id);
+
+      // Realistic 2010 PC launch latency + animated Win7 spinning "Working in Background" cursor!
+      const launchDelayMap: Partial<Record<AppId, number>> = {
+        'qq-login': 780,
+        ie6: 720,
+        'display-props': 520,
+        'my-computer': 420,
+        'task-manager': 460,
+        minesweeper: 360,
+        'recycle-bin': 320,
+        notepad: 240,
+        calculator: 240,
+        cmd: 280,
+        'sound-props': 160,
+        'screensaver-props': 160,
+        'mouse-props': 160,
+      };
+      const launchDelay = payload?.instant ? 0 : (launchDelayMap[appId] ?? 0);
+
+      const mountWin = () => {
+        setWindows((prev) => [...prev, newWin]);
+        setActiveWinId(id);
+        window.setTimeout(() => {
+          setWindows((prev) =>
+            prev.map((w) => (w.id === id && w.animState === 'opening' ? { ...w, animState: 'idle' } : w))
+          );
+        }, 235);
+      };
+
+      if (launchDelay > 0) {
+        const launchKey = `${appId}:${payload?.targetId || ''}`;
+        if (pendingLaunchesRef.current.has(launchKey)) return;
+        pendingLaunchesRef.current.add(launchKey);
+        cursorActivity.trigger('working', launchDelay);
+        window.setTimeout(() => {
+          pendingLaunchesRef.current.delete(launchKey);
+          mountWin();
+        }, launchDelay);
+      } else {
+        mountWin();
+      }
     },
     [windows, qqLoggedIn, qqLoginMode, focusWindow]
   );
 
-  // Auto-open QQ 2010 Login on first entering Windows 7 desktop (suppressed during Director playback)
+  // Auto-open QQ 2010 Login on first entering Windows 7 desktop (after staggered desktop load finishes; suppressed during Director playback)
   const enteredDesktopOnce = useRef(false);
   useEffect(() => {
     if (phase === 'desktop' && !enteredDesktopOnce.current && directorStatus === 'idle') {
       enteredDesktopOnce.current = true;
       const t1 = setTimeout(() => {
         openApp('qq-login');
-      }, 420);
-      const t2 = setTimeout(() => {
-        showBalloon(
-          '腾讯 QQ 2010 正式版已就绪',
-          '采用原版 QQ 2010 真实资源！登录后点右上角画板图标即可切换 8 套官方皮肤，体验原版动态 GIF 表情与窗口抖动！',
-          'qq'
-        );
-      }, 950);
+      }, 1750);
       return () => {
         clearTimeout(t1);
-        clearTimeout(t2);
       };
     }
-  }, [phase, openApp, showBalloon]);
+  }, [phase, openApp, directorStatus]);
 
   // Ambient incoming QQ message shortly after logging in (suppressed during Director playback)
   useEffect(() => {
@@ -1597,13 +1822,14 @@ export const App: React.FC = () => {
           />
         ) : (
           <div
-            className={`w7-desktop-root ${turnOffDialogOpen ? 'shutting-down' : ''}`}
+            className={`w7-desktop-root ${hydratingDesktop ? 'hydrating-desktop' : ''} ${turnOffDialogOpen ? 'shutting-down' : ''}`}
             style={desktopRootStyle}
           >
       {/* Desktop Icons & Context Menu */}
       <Desktop
         icons={desktopIcons}
         recycleFull={deletedFiles.length > 0}
+        iconHydration={iconHydration}
         onOpenApp={openApp}
         onMoveIcon={(id, col, row) =>
           setDesktopIcons((prev) => prev.map((ic) => (ic.id === id ? { ...ic, col, row } : ic)))
@@ -1629,6 +1855,7 @@ export const App: React.FC = () => {
           win={win}
           active={win.id === activeWinId}
           nudging={nudgingWinId === win.id}
+          aeroPeeking={aeroPeeking}
           recycleFull={deletedFiles.length > 0}
           qqSkinId={qqSkinId}
           onFocus={focusWindow}
@@ -1910,6 +2137,9 @@ export const App: React.FC = () => {
         balloon={balloon}
         clockTimeOverride={clockTimeOverride}
         clockDateOverride={clockDateOverride}
+        hydrating={hydratingDesktop}
+        trayHydrated={trayHydrated}
+        onAeroPeekChange={handleAeroPeekChange}
         onToggleStartMenu={() => setStartMenuOpen((v) => !v)}
         onTaskbarWindowClick={handleTaskbarWindowClick}
         onShowDesktop={handleShowDesktop}

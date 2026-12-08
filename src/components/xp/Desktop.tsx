@@ -2,9 +2,12 @@ import React, { useEffect, useState, useRef } from 'react';
 import { AppId, DesktopIconItem } from '../../types/os';
 import { renderAppIcon } from './XpWindow';
 
+export type IconHydrateState = 'hidden' | 'placeholder' | 'ready';
+
 interface DesktopProps {
   icons: DesktopIconItem[];
   recycleFull: boolean;
+  iconHydration?: Record<string, IconHydrateState> | null;
   onOpenApp: (appId: AppId, payload?: Record<string, any>) => void;
   onMoveIcon: (id: string, col: number, row: number) => void;
   onDeleteIcon: (id: string) => void;
@@ -19,6 +22,7 @@ const PROTECTED_IDS = new Set(['ic-computer', 'ic-recycle']);
 export const Desktop: React.FC<DesktopProps> = ({
   icons,
   recycleFull,
+  iconHydration = null,
   onOpenApp,
   onMoveIcon,
   onDeleteIcon,
@@ -137,11 +141,14 @@ export const Desktop: React.FC<DesktopProps> = ({
     >
       {icons.map((ic) => {
         const selected = selectedIds.includes(ic.id);
+        const hState = iconHydration ? (iconHydration[ic.id] || 'hidden') : 'ready';
         return (
           <div
             key={ic.id}
             data-director-id={`desktop.icon:${ic.icon}`}
-            className={`w7-desktop-icon ${selected ? 'selected' : ''} ${refreshing ? 'refreshing' : ''}`}
+            className={`w7-desktop-icon ${selected ? 'selected' : ''} ${refreshing ? 'refreshing' : ''} ${
+              hState === 'hidden' ? 'icon-hidden' : iconHydration ? 'icon-appearing' : ''
+            }`}
             style={{
               left: 12 + ic.col * 86,
               top: 12 + ic.row * 88,
@@ -192,7 +199,18 @@ export const Desktop: React.FC<DesktopProps> = ({
             onContextMenu={(e) => handleContextMenu(e, ic)}
           >
             <div className="w7-desktop-icon-img">
-              {renderAppIcon(ic.icon, 38, recycleFull)}
+              {hState === 'placeholder' ? (
+                <img
+                  src="/win7/icons/file.ico"
+                  alt=""
+                  width={36}
+                  height={36}
+                  draggable={false}
+                  style={{ width: 36, height: 36, objectFit: 'contain', display: 'block', opacity: 0.9 }}
+                />
+              ) : (
+                renderAppIcon(ic.icon, 38, recycleFull)
+              )}
             </div>
             {renamingId === ic.id ? (
               <input

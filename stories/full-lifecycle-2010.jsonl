@@ -10,12 +10,12 @@
 {"op":"camera.focus","target":"win7.welcome.password","zoom":1.42,"duration":750}
 {"op":"type","target":"win7.welcome.password","text":"20100814","cps":8}
 {"op":"cursor.click","target":"win7.welcome.submit","duration":380}
-{"op":"wait","ms":1200}
+{"op":"wait","ms":2800}
 {"op":"camera.reset","duration":850}
-{"op":"wait","ms":450}
+{"op":"wait","ms":900}
 {"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.55,"duration":850},{"op":"cursor.move","target":"desktop.icon:qq","duration":780}]}
 {"op":"cursor.dblclick","target":"desktop.icon:qq","duration":180}
-{"op":"wait","ms":420}
+{"op":"wait","ms":950}
 {"op":"camera.focus","target":"window:qq-login","zoom":1.35,"duration":750}
 {"op":"cursor.click","target":"qq.login.submit","duration":520}
 {"op":"wait","ms":1900}

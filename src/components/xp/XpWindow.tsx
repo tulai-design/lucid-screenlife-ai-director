@@ -63,6 +63,7 @@ interface XpWindowProps {
   win: WindowInstance;
   active: boolean;
   nudging?: boolean;
+  aeroPeeking?: boolean;
   recycleFull?: boolean;
   qqSkinId?: QQ2010SkinId;
   onFocus: (id: string) => void;
@@ -122,6 +123,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   win,
   active,
   nudging,
+  aeroPeeking = false,
   recycleFull = true,
   qqSkinId = 'color_1',
   onFocus,
@@ -143,7 +145,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
     origH: number;
   } | null>(null);
 
-  if (win.minimized) return null;
+  if (win.minimized && win.animState !== 'minimizing') return null;
 
   const startDrag = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -290,6 +292,17 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   const isQQ = Boolean(win.customChrome);
   const isQQStdOrLogining = isQQ && win.appId === 'qq-login';
 
+  const dwmClass =
+    win.animState === 'opening'
+      ? 'dwm-opening'
+      : win.animState === 'closing'
+        ? 'dwm-closing'
+        : win.animState === 'minimizing'
+          ? 'dwm-minimizing'
+          : win.animState === 'restoring'
+            ? 'dwm-restoring'
+            : '';
+
   const style: React.CSSProperties = win.maximized
     ? {
         left: 0,
@@ -305,6 +318,11 @@ export const XpWindow: React.FC<XpWindowProps> = ({
         height: win.height,
         zIndex: win.zIndex,
       };
+
+  if (win.animDelta) {
+    (style as Record<string, string>)['--w7-min-dx'] = `${Math.round(win.animDelta.dx)}px`;
+    (style as Record<string, string>)['--w7-min-dy'] = `${Math.round(win.animDelta.dy)}px`;
+  }
 
   // Apply official QQ 2010 pure color theme (default #1EA9E0 classic blue) or image skin!
   if (isQQ && win.appId !== 'qq-login') {
@@ -324,7 +342,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   return (
     <div
       data-director-id={`window:${win.appId}`}
-      className={`${isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
+      className={`${isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
       onMouseDown={() => onFocus(win.id)}
     >

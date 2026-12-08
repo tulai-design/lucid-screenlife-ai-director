@@ -1079,6 +1079,184 @@ body.w7-working, body.w7-working * {
   border-width: 0;
 }
 
+/* ==================== AUTHENTIC WINDOWS 7 DWM AERO ANIMATIONS ==================== */
+@keyframes w7DwmOpen {
+  0% {
+    opacity: 0;
+    transform: perspective(1100px) translate3d(0, 10px, 0) scale(0.95) rotateX(4.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1100px) translate3d(0, 0, 0) scale(1) rotateX(0deg);
+  }
+}
+
+@keyframes w7DwmClose {
+  0% {
+    opacity: 1;
+    transform: perspective(1100px) translate3d(0, 0, 0) scale(1) rotateX(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(1100px) translate3d(0, 7px, 0) scale(0.92) rotateX(-5deg);
+  }
+}
+
+@keyframes w7DwmMinimize {
+  0% {
+    opacity: 1;
+    transform: perspective(1000px) translate3d(0, 0, 0) scale(1) rotateX(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(1000px) translate3d(var(--w7-min-dx, 0px), var(--w7-min-dy, 260px), 0) scale(0.16) rotateX(-18deg);
+  }
+}
+
+@keyframes w7DwmRestore {
+  0% {
+    opacity: 0;
+    transform: perspective(1000px) translate3d(var(--w7-min-dx, 0px), var(--w7-min-dy, 260px), 0) scale(0.18) rotateX(-16deg);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1000px) translate3d(0, 0, 0) scale(1) rotateX(0deg);
+  }
+}
+
+.w7-window.dwm-opening,
+.qq-window.dwm-opening {
+  animation: w7DwmOpen 225ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center center;
+}
+
+.w7-window.dwm-closing,
+.qq-window.dwm-closing {
+  animation: w7DwmClose 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  transform-origin: center center;
+  pointer-events: none;
+}
+
+.w7-window.dwm-minimizing,
+.qq-window.dwm-minimizing {
+  animation: w7DwmMinimize 265ms cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+  transform-origin: center center;
+  pointer-events: none;
+}
+
+.w7-window.dwm-restoring,
+.qq-window.dwm-restoring {
+  animation: w7DwmRestore 255ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center center;
+}
+
+.w7-window.dwm-bounds,
+.qq-window.dwm-bounds {
+  transition: left 200ms cubic-bezier(0.2, 0.9, 0.25, 1),
+              top 200ms cubic-bezier(0.2, 0.9, 0.25, 1),
+              width 200ms cubic-bezier(0.2, 0.9, 0.25, 1),
+              height 200ms cubic-bezier(0.2, 0.9, 0.25, 1),
+              border-radius 200ms ease;
+}
+
+/* Windows 7 Aero Peek: translucent glass outlines when hovering far-right Peek bar */
+.w7-window.aero-peeking,
+.qq-window.aero-peeking {
+  opacity: 0.12 !important;
+  transition: opacity 240ms ease;
+  pointer-events: none;
+}
+.w7-window:not(.aero-peeking),
+.qq-window:not(.aero-peeking) {
+  transition: opacity 200ms ease;
+}
+
+/* Start Menu, Context Menu, Desktop Boot Reveal & Staggered Icon Cache Hydration */
+@keyframes w7StartMenuIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes w7CtxMenuIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes w7DesktopFadeIn {
+  0% {
+    opacity: 0;
+    filter: brightness(0.65);
+  }
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+@keyframes w7TaskbarSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes w7IconHydrateIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.w7-start-menu {
+  animation: w7StartMenuIn 165ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom left;
+}
+
+.xp-context-menu {
+  animation: w7CtxMenuIn 110ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: top left;
+}
+
+.w7-desktop-root.hydrating-desktop {
+  animation: w7DesktopFadeIn 480ms ease-out both;
+}
+
+.w7-taskbar.hydrating-taskbar {
+  animation: w7TaskbarSlideIn 320ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.w7-desktop-icon.icon-appearing {
+  animation: w7IconHydrateIn 160ms ease-out both;
+}
+
+.w7-desktop-icon.icon-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Taskbar button subtle Aero sheen transition */
+.w7-task-tile {
+  transition: background 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
 .w7-titlebar {
   height: 29px;
   padding: 0 0 0 2px;

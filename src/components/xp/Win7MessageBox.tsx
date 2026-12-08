@@ -90,7 +90,7 @@ export const Win7MessageBox: React.FC<Win7MessageBoxProps> = ({ dialog, onDismis
     >
       <div
         data-director-id="dialog.box"
-        className={`w7-window ${flashing ? 'inactive' : ''}`}
+        className={`w7-window dwm-opening ${flashing ? 'inactive' : ''}`}
         style={{
           left: pos.x,
           top: pos.y,
