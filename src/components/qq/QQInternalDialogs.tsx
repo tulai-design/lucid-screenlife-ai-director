@@ -234,7 +234,7 @@ export const QQMsgBoxDialog: React.FC<QQMsgBoxDialogProps> = ({
 
       {/* Bottom strip from MsgBoxWnd: CheckBtnIntellisenseFetch + BtnSetInfo */}
       <div className="qq-dialog-footer" style={{ height: 30, justifyContent: 'space-between' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: '#1B3E64', cursor: 'pointer' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: '#1B3E64', cursor: 'var(--w7-cur-pointer)' }}>
           <input
             type="checkbox"
             checked={intellisenseFetch}
@@ -783,7 +783,7 @@ export const QQProfileDialog: React.FC<QQProfileDialogProps> = ({
                       border: avatarId === id ? '2px solid #0099EE' : '1px solid #C6DEF2',
                       borderRadius: 2,
                       background: avatarId === id ? '#E1F3FF' : '#FFF',
-                      cursor: 'pointer',
+                      cursor: 'var(--w7-cur-pointer)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -952,11 +952,11 @@ export const QQSettingsDialog: React.FC<QQSettingsDialogProps> = ({
             <>
               <div className="qq-settings-heading">启动</div>
               <div style={{ paddingLeft: 12, display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'var(--w7-cur-pointer)' }}>
                   <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
                   <span>开机时自动启动 QQ</span>
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'var(--w7-cur-pointer)' }}>
                   <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} />
                   <span>启动 QQ 时自动登录</span>
                 </label>
@@ -983,7 +983,7 @@ export const QQSettingsDialog: React.FC<QQSettingsDialogProps> = ({
           {section === 'sound' && (
             <>
               <div className="qq-settings-heading">声音提示</div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'var(--w7-cur-pointer)' }}>
                 <input
                   type="checkbox"
                   checked={soundEnabled}
@@ -1014,11 +1014,11 @@ export const QQSettingsDialog: React.FC<QQSettingsDialogProps> = ({
           {section === 'chat' && (
             <>
               <div className="qq-settings-heading">会话窗口</div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'var(--w7-cur-pointer)' }}>
                 <input type="checkbox" checked={autoPopup} onChange={(e) => setAutoPopup(e.target.checked)} />
                 <span>允许来消息时任务栏图标闪烁提示</span>
               </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'var(--w7-cur-pointer)' }}>
                 <input type="checkbox" checked={allowNudge} onChange={(e) => setAllowNudge(e.target.checked)} />
                 <span>允许接收窗口抖动</span>
               </label>
@@ -1072,7 +1072,7 @@ export const QQSettingsDialog: React.FC<QQSettingsDialogProps> = ({
                   <div style={{ fontSize: 11, color: '#557390', marginTop: 2 }}>已启用二代密码保护与安全登录校验</div>
                 </div>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'var(--w7-cur-pointer)' }}>
                 <input type="checkbox" checked={loginProtect} onChange={(e) => setLoginProtect(e.target.checked)} />
                 <span>异地登录时进行安全提醒</span>
               </label>

@@ -258,10 +258,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               writingMode: 'vertical-lr',
               direction: 'rtl',
               height: 86,
-              cursor: 'pointer',
+              cursor: 'var(--w7-cur-pointer)',
             }}
           />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 3, cursor: 'var(--w7-cur-pointer)' }}>
             <input type="checkbox" checked={muted} onChange={(e) => setMuted(e.target.checked)} />
             <span>静音</span>
           </label>

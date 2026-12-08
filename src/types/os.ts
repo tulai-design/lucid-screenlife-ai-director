@@ -9,6 +9,9 @@ export type AppId =
   | 'calculator'
   | 'cmd'
   | 'display-props'
+  | 'sound-props'
+  | 'screensaver-props'
+  | 'mouse-props'
   | 'run-dialog'
   | 'task-manager'
   | 'qq-login'
@@ -39,6 +42,8 @@ export interface WindowInstance {
   flashing?: boolean;
   customChrome?: boolean; // true for QQ 2010 custom skin windows
   hideMaximizer?: boolean;
+  dialogOnlyClose?: boolean; // classic Win7 dialog with only Close button (e.g. 声音 / 屏幕保护程序设置)
+  glassExtended?: boolean; // DWM extended Aero Glass into nav bar (e.g. 个性化 / 计算机)
   payload?: Record<string, any>;
 }
 

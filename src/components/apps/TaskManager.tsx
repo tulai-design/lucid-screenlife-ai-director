@@ -31,9 +31,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   onKillQQ,
   onOpenRun,
 }) => {
-  const [tab, setTab] = useState<'apps' | 'procs' | 'perf' | 'net' | 'users'>('apps');
+  const [tab, setTab] = useState<'apps' | 'procs' | 'services' | 'perf' | 'net' | 'users'>('apps');
   const [selectedWinId, setSelectedWinId] = useState<string | null>(null);
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
+  const [selectedSvc, setSelectedSvc] = useState<string | null>(null);
   const [cpuHistory, setCpuHistory] = useState<number[]>(() =>
     Array.from({ length: 60 }, () => Math.round(6 + Math.random() * 14))
   );
@@ -199,12 +200,13 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         <div className="xp-menu-item">帮助(H)</div>
       </div>
 
-      {/* Classic Win7 Tabs */}
-      <div style={{ padding: '6px 8px 0 8px', display: 'flex', gap: 2 }}>
+      {/* Classic Win7 Tabs (matching Screenshot 4) */}
+      <div className="w7-prop-tabs" style={{ padding: '8px 10px 0 10px' }}>
         {(
           [
             ['apps', '应用程序'],
             ['procs', '进程'],
+            ['services', '服务'],
             ['perf', '性能'],
             ['net', '联网'],
             ['users', '用户'],
@@ -213,7 +215,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           <button
             key={id}
             type="button"
-            className={`w7-tm-tab ${tab === id ? 'active' : ''}`}
+            className={`w7-prop-tab ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
             {label}
@@ -222,10 +224,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       </div>
 
       {/* Tab Body */}
-      <div className="w7-tm-panel">
+      <div className="w7-prop-panel" style={{ margin: '0 10px 8px 10px', padding: 10 }}>
         {tab === 'apps' && (
           <>
-            <div className="w7-tm-table-wrap">
+            <div className="w7-tm-table-wrap" style={{ borderColor: '#828790' }}>
               <table className="w7-tm-table">
                 <thead>
                   <tr>
@@ -247,13 +249,13 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.title}</span>
                         </div>
                       </td>
-                      <td>正在运行</td>
+                      <td>运行中</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
               <button
                 type="button"
                 className="xp-btn"
@@ -264,7 +266,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                   setSelectedWinId(null);
                 }}
               >
-                结束任务(E)
+                结束任务
               </button>
               <button
                 type="button"
@@ -272,10 +274,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                 disabled={!selectedWinId}
                 onClick={() => selectedWinId && onFocusWindow(selectedWinId)}
               >
-                切换至(S)
+                切换至
               </button>
               <button type="button" className="xp-btn" onClick={onOpenRun}>
-                新任务(N)...
+                新任务...
               </button>
             </div>
           </>
@@ -283,7 +285,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
 
         {tab === 'procs' && (
           <>
-            <div className="w7-tm-table-wrap">
+            <div className="w7-tm-table-wrap" style={{ borderColor: '#828790' }}>
               <table className="w7-tm-table">
                 <thead>
                   <tr>
@@ -309,18 +311,55 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                 </tbody>
               </table>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-              <span style={{ fontSize: 11, color: '#555' }}>选中 QQ.exe 或应用进程可点击右侧结束</span>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
               <button
                 type="button"
                 className="xp-btn"
                 disabled={!processes.find((p) => p.pid === selectedPid)?.killTarget}
                 onClick={handleEndProcess}
               >
-                结束进程(E)
+                结束进程
               </button>
             </div>
           </>
+        )}
+
+        {tab === 'services' && (
+          <div className="w7-tm-table-wrap" style={{ borderColor: '#828790' }}>
+            <table className="w7-tm-table">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th style={{ width: 56 }}>PID</th>
+                  <th>描述</th>
+                  <th style={{ width: 72 }}>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  { name: 'UxSms', pid: 1024, desc: 'Desktop Window Manager Session Manager', status: '正在运行' },
+                  { name: 'Themes', pid: 628, desc: 'Themes (Aero 主题服务)', status: '正在运行' },
+                  { name: 'AudioSrv', pid: 628, desc: 'Windows Audio', status: '正在运行' },
+                  { name: 'Dhcp', pid: 628, desc: 'DHCP Client', status: '正在运行' },
+                  { name: 'Dnscache', pid: 628, desc: 'DNS Client', status: '正在运行' },
+                  { name: 'EventLog', pid: 628, desc: 'Windows Event Log', status: '正在运行' },
+                  { name: 'Spooler', pid: 1104, desc: 'Print Spooler', status: '正在运行' },
+                  { name: 'wuauserv', pid: null, desc: 'Windows Update', status: '已停止' },
+                ].map((svc) => (
+                  <tr
+                    key={svc.name}
+                    className={selectedSvc === svc.name ? 'selected' : ''}
+                    onClick={() => setSelectedSvc(svc.name)}
+                  >
+                    <td>{svc.name}</td>
+                    <td>{svc.pid ?? ''}</td>
+                    <td style={{ color: '#444' }}>{svc.desc}</td>
+                    <td>{svc.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {tab === 'perf' && (

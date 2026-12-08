@@ -248,7 +248,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
             value={bingInput}
             onChange={(e) => setBingInput(e.target.value)}
           />
-          <button type="submit" style={{ width: 20, border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }} title="搜索">
+          <button type="submit" style={{ width: 20, border: 'none', background: 'transparent', cursor: 'var(--w7-cur-pointer)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }} title="搜索">
             <svg width="12" height="12" viewBox="0 0 14 14">
               <circle cx="6" cy="6" r="4" fill="none" stroke="#2B72B8" strokeWidth="1.6" />
               <line x1="9" y1="9" x2="12.5" y2="12.5" stroke="#2B72B8" strokeWidth="1.8" strokeLinecap="round" />
@@ -555,7 +555,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
         </div>
         <div
           className="ie8-status-cell"
-          style={{ cursor: 'pointer' }}
+          style={{ cursor: 'var(--w7-cur-pointer)' }}
           title="点击切换页面缩放比例"
           onClick={() => setZoom((z) => (z === 100 ? 125 : z === 125 ? 75 : 100))}
         >

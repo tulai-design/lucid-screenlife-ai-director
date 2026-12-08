@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AppId } from '../../types/os';
-import { XP_VFS, VfsNode } from '../../data/vfs';
+import { VFS_PARENT_MAP, VfsNode, XP_VFS } from '../../data/vfs';
 import {
   DriveIcon,
+  FileDocIcon,
   FolderIcon,
   IE6Icon,
   MinesweeperIcon,
@@ -19,27 +20,52 @@ interface MyComputerProps {
 
 export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机', onOpenApp }) => {
   const safeInit = XP_VFS[initialPath] ? initialPath : '计算机';
+  const [vfs, setVfs] = useState<Record<string, VfsNode[]>>(() => ({ ...XP_VFS }));
+  const [parentMap, setParentMap] = useState<Record<string, string | null>>(() => ({ ...VFS_PARENT_MAP }));
   const [history, setHistory] = useState<string[]>([safeInit]);
   const [histIdx, setHistIdx] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'tiles' | 'details'>('tiles');
 
   const currentPath = history[histIdx];
-  const nodes = XP_VFS[currentPath] || [];
+  const rawNodes = vfs[currentPath] || [];
+  const nodes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return rawNodes;
+    return rawNodes.filter((n) => n.name.toLowerCase().includes(q) || (n.fileType || '').toLowerCase().includes(q));
+  }, [rawNodes, searchQuery]);
+
   const selectedNode = nodes.find((n) => n.id === selectedId);
 
+  const breadcrumbs = useMemo(() => {
+    const chain: string[] = [];
+    let cur: string | null | undefined = currentPath;
+    const guard = new Set<string>();
+    while (cur && !guard.has(cur)) {
+      guard.add(cur);
+      chain.unshift(cur);
+      cur = parentMap[cur];
+    }
+    return chain;
+  }, [currentPath, parentMap]);
+
   const navigate = (nextPath: string) => {
-    if (!XP_VFS[nextPath]) return;
+    if (!vfs[nextPath]) return;
+    if (nextPath === currentPath) return;
     const nextHist = history.slice(0, histIdx + 1);
     nextHist.push(nextPath);
     setHistory(nextHist);
     setHistIdx(nextHist.length - 1);
     setSelectedId(null);
+    setSearchQuery('');
   };
 
   const goBack = () => {
     if (histIdx > 0) {
       setHistIdx(histIdx - 1);
       setSelectedId(null);
+      setSearchQuery('');
     }
   };
 
@@ -47,33 +73,63 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
     if (histIdx < history.length - 1) {
       setHistIdx(histIdx + 1);
       setSelectedId(null);
+      setSearchQuery('');
     }
   };
 
-  const renderNodeIcon = (node: VfsNode) => {
+  const handleNewFolder = () => {
+    if (currentPath === '计算机') return;
+    const existing = new Set((vfs[currentPath] || []).map((n) => n.name));
+    let idx = 1;
+    let name = '新建文件夹';
+    while (existing.has(name)) {
+      idx += 1;
+      name = `新建文件夹 (${idx})`;
+    }
+    const newNode: VfsNode = {
+      id: `nf-${Date.now()}`,
+      name,
+      type: 'folder',
+      icon: 'folder',
+      fileType: '文件夹',
+    };
+    setVfs((prev) => ({
+      ...prev,
+      [currentPath]: [...(prev[currentPath] || []), newNode],
+      [name]: [],
+    }));
+    setParentMap((prev) => ({ ...prev, [name]: currentPath }));
+    setSelectedId(newNode.id);
+  };
+
+  const renderNodeIcon = (node: VfsNode, size = 40) => {
     switch (node.icon) {
       case 'drive-os':
-        return <DriveIcon size={40} isOs />;
+        return <DriveIcon size={size} isOs />;
+      case 'drive-cd':
+        return <DriveIcon size={size} isCd />;
       case 'drive':
-        return <DriveIcon size={40} />;
+        return <DriveIcon size={size} />;
       case 'my-documents':
-        return <MyDocumentsIcon size={40} />;
+        return <MyDocumentsIcon size={size} />;
       case 'notepad':
-        return <NotepadIcon size={38} />;
+        return <NotepadIcon size={size} />;
+      case 'file':
+        return <FileDocIcon size={size} />;
       case 'qq':
-        return <QQPenguinIcon size={38} />;
+        return <QQPenguinIcon size={size} />;
       case 'ie6':
-        return <IE6Icon size={38} />;
+        return <IE6Icon size={size} />;
       case 'minesweeper':
-        return <MinesweeperIcon size={38} />;
+        return <MinesweeperIcon size={size} />;
       default:
-        return <FolderIcon size={40} />;
+        return <FolderIcon size={size} />;
     }
   };
 
   const handleOpenNode = (node: VfsNode) => {
     if (node.type === 'folder' || node.type === 'drive') {
-      navigate(node.name);
+      if (vfs[node.name]) navigate(node.name);
     } else if (node.type === 'file') {
       onOpenApp('notepad', { title: `${node.name} - 记事本`, content: node.content || '' });
     } else if (node.type === 'app' && node.appId) {
@@ -82,168 +138,338 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
   };
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, background: '#FFFFFF' }}>
-      {/* Windows 7 Aero Address Bar */}
-      <div className="xp-address-bar">
-        <button
-          className="xp-tool-btn"
-          style={{ borderRadius: '50%', width: 24, height: 24, padding: 0, justifyContent: 'center', background: 'linear-gradient(180deg, #5EB7FA, #1C7AD4)', color: '#FFF' }}
-          disabled={histIdx === 0}
-          onClick={goBack}
-          title="后退"
-        >
-          ◀
-        </button>
-        <button
-          className="xp-tool-btn"
-          style={{ borderRadius: '50%', width: 24, height: 24, padding: 0, justifyContent: 'center', background: 'linear-gradient(180deg, #5EB7FA, #1C7AD4)', color: '#FFF' }}
-          disabled={histIdx >= history.length - 1}
-          onClick={goForward}
-          title="前进"
-        >
-          ▶
-        </button>
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      {/* DWM Extended Aero Glass Navigation & Search Bar (pixel-aligned to Screenshot 5) */}
+      <div className="w7-glass-nav">
+        <div className="w7-nav-circles">
+          <button type="button" className="w7-nav-circle" disabled={histIdx === 0} onClick={goBack} title="后退">
+            <svg width="12" height="12" viewBox="0 0 12 12">
+              <path d="M8 2 L3.5 6 L8 10" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          <button type="button" className="w7-nav-circle" disabled={histIdx >= history.length - 1} onClick={goForward} title="前进">
+            <svg width="12" height="12" viewBox="0 0 12 12">
+              <path d="M4 2 L8.5 6 L4 10" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </div>
 
         {/* Breadcrumb Address Box */}
+        <div className="w7-breadcrumb-box">
+          <div className="w7-breadcrumb-trail">
+            <MyComputerIcon size={15} />
+            {breadcrumbs.map((seg, i) => (
+              <React.Fragment key={seg}>
+                {i > 0 && <span className="w7-crumb-arrow">▸</span>}
+                <button type="button" className="w7-crumb-btn" onClick={() => navigate(seg)}>
+                  {seg}
+                </button>
+              </React.Fragment>
+            ))}
+            <span className="w7-crumb-arrow">▸</span>
+          </div>
+          <button type="button" className="w7-crumb-refresh" title="刷新" onClick={() => setSelectedId(null)}>
+            <svg width="13" height="13" viewBox="0 0 16 16">
+              <path d="M12.5 8 A4.5 4.5 0 1 1 11 4.6" fill="none" stroke="#2D6EA8" strokeWidth="1.7" strokeLinecap="round" />
+              <polygon points="11.5,1.8 13.8,5.6 9.5,5.5" fill="#2D6EA8" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Right Search Box */}
+        <div className="w7-glass-search">
+          <input
+            type="text"
+            placeholder={`搜索 ${currentPath}`}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <svg width="13" height="13" viewBox="0 0 16 16" style={{ flexShrink: 0 }}>
+            <circle cx="7" cy="7" r="4.5" fill="none" stroke="#2C6CA8" strokeWidth="1.6" />
+            <line x1="10.4" y1="10.4" x2="14" y2="14" stroke="#2C6CA8" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        </div>
+      </div>
+
+      {/* Main Client Frame */}
+      <div className="w7-client-frame">
+        {/* Windows 7 Explorer Command Bar (matching Screenshot 5) */}
+        <div className="w7-exp-cmdbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <button type="button" className="w7-exp-cmd-btn" onClick={() => navigate('计算机')}>
+              组织 <span style={{ fontSize: 9 }}>▾</span>
+            </button>
+            {currentPath === '计算机' ? (
+              <button type="button" className="w7-exp-cmd-btn" onClick={() => onOpenApp('display-props')}>
+                个性化 / 系统属性
+              </button>
+            ) : (
+              <button type="button" className="w7-exp-cmd-btn" onClick={handleNewFolder}>
+                新建文件夹
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="w7-exp-cmd-btn"
+            title={viewMode === 'tiles' ? '切换为详细信息视图' : '切换为平铺视图'}
+            onClick={() => setViewMode((v) => (v === 'tiles' ? 'details' : 'tiles'))}
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16">
+              <rect x="2" y="2" width="5" height="5" fill="#70A7DA" stroke="#2B5B8A" strokeWidth="0.8" />
+              <line x1="9" y1="3.5" x2="14" y2="3.5" stroke="#4D6073" strokeWidth="1.2" />
+              <line x1="9" y1="6" x2="13" y2="6" stroke="#7E90A2" strokeWidth="1.1" />
+              <rect x="2" y="9" width="5" height="5" fill="#70A7DA" stroke="#2B5B8A" strokeWidth="0.8" />
+              <line x1="9" y1="10.5" x2="14" y2="10.5" stroke="#4D6073" strokeWidth="1.2" />
+              <line x1="9" y1="13" x2="13" y2="13" stroke="#7E90A2" strokeWidth="1.1" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Explorer Split Body */}
+        <div style={{ flex: 1, display: 'flex', minHeight: 0, background: '#FFFFFF' }}>
+          {/* Left Navigation Pane (matching Screenshot 5) */}
+          <div className="w7-exp-nav-pane">
+            <div className="w7-exp-nav-group">
+              <span style={{ color: '#E8B322', fontSize: 13 }}>★</span>
+              <span>快速访问</span>
+            </div>
+            {(
+              [
+                ['桌面', '/win7/icons/desktop.ico'],
+                ['下载', '/win7/icons/folder.ico'],
+                ['文档', '/win7/icons/personal.ico'],
+                ['音乐', '/win7/icons/folder.ico'],
+                ['图片', '/win7/icons/folder.ico'],
+                ['视频', '/win7/icons/folder.ico'],
+                ['游戏', '/win7/icons/folder.ico'],
+              ] as const
+            ).map(([label, iconSrc]) => (
+              <div
+                key={label}
+                className={`w7-exp-nav-item ${currentPath === label ? 'active' : ''}`}
+                onClick={() => navigate(label)}
+              >
+                <img src={iconSrc} alt="" width={16} height={16} draggable={false} />
+                <span>{label}</span>
+              </div>
+            ))}
+
+            <div className="w7-exp-nav-group" style={{ marginTop: 10 }}>
+              <MyComputerIcon size={16} />
+              <span style={{ cursor: 'var(--w7-cur-default)' }} onClick={() => navigate('计算机')}>
+                计算机
+              </span>
+            </div>
+            <div
+              className={`w7-exp-nav-item ${currentPath === '本地磁盘 (C:)' ? 'active' : ''}`}
+              onClick={() => navigate('本地磁盘 (C:)')}
+            >
+              <DriveIcon size={16} isOs />
+              <span>本地磁盘 (C:)</span>
+            </div>
+            <div
+              className={`w7-exp-nav-item ${currentPath === '软件与游戏 (D:)' ? 'active' : ''}`}
+              onClick={() => navigate('软件与游戏 (D:)')}
+            >
+              <DriveIcon size={16} />
+              <span>软件与游戏 (D:)</span>
+            </div>
+            <div
+              className={`w7-exp-nav-item ${currentPath === 'DVD RW 驱动器 (E:)' ? 'active' : ''}`}
+              onClick={() => navigate('DVD RW 驱动器 (E:)')}
+            >
+              <DriveIcon size={16} isCd />
+              <span>DVD RW 驱动器 (E:)</span>
+            </div>
+          </div>
+
+          {/* Right File Content Area */}
+          <div
+            style={{ flex: 1, background: '#FFFFFF', padding: '14px 18px', overflowY: 'auto' }}
+            onClick={() => setSelectedId(null)}
+          >
+            {currentPath === '计算机' && !searchQuery.trim() ? (
+              <>
+                <div className="w7-pers-group-hdr" style={{ marginBottom: 10 }}>
+                  <span>◢ 硬盘驱动器 (2)</span>
+                  <div className="w7-pers-group-line" />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
+                  {nodes
+                    .filter((n) => n.icon !== 'drive-cd')
+                    .map((node) => {
+                      const sel = selectedId === node.id;
+                      return (
+                        <div
+                          key={node.id}
+                          className={`w7-exp-tile ${sel ? 'selected' : ''}`}
+                          style={{ width: 242 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(node.id);
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenNode(node);
+                          }}
+                        >
+                          <div style={{ flexShrink: 0 }}>{renderNodeIcon(node, 42)}</div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 12, color: '#000' }}>{node.name}</div>
+                            {node.usedPercent !== undefined && (
+                              <div style={{ marginTop: 3, height: 11, background: '#E6E6E6', border: '1px solid #BCBCBC', borderRadius: 2, overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    width: `${node.usedPercent}%`,
+                                    height: '100%',
+                                    background: 'linear-gradient(180deg, #6CE3FF 0%, #26A0DA 50%, #1686BE 100%)',
+                                  }}
+                                />
+                              </div>
+                            )}
+                            {node.desc && <div style={{ fontSize: 11, color: '#5A6878', marginTop: 2 }}>{node.desc}</div>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+
+                <div className="w7-pers-group-hdr" style={{ marginBottom: 10 }}>
+                  <span>◢ 有可移动存储的设备 (1)</span>
+                  <div className="w7-pers-group-line" />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  {nodes
+                    .filter((n) => n.icon === 'drive-cd')
+                    .map((node) => {
+                      const sel = selectedId === node.id;
+                      return (
+                        <div
+                          key={node.id}
+                          className={`w7-exp-tile ${sel ? 'selected' : ''}`}
+                          style={{ width: 242 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(node.id);
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenNode(node);
+                          }}
+                        >
+                          <div style={{ flexShrink: 0 }}>{renderNodeIcon(node, 42)}</div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 12, color: '#000' }}>{node.name}</div>
+                            {node.desc && <div style={{ fontSize: 11, color: '#5A6878', marginTop: 2 }}>{node.desc}</div>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </>
+            ) : nodes.length === 0 ? (
+              <div style={{ color: '#6E7A88', textAlign: 'center', marginTop: 36 }}>
+                {searchQuery.trim() ? '没有与搜索条件匹配的项。' : '此文件夹为空。'}
+              </div>
+            ) : viewMode === 'tiles' ? (
+              /* Tiles View matching Screenshot 5 */
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                {nodes.map((node) => {
+                  const sel = selectedId === node.id;
+                  return (
+                    <div
+                      key={node.id}
+                      className={`w7-exp-tile ${sel ? 'selected' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedId(node.id);
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenNode(node);
+                      }}
+                    >
+                      <div style={{ flexShrink: 0 }}>{renderNodeIcon(node, 40)}</div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 12, color: '#000', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {node.name}
+                        </div>
+                        <div style={{ fontSize: 11, color: '#667588' }}>
+                          {node.fileType || (node.type === 'folder' ? '文件夹' : '文件')}
+                        </div>
+                        {node.size && <div style={{ fontSize: 11, color: '#667588' }}>{node.size}</div>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Details View */
+              <table className="w7-tm-table">
+                <thead>
+                  <tr>
+                    <th>名称</th>
+                    <th style={{ width: 110 }}>类型</th>
+                    <th style={{ width: 84, textAlign: 'right' }}>大小</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {nodes.map((node) => (
+                    <tr
+                      key={node.id}
+                      className={selectedId === node.id ? 'selected' : ''}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedId(node.id);
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenNode(node);
+                      }}
+                    >
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {renderNodeIcon(node, 16)}
+                          <span>{node.name}</span>
+                        </div>
+                      </td>
+                      <td>{node.fileType || (node.type === 'folder' ? '文件夹' : '文件')}</td>
+                      <td style={{ textAlign: 'right' }}>{node.size || ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+
+        {/* Subtle Win7 Details Pane Footer */}
         <div
           style={{
-            flex: 1,
-            height: 22,
-            background: 'rgba(255,255,255,0.92)',
-            border: '1px solid #8DA8C6',
-            borderRadius: 2,
+            height: 30,
+            padding: '0 12px',
+            background: 'linear-gradient(180deg, #F4F8FD 0%, #E3EEF9 100%)',
+            borderTop: '1px solid #C8D7E8',
             display: 'flex',
             alignItems: 'center',
-            gap: 5,
-            padding: '0 7px',
+            justifyContent: 'space-between',
+            fontSize: 11,
             color: '#1E395B',
+            flexShrink: 0,
           }}
         >
-          <MyComputerIcon size={15} />
-          <span style={{ cursor: 'pointer' }} onClick={() => navigate('计算机')}>
-            计算机
-          </span>
-          {currentPath !== '计算机' && (
-            <>
-              <span style={{ color: '#6E8BA8' }}>▸</span>
-              <span>{currentPath}</span>
-            </>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {selectedNode ? renderNodeIcon(selectedNode, 18) : <MyComputerIcon size={18} />}
+            <span>
+              {selectedNode
+                ? `${selectedNode.name}${selectedNode.size ? ` · ${selectedNode.size}` : ''}${selectedNode.desc ? ` · ${selectedNode.desc}` : ''}`
+                : `${nodes.length} 个项目`}
+            </span>
+          </div>
+          <span>Windows 7 旗舰版</span>
         </div>
-      </div>
-
-      {/* Windows 7 Command Bar */}
-      <div className="xp-toolbar">
-        <button className="xp-tool-btn" onClick={() => navigate('计算机')}>
-          组织 ▾
-        </button>
-        <button className="xp-tool-btn" onClick={() => onOpenApp('display-props')}>
-          系统属性 / 个性化
-        </button>
-        <button className="xp-tool-btn" onClick={() => navigate('QQ2010')}>
-          <QQPenguinIcon size={15} /> QQ2010 安装目录
-        </button>
-      </div>
-
-      {/* Body: Win7 Light Navigation Pane + White Content Pane */}
-      <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <div className="w7-explorer-nav">
-          <div className="w7-nav-section">★ 收藏夹</div>
-          <div className={`w7-nav-item ${currentPath === 'QQ2010' ? 'active' : ''}`} onClick={() => navigate('QQ2010')}>
-            <QQPenguinIcon size={16} /> <span>QQ2010 目录</span>
-          </div>
-          <div className={`w7-nav-item ${currentPath === 'Administrator 的文档' ? 'active' : ''}`} onClick={() => navigate('Administrator 的文档')}>
-            <MyDocumentsIcon size={16} /> <span>文档</span>
-          </div>
-
-          <div className="w7-nav-section">💻 计算机</div>
-          <div className={`w7-nav-item ${currentPath === '计算机' ? 'active' : ''}`} onClick={() => navigate('计算机')}>
-            <MyComputerIcon size={16} /> <span>计算机</span>
-          </div>
-          <div className={`w7-nav-item ${currentPath === '本地磁盘 (C:)' ? 'active' : ''}`} onClick={() => navigate('本地磁盘 (C:)')}>
-            <DriveIcon size={16} isOs /> <span>本地磁盘 (C:)</span>
-          </div>
-          <div className={`w7-nav-item ${currentPath === '软件与游戏 (D:)' ? 'active' : ''}`} onClick={() => navigate('软件与游戏 (D:)')}>
-            <DriveIcon size={16} /> <span>软件与游戏 (D:)</span>
-          </div>
-        </div>
-
-        {/* Right File & Drive Tiles */}
-        <div
-          style={{ flex: 1, background: '#FFFFFF', padding: 16, overflowY: 'auto' }}
-          onClick={() => setSelectedId(null)}
-        >
-          {currentPath === '计算机' && (
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#1E395B', borderBottom: '1px solid #D8E4F2', paddingBottom: 4, marginBottom: 14 }}>
-              硬盘驱动器 (2) & 常用目录
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
-            {nodes.map((node) => {
-              const sel = selectedId === node.id;
-              return (
-                <div
-                  key={node.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedId(node.id);
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    handleOpenNode(node);
-                  }}
-                  style={{
-                    width: node.type === 'drive' ? 228 : 176,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: '7px 9px',
-                    borderRadius: 3,
-                    border: sel ? '1px solid #7DA2CE' : '1px solid transparent',
-                    background: sel ? 'linear-gradient(180deg, #E8F3FE 0%, #C7E0FC 100%)' : 'transparent',
-                    cursor: 'default',
-                  }}
-                >
-                  <div style={{ flexShrink: 0 }}>{renderNodeIcon(node)}</div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, color: '#111', fontWeight: node.type === 'drive' ? 600 : 400 }}>
-                      {node.name}
-                    </div>
-                    {node.type === 'drive' && node.usedPercent !== undefined && (
-                      <div style={{ marginTop: 4, height: 11, background: '#E6E6E6', border: '1px solid #BCBCBC', borderRadius: 2, overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            width: `${node.usedPercent}%`,
-                            height: '100%',
-                            background: 'linear-gradient(180deg, #6CE3FF 0%, #26A0DA 50%, #1686BE 100%)',
-                          }}
-                        />
-                      </div>
-                    )}
-                    {(node.desc || node.size) && (
-                      <div style={{ fontSize: 11, color: '#667588', marginTop: 2 }}>
-                        {node.desc || node.size}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Win7 Details Pane Footer */}
-      <div className="xp-statusbar" style={{ height: 34, background: 'linear-gradient(180deg, #F4F8FD 0%, #E3EEF9 100%)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <MyComputerIcon size={20} />
-          <span>
-            <b>{selectedNode ? selectedNode.name : currentPath}</b> &nbsp;
-            {selectedNode ? selectedNode.desc || selectedNode.size : `${nodes.length} 个项目`}
-          </span>
-        </div>
-        <span>Windows 7 旗舰版 (64 位)</span>
       </div>
     </div>
   );

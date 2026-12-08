@@ -195,11 +195,11 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             )}
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6, color: '#0A3B70', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6, color: '#0A3B70', cursor: 'var(--w7-cur-pointer)' }}>
             <input type="checkbox" checked={rememberPwd} onChange={(e) => setRememberPwd(e.target.checked)} />
             记住密码
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2, color: '#0A3B70', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2, color: '#0A3B70', cursor: 'var(--w7-cur-pointer)' }}>
             <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} />
             自动登录
           </label>
@@ -360,11 +360,11 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             </div>
           )}
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 8, color: '#0A3B70', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 8, color: '#0A3B70', cursor: 'var(--w7-cur-pointer)' }}>
             <input type="checkbox" checked={rememberPwd} onChange={(e) => setRememberPwd(e.target.checked)} />
             记住密码
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 6, color: '#0A3B70', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 6, color: '#0A3B70', cursor: 'var(--w7-cur-pointer)' }}>
             <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} />
             自动登录
           </label>

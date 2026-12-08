@@ -179,7 +179,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
             <img
               src="/qq2010/ui/plugins/qzone.png"
               alt="空间"
-              style={{ width: 13, height: 13, cursor: 'pointer' }}
+              style={{ width: 13, height: 13, cursor: 'var(--w7-cur-pointer)' }}
               title="访问对方 QQ空间"
               onClick={() => onOpenApp('ie6', { url: 'http://qzone.qq.com' })}
             />
@@ -455,7 +455,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                           height: 16,
                           background: c,
                           border: fontStyle.color === c ? '2px solid #FF8800' : '1px solid #999',
-                          cursor: 'pointer',
+                          cursor: 'var(--w7-cur-pointer)',
                           padding: 0,
                         }}
                       />
@@ -756,7 +756,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                 <div className="qq-show-card qq-show-card-me">
                   <div
                     className="qq-show-stage"
-                    style={{ cursor: 'pointer' }}
+                    style={{ cursor: 'var(--w7-cur-pointer)' }}
                     title="换装"
                     onClick={onCycleMyOutfit}
                   >

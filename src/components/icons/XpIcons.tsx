@@ -82,13 +82,17 @@ export const CalculatorIcon: React.FC<IconProps> = ({ size = 36, className }) =>
   <Win7ImgIcon src="/win7/icons/calculator.webp" alt="计算器" size={size} className={className} />
 );
 
-export const DriveIcon: React.FC<IconProps & { isOs?: boolean }> = ({ size = 36, isOs, className }) => (
+export const DriveIcon: React.FC<IconProps & { isOs?: boolean; isCd?: boolean }> = ({ size = 36, isOs, isCd, className }) => (
   <Win7ImgIcon
-    src={isOs ? '/win7/icons/disk-os.ico' : '/win7/icons/disk-data.ico'}
-    alt="本地磁盘"
+    src={isCd ? '/win7/icons/disk-cd.ico' : isOs ? '/win7/icons/disk-os.ico' : '/win7/icons/disk-data.ico'}
+    alt={isCd ? 'DVD 驱动器' : '本地磁盘'}
     size={size}
     className={className}
   />
+);
+
+export const FileDocIcon: React.FC<IconProps> = ({ size = 36, className }) => (
+  <Win7ImgIcon src="/win7/icons/file.ico" alt="文件" size={size} className={className} />
 );
 
 export const ControlPanelIcon: React.FC<IconProps> = ({ size = 28, className }) => (
@@ -101,6 +105,57 @@ export const DisplayPropsIcon: React.FC<IconProps> = ({ size = 28, className }) 
 
 export const MinesweeperIcon: React.FC<IconProps> = ({ size = 36, className }) => (
   <Win7ImgIcon src="/win7/icons/minesweeper.png" alt="扫雷" size={size} className={className} />
+);
+
+export const TaskManagerIcon: React.FC<IconProps> = ({ size = 24 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: 'block' }}>
+    <defs>
+      <linearGradient id="tm-bezel" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#DCE6F0" />
+        <stop offset="100%" stopColor="#7C8E9F" />
+      </linearGradient>
+    </defs>
+    <rect x="2" y="3" width="20" height="15" rx="2" fill="url(#tm-bezel)" stroke="#3D4C5C" strokeWidth="1" />
+    <rect x="4" y="5" width="16" height="11" fill="#041908" stroke="#1E3422" strokeWidth="0.6" />
+    <path d="M4.5 11.5 L8 11.5 L10 7.5 L12.5 14 L14.8 9.5 L16.5 11.5 L19.5 11.5" fill="none" stroke="#39FF5A" strokeWidth="1.4" strokeLinejoin="round" />
+    <rect x="9" y="18" width="6" height="2" fill="#6F8090" />
+    <rect x="6" y="20" width="12" height="1.8" rx="0.8" fill="#5A6B7A" />
+  </svg>
+);
+
+export const SoundDialogIcon: React.FC<IconProps> = ({ size = 24 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: 'block' }}>
+    <defs>
+      <linearGradient id="snd-cone" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#F4F8FC" />
+        <stop offset="55%" stopColor="#9EB1C4" />
+        <stop offset="100%" stopColor="#4F6070" />
+      </linearGradient>
+    </defs>
+    <path d="M3 9 H8 L14 4 V20 L8 15 H3 Z" fill="url(#snd-cone)" stroke="#3E4F61" strokeWidth="1" strokeLinejoin="round" />
+    <path d="M16.5 8.5 Q19 12 16.5 15.5" fill="none" stroke="#1E7AD4" strokeWidth="1.7" strokeLinecap="round" />
+    <path d="M19 6 Q22.5 12 19 18" fill="none" stroke="#4AA4F4" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);
+
+export const ScreenSaverDialogIcon: React.FC<IconProps> = ({ size = 24 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: 'block' }}>
+    <rect x="2" y="3" width="20" height="15" rx="2" fill="#DCE6F0" stroke="#4B5F73" strokeWidth="1" />
+    <rect x="4" y="5" width="16" height="11" fill="#185AA9" />
+    <circle cx="9.5" cy="9.5" r="3" fill="rgba(160,232,255,0.45)" stroke="#D8F8FF" strokeWidth="0.9" />
+    <circle cx="15" cy="12" r="2.3" fill="rgba(255,210,255,0.45)" stroke="#FFF" strokeWidth="0.8" />
+    <rect x="9" y="18" width="6" height="2" fill="#7D8E9E" />
+    <rect x="6" y="20" width="12" height="1.8" rx="0.8" fill="#5D6E7E" />
+  </svg>
+);
+
+export const MousePropsIcon: React.FC<IconProps> = ({ size = 24 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: 'block' }}>
+    <rect x="6" y="3" width="12" height="18" rx="6" fill="#F2F6FA" stroke="#4E6275" strokeWidth="1.1" />
+    <line x1="12" y1="3" x2="12" y2="11" stroke="#7A8E9F" strokeWidth="1" />
+    <line x1="6" y1="11" x2="18" y2="11" stroke="#7A8E9F" strokeWidth="1" />
+    <rect x="11" y="5.5" width="2" height="4" rx="1" fill="#3B82C4" />
+  </svg>
 );
 
 export const CmdIcon: React.FC<IconProps> = ({ size = 36 }) => (

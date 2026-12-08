@@ -172,7 +172,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
           {switchMode ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
               <div
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer' }}
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', cursor: 'var(--w7-cur-pointer)' }}
                 onClick={() => setSwitchMode(false)}
               >
                 <div className="w7-logon-avatar-frame">
@@ -326,7 +326,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
     return (
       <div
         className="w7-boot-screen"
-        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, cursor: 'default' }}
+        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, cursor: 'var(--w7-cur-default)' }}
       >
         <div style={{ color: '#A8C8EC', fontSize: 16 }}>计算机已关闭</div>
         <button

@@ -178,7 +178,7 @@ export const Minesweeper: React.FC = () => {
               borderRight: '2px solid #808080',
               borderBottom: '2px solid #808080',
               fontSize: 16,
-              cursor: 'pointer',
+              cursor: 'var(--w7-cur-pointer)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -226,7 +226,7 @@ export const Minesweeper: React.FC = () => {
                   borderRight: cell.revealed ? '1px solid #808080' : '2px solid #808080',
                   borderBottom: cell.revealed ? '1px solid #808080' : '2px solid #808080',
                   color: cell.adj > 0 ? NUM_COLORS[cell.adj] : '#000',
-                  cursor: 'pointer',
+                  cursor: 'var(--w7-cur-pointer)',
                 }}
               >
                 {cell.revealed ? (cell.mine ? '💣' : cell.adj > 0 ? cell.adj : '') : cell.flagged ? '🚩' : ''}

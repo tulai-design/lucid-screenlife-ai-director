@@ -44,6 +44,9 @@ import { Calculator } from './components/apps/Calculator';
 import { CmdPrompt } from './components/apps/CmdPrompt';
 import { RecycleBin } from './components/apps/RecycleBin';
 import { AERO_COLORS, DisplayProps, WALLPAPER_STYLES } from './components/apps/DisplayProps';
+import { SoundDialog } from './components/apps/SoundDialog';
+import { ScreenSaverDialog } from './components/apps/ScreenSaverDialog';
+import { MousePropsDialog } from './components/apps/MousePropsDialog';
 import { TaskManager } from './components/apps/TaskManager';
 import { QQLogin } from './components/qq/QQLogin';
 import { QQMainPanel } from './components/qq/QQMainPanel';
@@ -185,6 +188,9 @@ export const App: React.FC = () => {
         'qq-about',
         'task-manager',
         'display-props',
+        'sound-props',
+        'screensaver-props',
+        'mouse-props',
         'run-dialog',
         'recycle-bin',
         'calculator',
@@ -390,6 +396,7 @@ export const App: React.FC = () => {
             minWidth: 480,
             minHeight: 320,
             resizable: true,
+            glassExtended: true,
             payload,
           };
           break;
@@ -482,19 +489,62 @@ export const App: React.FC = () => {
             appId,
             title: '个性化',
             icon: 'display-props',
-            x: Math.max(40, Math.round((vw - 680) / 2)),
-            y: Math.max(26, Math.round((vh - 480) / 2)),
-            width: 680,
-            height: 480,
-            minWidth: 560,
-            minHeight: 420,
+            x: Math.max(40, Math.round((vw - 800) / 2)),
+            y: Math.max(20, Math.round((vh - 40 - 560) / 2)),
+            width: Math.min(800, vw - 40),
+            height: Math.min(560, vh - 60),
+            minWidth: 640,
+            minHeight: 460,
             resizable: true,
+            glassExtended: true,
+          };
+          break;
+        case 'sound-props':
+          spec = {
+            appId,
+            title: '声音',
+            icon: 'sound-props',
+            x: Math.max(40, Math.round((vw - 420) / 2) - 120),
+            y: Math.max(30, Math.round((vh - 480) / 2) - 30),
+            width: 420,
+            height: 480,
+            resizable: false,
+            hideMaximizer: true,
+            dialogOnlyClose: true,
+          };
+          break;
+        case 'screensaver-props':
+          spec = {
+            appId,
+            title: '屏幕保护程序设置',
+            icon: 'screensaver-props',
+            x: Math.max(40, Math.round((vw - 410) / 2) - 100),
+            y: Math.max(30, Math.round((vh - 470) / 2) - 30),
+            width: 410,
+            height: 470,
+            resizable: false,
+            hideMaximizer: true,
+            dialogOnlyClose: true,
+          };
+          break;
+        case 'mouse-props':
+          spec = {
+            appId,
+            title: '鼠标 属性',
+            icon: 'mouse-props',
+            x: Math.max(40, Math.round((vw - 410) / 2) - 80),
+            y: Math.max(30, Math.round((vh - 490) / 2) - 20),
+            width: 410,
+            height: 490,
+            resizable: false,
+            hideMaximizer: true,
+            dialogOnlyClose: true,
           };
           break;
         case 'task-manager':
           spec = {
             appId,
-            title: 'Windows 任务管理器',
+            title: '任务管理器',
             icon: 'task-manager',
             x: Math.max(50, Math.round((vw - 440) / 2)),
             y: Math.max(36, Math.round((vh - 460) / 2)),
@@ -503,6 +553,7 @@ export const App: React.FC = () => {
             minWidth: 380,
             minHeight: 380,
             resizable: true,
+            hideMaximizer: true,
           };
           break;
         case 'run-dialog':
@@ -516,6 +567,7 @@ export const App: React.FC = () => {
             height: 184,
             resizable: false,
             hideMaximizer: true,
+            dialogOnlyClose: true,
           };
           break;
         default:
@@ -1189,11 +1241,20 @@ export const App: React.FC = () => {
               aeroColor={aeroColor}
               aeroTransparent={aeroTransparent}
               screensaver={screensaver}
-              screensaverWaitMin={screensaverWaitMin}
-              screensaverText={screensaverText}
               onApplyWallpaper={setWallpaper}
               onChangeAeroColor={setAeroColor}
               onToggleAeroTransparent={setAeroTransparent}
+              onOpenApp={openApp}
+              onNotify={(t, m) => showBalloon(t, m)}
+            />
+          )}
+          {win.appId === 'sound-props' && <SoundDialog onClose={() => closeWindow(win.id)} />}
+          {win.appId === 'screensaver-props' && (
+            <ScreenSaverDialog
+              currentWallpaper={wallpaper}
+              screensaver={screensaver}
+              screensaverWaitMin={screensaverWaitMin}
+              screensaverText={screensaverText}
               onChangeScreensaver={setScreensaver}
               onChangeScreensaverWait={setScreensaverWaitMin}
               onChangeScreensaverText={setScreensaverText}
@@ -1201,6 +1262,7 @@ export const App: React.FC = () => {
               onClose={() => closeWindow(win.id)}
             />
           )}
+          {win.appId === 'mouse-props' && <MousePropsDialog onClose={() => closeWindow(win.id)} />}
           {win.appId === 'task-manager' && (
             <TaskManager
               windows={windows}

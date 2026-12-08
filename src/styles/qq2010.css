@@ -87,7 +87,7 @@
   background-repeat: no-repeat;
   background-position: top center;
   background-size: 100% 100%;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   display: block;
 }
 
@@ -182,7 +182,7 @@
 .qq-link {
   color: #1463B8;
   text-decoration: none;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -201,7 +201,7 @@
   color: #0E3E72;
   font-family: 'Microsoft YaHei', 'SimSun', sans-serif;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.85);
 }
 .qq-btn:hover {
@@ -240,7 +240,7 @@
   position: relative;
   flex-shrink: 0;
   background: #FFFFFF;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 
 .qq-avatar-status-dot {
@@ -275,7 +275,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: text;
+  cursor: var(--w7-cur-text);
   padding: 1px 3px;
   border: 1px solid transparent;
   border-radius: 2px;
@@ -301,7 +301,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   flex-shrink: 0;
 }
 .qq-head-status-btn:hover {
@@ -318,7 +318,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
   flex-shrink: 0;
 }
@@ -362,7 +362,7 @@
   height: 16px;
   border: none;
   background: url('/qq2010/ui/main/main_search_delbormal.png') center / contain no-repeat;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
 }
 .qq-search-clear-btn:hover {
@@ -386,7 +386,7 @@
 .qq2010-tab-btn {
   border: none;
   background: transparent;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -419,7 +419,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 6px 4px 7px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   color: #000000;
   font-size: 12px;
   font-weight: 400;
@@ -440,7 +440,7 @@
   align-items: center;
   gap: 8px;
   padding: 4px 6px 4px 10px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   position: relative;
   border: 1px solid transparent;
   margin: 0 1px;
@@ -556,7 +556,7 @@
   height: 40px;
   border: none;
   background: url('/qq2010/ui/main/menu_btn_normal.png') center / contain no-repeat;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
   flex-shrink: 0;
 }
@@ -579,7 +579,7 @@
   background-position: center;
   background-size: contain;
   background-repeat: no-repeat;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
 }
 .qq2010-sidebar-toggle-btn.open {
@@ -607,7 +607,7 @@
   color: #0B3560;
   text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8);
   font-size: 11px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq2010-footer-icon-btn:hover {
   background: rgba(255, 255, 255, 0.55);
@@ -640,7 +640,7 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 2px;
   border-radius: 3px;
   border: 1px solid transparent;
@@ -724,7 +724,7 @@
   width: 15px;
   height: 15px;
   object-fit: contain;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 
 /* ==================== QQ 2010 CHAT WINDOW ==================== */
@@ -749,7 +749,7 @@
   background: transparent;
   color: #0B3A6E;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-chat-action:hover {
   background: rgba(255, 255, 255, 0.8);
@@ -861,7 +861,7 @@
   gap: 3px;
   font-size: 11px;
   color: #0F4075;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-tool-icon-btn:hover,
 .qq-tool-icon-btn.active {
@@ -918,7 +918,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   flex-shrink: 0;
   background: linear-gradient(
     0deg,
@@ -1030,7 +1030,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-show-mini-btn img {
   width: 14px;
@@ -1087,7 +1087,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   border: none;
   padding: 0;
 }
@@ -1114,7 +1114,7 @@
   gap: 7px;
   padding: 4px 8px;
   border-radius: 2px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   font-size: 12px;
   color: #000;
 }
@@ -1146,7 +1146,7 @@
   border: none;
   background: transparent;
   padding: 0;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1173,7 +1173,7 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
 }
 .qq2010-status-picker-btn:hover {
@@ -1192,7 +1192,7 @@
   color: #1B1B1B;
   font-family: 'SimSun', 'Microsoft YaHei', sans-serif;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq2010-login-big-btn:focus,
 .qq2010-login-big-btn:focus-visible {
@@ -1212,7 +1212,7 @@
   gap: 6px;
   color: #145EA8;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq2010-assist-link:hover {
   color: #FF6600;
@@ -1243,7 +1243,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
 }
 .qq2010-sidebar-btn:hover {
@@ -1270,7 +1270,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq2010-toptool-btn:hover {
   background: url('/qq2010/ui/chat/aio_toolbar_highligh.png') center / 100% 100% no-repeat;
@@ -1295,7 +1295,7 @@
   color: #1B1B1B;
   font-family: 'SimSun', 'Microsoft YaHei', sans-serif;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1337,7 +1337,7 @@
   color: #1B1B1B;
   font-family: 'SimSun', 'Microsoft YaHei', sans-serif;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1364,7 +1364,7 @@
   background-image: url('/qq2010/ui/chat/aiobtn_right_normal.png');
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
 }
 .qq2010-aio-send-group.is-focused .qq2010-aio-send-drop {
@@ -1418,7 +1418,7 @@
   align-items: center;
   gap: 7px;
   padding: 5px 9px;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq2010-tray-msglist-item:hover {
   background: linear-gradient(180deg, #EAF6FF 0%, #D4ECFF 100%);
@@ -1495,7 +1495,7 @@
   background: transparent;
   font-size: 12px;
   color: #2A5785;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-subtab:hover {
   background: rgba(255, 255, 255, 0.6);
@@ -1539,7 +1539,7 @@
   gap: 9px;
   padding: 7px 10px;
   border-bottom: 1px solid #EBF4FC;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-msgbox-row:hover {
   background: #EAF6FF;
@@ -1575,7 +1575,7 @@
   padding: 5px 10px 5px 16px;
   font-size: 12px;
   color: #1F3B57;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-msgmgr-node:hover {
   background: #E5F3FF;
@@ -1595,7 +1595,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-page-btn:hover:not(:disabled) {
   background: #FFFFFF;
@@ -1603,7 +1603,7 @@
 }
 .qq-page-btn:disabled {
   opacity: 0.4;
-  cursor: default;
+  cursor: var(--w7-cur-default);
 }
 
 .qq-settings-nav {
@@ -1632,7 +1632,7 @@
   text-align: left;
   font-size: 12px;
   color: #1A3C60;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
 }
 .qq-settings-nav-item:hover {
   background: rgba(255, 255, 255, 0.72);
@@ -1657,7 +1657,7 @@
   height: 22px;
   border: none;
   background: url('/qq2010/ui/settings/ConfigCenterFrame_playSound_normalBackground.png') center / contain no-repeat;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
 }
 .qq-playsound-btn:hover {
@@ -1713,7 +1713,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   padding: 0;
 }
 .qq2010-skinportal-tab img {
@@ -1734,7 +1734,7 @@
   border: 1px solid transparent;
   border-radius: 3px;
   background: transparent;
-  cursor: pointer;
+  cursor: var(--w7-cur-pointer);
   display: inline-flex;
   align-items: center;
   justify-content: center;

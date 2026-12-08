@@ -245,7 +245,7 @@ export const QQMainPanel: React.FC<QQMainPanelProps> = ({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            cursor: 'pointer',
+            cursor: 'var(--w7-cur-pointer)',
             borderRadius: 3,
           }}
         >

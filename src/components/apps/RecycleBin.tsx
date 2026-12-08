@@ -172,7 +172,7 @@ export const RecycleBin: React.FC<RecycleBinProps> = ({
                       }}
                       style={{
                         background: isSel ? '#DCEEFF' : undefined,
-                        cursor: 'pointer',
+                        cursor: 'var(--w7-cur-pointer)',
                         borderBottom: '1px solid #F3F6FA',
                       }}
                     >

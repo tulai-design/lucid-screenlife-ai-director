@@ -8,11 +8,15 @@ import {
   DisplayPropsIcon,
   IE6Icon,
   MinesweeperIcon,
+  MousePropsIcon,
   MyComputerIcon,
   MyDocumentsIcon,
   NetworkPlacesIcon,
   NotepadIcon,
   RecycleBinIcon,
+  ScreenSaverDialogIcon,
+  SoundDialogIcon,
+  TaskManagerIcon,
 } from '../icons/XpIcons';
 import { QQPenguinIcon } from '../icons/QQIcons';
 
@@ -35,10 +39,17 @@ export const renderAppIcon = (icon: string, size = 16, recycleFull = true) => {
     case 'calculator':
       return <CalculatorIcon size={size} />;
     case 'cmd':
-    case 'task-manager':
       return <CmdIcon size={size} />;
+    case 'task-manager':
+      return <TaskManagerIcon size={size} />;
     case 'display-props':
       return <DisplayPropsIcon size={size} />;
+    case 'sound-props':
+      return <SoundDialogIcon size={size} />;
+    case 'screensaver-props':
+      return <ScreenSaverDialogIcon size={size} />;
+    case 'mouse-props':
+      return <MousePropsIcon size={size} />;
     case 'qq':
       return <QQPenguinIcon size={size} />;
     default:
@@ -211,6 +222,19 @@ export const XpWindow: React.FC<XpWindowProps> = ({
     e.stopPropagation();
     onFocus(win.id);
 
+    const resizeCursorMap: Record<string, string> = {
+      n: "url('/win7/cursors/ns-resize.png') 15 15, ns-resize",
+      s: "url('/win7/cursors/ns-resize.png') 15 15, ns-resize",
+      e: "url('/win7/cursors/ew-resize.png') 15 15, ew-resize",
+      w: "url('/win7/cursors/ew-resize.png') 15 15, ew-resize",
+      nw: "url('/win7/cursors/nwse-resize.png') 15 15, nwse-resize",
+      se: "url('/win7/cursors/nwse-resize.png') 15 15, nwse-resize",
+      ne: "url('/win7/cursors/nesw-resize.png') 15 15, nesw-resize",
+      sw: "url('/win7/cursors/nesw-resize.png') 15 15, nesw-resize",
+    };
+    const prevBodyCursor = document.body.style.cursor;
+    document.body.style.cursor = resizeCursorMap[dir] || '';
+
     dragStateRef.current = {
       mode: 'resize',
       dir,
@@ -254,6 +278,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
 
     const onUp = () => {
       dragStateRef.current = null;
+      document.body.style.cursor = prevBodyCursor;
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -316,7 +341,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
                 right: 92,
                 height: 44,
                 zIndex: 5,
-                cursor: 'default',
+                cursor: 'var(--w7-cur-default)',
               }}
             />
             <div
@@ -376,19 +401,23 @@ export const XpWindow: React.FC<XpWindowProps> = ({
             {renderAppIcon(win.icon, 16, recycleFull)}
             <span className="w7-titlebar-text">{win.title}</span>
           </div>
-          {/* Iconic Joined 3-Piece Windows 7 Aero Glass Caption Buttons */}
+          {/* Iconic Joined Windows 7 Aero Glass Caption Buttons */}
           <div className="w7-caption-group">
-            <button className="w7-cap-btn" title="最小化" onClick={() => onMinimize(win.id)}>
-              <Win7MinGlyph />
-            </button>
-            <button
-              className="w7-cap-btn"
-              title={win.maximized ? '向下还原' : '最大化'}
-              disabled={Boolean(win.hideMaximizer || !win.resizable)}
-              onClick={() => !win.hideMaximizer && win.resizable && onToggleMaximize(win.id)}
-            >
-              <Win7MaxGlyph restored={win.maximized} />
-            </button>
+            {!win.dialogOnlyClose && (
+              <button className="w7-cap-btn" title="最小化" onClick={() => onMinimize(win.id)}>
+                <Win7MinGlyph />
+              </button>
+            )}
+            {!win.dialogOnlyClose && !win.hideMaximizer && (
+              <button
+                className="w7-cap-btn"
+                title={win.maximized ? '向下还原' : '最大化'}
+                disabled={Boolean(!win.resizable)}
+                onClick={() => win.resizable && onToggleMaximize(win.id)}
+              >
+                <Win7MaxGlyph restored={win.maximized} />
+              </button>
+            )}
             <button className="w7-cap-btn close" title="关闭" onClick={() => onClose(win.id)}>
               <Win7CloseGlyph />
             </button>
@@ -398,7 +427,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
 
       {/* Body */}
       <div
-        className={isQQ ? '' : 'w7-window-body'}
+        className={isQQ ? '' : `w7-window-body ${win.glassExtended ? 'glass-extended' : ''}`}
         style={isQQ ? { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } : undefined}
       >
         {children}

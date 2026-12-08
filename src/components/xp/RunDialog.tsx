@@ -22,6 +22,18 @@ export const RunDialog: React.FC<RunDialogProps> = ({ onOpenApp, onClose }) => {
     } else if (val === 'taskmgr' || val === 'taskmgr.exe') {
       onOpenApp('task-manager');
       onClose();
+    } else if (val === 'control desk.cpl' || val === 'desk.cpl') {
+      onOpenApp('display-props');
+      onClose();
+    } else if (val === 'mmsys.cpl' || val === 'control mmsys.cpl') {
+      onOpenApp('sound-props');
+      onClose();
+    } else if (val === 'main.cpl' || val === 'control main.cpl') {
+      onOpenApp('mouse-props');
+      onClose();
+    } else if (val === 'explorer' || val === 'explorer.exe') {
+      onOpenApp('my-computer');
+      onClose();
     } else if (val === 'cmd' || val === 'cmd.exe') {
       onOpenApp('cmd');
       onClose();
