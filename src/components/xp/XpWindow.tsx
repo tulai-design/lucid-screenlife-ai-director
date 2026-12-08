@@ -288,6 +288,8 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   };
 
   const isQQ = Boolean(win.customChrome);
+  const isQQLoginForm = win.appId === 'qq-login' && !win.payload?.loggingIn;
+  const isQQLogining = win.appId === 'qq-login' && Boolean(win.payload?.loggingIn);
 
   const style: React.CSSProperties = win.maximized
     ? {
@@ -323,13 +325,71 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   return (
     <div
       data-director-id={`window:${win.appId}`}
-      className={`${isQQ ? 'qq-window' : 'w7-window'} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
+      className={`${isQQ ? 'qq-window' : 'w7-window'} ${isQQLoginForm ? 'qq-login-syscaption' : ''} ${isQQLogining ? 'qq-logining-frame' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
       onMouseDown={() => onFocus(win.id)}
     >
       {/* Title Bar */}
       {isQQ ? (
-        win.appId === 'qq-chat' ? (
+        isQQLoginForm ? (
+          /* Authentic QQ 2010 MiniLoginPanel White System Caption (Image 3: sysCaption=1) */
+          <div className="qq-login-systitle" onMouseDown={startDrag}>
+            <div className="qq-login-systitle-left">
+              <QQPenguinIcon size={17} />
+              <span>QQ2010</span>
+            </div>
+            <div className="qq-login-syscaps">
+              <button type="button" className="qq-login-syscap-btn" title="最小化" onClick={() => onMinimize(win.id)}>
+                <svg width="10" height="10" viewBox="0 0 10 10">
+                  <rect x="1.5" y="6.8" width="7" height="1.5" fill="#444" />
+                </svg>
+              </button>
+              <button type="button" className="qq-login-syscap-btn" disabled title="最大化">
+                <svg width="10" height="10" viewBox="0 0 10 10">
+                  <rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="#888" strokeWidth="1.2" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                data-director-id="window:qq-login.close"
+                className="qq-login-syscap-btn close"
+                title="关闭"
+                onClick={() => onClose(win.id)}
+              >
+                <svg width="10" height="10" viewBox="0 0 10 10">
+                  <path
+                    d="M1.8 1.8 L3.6 1.8 L5 3.6 L6.4 1.8 L8.2 1.8 L6 4.9 L8.3 8.2 L6.5 8.2 L5 6.3 L3.5 8.2 L1.7 8.2 L4 4.9 Z"
+                    fill="#FFFFFF"
+                    stroke="#555"
+                    strokeWidth="0.7"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+        ) : isQQLogining ? (
+          /* Authentic QQ 2010 Vertical Logining Blue Glass Frame (Image 2) */
+          <div className="qq-logining-titlebar" onMouseDown={startDrag}>
+            <span className="qq-logining-title-text">QQ2010</span>
+            <div className="qq-logining-syscaps">
+              <button type="button" className="qq-logining-cap-btn" title="最小化" onClick={() => onMinimize(win.id)}>
+                <Win7MinGlyph />
+              </button>
+              <button type="button" className="qq-logining-cap-btn" disabled title="最大化">
+                <Win7MaxGlyph restored={false} />
+              </button>
+              <button
+                type="button"
+                data-director-id="window:qq-login.close"
+                className="qq-logining-cap-btn close"
+                title="关闭"
+                onClick={() => onClose(win.id)}
+              >
+                <Win7CloseGlyph />
+              </button>
+            </div>
+          </div>
+        ) : win.appId === 'qq-chat' ? (
           /* QQ 2010 ChatFrame: Flush-top SysButtons overlaid directly on top-right of ProfileFrame (1:1 official!) */
           <>
             <div

@@ -291,12 +291,12 @@ export const App: React.FC = () => {
         case 'qq-login':
           spec = {
             appId,
-            title: 'QQ用户登录',
+            title: 'QQ2010',
             icon: 'qq',
-            x: Math.max(40, Math.round((vw - (qqLoginMode === 'std' ? 256 : 344)) / 2)),
-            y: Math.max(30, Math.round((vh - (qqLoginMode === 'std' ? 561 : 246)) / 2) - 10),
-            width: qqLoginMode === 'std' ? 256 : 344,
-            height: qqLoginMode === 'std' ? 561 : 246,
+            x: Math.max(40, Math.round((vw - 356) / 2)),
+            y: Math.max(30, Math.round((vh - 314) / 2) - 10),
+            width: 356,
+            height: 314,
             resizable: false,
             customChrome: true,
             hideMaximizer: true,
@@ -1511,18 +1511,33 @@ export const App: React.FC = () => {
             <QQLogin
               defaultQQ={qqProfile.qqNumber}
               mode={qqLoginMode}
-              onToggleMode={(nextMode) => {
-                setQqLoginMode(nextMode);
+              onToggleMode={(nextMode) => setQqLoginMode(nextMode)}
+              onLoggingInChange={(isLoggingIn) => {
                 const vw = window.innerWidth;
                 const vh = window.innerHeight - 40;
-                const w = nextMode === 'std' ? 256 : 344;
-                const h = nextMode === 'std' ? Math.min(561, vh - 30) : 246;
-                updateWindowRect(win.id, {
-                  x: nextMode === 'std' ? Math.max(20, vw - 280) : Math.max(40, Math.round((vw - w) / 2)),
-                  y: Math.max(20, Math.round((vh - h) / 2)),
-                  width: w,
-                  height: h,
-                });
+                setWindows((prev) =>
+                  prev.map((w) => {
+                    if (w.id !== win.id) return w;
+                    if (isLoggingIn) {
+                      return {
+                        ...w,
+                        x: Math.max(20, vw - 274),
+                        y: 16,
+                        width: 250,
+                        height: Math.min(561, vh - 36),
+                        payload: { ...w.payload, loggingIn: true },
+                      };
+                    }
+                    return {
+                      ...w,
+                      x: Math.max(40, Math.round((vw - 356) / 2)),
+                      y: Math.max(30, Math.round((vh - 314) / 2) - 10),
+                      width: 356,
+                      height: 314,
+                      payload: { ...w.payload, loggingIn: false },
+                    };
+                  })
+                );
               }}
               onLoginSuccess={handleQQLoginSuccess}
               onCancel={() => closeWindow(win.id)}

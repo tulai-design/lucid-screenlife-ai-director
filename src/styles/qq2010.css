@@ -1763,3 +1763,202 @@
   background: linear-gradient(90deg, #D0E3F3 0%, #E8F2FA 100%);
   margin: 2px 0;
 }
+
+/* ==================== QQ 2010 AUTHENTIC LOGIN WINDOW (IMAGE 3: MiniLoginPanel sysCaption=1) ==================== */
+.qq-window.qq-login-syscaption {
+  background: #FFFFFF !important;
+  border: 1px solid #6B8299;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.95),
+    0 10px 30px rgba(0, 18, 42, 0.42);
+  padding: 0 6px 6px 6px;
+}
+
+.qq-login-systitle {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 0 1px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.qq-login-systitle-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #111111;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.qq-login-syscaps {
+  display: flex;
+  align-items: stretch;
+  align-self: flex-start;
+  margin-top: -1px;
+  border: 1px solid #A8B0B8;
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F2F5F8 55%, #E7ECF0 100%);
+}
+
+.qq-login-syscap-btn {
+  width: 28px;
+  height: 19px;
+  border: none;
+  border-right: 1px solid #C6CDD4;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: var(--w7-cur-default);
+}
+.qq-login-syscap-btn:last-child {
+  border-right: none;
+  width: 44px;
+}
+.qq-login-syscap-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #EAF6FD 0%, #BEE6FD 100%);
+}
+.qq-login-syscap-btn.close:hover {
+  background: linear-gradient(180deg, #F49084 0%, #DA4635 50%, #C22A1B 100%);
+}
+.qq-login-syscap-btn.close:hover svg path {
+  fill: #FFFFFF;
+  stroke: #7A180F;
+}
+.qq-login-syscap-btn:disabled {
+  opacity: 0.4;
+  cursor: var(--w7-cur-default);
+}
+
+.qq-login-input-wrap {
+  width: 184px;
+  height: 24px;
+  background: #FFFFFF;
+  border: 1px solid #7E9DB9;
+  border-radius: 1px;
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.qq-login-input-wrap:focus-within {
+  border-color: #3C94DF;
+  box-shadow: 0 0 2px rgba(60, 148, 223, 0.45);
+}
+.qq-login-input-field {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 0 4px;
+  font-family: 'Segoe UI', 'Microsoft YaHei', 'SimSun', sans-serif;
+  font-size: 12px;
+  color: #111111;
+  cursor: var(--w7-cur-text);
+}
+.qq-login-input-field::placeholder {
+  color: #8E9AA6;
+}
+
+/* ==================== QQ 2010 VERTICAL LOGINING PANEL (IMAGE 2: 250x561) ==================== */
+.qq-window.qq-logining-frame {
+  background: linear-gradient(180deg, #3DA7DF 0%, #2492CF 28px, #A5D8F4 29px, #E4F4FE 18%, #F2F9FF 48%, #DFF1FC 88%, #C6E6FA 100%) !important;
+  border: 1px solid #2A6E9E;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 12px 30px rgba(0, 24, 52, 0.46);
+  overflow: hidden;
+}
+
+.qq-logining-titlebar {
+  height: 28px;
+  padding: 0 0 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(44, 158, 219, 0.78) 52%, rgba(28, 142, 206, 0.88) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.42);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.qq-logining-title-text {
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(235, 248, 255, 0.92);
+  text-shadow: 0 1px 2px rgba(10, 68, 114, 0.55);
+  letter-spacing: 0.3px;
+}
+
+.qq-logining-syscaps {
+  display: flex;
+  align-items: stretch;
+  align-self: flex-start;
+  margin-top: -1px;
+  border: 1px solid rgba(20, 82, 128, 0.65);
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  overflow: hidden;
+}
+
+.qq-logining-cap-btn {
+  width: 26px;
+  height: 19px;
+  border: none;
+  border-right: 1px solid rgba(20, 82, 128, 0.48);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(120, 198, 238, 0.32) 48%, rgba(36, 136, 196, 0.38) 52%, rgba(155, 218, 248, 0.36) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: var(--w7-cur-default);
+}
+.qq-logining-cap-btn:last-child {
+  border-right: none;
+  width: 40px;
+}
+.qq-logining-cap-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.65) 0%, rgba(102, 206, 255, 0.65) 100%);
+}
+.qq-logining-cap-btn.close:hover {
+  background: linear-gradient(180deg, #F69A8E 0%, #D94130 52%, #B82314 100%);
+}
+
+/* Iconic QQ 2010 Translucent Crystal Penguin + Twin Orbital Silk Ribbons (Image 2) */
+@keyframes qqOrbitalRibbonA {
+  0% { transform: rotate(-16deg) scaleX(1) scaleY(1); opacity: 0.85; }
+  50% { transform: rotate(-6deg) scaleX(1.06) scaleY(0.92); opacity: 1; }
+  100% { transform: rotate(-16deg) scaleX(1) scaleY(1); opacity: 0.85; }
+}
+@keyframes qqOrbitalRibbonB {
+  0% { transform: rotate(15deg) scaleX(0.96) scaleY(1.05); opacity: 0.72; }
+  50% { transform: rotate(24deg) scaleX(1.05) scaleY(0.94); opacity: 0.96; }
+  100% { transform: rotate(15deg) scaleX(0.96) scaleY(1.05); opacity: 0.72; }
+}
+@keyframes qqCrystalFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+.qq2010-orbital-ribbon-a {
+  transform-origin: 100px 64px;
+  animation: qqOrbitalRibbonA 2.2s ease-in-out infinite;
+}
+.qq2010-orbital-ribbon-b {
+  transform-origin: 100px 64px;
+  animation: qqOrbitalRibbonB 2.6s ease-in-out infinite;
+}
+.qq2010-crystal-penguin {
+  animation: qqCrystalFloat 2.4s ease-in-out infinite;
+}
