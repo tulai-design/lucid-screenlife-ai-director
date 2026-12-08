@@ -226,7 +226,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               e.preventDefault();
               e.stopPropagation();
               setShowMsgListPopup(false);
-              setShowQQTrayMenu({ x: Math.max(12, window.innerWidth - 166), y: Math.max(20, window.innerHeight - 266) });
+              setShowQQTrayMenu({ x: Math.max(12, window.innerWidth - 186), y: Math.max(20, window.innerHeight - 240) });
             }}
           >
             <QQPenguinIcon size={18} trayMode status={qqLoggedIn ? qqStatus : 'offline'} grayscale={!qqLoggedIn} />
@@ -333,28 +333,16 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             <span>打开 QQ 2010 主面板</span>
           </div>
           {qqLoggedIn && (
-            <>
-              <div
-                data-director-id="taskbar.tray.qq.logout"
-                className="qq-status-menu-item"
-                onClick={() => {
-                  onQQSwitchAccount();
-                  setShowQQTrayMenu(null);
-                }}
-              >
-                <span>退出登录</span>
-              </div>
-              <div
-                data-director-id="taskbar.tray.qq.exit"
-                className="qq-status-menu-item"
-                onClick={() => {
-                  onQQExit();
-                  setShowQQTrayMenu(null);
-                }}
-              >
-                <span>退出 QQ 2010</span>
-              </div>
-            </>
+            <div
+              data-director-id="taskbar.tray.qq.logout"
+              className="qq-status-menu-item"
+              onClick={() => {
+                onQQSwitchAccount();
+                setShowQQTrayMenu(null);
+              }}
+            >
+              <span>退出登录</span>
+            </div>
           )}
         </div>
       )}

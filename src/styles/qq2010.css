@@ -1098,7 +1098,8 @@
 
 .qq-status-menu {
   position: fixed;
-  width: 132px;
+  min-width: 148px;
+  width: max-content;
   background: #FFFFFF;
   border: 1px solid #4A8AC6;
   border-radius: 3px;
@@ -1116,6 +1117,7 @@
   cursor: var(--w7-cur-pointer);
   font-size: 12px;
   color: #000;
+  white-space: nowrap;
 }
 .qq-status-menu-item:hover {
   background: #3187E0;

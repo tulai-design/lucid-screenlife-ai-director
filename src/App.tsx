@@ -2400,20 +2400,20 @@ export const App: React.FC = () => {
           onDismiss={() => setSystemDialog(null)}
         />
       )}
-
-      {/* Turn Off Dialog */}
-      {turnOffDialogOpen && (
-        <TurnOffDialog
-          onCancel={() => setTurnOffDialogOpen(false)}
-          onStandby={() => {
-            setTurnOffDialogOpen(false);
-            setPhase('welcome');
-          }}
-          onTurnOff={handleTurnOffSystem}
-          onRestart={handleRestartSystem}
-        />
-      )}
           </div>
+        )}
+
+        {/* Turn Off Dialog — rendered outside dimmed desktop root so modal itself stays crisp & bright */}
+        {phase === 'desktop' && turnOffDialogOpen && (
+          <TurnOffDialog
+            onCancel={() => setTurnOffDialogOpen(false)}
+            onStandby={() => {
+              setTurnOffDialogOpen(false);
+              setPhase('welcome');
+            }}
+            onTurnOff={handleTurnOffSystem}
+            onRestart={handleRestartSystem}
+          />
         )}
 
         {/* Authentic Windows 7 Blue Screen of Death (BSOD) — works from any phase */}

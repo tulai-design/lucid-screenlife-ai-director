@@ -140,7 +140,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
             关机
           </button>
           <button
-            data-director-id="startmenu.shutdown"
+            data-director-id="startmenu.shutdown.menu"
             className="w7-glass-btn"
             style={{ width: 22, padding: 0, borderRadius: '0 3px 3px 0' }}
             onClick={() => setShowPowerFlyout((v) => !v)}
@@ -151,15 +151,15 @@ export const StartMenu: React.FC<StartMenuProps> = ({
           {showPowerFlyout && (
             <div
               className="xp-context-menu"
-              style={{ position: 'absolute', left: '100%', bottom: 0, minWidth: 112 }}
+              style={{ position: 'absolute', left: '100%', bottom: 0, minWidth: 128, whiteSpace: 'nowrap' }}
             >
-              <div className="xp-context-item" onClick={() => { onClose(); onLogOff(); }}>
+              <div className="xp-context-item" style={{ whiteSpace: 'nowrap' }} onClick={() => { onClose(); onLogOff(); }}>
                 注销(L)
               </div>
-              <div className="xp-context-item" onClick={() => { onClose(); onTurnOff(); }}>
+              <div className="xp-context-item" style={{ whiteSpace: 'nowrap' }} onClick={() => { onClose(); onTurnOff(); }}>
                 重新启动(R)
               </div>
-              <div className="xp-context-item" onClick={() => { onClose(); onLogOff(); }}>
+              <div className="xp-context-item" style={{ whiteSpace: 'nowrap' }} onClick={() => { onClose(); onLogOff(); }}>
                 睡眠(S)
               </div>
             </div>
