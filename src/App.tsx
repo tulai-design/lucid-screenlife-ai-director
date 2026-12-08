@@ -288,20 +288,24 @@ export const App: React.FC = () => {
       let spec: Omit<WindowInstance, 'id' | 'zIndex' | 'minimized' | 'maximized'>;
 
       switch (appId) {
-        case 'qq-login':
+        case 'qq-login': {
+          const isStd = qqLoginMode === 'std';
+          const w = isStd ? 250 : 358;
+          const h = isStd ? Math.min(561, vh - 36) : 318;
           spec = {
             appId,
             title: 'QQ2010',
             icon: 'qq',
-            x: Math.max(40, Math.round((vw - 356) / 2)),
-            y: Math.max(30, Math.round((vh - 314) / 2) - 10),
-            width: 356,
-            height: 314,
+            x: isStd ? Math.max(20, vw - 274) : Math.max(40, Math.round((vw - w) / 2)),
+            y: isStd ? 16 : Math.max(30, Math.round((vh - h) / 2) - 10),
+            width: w,
+            height: h,
             resizable: false,
-            customChrome: true,
-            hideMaximizer: true,
+            customChrome: isStd, // MiniLoginPanel has sysCaption=1 -> REAL Windows 7 Aero Glass frame!
+            hideMaximizer: false,
           };
           break;
+        }
         case 'qq-main':
           spec = {
             appId,
@@ -1511,7 +1515,28 @@ export const App: React.FC = () => {
             <QQLogin
               defaultQQ={qqProfile.qqNumber}
               mode={qqLoginMode}
-              onToggleMode={(nextMode) => setQqLoginMode(nextMode)}
+              onToggleMode={(nextMode) => {
+                setQqLoginMode(nextMode);
+                const vw = window.innerWidth;
+                const vh = window.innerHeight - 40;
+                const isStd = nextMode === 'std';
+                const w = isStd ? 250 : 358;
+                const h = isStd ? Math.min(561, vh - 36) : 318;
+                setWindows((prev) =>
+                  prev.map((item) =>
+                    item.id === win.id
+                      ? {
+                          ...item,
+                          x: isStd ? Math.max(20, vw - 274) : Math.max(40, Math.round((vw - w) / 2)),
+                          y: isStd ? 16 : Math.max(30, Math.round((vh - h) / 2) - 10),
+                          width: w,
+                          height: h,
+                          customChrome: isStd,
+                        }
+                      : item
+                  )
+                );
+              }}
               onLoggingInChange={(isLoggingIn) => {
                 const vw = window.innerWidth;
                 const vh = window.innerHeight - 40;
@@ -1525,15 +1550,20 @@ export const App: React.FC = () => {
                         y: 16,
                         width: 250,
                         height: Math.min(561, vh - 36),
+                        customChrome: true,
                         payload: { ...w.payload, loggingIn: true },
                       };
                     }
+                    const isStd = qqLoginMode === 'std';
+                    const rw = isStd ? 250 : 358;
+                    const rh = isStd ? Math.min(561, vh - 36) : 318;
                     return {
                       ...w,
-                      x: Math.max(40, Math.round((vw - 356) / 2)),
-                      y: Math.max(30, Math.round((vh - 314) / 2) - 10),
-                      width: 356,
-                      height: 314,
+                      x: isStd ? Math.max(20, vw - 274) : Math.max(40, Math.round((vw - rw) / 2)),
+                      y: isStd ? 16 : Math.max(30, Math.round((vh - rh) / 2) - 10),
+                      width: rw,
+                      height: rh,
+                      customChrome: isStd,
                       payload: { ...w.payload, loggingIn: false },
                     };
                   })
