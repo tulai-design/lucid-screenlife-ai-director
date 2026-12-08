@@ -27,6 +27,8 @@ interface TaskbarProps {
   qqUnreadTotal: number;
   qqUnreadItems: QQTrayUnreadItem[];
   balloon: BalloonNotification | null;
+  clockTimeOverride?: string | null;
+  clockDateOverride?: string | null;
   onToggleStartMenu: () => void;
   onTaskbarWindowClick: (id: string) => void;
   onShowDesktop: () => void;
@@ -50,6 +52,8 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   qqUnreadTotal,
   qqUnreadItems,
   balloon,
+  clockTimeOverride,
+  clockDateOverride,
   onToggleStartMenu,
   onTaskbarWindowClick,
   onShowDesktop,
@@ -92,15 +96,19 @@ export const Taskbar: React.FC<TaskbarProps> = ({
     const updateClock = () => {
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
-      setTimeStr(`${pad(now.getHours())}:${pad(now.getMinutes())}`);
-      setDateStr(`2010/${pad(now.getMonth() + 1)}/${pad(now.getDate())}`);
+      setTimeStr(clockTimeOverride || `${pad(now.getHours())}:${pad(now.getMinutes())}`);
+      setDateStr(clockDateOverride || `2010/${pad(now.getMonth() + 1)}/${pad(now.getDate())}`);
       const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-      setDateTooltip(`2010年${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]} (Windows 7 旗舰版)`);
+      setDateTooltip(
+        clockDateOverride
+          ? `${clockDateOverride} (Windows 7 旗舰版)`
+          : `2010年${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]} (Windows 7 旗舰版)`
+      );
     };
     updateClock();
     const timer = setInterval(updateClock, 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [clockTimeOverride, clockDateOverride]);
 
   useEffect(() => {
     soundEngine.volume = volume / 100;

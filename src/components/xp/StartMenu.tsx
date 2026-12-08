@@ -13,6 +13,7 @@ import {
 import { QQPenguinIcon } from '../icons/QQIcons';
 
 interface StartMenuProps {
+  username?: string;
   onOpenApp: (appId: AppId, payload?: Record<string, any>) => void;
   onLogOff: () => void;
   onTurnOff: () => void;
@@ -20,6 +21,7 @@ interface StartMenuProps {
 }
 
 export const StartMenu: React.FC<StartMenuProps> = ({
+  username = 'Administrator',
   onOpenApp,
   onLogOff,
   onTurnOff,
@@ -95,7 +97,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       {/* Right Translucent Glass Places Column */}
       <div className="w7-start-right">
         <div className="w7-start-rlink" onClick={() => launch('my-computer', { initialPath: 'Administrator 的文档' })}>
-          Administrator
+          {username}
         </div>
         <div className="w7-start-rlink" onClick={() => launch('my-computer', { initialPath: 'Administrator 的文档' })}>
           文档

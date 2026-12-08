@@ -407,17 +407,86 @@ export class DirectorEngine {
         return;
       }
 
+      case 'os.config': {
+        this.bridge.setOsConfig({
+          username: step.username,
+          clockTime: step.clockTime,
+          clockDate: step.clockDate,
+        });
+        return;
+      }
+
+      case 'os.boot': {
+        const from = step.from || 'bios';
+        this.bridge.startBoot(from);
+        const waitFor = step.waitFor ?? (from === 'welcome' ? 'none' : 'welcome');
+        if (waitFor === 'video') {
+          await this.resolveTarget('boot.video', myRun, 6000);
+        } else if (waitFor === 'welcome' || waitFor === 'desktop') {
+          const deadline = performance.now() + 16000;
+          while (performance.now() < deadline) {
+            await this.checkPauseAndAbort(myRun);
+            if (this.bridge.getPhase() === waitFor) break;
+            await new Promise((r) => window.setTimeout(r, 80));
+          }
+          await this.sleep(180, myRun);
+        }
+        return;
+      }
+
+      case 'os.shutdown': {
+        this.bridge.startShutdown(step.to || 'shutdown');
+        await this.sleep(250, myRun);
+        return;
+      }
+
       case 'os.bsod': {
         this.bridge.triggerBsod({
           stopName: step.stopName,
           stopCode: step.stopCode,
           driver: step.driver,
+          autoRebootMs: step.autoRebootMs,
         });
         return;
       }
 
       case 'os.bsod.clear': {
         this.bridge.clearBsod();
+        return;
+      }
+
+      case 'qq.profile': {
+        this.bridge.setQQProfile({
+          qqNumber: step.qqNumber,
+          nickname: step.nickname,
+          signature: step.signature,
+          avatarId: step.avatarId,
+          status: step.status,
+          level: step.level,
+          isVip: step.isVip,
+          vipLevel: step.vipLevel,
+          qqShowOutfit: step.qqShowOutfit,
+        });
+        return;
+      }
+
+      case 'qq.friends': {
+        this.bridge.setQQFriends(step.friends || [], step.mode || 'replace');
+        return;
+      }
+
+      case 'qq.groups': {
+        this.bridge.setQQGroups(step.groups || [], step.mode || 'replace');
+        return;
+      }
+
+      case 'qq.history': {
+        this.bridge.setQQHistory(step.targetId, step.messages || [], step.clear);
+        return;
+      }
+
+      case 'qq.resetData': {
+        this.bridge.resetQQData();
         return;
       }
 

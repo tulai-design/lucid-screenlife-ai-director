@@ -5,6 +5,9 @@ import { soundEngine } from '../../utils/sound';
 
 interface BootScreenProps {
   phase: SystemPhase;
+  username?: string;
+  initialBootSubPhase?: 'bios' | 'video';
+  bootNonce?: number;
   onEnterWelcome: () => void;
   onLoginDesktop: () => void;
   onPowerOn: () => void;
@@ -30,11 +33,14 @@ const BIOS_LINES = [
 
 export const BootScreen: React.FC<BootScreenProps> = ({
   phase,
+  username = 'Administrator',
+  initialBootSubPhase = 'bios',
+  bootNonce = 0,
   onEnterWelcome,
   onLoginDesktop,
   onPowerOn,
 }) => {
-  const [bootSubPhase, setBootSubPhase] = useState<'bios' | 'video'>('bios');
+  const [bootSubPhase, setBootSubPhase] = useState<'bios' | 'video'>(initialBootSubPhase);
   const [biosLineCount, setBiosLineCount] = useState(1);
   const [loggingIn, setLoggingIn] = useState(false);
   const [password, setPassword] = useState('');
@@ -43,8 +49,14 @@ export const BootScreen: React.FC<BootScreenProps> = ({
 
   useEffect(() => {
     if (phase === 'boot') {
-      setBootSubPhase('bios');
+      setBootSubPhase(initialBootSubPhase);
       setBiosLineCount(1);
+      if (initialBootSubPhase === 'video') {
+        const fallbackTimer = window.setTimeout(() => {
+          onEnterWelcome();
+        }, 7200);
+        return () => window.clearTimeout(fallbackTimer);
+      }
       const lineInterval = window.setInterval(() => {
         setBiosLineCount((prev) => {
           if (prev >= BIOS_LINES.length) {
@@ -72,7 +84,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
       setSwitchMode(false);
       setShowPowerMenu(false);
     }
-  }, [phase, onEnterWelcome]);
+  }, [phase, initialBootSubPhase, bootNonce, onEnterWelcome]);
 
   const handleLoginSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -88,7 +100,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
   if (phase === 'boot') {
     if (bootSubPhase === 'bios') {
       return (
-        <div className="w7-bios-screen" onClick={() => setBootSubPhase('video')}>
+        <div data-director-id="boot.bios" className="w7-bios-screen" onClick={() => setBootSubPhase('video')}>
           <div className="w7-bios-lines">
             {BIOS_LINES.slice(0, biosLineCount).map((line, idx) => (
               <div key={idx}>{line || '\u00A0'}</div>
@@ -112,7 +124,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
     }
 
     return (
-      <div className="w7-boot-screen" onClick={onEnterWelcome}>
+      <div data-director-id="boot.video" className="w7-boot-screen" onClick={onEnterWelcome}>
         <video
           className="w7-boot-video"
           src="/win7/boot.mp4"
@@ -180,19 +192,24 @@ export const BootScreen: React.FC<BootScreenProps> = ({
                     <XpUserAvatar size={110} />
                   </div>
                 </div>
-                <div className="w7-logon-username">Administrator</div>
+                <div className="w7-logon-username">{username}</div>
                 <div style={{ fontSize: 11, color: '#D4EEFF', marginTop: 2 }}>已锁定 · 点击输入密码登录</div>
               </div>
             </div>
           ) : (
             <>
-              <div className="w7-logon-avatar-frame" onClick={() => handleLoginSubmit()} title="点击直接登录">
+              <div
+                data-director-id="win7.welcome.avatar"
+                className="w7-logon-avatar-frame"
+                onClick={() => handleLoginSubmit()}
+                title="点击直接登录"
+              >
                 <div className="w7-logon-avatar-inner">
                   <XpUserAvatar size={110} />
                 </div>
               </div>
 
-              <div className="w7-logon-username">Administrator</div>
+              <div className="w7-logon-username">{username}</div>
 
               {loggingIn ? (
                 <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 10, fontSize: 16 }}>
@@ -203,6 +220,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
                 <>
                   <form className="w7-logon-pwd-row" onSubmit={handleLoginSubmit}>
                     <input
+                      data-director-id="win7.welcome.password"
                       type="password"
                       className="w7-logon-pwd-input"
                       placeholder="密码"
@@ -210,7 +228,12 @@ export const BootScreen: React.FC<BootScreenProps> = ({
                       onChange={(e) => setPassword(e.target.value)}
                       autoFocus
                     />
-                    <button type="submit" className="w7-logon-go-btn" title="登录 Windows 7">
+                    <button
+                      data-director-id="win7.welcome.submit"
+                      type="submit"
+                      className="w7-logon-go-btn"
+                      title="登录 Windows 7"
+                    >
                       <svg width="14" height="14" viewBox="0 0 14 14" style={{ display: 'block' }}>
                         <path
                           d="M2.5 7 H10.5 M7.2 3.5 L10.8 7 L7.2 10.5"

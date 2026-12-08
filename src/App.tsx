@@ -131,6 +131,14 @@ export const App: React.FC = () => {
   const [turnOffDialogOpen, setTurnOffDialogOpen] = useState(false);
   const [systemDialog, setSystemDialog] = useState<SystemDialogRequest | null>(null);
   const [bsodConfig, setBsodConfig] = useState<BsodConfig | null>(null);
+  const [osUsername, setOsUsername] = useState('Administrator');
+  const [clockTimeOverride, setClockTimeOverride] = useState<string | null>(null);
+  const [clockDateOverride, setClockDateOverride] = useState<string | null>(null);
+  const [bootSubPhasePref, setBootSubPhasePref] = useState<'bios' | 'video'>('bios');
+  const [bootNonce, setBootNonce] = useState(0);
+
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
 
   const showSystemDialog = useCallback((dialog: Omit<SystemDialogRequest, 'id'>) => {
     setSystemDialog({ ...dialog, id: `dlg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` });
@@ -657,10 +665,10 @@ export const App: React.FC = () => {
     [windows, qqLoggedIn, qqLoginMode, focusWindow]
   );
 
-  // Auto-open QQ 2010 Login on first entering Windows 7 desktop
+  // Auto-open QQ 2010 Login on first entering Windows 7 desktop (suppressed during Director playback)
   const enteredDesktopOnce = useRef(false);
   useEffect(() => {
-    if (phase === 'desktop' && !enteredDesktopOnce.current) {
+    if (phase === 'desktop' && !enteredDesktopOnce.current && directorStatus === 'idle') {
       enteredDesktopOnce.current = true;
       const t1 = setTimeout(() => {
         openApp('qq-login');
@@ -1206,9 +1214,40 @@ export const App: React.FC = () => {
 
   // Keep DirectorBridge synced with latest React state callbacks every render
   directorBridgeRef.current = {
+    getPhase: () => phaseRef.current,
     setPhase: (nextPhase) => {
       if (nextPhase === 'desktop') enteredDesktopOnce.current = true;
+      setBsodConfig(null);
       setPhase(nextPhase);
+    },
+    startBoot: (from) => {
+      setBsodConfig(null);
+      setSystemDialog(null);
+      setWindows([]);
+      setActiveWinId(null);
+      setQqLoggedIn(false);
+      setStartMenuOpen(false);
+      setActiveScreensaver(null);
+      enteredDesktopOnce.current = true;
+      ambientSentRef.current = true;
+      if (from === 'welcome') {
+        setPhase('welcome');
+      } else {
+        setBootSubPhasePref(from);
+        setBootNonce((n) => n + 1);
+        setPhase('boot');
+      }
+    },
+    startShutdown: (to) => {
+      setBsodConfig(null);
+      setSystemDialog(null);
+      soundEngine.playXpShutdown();
+      setPhase(to);
+    },
+    setOsConfig: (cfg) => {
+      if (cfg.username !== undefined) setOsUsername(cfg.username || 'Administrator');
+      if (cfg.clockTime !== undefined) setClockTimeOverride(cfg.clockTime);
+      if (cfg.clockDate !== undefined) setClockDateOverride(cfg.clockDate);
     },
     setWallpaper: (wp) => setWallpaper(wp),
     setAeroColor: (c) => setAeroColor(c),
@@ -1221,6 +1260,8 @@ export const App: React.FC = () => {
       setStartMenuOpen(false);
       setAltTabOpen(false);
       setActiveScreensaver(null);
+      setSystemDialog(null);
+      setBsodConfig(null);
     },
     openApp: (aid, payload) => openApp(aid, payload),
     closeApp: (target) => {
@@ -1236,6 +1277,120 @@ export const App: React.FC = () => {
     closeDialog: () => setSystemDialog(null),
     triggerBsod: (cfg) => triggerBsod(cfg),
     clearBsod: () => setBsodConfig(null),
+    setQQProfile: (patch) => {
+      setQqProfile((prev) => ({
+        ...prev,
+        ...(patch.qqNumber !== undefined ? { qqNumber: patch.qqNumber } : {}),
+        ...(patch.nickname !== undefined ? { nickname: patch.nickname } : {}),
+        ...(patch.signature !== undefined ? { signature: patch.signature } : {}),
+        ...(patch.avatarId !== undefined ? { avatarId: patch.avatarId } : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.level !== undefined ? { level: patch.level } : {}),
+        ...(patch.isVip !== undefined ? { isVip: patch.isVip } : {}),
+        ...(patch.vipLevel !== undefined ? { vipLevel: patch.vipLevel } : {}),
+        ...(patch.qqShowOutfit !== undefined ? { qqShowOutfit: patch.qqShowOutfit } : {}),
+      }));
+    },
+    setQQFriends: (configs, mode) => {
+      const toFriend = (c: (typeof configs)[number], idx: number): QQFriend => ({
+        id: c.id,
+        qqNumber: c.qqNumber || String(10000000 + idx * 1234567),
+        nickname: c.nickname,
+        signature: c.signature ?? '',
+        avatarId: c.avatarId ?? ((idx % 40) + 1),
+        status: c.status ?? 'online',
+        group: c.group || '我的好友',
+        level: c.level ?? 16,
+        isVip: c.isVip ?? false,
+        vipLevel: c.vipLevel,
+        hasQZoneUpdate: c.hasQZoneUpdate ?? false,
+        personality: c.personality ?? 'chill',
+        qqShowOutfit: c.qqShowOutfit ?? 'sweet-pink',
+        unreadCount: c.unreadCount ?? 0,
+      });
+
+      if (mode === 'replace') {
+        setFriends(configs.map(toFriend));
+      } else {
+        setFriends((prev) => {
+          const map = new Map(prev.map((f) => [f.id, f]));
+          configs.forEach((c, idx) => {
+            const existing = map.get(c.id);
+            if (existing) {
+              map.set(c.id, {
+                ...existing,
+                ...c,
+              });
+            } else {
+              map.set(c.id, toFriend(c, prev.length + idx));
+            }
+          });
+          return Array.from(map.values());
+        });
+      }
+    },
+    setQQGroups: (configs, mode) => {
+      const toGroup = (c: (typeof configs)[number], idx: number): QQGroup => ({
+        id: c.id,
+        groupNumber: c.groupNumber || String(88000000 + idx * 11111),
+        name: c.name,
+        notice: c.announcement || '欢迎加入本群！',
+        groupIcon: '/qq2010/group/normal_group_40.png',
+        onlineCount: 12,
+        totalCount: 38,
+        unreadCount: c.unreadCount ?? 0,
+        members: [
+          { nickname: qqProfile.nickname, qqNumber: qqProfile.qqNumber, avatarId: qqProfile.avatarId, role: 'member', online: true },
+        ],
+      });
+      if (mode === 'replace') {
+        setGroups(configs.map(toGroup));
+      } else {
+        setGroups((prev) => {
+          const map = new Map(prev.map((g) => [g.id, g]));
+          configs.forEach((c, idx) => {
+            const existing = map.get(c.id);
+            map.set(
+              c.id,
+              existing
+                ? {
+                    ...existing,
+                    name: c.name ?? existing.name,
+                    groupNumber: c.groupNumber ?? existing.groupNumber,
+                    notice: c.announcement ?? existing.notice,
+                    unreadCount: c.unreadCount ?? existing.unreadCount,
+                  }
+                : toGroup(c, prev.length + idx)
+            );
+          });
+          return Array.from(map.values());
+        });
+      }
+    },
+    setQQHistory: (targetId, msgs, clear = true) => {
+      const friend = friends.find((f) => f.id === targetId);
+      const converted: QQMessage[] = msgs.map((m, idx) => ({
+        id: `m-cfg-${Date.now()}-${idx}`,
+        senderId: m.sender === 'me' ? 'me' : m.sender === 'system' ? 'system' : targetId,
+        senderName:
+          m.senderName ||
+          (m.sender === 'me' ? qqProfile.nickname : m.sender === 'system' ? '系统' : friend?.nickname || '好友'),
+        content: m.text,
+        timestamp: m.time || formatTimeNow(),
+        type: m.type || (m.sender === 'system' ? 'system' : 'text'),
+      }));
+      setMessagesMap((prev) => ({
+        ...prev,
+        [targetId]: clear ? converted : [...(prev[targetId] || []), ...converted],
+      }));
+    },
+    resetQQData: () => {
+      setQqProfile(DEFAULT_USER_PROFILE);
+      setFriends(INITIAL_QQ_FRIENDS);
+      setGroups(INITIAL_QQ_GROUPS);
+      setMessagesMap(INITIAL_MESSAGES);
+      setRecentIds(['f-1', 'f-2', 'g-1']);
+    },
     qqLogin: (account) => {
       ambientSentRef.current = true;
       handleQQLoginSuccess(account || qqProfile.qqNumber, 'online');
@@ -1315,7 +1470,11 @@ export const App: React.FC = () => {
   // Instantiate DirectorEngine once and expose window.__SIM_DIRECTOR__ for Playwright/CLI rendering
   useEffect(() => {
     const proxyBridge: DirectorBridge = {
+      getPhase: () => directorBridgeRef.current?.getPhase() || 'desktop',
       setPhase: (...a) => directorBridgeRef.current?.setPhase(...a),
+      startBoot: (...a) => directorBridgeRef.current?.startBoot(...a),
+      startShutdown: (...a) => directorBridgeRef.current?.startShutdown(...a),
+      setOsConfig: (...a) => directorBridgeRef.current?.setOsConfig(...a),
       setWallpaper: (...a) => directorBridgeRef.current?.setWallpaper(...a),
       setAeroColor: (...a) => directorBridgeRef.current?.setAeroColor(...a),
       setAeroTransparent: (...a) => directorBridgeRef.current?.setAeroTransparent(...a),
@@ -1329,6 +1488,11 @@ export const App: React.FC = () => {
       closeDialog: () => directorBridgeRef.current?.closeDialog(),
       triggerBsod: (...a) => directorBridgeRef.current?.triggerBsod(...a),
       clearBsod: () => directorBridgeRef.current?.clearBsod(),
+      setQQProfile: (...a) => directorBridgeRef.current?.setQQProfile(...a),
+      setQQFriends: (...a) => directorBridgeRef.current?.setQQFriends(...a),
+      setQQGroups: (...a) => directorBridgeRef.current?.setQQGroups(...a),
+      setQQHistory: (...a) => directorBridgeRef.current?.setQQHistory(...a),
+      resetQQData: () => directorBridgeRef.current?.resetQQData(),
       qqLogin: (...a) => directorBridgeRef.current?.qqLogin(...a),
       qqLogout: () => directorBridgeRef.current?.qqLogout(),
       qqIncomingMessage: (...a) => directorBridgeRef.current?.qqIncomingMessage(...a),
@@ -1416,11 +1580,16 @@ export const App: React.FC = () => {
         {phase !== 'desktop' ? (
           <BootScreen
             phase={phase}
+            username={osUsername}
+            initialBootSubPhase={bootSubPhasePref}
+            bootNonce={bootNonce}
             onEnterWelcome={() => setPhase('welcome')}
             onLoginDesktop={() => setPhase('desktop')}
             onPowerOn={() => {
               setWindows([]);
               setQqLoggedIn(false);
+              setBootSubPhasePref('bios');
+              setBootNonce((n) => n + 1);
               enteredDesktopOnce.current = false;
               ambientSentRef.current = false;
               setPhase('boot');
@@ -1716,6 +1885,7 @@ export const App: React.FC = () => {
       {/* Windows 7 Aero Glass Start Menu */}
       {startMenuOpen && (
         <StartMenu
+          username={osUsername}
           onOpenApp={openApp}
           onLogOff={() => {
             soundEngine.playXpShutdown();
@@ -1738,6 +1908,8 @@ export const App: React.FC = () => {
         qqUnreadTotal={qqUnreadTotal}
         qqUnreadItems={qqUnreadItems}
         balloon={balloon}
+        clockTimeOverride={clockTimeOverride}
+        clockDateOverride={clockDateOverride}
         onToggleStartMenu={() => setStartMenuOpen((v) => !v)}
         onTaskbarWindowClick={handleTaskbarWindowClick}
         onShowDesktop={handleShowDesktop}
@@ -1816,23 +1988,25 @@ export const App: React.FC = () => {
           onRestart={handleRestartSystem}
         />
       )}
-
-      {/* Authentic Windows 7 Blue Screen of Death (BSOD) */}
-      {bsodConfig && (
-        <Win7Bsod
-          config={bsodConfig}
-          onRecoverDesktop={() => setBsodConfig(null)}
-          onReboot={() => {
-            setBsodConfig(null);
-            setWindows([]);
-            setQqLoggedIn(false);
-            enteredDesktopOnce.current = false;
-            ambientSentRef.current = false;
-            setPhase('boot');
-          }}
-        />
-      )}
           </div>
+        )}
+
+        {/* Authentic Windows 7 Blue Screen of Death (BSOD) — works from any phase */}
+        {bsodConfig && (
+          <Win7Bsod
+            config={bsodConfig}
+            onRecoverDesktop={() => setBsodConfig(null)}
+            onReboot={() => {
+              setBsodConfig(null);
+              setWindows([]);
+              setQqLoggedIn(false);
+              setBootSubPhasePref('bios');
+              setBootNonce((n) => n + 1);
+              enteredDesktopOnce.current = false;
+              ambientSentRef.current = false;
+              setPhase('boot');
+            }}
+          />
         )}
       </CameraStage>
 

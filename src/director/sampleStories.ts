@@ -7,6 +7,56 @@ export interface SampleStory {
 
 export const SAMPLE_STORIES: SampleStory[] = [
   {
+    id: 'full-lifecycle-2010',
+    title: '完整链路 · BIOS开机 → Win7登录 → 定制QQ剧情 → 蓝屏',
+    description: '开拍前 JSONL 定制 QQ 资料/好友/历史消息/2010时钟 → 从 BIOS 自检开始 → Win7 输密码登录 → QQ 互动 → 系统警告框 → 触发经典蓝屏',
+    script: `// 完整链路示例：开拍前定制角色与好友 + BIOS开机 + Win7登录 + QQ2010 + 系统弹框 + 蓝屏
+{"op":"os.config","username":"小宇","clockTime":"21:30","clockDate":"2010/08/14"}
+{"op":"qq.profile","qqNumber":"20100814","nickname":"雨季不再来","signature":"高三暑假最后一周，听着《晴天》写日记","avatarId":10,"level":28,"isVip":true,"vipLevel":3,"qqShowOutfit":"blue-street"}
+{"op":"qq.friends","mode":"replace","friends":[{"id":"c-1","qqNumber":"5201001","nickname":"苏晴","signature":"晚风好温柔，今晚别熬太晚呀","avatarId":20,"status":"online","group":"我的好友","level":24,"qqShowOutfit":"sweet-pink"},{"id":"c-2","qqNumber":"5201002","nickname":"阿凯-DNF狂战","signature":"格蓝迪缺主C，速来！","avatarId":2,"status":"qme","group":"我的好友","level":35,"isVip":true,"vipLevel":5,"qqShowOutfit":"cyber-gamer"},{"id":"c-3","qqNumber":"5201003","nickname":"班主任-王老师","signature":"开学前记得检查暑假作业","avatarId":15,"status":"offline","group":"高中同学","level":12,"qqShowOutfit":"coder-cool"}]}
+{"op":"qq.history","targetId":"c-1","clear":true,"messages":[{"sender":"friend","text":"昨天给你发的毕业照打包压缩包，你下完了吗？","time":"20:42:18"},{"sender":"me","text":"下完啦！今晚开机就整理到D盘去","time":"20:43:05"}]}
+{"op":"camera.vignette","strength":0.38}
+{"op":"os.boot","from":"bios","waitFor":"welcome"}
+{"op":"subtitle","text":"按下机箱电源键，熟悉的 Windows 7 登录画面亮起。","duration":2600}
+{"op":"cursor.show","x":640,"y":420}
+{"op":"camera.focus","target":"win7.welcome.password","zoom":1.42,"duration":750}
+{"op":"type","target":"win7.welcome.password","text":"20100814","cps":8}
+{"op":"cursor.click","target":"win7.welcome.submit","duration":380}
+{"op":"wait","ms":1200}
+{"op":"camera.reset","duration":850}
+{"op":"wait","ms":450}
+{"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.55,"duration":850},{"op":"cursor.move","target":"desktop.icon:qq","duration":780}]}
+{"op":"cursor.dblclick","target":"desktop.icon:qq","duration":180}
+{"op":"wait","ms":420}
+{"op":"camera.focus","target":"window:qq-login","zoom":1.35,"duration":750}
+{"op":"cursor.click","target":"qq.login.submit","duration":520}
+{"op":"wait","ms":1900}
+{"op":"camera.reset","duration":800}
+{"op":"wait","ms":450}
+{"op":"qq.incoming","from":"c-1","text":"你上线啦！我又传了几张天台拍的合照，你快看看~"}
+{"op":"camera.focus","target":"qq.friend:c-1","zoom":1.55,"duration":780}
+{"op":"cursor.dblclick","target":"qq.friend:c-1","duration":520}
+{"op":"wait","ms":420}
+{"op":"camera.focus","target":"window:qq-chat","zoom":1.26,"duration":780}
+{"op":"type","target":"qq.chat.input","text":"收到！正在解压刚才的相册压缩包...","cps":9,"submit":true}
+{"op":"wait","ms":950}
+{"op":"os.dialog","icon":"warning","title":"系统警告","heading":"显卡驱动停止响应","message":"显示器驱动程序 nvlddmkm.sys 发生严重错误。\\n是否立即尝试恢复显示内核？","buttons":["是(Y)","否(N)"]}
+{"op":"camera.focus","target":"dialog.box","zoom":1.35,"duration":650}
+{"op":"wait","ms":700}
+{"op":"cursor.click","target":"dialog.btn:0","duration":520}
+{"op":"wait","ms":300}
+{"op":"camera.reset","duration":250}
+{"op":"cursor.hide"}
+{"op":"os.bsod","stopName":"IRQL_NOT_LESS_OR_EQUAL","stopCode":"0x0000000A (0x00000016, 0x00000002, 0x00000000, 0x82A51D80)","driver":"nvlddmkm.sys"}
+{"op":"subtitle","text":"糟糕，老显卡还是没扛住……","duration":2800}
+{"op":"wait","ms":3600}
+{"op":"camera.fade","opacity":1,"duration":950,"text":"完","subtext":"2010年8月14日 · 那年夏天的电脑记忆"}
+{"op":"wait","ms":1100}
+{"op":"os.bsod.clear"}
+{"op":"camera.fade","opacity":0,"duration":600}
+{"op":"camera.vignette","strength":0}`,
+  },
+  {
     id: 'summer-2010-qq',
     title: '2010夏夜 · 滴滴声响起',
     description: '桌面推镜 → 登录QQ2010 → 好友上线发来消息 → 悬停资料卡 → 拟人打字改错回复 → 窗口抖动 → 电影淡出',

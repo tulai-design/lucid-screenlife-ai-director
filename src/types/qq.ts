@@ -50,7 +50,7 @@ export interface QQFriend {
   signature: string;
   avatarId: number; // Real /qq2010/head/{id}.png
   status: QQStatus;
-  group: '我的好友' | '同学录' | '陌生人' | '黑名单';
+  group: string;
   level: number;
   isVip?: boolean;
   vipLevel?: number;

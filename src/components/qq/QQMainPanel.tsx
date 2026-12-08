@@ -446,10 +446,15 @@ export const QQMainPanel: React.FC<QQMainPanelProps> = ({
           <div className="qq-contact-pane" onMouseLeave={() => setHoverFriend(null)}>
             {activeTab === 'friends' && (
               <>
-                {GROUPS_ORDER.map((groupName) => {
+                {Array.from(
+                  new Set([
+                    ...friends.map((f) => f.group),
+                    ...GROUPS_ORDER,
+                  ])
+                ).map((groupName) => {
                   const inGroup = sortedForGroup(filteredFriends.filter((f) => f.group === groupName));
                   const onlineCount = inGroup.filter((f) => f.status !== 'offline').length;
-                  const isOpen = search.trim() ? true : expandedGroups[groupName];
+                  const isOpen = search.trim() ? true : (expandedGroups[groupName] ?? true);
 
                   return (
                     <div key={groupName}>

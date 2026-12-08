@@ -1,7 +1,58 @@
 import { AeroColorId, AppId, BsodConfig, ScreensaverId, SystemDialogIcon, SystemDialogRequest, SystemPhase, WallpaperId } from '../types/os';
-import { QQ2010SkinId } from '../types/qq';
+import { QQ2010SkinId, QQFriend, QQStatus } from '../types/qq';
 
 export type CameraEasing = 'smooth' | 'snappy' | 'gentle' | 'linear';
+
+export interface DirectorFriendConfig {
+  id: string;
+  qqNumber?: string;
+  nickname: string;
+  signature?: string;
+  avatarId?: number;
+  status?: QQStatus;
+  group?: string;
+  level?: number;
+  isVip?: boolean;
+  vipLevel?: number;
+  hasQZoneUpdate?: boolean;
+  personality?: QQFriend['personality'];
+  qqShowOutfit?: string;
+  unreadCount?: number;
+}
+
+export interface DirectorGroupConfig {
+  id: string;
+  groupNumber?: string;
+  name: string;
+  announcement?: string;
+  unreadCount?: number;
+}
+
+export interface DirectorHistoryMessage {
+  sender: 'me' | 'friend' | 'system';
+  senderName?: string;
+  text: string;
+  time?: string;
+  type?: 'text' | 'nudge' | 'system';
+}
+
+export interface DirectorProfilePatch {
+  qqNumber?: string;
+  nickname?: string;
+  signature?: string;
+  avatarId?: number;
+  status?: QQStatus;
+  level?: number;
+  isVip?: boolean;
+  vipLevel?: number;
+  qqShowOutfit?: string;
+}
+
+export interface DirectorOsConfig {
+  username?: string;
+  clockTime?: string | null; // e.g. "21:30" (null resets to real clock)
+  clockDate?: string | null; // e.g. "2010/08/14"
+}
 
 export type DirectorStep =
   | {
@@ -55,13 +106,60 @@ export type DirectorStep =
       op: 'os.dialog.close';
     }
   | {
+      op: 'os.config';
+      username?: string;
+      clockTime?: string | null;
+      clockDate?: string | null;
+    }
+  | {
+      op: 'os.boot';
+      from?: 'bios' | 'video' | 'welcome';
+      waitFor?: 'video' | 'welcome' | 'desktop' | 'none';
+    }
+  | {
+      op: 'os.shutdown';
+      to?: 'shutdown' | 'off';
+    }
+  | {
       op: 'os.bsod';
       stopName?: string;
       stopCode?: string;
       driver?: string;
+      autoRebootMs?: number;
     }
   | {
       op: 'os.bsod.clear';
+    }
+  | {
+      op: 'qq.profile';
+      qqNumber?: string;
+      nickname?: string;
+      signature?: string;
+      avatarId?: number;
+      status?: QQStatus;
+      level?: number;
+      isVip?: boolean;
+      vipLevel?: number;
+      qqShowOutfit?: string;
+    }
+  | {
+      op: 'qq.friends';
+      mode?: 'replace' | 'merge';
+      friends: DirectorFriendConfig[];
+    }
+  | {
+      op: 'qq.groups';
+      mode?: 'replace' | 'merge';
+      groups: DirectorGroupConfig[];
+    }
+  | {
+      op: 'qq.history';
+      targetId: string;
+      clear?: boolean;
+      messages: DirectorHistoryMessage[];
+    }
+  | {
+      op: 'qq.resetData';
     }
   | {
       op: 'qq.login';
@@ -270,7 +368,11 @@ export interface SubtitleState {
 export type DirectorStatus = 'idle' | 'playing' | 'paused';
 
 export interface DirectorBridge {
+  getPhase: () => SystemPhase;
   setPhase: (phase: SystemPhase) => void;
+  startBoot: (from: 'bios' | 'video' | 'welcome') => void;
+  startShutdown: (to: 'shutdown' | 'off') => void;
+  setOsConfig: (cfg: DirectorOsConfig) => void;
   setWallpaper: (wp: WallpaperId) => void;
   setAeroColor: (color: AeroColorId) => void;
   setAeroTransparent: (val: boolean) => void;
@@ -284,6 +386,11 @@ export interface DirectorBridge {
   closeDialog: () => void;
   triggerBsod: (cfg?: BsodConfig) => void;
   clearBsod: () => void;
+  setQQProfile: (patch: DirectorProfilePatch) => void;
+  setQQFriends: (friends: DirectorFriendConfig[], mode: 'replace' | 'merge') => void;
+  setQQGroups: (groups: DirectorGroupConfig[], mode: 'replace' | 'merge') => void;
+  setQQHistory: (targetId: string, messages: DirectorHistoryMessage[], clear?: boolean) => void;
+  resetQQData: () => void;
   qqLogin: (account?: string) => void;
   qqLogout: () => void;
   qqIncomingMessage: (friendId: string, text: string, nudge?: boolean) => void;
