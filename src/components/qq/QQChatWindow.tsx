@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { RiShieldUserFill, RiVipCrownFill } from '@remixicon/react';
 import { QQFontStyle, QQFriend, QQGroup, QQMessage, QQUserProfile } from '../../types/qq';
 import { CLASSIC_QQ_EMOTICONS, EMOTICON_BY_CODE } from '../../data/qqData';
 import { QQAvatar, QQEmoticonGif, QQShowCharacter, QQVipIcon } from '../icons/QQIcons';
@@ -825,8 +826,12 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                           }}
                         >
                           <QQAvatar avatarId={mem.avatarId} size={18} />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {mem.role === 'owner' ? '👑' : mem.role === 'admin' ? '🛡' : ''}
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            {mem.role === 'owner' ? (
+                              <RiVipCrownFill size={12} color="#E69A00" />
+                            ) : mem.role === 'admin' ? (
+                              <RiShieldUserFill size={12} color="#2B8A3E" />
+                            ) : null}
                             {mem.nickname}
                           </span>
                         </div>

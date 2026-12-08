@@ -615,7 +615,7 @@ export class DirectorEngine {
             el!.textContent = currentVal;
             el!.dispatchEvent(new Event('input', { bubbles: true }));
           }
-          if (playSound) soundEngine.playKeystroke(ch === ' ');
+          if (playSound) soundEngine.playKeystroke(ch === ' ' ? 'space' : 'key');
           const jitter = baseDelay * (0.68 + Math.random() * 0.65);
           const punctExtra = /[，。！？,.!?~]/.test(ch) ? baseDelay * 0.9 : 0;
           await this.sleep(jitter + punctExtra, myRun);
@@ -630,7 +630,7 @@ export class DirectorEngine {
             el!.textContent = currentVal;
             el!.dispatchEvent(new Event('input', { bubbles: true }));
           }
-          if (playSound) soundEngine.playKeystroke(true);
+          if (playSound) soundEngine.playKeystroke('backspace');
           await this.sleep(baseDelay * 0.72, myRun);
         };
 
@@ -650,7 +650,7 @@ export class DirectorEngine {
 
         if (step.submit) {
           await this.sleep(160, myRun);
-          if (playSound) soundEngine.playKeystroke(true);
+          if (playSound) soundEngine.playKeystroke('enter');
           el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
           el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
         }

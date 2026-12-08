@@ -15,15 +15,15 @@ interface SoundEventItem {
 const DEFAULT_EVENTS: SoundEventItem[] = [
   { id: 'asterisk', label: '星号', wav: 'Windows Error.wav', play: () => soundEngine.playXpError() },
   { id: 'close', label: '关闭程序', wav: '(无)' },
-  { id: 'battery-crit', label: '电池严重警告', wav: 'Windows Battery Critical.wav', play: () => soundEngine.playXpError() },
-  { id: 'crit-stop', label: '严重错误', wav: 'Windows Critical Stop.wav', play: () => soundEngine.playXpError() },
-  { id: 'default-beep', label: '默认提示音', wav: 'Windows Ding.wav', play: () => soundEngine.playXpBalloon() },
-  { id: 'dev-connect', label: '设备已连接', wav: 'Windows Hardware Insert.wav', play: () => soundEngine.playXpDing() },
-  { id: 'dev-disconnect', label: '设备已断开', wav: 'Windows Hardware Remove.wav', play: () => soundEngine.playXpDing() },
+  { id: 'battery-crit', label: '电池严重警告', wav: 'Windows Exclamation.wav', play: () => soundEngine.playWin7Exclamation() },
+  { id: 'crit-stop', label: '严重错误', wav: 'Windows Critical Stop.wav', play: () => soundEngine.playWin7CriticalStop() },
+  { id: 'default-beep', label: '默认提示音', wav: 'Windows Ding.wav', play: () => soundEngine.playXpDing() },
+  { id: 'dev-connect', label: '设备已连接', wav: 'Windows Hardware Insert.wav', play: () => soundEngine.playWin7HwInsert() },
+  { id: 'dev-disconnect', label: '设备已断开', wav: 'Windows Hardware Remove.wav', play: () => soundEngine.playWin7HwRemove() },
   { id: 'empty-bin', label: '清空回收站', wav: 'Windows Recycle.wav', play: () => soundEngine.playXpRecycle() },
-  { id: 'logon', label: 'Windows 登录', wav: 'Windows Logon Sound.wav', play: () => soundEngine.playXpStartup() },
-  { id: 'logoff', label: 'Windows 注销', wav: 'Windows Logoff Sound.wav', play: () => soundEngine.playXpShutdown() },
-  { id: 'notify', label: '系统通知', wav: 'Windows Notify.wav', play: () => soundEngine.playXpBalloon() },
+  { id: 'logon', label: 'Windows 登录', wav: 'Windows Logon Sound.wav', play: () => soundEngine.playWin7Logon() },
+  { id: 'logoff', label: 'Windows 注销', wav: 'Windows Logoff Sound.wav', play: () => soundEngine.playWin7Logoff() },
+  { id: 'notify', label: '系统通知', wav: 'Windows Notify.wav', play: () => soundEngine.playWin7Notify() },
 ];
 
 const WAV_OPTIONS = [
@@ -264,7 +264,13 @@ export const SoundDialog: React.FC<SoundDialogProps> = ({ onClose }) => {
                   borderRadius: 2,
                 }}
               >
-                <span style={{ fontSize: 22 }}>🔊</span>
+                <div style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <svg width="24" height="24" viewBox="0 0 24 24">
+                    <path d="M3 9 H8 L14 4 V20 L8 15 H3 Z" fill="#A9BCCF" stroke="#3E4F61" strokeWidth="1.2" strokeLinejoin="round" />
+                    <path d="M16.5 8.5 Q19 12 16.5 15.5" fill="none" stroke="#1E7AD4" strokeWidth="1.6" strokeLinecap="round" />
+                    <path d="M19 6 Q22.2 12 19 18" fill="none" stroke="#4AA4F4" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600 }}>扬声器</div>
                   <div style={{ fontSize: 11, color: '#444' }}>High Definition Audio 设备</div>
@@ -285,7 +291,14 @@ export const SoundDialog: React.FC<SoundDialogProps> = ({ onClose }) => {
             <div style={{ color: '#111' }}>选择以下录制设备可修改其设置：</div>
             <div style={{ flex: 1, border: '1px solid #828790', background: '#FFF', padding: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px' }}>
-                <span style={{ fontSize: 22 }}>🎙️</span>
+                <div style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <svg width="22" height="22" viewBox="0 0 24 24">
+                    <rect x="9" y="3" width="6" height="11" rx="3" fill="#B5C4D4" stroke="#475869" strokeWidth="1.2" />
+                    <path d="M6 11 A6 6 0 0 0 18 11" fill="none" stroke="#475869" strokeWidth="1.4" />
+                    <line x1="12" y1="17" x2="12" y2="21" stroke="#475869" strokeWidth="1.4" />
+                    <line x1="8" y1="21" x2="16" y2="21" stroke="#475869" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </div>
                 <div>
                   <div style={{ fontWeight: 600 }}>麦克风</div>
                   <div style={{ fontSize: 11, color: '#444' }}>High Definition Audio 设备</div>

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { RiSearchLine } from '@remixicon/react';
 import { AppId } from '../../types/os';
 import {
   CalculatorIcon,
@@ -84,8 +85,8 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <span style={{ position: 'absolute', right: 7, top: 4, fontSize: 12, color: '#3C7FB1', pointerEvents: 'none' }}>
-              🔍
+            <span style={{ position: 'absolute', right: 7, top: 4, color: '#2C6CA8', pointerEvents: 'none', display: 'inline-flex' }}>
+              <RiSearchLine size={14} />
             </span>
           </div>
         </div>

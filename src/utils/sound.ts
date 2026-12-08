@@ -1,17 +1,85 @@
-// Authentic Windows XP & QQ 2008 synthesized sound effects via Web Audio API
+// Authentic Windows 7, QQ 2010 & Mechanical Keyboard/Mouse Foley Audio Engine
+// Plays real PCM WAV / MP3 samples via Web Audio API AudioBuffers with capture stream fan-out.
+
+export type SoundKey =
+  | 'win7-startup'
+  | 'win7-logon'
+  | 'win7-logoff'
+  | 'win7-shutdown'
+  | 'win7-ding'
+  | 'win7-error'
+  | 'win7-critical'
+  | 'win7-exclamation'
+  | 'win7-balloon'
+  | 'win7-notify'
+  | 'win7-recycle'
+  | 'win7-nav'
+  | 'win7-hw-insert'
+  | 'win7-hw-remove'
+  | 'qq-msg'
+  | 'qq-online'
+  | 'qq-system'
+  | 'qq-call'
+  | 'key-1'
+  | 'key-2'
+  | 'key-3'
+  | 'key-4'
+  | 'key-5'
+  | 'key-space'
+  | 'key-enter'
+  | 'key-backspace'
+  | 'mouse-down'
+  | 'mouse-up';
+
+const SOUND_URLS: Record<SoundKey, string> = {
+  'win7-startup': '/sounds/win7/startup-chord.mp3',
+  'win7-logon': '/sounds/win7/logon.wav',
+  'win7-logoff': '/sounds/win7/logoff.wav',
+  'win7-shutdown': '/sounds/win7/shutdown.wav',
+  'win7-ding': '/sounds/win7/ding.wav',
+  'win7-error': '/sounds/win7/error.wav',
+  'win7-critical': '/sounds/win7/critical-stop.wav',
+  'win7-exclamation': '/sounds/win7/exclamation.wav',
+  'win7-balloon': '/sounds/win7/balloon.wav',
+  'win7-notify': '/sounds/win7/notify.wav',
+  'win7-recycle': '/sounds/win7/recycle.wav',
+  'win7-nav': '/sounds/win7/nav-start.wav',
+  'win7-hw-insert': '/sounds/win7/hw-insert.wav',
+  'win7-hw-remove': '/sounds/win7/hw-remove.wav',
+  'qq-msg': '/sounds/qq2010/msg.wav',
+  'qq-online': '/sounds/qq2010/global.wav',
+  'qq-system': '/sounds/qq2010/system.wav',
+  'qq-call': '/sounds/qq2010/call_incoming.wav',
+  'key-1': '/sounds/foley/key1.mp3',
+  'key-2': '/sounds/foley/key2.mp3',
+  'key-3': '/sounds/foley/key3.mp3',
+  'key-4': '/sounds/foley/key4.mp3',
+  'key-5': '/sounds/foley/key5.mp3',
+  'key-space': '/sounds/foley/space.mp3',
+  'key-enter': '/sounds/foley/enter.mp3',
+  'key-backspace': '/sounds/foley/backspace.mp3',
+  'mouse-down': '/sounds/foley/mouse_down.wav',
+  'mouse-up': '/sounds/foley/mouse_up.wav',
+};
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private captureDest: MediaStreamAudioDestinationNode | null = null;
-  public volume = 0.7;
+  private bufferCache = new Map<SoundKey, AudioBuffer>();
+  private loadingPromises = new Map<SoundKey, Promise<AudioBuffer | null>>();
+  private preloaded = false;
+  private lastKeyIdx = -1;
+
+  public volume = 0.78;
   public muted = false;
 
   private getCtx(): AudioContext | null {
-    if (this.muted || this.volume <= 0) return null;
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
@@ -21,6 +89,10 @@ class SoundEngine {
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
+    }
+    if (this.ctx && !this.preloaded) {
+      this.preloaded = true;
+      this.preloadCore();
     }
     return this.ctx;
   }
@@ -34,7 +106,64 @@ class SoundEngine {
     return this.masterGain;
   }
 
-  /** Returns a MediaStream containing all synthesized Windows 7 & QQ 2010 audio for video recording */
+  /** Preload high-frequency foley & QQ/Win7 sounds so playback has 0ms latency */
+  private preloadCore() {
+    const eagerKeys: SoundKey[] = [
+      'win7-startup',
+      'win7-logon',
+      'win7-ding',
+      'win7-balloon',
+      'win7-error',
+      'win7-recycle',
+      'qq-msg',
+      'qq-online',
+      'qq-system',
+      'key-1',
+      'key-2',
+      'key-3',
+      'key-4',
+      'key-5',
+      'key-space',
+      'key-enter',
+      'key-backspace',
+      'mouse-down',
+      'mouse-up',
+    ];
+    for (const k of eagerKeys) {
+      void this.loadBuffer(k);
+    }
+  }
+
+  private async loadBuffer(key: SoundKey): Promise<AudioBuffer | null> {
+    const cached = this.bufferCache.get(key);
+    if (cached) return cached;
+    const inflight = this.loadingPromises.get(key);
+    if (inflight) return inflight;
+
+    const ctx = this.getCtx();
+    if (!ctx) return null;
+
+    const p = fetch(SOUND_URLS[key])
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((ab) => ctx.decodeAudioData(ab))
+      .then((decoded) => {
+        this.bufferCache.set(key, decoded);
+        this.loadingPromises.delete(key);
+        return decoded;
+      })
+      .catch(() => {
+        this.loadingPromises.delete(key);
+        return null;
+      });
+
+    this.loadingPromises.set(key, p);
+    return p;
+  }
+
+  /** Returns a MediaStream containing all played Windows 7, QQ 2010 & foley audio for video capture */
   public getCaptureStream(): MediaStream | null {
     const ctx = this.getCtx();
     if (!ctx) return null;
@@ -46,218 +175,154 @@ class SoundEngine {
     return this.captureDest ? this.captureDest.stream : null;
   }
 
-  private playTone(
-    freq: number,
-    startOffset: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-    gainPeak = 0.25,
-    attack = 0.015,
-    detune = 0
+  /** Play any real audio sample by key with optional gain, pitch rate, delay & max duration */
+  public playSample(
+    key: SoundKey,
+    opts?: { gain?: number; rate?: number; delaySec?: number; durationSec?: number }
   ) {
+    if (this.muted || this.volume <= 0) return;
     const ctx = this.getCtx();
     if (!ctx) return;
 
-    const now = ctx.currentTime + startOffset;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const trigger = (buf: AudioBuffer | null) => {
+      if (!buf || this.muted || this.volume <= 0) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      if (opts?.rate) src.playbackRate.value = opts.rate;
 
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    if (detune) osc.detune.setValueAtTime(detune, now);
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = (opts?.gain ?? 0.9) * this.volume;
 
-    const effectivePeak = gainPeak * this.volume;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(effectivePeak, now + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      src.connect(gainNode);
+      gainNode.connect(this.getOut(ctx));
 
-    osc.connect(gain);
-    gain.connect(this.getOut(ctx));
+      const when = ctx.currentTime + (opts?.delaySec ?? 0);
+      if (opts?.durationSec) {
+        src.start(when, 0, opts.durationSec);
+      } else {
+        src.start(when);
+      }
+    };
 
-    osc.start(now);
-    osc.stop(now + duration + 0.05);
+    const cached = this.bufferCache.get(key);
+    if (cached) {
+      trigger(cached);
+    } else {
+      void this.loadBuffer(key).then(trigger);
+    }
   }
 
-  // Iconic Windows XP Startup chime (Eb major warm electric piano arpeggio: Eb5 - Bb4 - Ab4 - Eb5 - Bb5)
+  // ==================== AUTHENTIC WINDOWS 7 SYSTEM SOUNDS ====================
   public playXpStartup() {
-    const ctx = this.getCtx();
-    if (!ctx) return;
-    // Notes approximate Brian Eno / Bill Brown XP Startup chord progression
-    const notes: Array<[number, number, number, number]> = [
-      [622.25, 0.0, 0.55, 0.16],  // Eb5
-      [311.13, 0.0, 0.9, 0.12],   // Eb4 warm pad
-      [466.16, 0.22, 0.5, 0.15],  // Bb4
-      [415.30, 0.45, 0.65, 0.16], // Ab4
-      [622.25, 0.72, 0.85, 0.18], // Eb5
-      [932.33, 0.72, 1.35, 0.13], // Bb5 shimmer
-      [311.13, 0.72, 1.4, 0.14],  // Eb4 resolve
-      [392.00, 0.74, 1.35, 0.10], // G4 major warmth
-    ];
-    for (const [f, t, d, g] of notes) {
-      this.playTone(f, t, d, 'triangle', g, 0.02);
-      this.playTone(f * 2, t, d * 0.7, 'sine', g * 0.28, 0.02);
-    }
+    this.playSample('win7-startup', { gain: 0.95 });
   }
 
-  // Iconic Windows XP Shutdown descending chime (Ab5 - Eb5 - Bb4 - Ab4)
+  public playWin7Logon() {
+    this.playSample('win7-logon', { gain: 0.9 });
+  }
+
+  public playWin7Logoff() {
+    this.playSample('win7-logoff', { gain: 0.9 });
+  }
+
   public playXpShutdown() {
-    const notes: Array<[number, number, number, number]> = [
-      [830.61, 0.0, 0.45, 0.15],  // Ab5
-      [622.25, 0.25, 0.45, 0.15], // Eb5
-      [466.16, 0.50, 0.55, 0.15], // Bb4
-      [415.30, 0.75, 1.0, 0.17],  // Ab4
-      [207.65, 0.75, 1.05, 0.12], // Ab3
-    ];
-    for (const [f, t, d, g] of notes) {
-      this.playTone(f, t, d, 'triangle', g, 0.02);
-      this.playTone(f * 2, t, d * 0.5, 'sine', g * 0.22, 0.02);
-    }
+    this.playSample('win7-shutdown', { gain: 0.95 });
   }
 
-  // Windows XP Ding / Default Beep
   public playXpDing() {
-    this.playTone(880, 0, 0.35, 'sine', 0.18, 0.005);
-    this.playTone(1760, 0, 0.25, 'sine', 0.08, 0.005);
+    this.playSample('win7-ding', { gain: 0.85 });
   }
 
-  // Windows XP Error (Critical Stop chord)
   public playXpError() {
-    this.playTone(196, 0, 0.28, 'sawtooth', 0.12, 0.005);
-    this.playTone(233.08, 0, 0.28, 'triangle', 0.15, 0.005);
-    this.playTone(146.83, 0.04, 0.32, 'triangle', 0.14, 0.005);
+    this.playSample('win7-error', { gain: 0.9 });
   }
 
-  // Windows XP Balloon Popup
+  public playWin7CriticalStop() {
+    this.playSample('win7-critical', { gain: 0.9 });
+  }
+
+  public playWin7Exclamation() {
+    this.playSample('win7-exclamation', { gain: 0.9 });
+  }
+
   public playXpBalloon() {
-    this.playTone(587.33, 0, 0.12, 'sine', 0.12, 0.005);
-    this.playTone(880, 0.07, 0.18, 'sine', 0.12, 0.005);
+    this.playSample('win7-balloon', { gain: 0.85 });
   }
 
-  // Windows XP Recycle Bin paper crumple
+  public playWin7Notify() {
+    this.playSample('win7-notify', { gain: 0.85 });
+  }
+
   public playXpRecycle() {
-    const ctx = this.getCtx();
-    if (!ctx) return;
-    const bufferSize = ctx.sampleRate * 0.28;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      const env = Math.sin((i / bufferSize) * Math.PI) * (Math.random() > 0.4 ? 1 : 0.3);
-      data[i] = (Math.random() * 2 - 1) * env * 0.35;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 1800;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.35 * this.volume;
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.getOut(ctx));
-    noise.start();
+    this.playSample('win7-recycle', { gain: 0.9 });
   }
 
-  // Subtle tactile 2010 membrane/mechanical keyboard tap for ghost typing
-  public playKeystroke(isSpaceOrEnter = false) {
-    const ctx = this.getCtx();
-    if (!ctx) return;
-    const len = Math.floor(ctx.sampleRate * 0.022);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const env = Math.exp(-i / (len * 0.25));
-      data[i] = (Math.random() * 2 - 1) * env;
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = isSpaceOrEnter ? 920 : 1850 + Math.random() * 550;
-    filter.Q.value = 1.6;
-    const gain = ctx.createGain();
-    gain.gain.value = (isSpaceOrEnter ? 0.11 : 0.075) * this.volume;
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.getOut(ctx));
-    src.start();
+  public playWin7NavStart() {
+    this.playSample('win7-nav', { gain: 0.65 });
   }
 
-  // Crisp subtle desktop mouse micro-switch click
-  public playMouseClick() {
-    const ctx = this.getCtx();
-    if (!ctx) return;
-    const len = Math.floor(ctx.sampleRate * 0.014);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const env = Math.exp(-i / (len * 0.18));
-      data[i] = (Math.random() * 2 - 1) * env;
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 2200;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.09 * this.volume;
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.getOut(ctx));
-    src.start();
+  public playWin7HwInsert() {
+    this.playSample('win7-hw-insert', { gain: 0.85 });
   }
 
-  // ICONIC QQ 2008 "滴滴滴滴" (didi-didi) classic message sound!
+  public playWin7HwRemove() {
+    this.playSample('win7-hw-remove', { gain: 0.85 });
+  }
+
+  // ==================== AUTHENTIC QQ 2010 SOUNDS ====================
   public playQQMessage() {
-    // Authentic rapid high-pitched dual-pulse "di-di-di-di" (~1050Hz & ~1380Hz crisp square/sine blend)
-    const pulses = [
-      { t: 0.0, f: 1120, d: 0.055 },
-      { t: 0.075, f: 1420, d: 0.055 },
-      { t: 0.155, f: 1120, d: 0.055 },
-      { t: 0.23, f: 1420, d: 0.075 },
-    ];
-    for (const p of pulses) {
-      this.playTone(p.f, p.t, p.d, 'sine', 0.22, 0.004);
-      this.playTone(p.f * 2, p.t, p.d * 0.8, 'triangle', 0.07, 0.004);
-    }
+    this.playSample('qq-msg', { gain: 0.95 });
   }
 
-  // ICONIC QQ 2008 Friend Online "敲门声" (Knock-knock-knock!)
   public playQQOnlineKnock() {
-    const knocks = [0.0, 0.11, 0.23];
-    for (const t of knocks) {
-      this.playTone(220, t, 0.055, 'triangle', 0.24, 0.003);
-      this.playTone(480, t, 0.035, 'sine', 0.15, 0.002);
-    }
+    this.playSample('qq-online', { gain: 0.95 });
   }
 
-  // ICONIC QQ 2008 Login Success cheerful chime
   public playQQLogin() {
-    const notes: Array<[number, number, number]> = [
-      [523.25, 0.0, 0.12],  // C5
-      [659.25, 0.09, 0.12], // E5
-      [783.99, 0.18, 0.14], // G5
-      [1046.5, 0.28, 0.30], // C6
-    ];
-    for (const [f, t, d] of notes) {
-      this.playTone(f, t, d, 'triangle', 0.18, 0.008);
-      this.playTone(f * 2, t, d * 0.6, 'sine', 0.06, 0.008);
-    }
+    this.playSample('qq-system', { gain: 0.9 });
   }
 
-  // ICONIC QQ 2008 Window Nudge (窗口抖动) sound!
   public playQQNudge() {
-    const ctx = this.getCtx();
-    if (!ctx) return;
-    for (let i = 0; i < 6; i++) {
-      this.playTone(180 + (i % 2) * 90, i * 0.055, 0.05, 'sawtooth', 0.12, 0.002);
-      this.playTone(640 - i * 40, i * 0.055, 0.045, 'triangle', 0.10, 0.002);
-    }
+    // Crisp burst of QQ system/alert + rapid rattle matching classic window nudge impact
+    this.playSample('qq-system', { gain: 0.9, rate: 1.18, durationSec: 0.42 });
   }
 
-  // Classic QQ System notification (short double chime)
   public playQQSystem() {
-    this.playTone(880, 0, 0.09, 'sine', 0.14, 0.005);
-    this.playTone(1174.66, 0.1, 0.16, 'sine', 0.14, 0.005);
+    this.playSample('qq-system', { gain: 0.9 });
+  }
+
+  // ==================== REAL MECHANICAL KEYBOARD & MOUSE FOLEY ====================
+  public playKeystroke(kind: 'key' | 'space' | 'enter' | 'backspace' | boolean = 'key') {
+    const resolved: 'key' | 'space' | 'enter' | 'backspace' =
+      typeof kind === 'boolean' ? (kind ? 'space' : 'key') : kind;
+
+    const pitchJitter = 0.96 + Math.random() * 0.08;
+    const gainJitter = 0.52 + Math.random() * 0.14;
+
+    if (resolved === 'space') {
+      this.playSample('key-space', { gain: gainJitter * 1.1, rate: pitchJitter });
+      return;
+    }
+    if (resolved === 'enter') {
+      this.playSample('key-enter', { gain: gainJitter * 1.15, rate: pitchJitter });
+      return;
+    }
+    if (resolved === 'backspace') {
+      this.playSample('key-backspace', { gain: gainJitter * 1.05, rate: pitchJitter });
+      return;
+    }
+
+    const keys: SoundKey[] = ['key-1', 'key-2', 'key-3', 'key-4', 'key-5'];
+    let idx = Math.floor(Math.random() * keys.length);
+    if (idx === this.lastKeyIdx) idx = (idx + 1) % keys.length;
+    this.lastKeyIdx = idx;
+    this.playSample(keys[idx], { gain: gainJitter, rate: pitchJitter });
+  }
+
+  public playMouseClick() {
+    const rate = 0.97 + Math.random() * 0.06;
+    this.playSample('mouse-down', { gain: 0.62, rate });
+    this.playSample('mouse-up', { gain: 0.45, rate, delaySec: 0.065 });
   }
 }
 

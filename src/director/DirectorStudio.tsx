@@ -1,4 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  RiBugLine,
+  RiChat3Line,
+  RiCheckboxCircleLine,
+  RiClapperboardLine,
+  RiCloseLine,
+  RiClosedCaptioningLine,
+  RiContrastDrop2Line,
+  RiCrosshair2Line,
+  RiCursorLine,
+  RiDownload2Line,
+  RiErrorWarningLine,
+  RiFocus3Line,
+  RiFullscreenExitLine,
+  RiKeyboardLine,
+  RiPauseFill,
+  RiPlayFill,
+  RiRecordCircleFill,
+  RiStopFill,
+  RiTimeLine,
+  RiUpload2Line,
+  RiVideoAddLine,
+} from '@remixicon/react';
 import { parseDirectorScript, serializeJsonl } from './parser';
 import { SAMPLE_STORIES } from './sampleStories';
 import { DirectorStatus } from './types';
@@ -17,15 +40,47 @@ interface DirectorStudioProps {
   onSetOpen: (v: boolean) => void;
 }
 
-const SNIPPETS: Array<{ label: string; line: string }> = [
-  { label: '+ 聚焦镜头', line: '{"op":"camera.focus","target":"window:qq-chat","zoom":1.35,"duration":800}' },
-  { label: '+ 重置镜头', line: '{"op":"camera.reset","duration":800}' },
-  { label: '+ 点击锚点', line: '{"op":"cursor.click","target":"qq.chat.send","duration":550}' },
-  { label: '+ 拟人打字', line: '{"op":"type","target":"qq.chat.input","text":"在吗？","cps":9,"submit":true}' },
-  { label: '+ 好友发消息', line: '{"op":"qq.incoming","from":"f-2","text":"哈哈收到啦！","nudge":false}' },
-  { label: '+ 字幕', line: '{"op":"subtitle","text":"写下你的故事旁白...","duration":2400}' },
-  { label: '+ 停顿', line: '{"op":"wait","ms":800}' },
-  { label: '+ 淡出黑幕', line: '{"op":"camera.fade","opacity":1,"duration":900,"text":"完"}' },
+const SNIPPETS: Array<{ label: string; icon: React.ReactNode; line: string }> = [
+  {
+    label: '聚焦镜头',
+    icon: <RiFocus3Line size={12} />,
+    line: '{"op":"camera.focus","target":"window:qq-chat","zoom":1.35,"duration":800}',
+  },
+  {
+    label: '重置镜头',
+    icon: <RiFullscreenExitLine size={12} />,
+    line: '{"op":"camera.reset","duration":800}',
+  },
+  {
+    label: '点击锚点',
+    icon: <RiCursorLine size={12} />,
+    line: '{"op":"cursor.click","target":"qq.chat.send","duration":550}',
+  },
+  {
+    label: '拟人打字',
+    icon: <RiKeyboardLine size={12} />,
+    line: '{"op":"type","target":"qq.chat.input","text":"在吗？","cps":9,"submit":true}',
+  },
+  {
+    label: '好友消息',
+    icon: <RiChat3Line size={12} />,
+    line: '{"op":"qq.incoming","from":"f-2","text":"哈哈收到啦！","nudge":false}',
+  },
+  {
+    label: '字幕',
+    icon: <RiClosedCaptioningLine size={12} />,
+    line: '{"op":"subtitle","text":"写下你的故事旁白...","duration":2400}',
+  },
+  {
+    label: '停顿',
+    icon: <RiTimeLine size={12} />,
+    line: '{"op":"wait","ms":800}',
+  },
+  {
+    label: '淡出黑幕',
+    icon: <RiContrastDrop2Line size={12} />,
+    line: '{"op":"camera.fade","opacity":1,"duration":900,"text":"完"}',
+  },
 ];
 
 export const DirectorStudio: React.FC<DirectorStudioProps> = ({
@@ -51,10 +106,12 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
   const actionRecorderRef = useRef<ActionScriptRecorder | null>(null);
   const videoCaptureRef = useRef<VideoCaptureSession | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const gutterRef = useRef<HTMLDivElement>(null);
 
   const parsed = useMemo(() => parseDirectorScript(scriptText), [scriptText]);
+  const lineCount = useMemo(() => Math.max(1, scriptText.split(/\r?\n/).length), [scriptText]);
 
-  // Anchor Inspector mode: hover any Win7/QQ element to see its data-director-id & click to insert!
+  // Anchor Inspector mode: hover any Win7/QQ element to see its data-director-id & click to insert
   useEffect(() => {
     if (!inspecting) {
       setHoverInfo(null);
@@ -115,7 +172,6 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
       await session.start();
       setCapturingVideo(true);
       onSetOpen(false);
-      // Small grace wait so browser tab-sharing banner settles before frame 1
       await new Promise((r) => window.setTimeout(r, 450));
       const completed = await engine.play(parsed.steps, 0);
       await new Promise((r) => window.setTimeout(r, 300));
@@ -146,7 +202,7 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
       actionRecorderRef.current = null;
       setRecordingActions(false);
       if (steps.length > 1) {
-        const header = '// 由真实操作录制生成的 JSONL 剧本草稿（可自由加入 camera.focus / subtitle 分镜）\n';
+        const header = '// 由真实操作录制生成的 JSONL 剧本草稿（可自由补充 camera.focus / subtitle 分镜）\n';
         setScriptText(header + serializeJsonl(steps));
       }
     }
@@ -181,7 +237,6 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
     setScriptText((prev) => (prev.endsWith('\n') || !prev ? prev + line : prev + '\n' + line));
   };
 
-  // Completely hide launcher pill during playback or video capture so recordings are 100% clean!
   const hideLauncher = !hudVisible || status !== 'idle' || capturingVideo;
 
   return (
@@ -201,77 +256,92 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
           <div
             className="director-inspector-badge"
             style={{
-              left: Math.min(hoverInfo.x + 14, window.innerWidth - 240),
-              top: Math.max(8, hoverInfo.y - 28),
+              left: Math.min(hoverInfo.x + 14, window.innerWidth - 260),
+              top: Math.max(8, hoverInfo.y - 30),
             }}
           >
-            🎯 {hoverInfo.id}（点击插入）
+            <RiCrosshair2Line size={12} color="#38BDF8" />
+            <span>{hoverInfo.id}</span>
+            <span style={{ color: '#71717A' }}>点击插入</span>
           </div>
         </>
       )}
 
-      {/* Discreet floating launcher pill when panel is closed & idle */}
-      {!open && !hideLauncher && (
+      {/* Discreet shadcn floating launcher pill */}
+      {!open && !hideLauncher && !recordingActions && (
         <button
           type="button"
           data-director-ui="true"
           className="director-launcher-pill"
-          title="打开 JSONL 剧本导演台 (Ctrl+Shift+D)"
+          title="打开剧本导演台 (Ctrl+Shift+D)"
           onClick={() => onSetOpen(true)}
         >
-          <span>🎬</span>
-          <span>{recordingActions ? `录制中 (${recordedCount})` : '导演台'}</span>
+          <RiClapperboardLine size={14} />
+          <span>导演台</span>
         </button>
       )}
 
-      {/* Recording Actions Floating Stop Pill if user collapsed panel while recording */}
+      {/* Active Action Recording Indicator Pill */}
       {!open && recordingActions && (
         <button
           type="button"
           data-director-ui="true"
-          className="director-launcher-pill"
-          style={{ background: 'rgba(180, 32, 24, 0.9)', borderColor: '#FF8A80', opacity: 1 }}
+          className="director-launcher-pill recording"
           onClick={() => {
             handleToggleActionRecord();
             onSetOpen(true);
           }}
         >
-          <span>⏹</span>
-          <span>停止录制 ({recordedCount} 步)</span>
+          <RiStopFill size={14} />
+          <span>停止录制 ({recordedCount})</span>
         </button>
       )}
 
-      {/* Full Floating Director Studio Console */}
+      {/* Full shadcn/ui Zinc Director Studio Panel */}
       {open && (
         <div data-director-ui="true" className="director-studio-panel">
           {/* Header */}
           <div className="director-studio-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 16 }}>🎬</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+              <div
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 6,
+                  background: '#18181B',
+                  border: '1px solid #27272A',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#FAFAFA',
+                }}
+              >
+                <RiClapperboardLine size={15} />
+              </div>
               <div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFF' }}>JSONL 故事导演台</div>
-                <div style={{ fontSize: 10.5, color: '#9AB8D9' }}>
-                  Ctrl+Shift+D 显隐 · 演播与录屏时自动全隐藏
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: '#FAFAFA' }}>剧本导演台</span>
+                  <span className="director-kbd">Ctrl+Shift+D</span>
+                </div>
+                <div style={{ fontSize: 11, color: '#71717A', marginTop: 1 }}>
+                  JSONL 交互编排与分镜录屏 · 演播时自动隐藏
                 </div>
               </div>
             </div>
-            <button type="button" className="director-studio-btn" onClick={() => onSetOpen(false)}>
-              隐藏 ✕
+            <button
+              type="button"
+              className="director-studio-btn ghost"
+              title="隐藏面板"
+              onClick={() => onSetOpen(false)}
+            >
+              <RiCloseLine size={16} />
             </button>
           </div>
 
-          {/* Preset & File Row */}
-          <div
-            style={{
-              padding: '8px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              borderBottom: '1px solid rgba(255,255,255,0.09)',
-              background: 'rgba(255,255,255,0.03)',
-            }}
-          >
+          {/* Preset & Import/Export Row */}
+          <div className="director-studio-section">
             <select
+              className="director-studio-select"
               value={selectedSampleId}
               onChange={(e) => {
                 const nextId = e.target.value;
@@ -279,42 +349,32 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
                 const found = SAMPLE_STORIES.find((s) => s.id === nextId);
                 if (found) setScriptText(found.script);
               }}
-              style={{
-                flex: 1,
-                height: 26,
-                background: '#111A29',
-                color: '#EAF3FF',
-                border: '1px solid rgba(130, 185, 245, 0.3)',
-                borderRadius: 4,
-                padding: '0 6px',
-                fontSize: 12,
-              }}
             >
               {SAMPLE_STORIES.map((s) => (
                 <option key={s.id} value={s.id}>
-                  示例：{s.title}
+                  示例剧本：{s.title}
                 </option>
               ))}
             </select>
             <button type="button" className="director-studio-btn" onClick={() => fileInputRef.current?.click()}>
-              导入
+              <RiUpload2Line size={13} />
+              <span>导入</span>
             </button>
             <button type="button" className="director-studio-btn" onClick={handleExportJsonl}>
-              导出 .jsonl
+              <RiDownload2Line size={13} />
+              <span>导出</span>
             </button>
-            <input ref={fileInputRef} type="file" accept=".jsonl,.json,.txt" style={{ display: 'none' }} onChange={handleImportJsonl} />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".jsonl,.json,.txt"
+              style={{ display: 'none' }}
+              onChange={handleImportJsonl}
+            />
           </div>
 
           {/* Playback & Capture Toolbar */}
-          <div
-            style={{
-              padding: '8px 12px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 6,
-              borderBottom: '1px solid rgba(255,255,255,0.09)',
-            }}
-          >
+          <div className="director-studio-section" style={{ flexWrap: 'wrap' }}>
             {status === 'idle' ? (
               <>
                 <button
@@ -323,7 +383,8 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
                   disabled={parsed.errors.length > 0 || parsed.steps.length === 0}
                   onClick={() => handlePlay(true)}
                 >
-                  ▶ 全屏演播
+                  <RiPlayFill size={14} />
+                  <span>全屏演播</span>
                 </button>
                 <button
                   type="button"
@@ -331,113 +392,135 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
                   disabled={parsed.errors.length > 0 || parsed.steps.length === 0}
                   onClick={() => handlePlay(false)}
                 >
-                  🐞 调试播放
+                  <RiBugLine size={13} />
+                  <span>调试</span>
                 </button>
                 <button
                   type="button"
                   className="director-studio-btn danger"
                   disabled={parsed.errors.length > 0 || parsed.steps.length === 0 || capturingVideo}
                   onClick={handleRecordAndExportVideo}
-                  title="自动隐藏控制台，同步捕获画面与 Win7/QQ 音效并导出视频"
+                  title="自动隐藏控制台，同步捕获画面与真实 Win7/QQ/键盘音轨并导出视频"
                 >
-                  🎥 演播并导出视频
+                  <RiVideoAddLine size={13} />
+                  <span>演播并导出视频</span>
                 </button>
               </>
             ) : (
               <>
                 {status === 'playing' ? (
                   <button type="button" className="director-studio-btn" onClick={() => engineRef.current?.pause()}>
-                    ⏸ 暂停
+                    <RiPauseFill size={14} />
+                    <span>暂停</span>
                   </button>
                 ) : (
                   <button type="button" className="director-studio-btn primary" onClick={() => engineRef.current?.resume()}>
-                    ▶ 继续
+                    <RiPlayFill size={14} />
+                    <span>继续</span>
                   </button>
                 )}
                 <button type="button" className="director-studio-btn danger" onClick={() => engineRef.current?.stop()}>
-                  ⏹ 停止并重置镜头
+                  <RiStopFill size={14} />
+                  <span>停止并重置</span>
                 </button>
               </>
             )}
+
+            <div style={{ flex: 1 }} />
 
             <button
               type="button"
               className={`director-studio-btn ${recordingActions ? 'danger' : ''}`}
               onClick={handleToggleActionRecord}
-              title="记录你在 Win7/QQ 中的点击与输入，自动生成 JSONL 剧本"
+              title="记录你的真实操作并自动转为 JSONL 草稿"
             >
-              {recordingActions ? `⏹ 停止录制 (${recordedCount})` : '● 录制我的操作'}
+              {recordingActions ? <RiStopFill size={13} /> : <RiRecordCircleFill size={13} color="#EF4444" />}
+              <span>{recordingActions ? `停止 (${recordedCount})` : '录动作'}</span>
             </button>
 
             <button
               type="button"
               className={`director-studio-btn ${inspecting ? 'active' : ''}`}
               onClick={() => setInspecting((v) => !v)}
-              title="悬停页面任意元素查看其语义锚点 data-director-id，点击自动插入脚本"
+              title="悬停页面元素拾取语义锚点 data-director-id"
             >
-              🎯 {inspecting ? '拾取中...' : '拾取锚点'}
+              <RiCrosshair2Line size={13} />
+              <span>{inspecting ? '拾取中' : '拾取锚点'}</span>
             </button>
           </div>
 
           {/* Quick-Insert Snippets */}
           <div
-            style={{
-              padding: '6px 12px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 4,
-              borderBottom: '1px solid rgba(255,255,255,0.08)',
-              background: 'rgba(0,0,0,0.2)',
-            }}
+            className="director-studio-section"
+            style={{ flexWrap: 'wrap', gap: 5, padding: '7px 12px', background: '#0C0C0E' }}
           >
             {SNIPPETS.map((sn) => (
               <button
                 key={sn.label}
                 type="button"
-                className="director-studio-btn"
-                style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+                className="director-snippet-chip"
                 onClick={() => insertSnippet(sn.line)}
               >
-                {sn.label}
+                {sn.icon}
+                <span>{sn.label}</span>
               </button>
             ))}
           </div>
 
-          {/* JSONL Editor */}
-          <textarea
-            className="director-editor-textarea"
-            spellCheck={false}
-            value={scriptText}
-            onChange={(e) => setScriptText(e.target.value)}
-            placeholder='每行一条 JSON 指令，例如：{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.5}'
-          />
+          {/* Monospace JSONL Editor with Synced Line-Number Gutter */}
+          <div className="director-editor-shell">
+            <div ref={gutterRef} className="director-editor-gutter">
+              {Array.from({ length: lineCount }).map((_, i) => {
+                const ln = i + 1;
+                return (
+                  <div
+                    key={ln}
+                    className={`director-editor-gutter-line ${status !== 'idle' && activeLine === ln ? 'active' : ''}`}
+                  >
+                    {ln}
+                  </div>
+                );
+              })}
+            </div>
+            <textarea
+              className="director-editor-textarea"
+              spellCheck={false}
+              value={scriptText}
+              onChange={(e) => setScriptText(e.target.value)}
+              onScroll={(e) => {
+                if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+              }}
+              placeholder='每行一条 JSON 指令，例如：{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.5}'
+            />
+          </div>
 
-          {/* Parse Errors or Progress Status Bar */}
-          <div
-            style={{
-              padding: '7px 12px',
-              borderTop: '1px solid rgba(255,255,255,0.1)',
-              background: '#0E1522',
-              fontSize: 11,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-            }}
-          >
+          {/* Footer Status Bar */}
+          <div className="director-studio-footer">
             {parsed.errors.length > 0 ? (
-              <div style={{ color: '#FF8A80' }}>
-                语法错误 (第 {parsed.errors[0].line} 行): {parsed.errors[0].message}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#F87171', minWidth: 0 }}>
+                <RiErrorWarningLine size={13} style={{ flexShrink: 0 }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  第 {parsed.errors[0].line} 行：{parsed.errors[0].message}
+                </span>
               </div>
             ) : captureErr ? (
-              <div style={{ color: '#FFB74D' }}>提示：{captureErr}</div>
-            ) : (
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9CC0E6' }}>
-                <span>
-                  共 {parsed.steps.length} 条指令
-                  {status !== 'idle' && totalSteps > 0 ? ` · 正在执行第 ${activeStepIdx + 1}/${totalSteps} 步 (L${activeLine})` : ''}
-                </span>
-                <span>{logs[logs.length - 1] || '就绪'}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#FBBF24' }}>
+                <RiErrorWarningLine size={13} />
+                <span>{captureErr}</span>
               </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <RiCheckboxCircleLine size={13} color="#4ADE80" />
+                  <span>
+                    {parsed.steps.length} 条指令
+                    {status !== 'idle' && totalSteps > 0 ? ` · ${activeStepIdx + 1}/${totalSteps} (L${activeLine})` : ''}
+                  </span>
+                </div>
+                <span style={{ color: '#71717A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 180 }}>
+                  {logs[logs.length - 1] || '就绪'}
+                </span>
+              </>
             )}
           </div>
         </div>

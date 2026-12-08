@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { RiHome4Line, RiLock2Fill, RiPrinterLine, RiRssFill, RiZoomInLine } from '@remixicon/react';
 import { IE6Icon } from '../icons/XpIcons';
 import { QQAvatar } from '../icons/QQIcons';
 
@@ -325,13 +326,13 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
         {/* IE8 Right Command Bar */}
         <div className="ie8-cmd-strip">
           <button type="button" className="ie8-cmd-btn" title="主页" onClick={() => navigateActiveTab('http://www.hao123.com/')}>
-            🏠<span style={{ fontSize: 8 }}>▾</span>
+            <RiHome4Line size={14} color="#2865A8" /><span style={{ fontSize: 8 }}>▾</span>
           </button>
           <button type="button" className="ie8-cmd-btn" title="源">
-            <span style={{ color: '#E87A14', fontWeight: 900 }}>ツ</span><span style={{ fontSize: 8 }}>▾</span>
+            <RiRssFill size={13} color="#E87A14" /><span style={{ fontSize: 8 }}>▾</span>
           </button>
           <button type="button" className="ie8-cmd-btn" title="打印" onClick={() => window.print()}>
-            🖨<span style={{ fontSize: 8 }}>▾</span>
+            <RiPrinterLine size={14} color="#3B536D" /><span style={{ fontSize: 8 }}>▾</span>
           </button>
           <button type="button" className="ie8-cmd-btn">页面 ▾</button>
           <button type="button" className="ie8-cmd-btn">安全 ▾</button>
@@ -550,7 +551,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
           <span>Internet | 保护模式: 启用</span>
         </div>
         <div className="ie8-status-cell" style={{ padding: '0 6px' }} title="隐私与安全">
-          <span>🔒</span>
+          <RiLock2Fill size={12} color="#B88714" />
           <span style={{ fontSize: 8 }}>▾</span>
         </div>
         <div
@@ -559,7 +560,8 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
           title="点击切换页面缩放比例"
           onClick={() => setZoom((z) => (z === 100 ? 125 : z === 125 ? 75 : 100))}
         >
-          <span>🔍 {zoom}% ▾</span>
+          <RiZoomInLine size={13} color="#2A65A3" />
+          <span>{zoom}% ▾</span>
         </div>
       </div>
     </div>
