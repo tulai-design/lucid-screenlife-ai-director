@@ -616,14 +616,14 @@ export function measureCaretStagePosition(
   const stageLeft = sRect ? (rect.left - sRect.left) / curScale : rect.left;
   const stageTop = sRect ? (rect.top - sRect.top) / curScale : rect.top;
 
-  const rawX = stageLeft + markerLeft - el.scrollLeft;
-  const rawY = stageTop + markerTop - el.scrollTop + markerHeight + 6;
+  const rawX = stageLeft + markerLeft - el.scrollLeft - 14;
+  const rawY = stageTop + markerTop - el.scrollTop + markerHeight - 6;
 
   // Keep popup comfortably inside the stage viewport
   const maxW = stageEl?.offsetWidth || window.innerWidth;
   const maxH = stageEl?.offsetHeight || window.innerHeight;
   return {
-    x: Math.max(8, Math.min(maxW - 310, rawX)),
-    y: Math.max(12, Math.min(maxH - 105, rawY)),
+    x: Math.max(0, Math.min(maxW - 360, rawX)),
+    y: Math.max(4, Math.min(maxH - 122, rawY)),
   };
 }

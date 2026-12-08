@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { SogouImeState } from '../../director/types';
 
+const SKIN_BASE = '/sogou/jiansuixin';
+
 interface SogouCandidatePopupProps {
   ime: SogouImeState;
 }
 
 /**
- * 1:1 Classic 2010 Sogou Pinyin 5.0 Candidate Window (搜狗拼音输入法 5.0 默认橙白候选框)
- * Floats right underneath the active text caret inside CameraStage so it scales smoothly with camera zoom.
+ * 1:1 Unpacked Sogou Pinyin Skin: "简随心.ssf" ([Scheme_H1] skin1.png + skin.ini exact colors & margins)
+ * Uses true CSS 9-slice border-image so the right-side tilted orange "S" badge never distorts at any width.
  */
 export const SogouCandidatePopup: React.FC<SogouCandidatePopupProps> = ({ ime }) => {
   if (!ime.visible || !ime.pinyin) return null;
@@ -20,19 +22,18 @@ export const SogouCandidatePopup: React.FC<SogouCandidatePopupProps> = ({ ime })
         top: Math.round(ime.y),
       }}
     >
-      {/* Top Row: Orange-accented Pinyin Composition Line + Classic Sogou Brand Mark */}
+      {/* Top Row: Pinyin Composition Line (pinyin_color=0x61504a BGR -> #4a5061) */}
       <div className="sogou-cand-top">
         <div className="sogou-cand-pinyin">
           <span>{ime.pinyin}</span>
           <span className="sogou-cand-caret" />
         </div>
-        <div className="sogou-cand-brand" aria-hidden="true">
-          <span className="sogou-brand-s">S</span>
-          <span className="sogou-brand-txt">搜狗</span>
-        </div>
       </div>
 
-      {/* Bottom Row: Horizontal 5 Candidates + Page Arrows */}
+      {/* Exact skin.ini separator=0xd8d8d8,15,44 */}
+      <div className="sogou-cand-sep" />
+
+      {/* Bottom Row: Horizontal 5 Candidates (1st=#ff0000, rest=#4a5061) + Page Arrows */}
       <div className="sogou-cand-list">
         {ime.candidates.map((word, idx) => {
           const active = idx === (ime.selectedIdx ?? 0);
@@ -47,13 +48,55 @@ export const SogouCandidatePopup: React.FC<SogouCandidatePopupProps> = ({ ime })
           );
         })}
         <span className="sogou-cand-arrows" aria-hidden="true">
-          <svg width="16" height="10" viewBox="0 0 16 10">
-            <polygon points="5,2 1,5 5,8" fill="#A5BCD4" />
-            <polygon points="11,2 15,5 11,8" fill="#6F95BC" />
+          <svg width="16" height="11" viewBox="0 0 16 11">
+            <polygon points="5,2 1,5.5 5,9" fill="#B8BEC8" />
+            <polygon points="11,2 15,5.5 11,9" fill="#4A5061" />
           </svg>
         </span>
       </div>
     </div>
+  );
+};
+
+interface SkinIconButtonProps {
+  left: number;
+  top: number;
+  width?: number;
+  height?: number;
+  normalSrc: string;
+  hoverSrc?: string;
+  title: string;
+  onClick?: () => void;
+}
+
+const SkinIconButton: React.FC<SkinIconButtonProps> = ({
+  left,
+  top,
+  width = 22,
+  height = 22,
+  normalSrc,
+  hoverSrc,
+  title,
+  onClick,
+}) => {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <button
+      type="button"
+      className="sogou-sb-sprite-btn"
+      title={title}
+      style={{ left, top, width, height }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={onClick}
+    >
+      <img
+        src={hovered && hoverSrc ? hoverSrc : normalSrc}
+        alt={title}
+        draggable={false}
+        style={{ width, height, display: 'block' }}
+      />
+    </button>
   );
 };
 
@@ -63,11 +106,11 @@ interface SogouStatusBarProps {
 }
 
 /**
- * Classic 2010 Sogou Pinyin 5.0 Floating Status Bar (搜狗拼音输入法 5.0 悬浮状态条)
- * Anchored discreetly above the bottom-right Windows 7 taskbar tray.
+ * 1:1 Unpacked Sogou Pinyin Skin: "简随心.ssf" ([StatusBar] bar.png 186x44 + exact pixel coordinates from skin.ini)
  */
 export const SogouStatusBar: React.FC<SogouStatusBarProps> = ({ visible, composing = false }) => {
   const [chineseMode, setChineseMode] = useState(true);
+  const [fullWidth, setFullWidth] = useState(false);
   const [chinesePunct, setChinesePunct] = useState(true);
 
   if (!visible) return null;
@@ -75,67 +118,66 @@ export const SogouStatusBar: React.FC<SogouStatusBarProps> = ({ visible, composi
   return (
     <div
       className={`sogou-statusbar ${composing ? 'composing' : ''}`}
-      title="搜狗拼音输入法 5.0"
+      title="搜狗拼音输入法 · 简随心"
       onMouseDown={(e) => e.stopPropagation()}
     >
-      {/* Classic Orange Sogou 'S' Emblem */}
-      <div className="sogou-sb-logo" aria-hidden="true">
-        <span>S</span>
-      </div>
+      {/* menu_pos=6,5 -> menu1.png (35x32) */}
+      <SkinIconButton
+        left={6}
+        top={5}
+        width={35}
+        height={32}
+        normalSrc={`${SKIN_BASE}/menu1.png`}
+        title="搜狗输入法菜单"
+      />
 
-      <div className="sogou-sb-sep" />
-
-      {/* 中 / 英 Toggle */}
-      <button
-        type="button"
-        className="sogou-sb-btn"
-        title="切换中英文输入 (Shift)"
+      {/* cn_en_pos=41,12 -> cn1/cn2 or en1/en2 */}
+      <SkinIconButton
+        left={41}
+        top={12}
+        normalSrc={`${SKIN_BASE}/${chineseMode ? 'cn1.png' : 'en1.png'}`}
+        hoverSrc={`${SKIN_BASE}/${chineseMode ? 'cn2.png' : 'en2.png'}`}
+        title="切换中英文 (Shift)"
         onClick={() => setChineseMode((v) => !v)}
-      >
-        <span className="sogou-sb-lang">{chineseMode ? '中' : '英'}</span>
-      </button>
+      />
 
-      {/* Half-Width Crescent Icon */}
-      <button type="button" className="sogou-sb-btn" title="半角/全角">
-        <svg width="11" height="11" viewBox="0 0 12 12">
-          <path
-            d="M8.6 1.8 A4.4 4.4 0 1 0 10.2 9.4 A3.5 3.5 0 1 1 8.6 1.8 Z"
-            fill="#3B6E9E"
-          />
-        </svg>
-      </button>
+      {/* quan_ban_pos=63,12 -> ban1/ban2 or quan1/quan2 */}
+      <SkinIconButton
+        left={63}
+        top={12}
+        normalSrc={`${SKIN_BASE}/${fullWidth ? 'quan1.png' : 'ban1.png'}`}
+        hoverSrc={`${SKIN_BASE}/${fullWidth ? 'quan2.png' : 'ban2.png'}`}
+        title="切换全角/半角"
+        onClick={() => setFullWidth((v) => !v)}
+      />
 
-      {/* Chinese / English Punctuation Toggle */}
-      <button
-        type="button"
-        className="sogou-sb-btn"
-        title="中文标点/英文标点"
+      {/* biaodian_pos=85,12 -> cn_biaodian1/2 or en_biaodian1/2 */}
+      <SkinIconButton
+        left={85}
+        top={12}
+        normalSrc={`${SKIN_BASE}/${chinesePunct ? 'cn_biaodian1.png' : 'en_biaodian1.png'}`}
+        hoverSrc={`${SKIN_BASE}/${chinesePunct ? 'cn_biaodian2.png' : 'en_biaodian2.png'}`}
+        title="切换中英文标点"
         onClick={() => setChinesePunct((v) => !v)}
-      >
-        <span className="sogou-sb-punct">{chinesePunct ? '。，' : '.,'}</span>
-      </button>
+      />
 
-      {/* Soft Keyboard Icon */}
-      <button type="button" className="sogou-sb-btn" title="软键盘">
-        <svg width="13" height="10" viewBox="0 0 14 10">
-          <rect x="1" y="1" width="12" height="8" rx="1" fill="#F8FBFE" stroke="#5A83AB" strokeWidth="1" />
-          <rect x="2.5" y="2.8" width="1.5" height="1.4" fill="#5A83AB" />
-          <rect x="5" y="2.8" width="1.5" height="1.4" fill="#5A83AB" />
-          <rect x="7.5" y="2.8" width="1.5" height="1.4" fill="#5A83AB" />
-          <rect x="10" y="2.8" width="1.5" height="1.4" fill="#5A83AB" />
-          <rect x="3.5" y="5.6" width="7" height="1.6" fill="#5A83AB" />
-        </svg>
-      </button>
+      {/* skinmanager_pos=107,12 -> skinmanager1/2 */}
+      <SkinIconButton
+        left={107}
+        top={12}
+        normalSrc={`${SKIN_BASE}/skinmanager1.png`}
+        hoverSrc={`${SKIN_BASE}/skinmanager2.png`}
+        title="更换皮肤 (简随心)"
+      />
 
-      {/* Wrench Settings Icon */}
-      <button type="button" className="sogou-sb-btn" title="菜单与设置">
-        <svg width="11" height="11" viewBox="0 0 12 12">
-          <path
-            d="M8.8 1.5a2.4 2.4 0 0 0-3 3L2 8.3a1.1 1.1 0 0 0 1.6 1.6l3.8-3.8a2.4 2.4 0 0 0 3-3L9 4.5 7.5 3l1.3-1.5z"
-            fill="#567EA6"
-          />
-        </svg>
-      </button>
+      {/* sogousearch_pos=129,12 -> ie1/2 */}
+      <SkinIconButton
+        left={129}
+        top={12}
+        normalSrc={`${SKIN_BASE}/ie1.png`}
+        hoverSrc={`${SKIN_BASE}/ie2.png`}
+        title="搜狗搜索"
+      />
     </div>
   );
 };
