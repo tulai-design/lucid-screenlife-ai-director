@@ -162,6 +162,7 @@ export const App: React.FC = () => {
   const [aeroPeeking, setAeroPeeking] = useState(false);
   const [hydratingDesktop, setHydratingDesktop] = useState(false);
   const [trayHydrated, setTrayHydrated] = useState(true);
+  const [networkConnected, setNetworkConnected] = useState(true);
   const [iconHydration, setIconHydration] = useState<Record<string, IconHydrateState> | null>(null);
 
   const phaseRef = useRef(phase);
@@ -1576,6 +1577,25 @@ export const App: React.FC = () => {
       setBsodConfig(null);
     },
     openApp: (aid, payload) => openApp(aid, payload),
+    focusApp: (aid, targetId) => {
+      const targetWin = windows.find(
+        (w) => w.appId === aid && (!targetId || w.payload?.targetId === targetId)
+      );
+      if (targetWin) {
+        focusWindow(targetWin.id);
+      }
+    },
+    setNetworkConnected: (connected, notify = false) => {
+      setNetworkConnected(connected);
+      if (connected) {
+        soundEngine.playWin7HwInsert();
+      } else {
+        soundEngine.playWin7HwRemove();
+        if (notify) {
+          showBalloon('本地连接', '网络电缆被拔出 — 未连接', 'warning');
+        }
+      }
+    },
     closeApp: (target) => {
       if (target === 'all') {
         setWindows([]);
@@ -1749,7 +1769,7 @@ export const App: React.FC = () => {
       handleQQLogout();
       ambientSentRef.current = true;
     },
-    qqIncomingMessage: (friendId, text, nudge) => {
+    qqIncomingMessage: (friendId, text, nudge, imageUrl) => {
       const friend = friendsRef.current.find((f) => f.id === friendId) || INITIAL_QQ_FRIENDS.find((f) => f.id === friendId);
       if (!friend) return;
       const incoming: QQMessage = {
@@ -1757,6 +1777,7 @@ export const App: React.FC = () => {
         senderId: friendId,
         senderName: friend.nickname,
         content: text,
+        imageUrl,
         timestamp: formatTimeNow(),
         type: 'text',
       };
@@ -1812,7 +1833,7 @@ export const App: React.FC = () => {
               id: `m-nudge-${Date.now()}`,
               senderId: 'system',
               senderName: '系统',
-              content: `${friend.nickname} 给您发送了一个窗口抖动。`,
+              content: `${friend.nickname.trim() || '对方'} 给您发送了一个窗口抖动。`,
               timestamp: formatTimeNow(),
               type: 'nudge',
             },
@@ -1838,6 +1859,8 @@ export const App: React.FC = () => {
       setScreensaver: (...a) => directorBridgeRef.current?.setScreensaver(...a),
       clearWindows: () => directorBridgeRef.current?.clearWindows(),
       openApp: (...a) => directorBridgeRef.current?.openApp(...a),
+      focusApp: (...a) => directorBridgeRef.current?.focusApp(...a),
+      setNetworkConnected: (...a) => directorBridgeRef.current?.setNetworkConnected(...a),
       closeApp: (...a) => directorBridgeRef.current?.closeApp(...a),
       showBalloon: (...a) => directorBridgeRef.current?.showBalloon(...a),
       showDialog: (...a) => directorBridgeRef.current?.showDialog(...a),
@@ -2333,6 +2356,7 @@ export const App: React.FC = () => {
         clockDateOverride={clockDateOverride}
         hydrating={hydratingDesktop}
         trayHydrated={trayHydrated}
+        networkConnected={networkConnected}
         onAeroPeekChange={handleAeroPeekChange}
         onToggleStartMenu={() => setStartMenuOpen((v) => !v)}
         onTaskbarWindowClick={handleTaskbarWindowClick}

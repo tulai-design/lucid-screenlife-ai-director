@@ -90,6 +90,16 @@ export type DirectorStep =
       payload?: Record<string, any>;
     }
   | {
+      op: 'os.focus';
+      appId: AppId;
+      targetId?: string;
+    }
+  | {
+      op: 'os.network';
+      connected: boolean;
+      notify?: boolean;
+    }
+  | {
       op: 'os.close';
       target: AppId | 'all';
     }
@@ -212,6 +222,7 @@ export type DirectorStep =
       op: 'qq.incoming';
       from: string; // friendId e.g. 'f-2'
       text: string;
+      imageUrl?: string; // Optional image sent in QQ chat (supports ./assets/...)
       nudge?: boolean;
       instant?: boolean; // Set true to skip realistic "对方正在输入..." delay
       readMs?: number; // Pause before friend starts typing
@@ -294,6 +305,7 @@ export type DirectorStep =
       submit?: boolean;
       sound?: boolean;
       ime?: boolean; // Show 2010 Sogou Pinyin candidate bar for Chinese text (default true)
+      noCursor?: boolean; // Type directly into target without moving/clicking ghost cursor
       typo?: {
         at: number;
         wrong: string;
@@ -455,6 +467,8 @@ export interface DirectorBridge {
   setScreensaver: (mode: ScreensaverId) => void;
   clearWindows: () => void;
   openApp: (appId: AppId, payload?: Record<string, any>) => void;
+  focusApp: (appId: AppId, targetId?: string) => void;
+  setNetworkConnected: (connected: boolean, notify?: boolean) => void;
   closeApp: (target: AppId | 'all') => void;
   showBalloon: (title: string, message: string, icon?: 'info' | 'qq' | 'warning') => void;
   showDialog: (dialog: Omit<SystemDialogRequest, 'id'>) => void;
@@ -471,7 +485,7 @@ export interface DirectorBridge {
   qqLogin: (account?: string) => void;
   setQQLoginConfig: (cfg: DirectorQQLoginConfig) => void;
   qqLogout: () => void;
-  qqIncomingMessage: (friendId: string, text: string, nudge?: boolean) => void;
+  qqIncomingMessage: (friendId: string, text: string, nudge?: boolean, imageUrl?: string) => void;
   setQQTyping: (friendId: string, active: boolean) => void;
   qqFriendOnline: (friendId: string) => void;
   qqFriendNudge: (friendId: string) => void;

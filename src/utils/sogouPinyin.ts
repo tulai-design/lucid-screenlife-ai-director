@@ -417,30 +417,72 @@ export function hasChinese(text: string): boolean {
   return /[\u4e00-\u9fff]/.test(text);
 }
 
+interface WordSegmenter {
+  segment(input: string): Iterable<{ segment: string }>;
+}
+
+const IntlWithSegmenter = Intl as typeof Intl & {
+  Segmenter?: new (locale: string, options: { granularity: 'word' }) => WordSegmenter;
+};
+
+const zhWordSegmenter: WordSegmenter | null =
+  typeof Intl !== 'undefined' && typeof IntlWithSegmenter.Segmenter === 'function'
+    ? new IntlWithSegmenter.Segmenter('zh-CN', { granularity: 'word' })
+    : null;
+
 /**
- * Splits a mixed Chinese/ASCII/punctuation string into realistic Sogou Pinyin phrase chunks (2..4 Hanzi per commit).
+ * Splits a mixed Chinese/ASCII/punctuation string into realistic Sogou Pinyin word chunks.
+ * Uses Intl.Segmenter('zh-CN', { granularity: 'word' }) so multi-character Chinese words
+ * (e.g. "尴尬", "笔记本", "保修单", "电脑城") are NEVER torn apart across two Sogou commits!
  */
 export function segmentForSogouIme(text: string): SogouImeToken[] {
   const out: SogouImeToken[] = [];
   const regex = /([\u4e00-\u9fff]+)|([^\u4e00-\u9fff]+)/g;
   let match: RegExpExecArray | null;
+
   while ((match = regex.exec(text)) !== null) {
     if (match[1]) {
       const cjk = match[1];
-      let idx = 0;
-      while (idx < cjk.length) {
-        const remaining = cjk.length - idx;
-        let take: number;
-        if (remaining <= 4) {
-          take = remaining;
-        } else if (remaining === 5) {
-          take = 2; // 2 + 3
-        } else {
-          // Alternate natural 2-char and 3-char phrase rhythm
-          take = idx % 5 === 0 ? 3 : 2;
+      const rawWords: string[] = [];
+
+      if (zhWordSegmenter) {
+        for (const seg of zhWordSegmenter.segment(cjk)) {
+          if (seg.segment) rawWords.push(seg.segment);
         }
-        out.push({ kind: 'cjk', text: cjk.slice(idx, idx + take) });
-        idx += take;
+      } else {
+        // Fallback if Intl.Segmenter unavailable
+        for (let i = 0; i < cjk.length; i += 2) {
+          rawWords.push(cjk.slice(i, i + 2));
+        }
+      }
+
+      // Keep every multi-character word intact! Only merge adjacent single-char function words
+      // (up to 3 chars) or pair a standalone single char with a short 2-char word when <= 3 chars,
+      // never breaking a real word in half.
+      let i = 0;
+      while (i < rawWords.length) {
+        const w = rawWords[i];
+        if (w.length >= 2) {
+          // If an idiom/long word is > 4 chars, split cleanly at 2..3 char boundaries
+          if (w.length > 4) {
+            for (let k = 0; k < w.length; k += 2) {
+              out.push({ kind: 'cjk', text: w.slice(k, k + 2) });
+            }
+          } else {
+            out.push({ kind: 'cjk', text: w });
+          }
+          i += 1;
+        } else {
+          // Merge consecutive single-character words (e.g., "我" + "没" + "有" -> "我没有") up to 3 chars
+          let merged = w;
+          let j = i + 1;
+          while (j < rawWords.length && rawWords[j].length === 1 && merged.length < 3) {
+            merged += rawWords[j];
+            j += 1;
+          }
+          out.push({ kind: 'cjk', text: merged });
+          i = j;
+        }
       }
     } else if (match[2]) {
       out.push({ kind: 'raw', text: match[2] });

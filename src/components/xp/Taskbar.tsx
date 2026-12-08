@@ -32,6 +32,7 @@ interface TaskbarProps {
   clockDateOverride?: string | null;
   hydrating?: boolean;
   trayHydrated?: boolean;
+  networkConnected?: boolean;
   onAeroPeekChange?: (peeking: boolean) => void;
   onToggleStartMenu: () => void;
   onTaskbarWindowClick: (id: string) => void;
@@ -61,6 +62,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   clockDateOverride,
   hydrating = false,
   trayHydrated = true,
+  networkConnected = true,
   onAeroPeekChange,
   onToggleStartMenu,
   onTaskbarWindowClick,
@@ -232,13 +234,14 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             <QQPenguinIcon size={18} trayMode status={qqLoggedIn ? qqStatus : 'offline'} grayscale={!qqLoggedIn} />
           </button>
 
-          {/* Network Bars */}
+          {/* Network Bars / Red X Disconnected */}
           <button
+            data-director-id="taskbar.tray.network"
             className="w7-tray-icon-btn"
-            title="网络 - Internet 访问"
+            title={networkConnected ? '网络 - Internet 访问' : '未连接 - 宽带网络电缆已拔出'}
             onClick={() => soundEngine.playXpDing()}
           >
-            <NetworkTrayIcon size={16} />
+            <NetworkTrayIcon size={16} connected={networkConnected} />
           </button>
 
           {/* Volume Speaker */}

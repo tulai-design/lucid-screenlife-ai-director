@@ -96,6 +96,7 @@ export interface QQMessage {
   senderId: string;
   senderName: string;
   content: string;
+  imageUrl?: string;
   timestamp: string;
   type: 'text' | 'nudge' | 'system';
   fontStyle?: QQFontStyle;

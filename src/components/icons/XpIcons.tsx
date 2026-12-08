@@ -261,11 +261,28 @@ export const VolumeIcon: React.FC<{ muted?: boolean; size?: number }> = ({ muted
   </svg>
 );
 
-export const NetworkTrayIcon: React.FC<IconProps> = ({ size = 16 }) => (
+export const NetworkTrayIcon: React.FC<IconProps & { connected?: boolean }> = ({
+  size = 16,
+  connected = true,
+}) => (
   <svg width={size} height={size} viewBox="0 0 18 18">
-    <rect x="2" y="12" width="2.2" height="4" fill="#FFFFFF" />
-    <rect x="5.4" y="9.5" width="2.2" height="6.5" fill="#FFFFFF" />
-    <rect x="8.8" y="7" width="2.2" height="9" fill="#FFFFFF" />
-    <rect x="12.2" y="4" width="2.2" height="12" fill="#FFFFFF" />
+    {connected ? (
+      <>
+        <rect x="2" y="12" width="2.2" height="4" fill="#FFFFFF" />
+        <rect x="5.4" y="9.5" width="2.2" height="6.5" fill="#FFFFFF" />
+        <rect x="8.8" y="7" width="2.2" height="9" fill="#FFFFFF" />
+        <rect x="12.2" y="4" width="2.2" height="12" fill="#FFFFFF" />
+      </>
+    ) : (
+      <>
+        {/* Authentic Windows 7 Desktop Wired Monitor + Bright Red X ("未连接") */}
+        <rect x="1.5" y="2.5" width="11.5" height="8.5" rx="1" fill="#DCE8F5" stroke="#FFFFFF" strokeWidth="1.1" />
+        <rect x="3" y="4" width="8.5" height="5.5" fill="#2A5885" />
+        <rect x="5.5" y="11" width="3.5" height="2" fill="#FFFFFF" />
+        <rect x="3.5" y="13" width="7.5" height="1.4" rx="0.5" fill="#FFFFFF" />
+        <circle cx="13.2" cy="13.2" r="4.2" fill="#E32222" stroke="#FFFFFF" strokeWidth="0.9" />
+        <path d="M11.4 11.4 L15 15 M15 11.4 L11.4 15" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
+      </>
+    )}
   </svg>
 );

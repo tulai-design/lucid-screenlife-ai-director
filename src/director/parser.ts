@@ -3,6 +3,8 @@ import { DirectorStep, ParseResult, ParsedDirectorStep } from './types';
 const VALID_OPS = new Set<string>([
   'scene',
   'os.open',
+  'os.focus',
+  'os.network',
   'os.close',
   'os.wallpaper',
   'os.aeroColor',

@@ -158,6 +158,7 @@ export const QQMainPanel: React.FC<QQMainPanelProps> = ({
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, paddingRight: 52 }}>
           {/* HeadImage: 48x48 (hover shows authentic 278x167 ContactTips_Wnd mini card; click opens profile!) */}
           <div
+            data-director-id="qq.main.avatar"
             className="qq-avatar-box"
             style={{ width: 46, height: 46 }}
             onMouseEnter={(e) => openSelfCard(e.currentTarget)}

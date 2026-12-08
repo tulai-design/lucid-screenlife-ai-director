@@ -343,7 +343,18 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                         textDecoration: fs?.underline ? 'underline' : 'none',
                       }}
                     >
-                      {renderRichText(m.content)}
+                      {m.content && <div>{renderRichText(m.content)}</div>}
+                      {m.imageUrl && (
+                        <div className="qq-msg-image-wrap">
+                          <img
+                            src={m.imageUrl}
+                            alt=""
+                            draggable={false}
+                            className="qq-msg-image"
+                            onLoad={() => msgEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

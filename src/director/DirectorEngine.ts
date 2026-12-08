@@ -429,6 +429,18 @@ export class DirectorEngine {
         return;
       }
 
+      case 'os.focus': {
+        this.bridge.focusApp(step.appId, step.targetId);
+        await this.sleep(140, myRun);
+        return;
+      }
+
+      case 'os.network': {
+        this.bridge.setNetworkConnected(step.connected, step.notify);
+        await this.sleep(160, myRun);
+        return;
+      }
+
       case 'os.close': {
         this.bridge.closeApp(step.target);
         await this.sleep(100, myRun);
@@ -607,6 +619,7 @@ export class DirectorEngine {
       }
 
       case 'qq.incoming': {
+        const resolvedImg = step.imageUrl ? this.resolveAsset(step.imageUrl) : undefined;
         if (!step.instant) {
           const readDelay = step.readMs ?? Math.min(1100, Math.max(420, 350 + Math.round(step.text.length * 18)));
           if (readDelay > 0) {
@@ -627,7 +640,7 @@ export class DirectorEngine {
             this.bridge.setQQTyping(step.from, false);
           }
         }
-        this.bridge.qqIncomingMessage(step.from, step.text, step.nudge);
+        this.bridge.qqIncomingMessage(step.from, step.text, step.nudge, resolvedImg);
         return;
       }
 
@@ -823,13 +836,17 @@ export class DirectorEngine {
           const pt = await this.resolvePoint(step.target, undefined, undefined, 0, 0, myRun);
           el = pt.el;
           if (el) {
-            await this.animateCursorTo(pt.x, pt.y, 420, undefined, myRun, el);
-            this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
-            soundEngine.playMouseClick();
-            el.focus();
-            el.click();
-            await this.sleep(60, myRun);
-            this.cb.setCursor((p) => ({ ...p, clicking: false }));
+            if (step.noCursor) {
+              el.focus();
+            } else {
+              await this.animateCursorTo(pt.x, pt.y, 420, undefined, myRun, el);
+              this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
+              soundEngine.playMouseClick();
+              el.focus();
+              el.click();
+              await this.sleep(60, myRun);
+              this.cb.setCursor((p) => ({ ...p, clicking: false }));
+            }
           }
         } else {
           el = document.activeElement as HTMLElement | null;

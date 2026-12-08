@@ -817,6 +817,35 @@
   white-space: pre-wrap;
 }
 
+@keyframes qqImgScanReveal {
+  0% {
+    clip-path: inset(0 0 100% 0);
+    opacity: 0.72;
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+.qq-msg-image-wrap {
+  margin-top: 4px;
+  display: inline-block;
+  border: 1px solid #C5D5E6;
+  background: #0A0B0D;
+  padding: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.qq-msg-image {
+  display: block;
+  max-width: 220px;
+  max-height: 175px;
+  object-fit: cover;
+  animation: qqImgScanReveal 2.3s linear forwards;
+}
+
 .qq-msg-system {
   text-align: left;
   color: #7A8694;
