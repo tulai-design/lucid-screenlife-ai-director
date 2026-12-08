@@ -34,7 +34,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   };
 
   const apps: Array<{ label: string; appId: AppId; icon: React.ReactNode; payload?: Record<string, any>; keywords: string }> = [
-    { label: '腾讯 QQ 2010', appId: 'qq-login', icon: <QQPenguinIcon size={26} />, keywords: 'qq 2010 腾讯 聊天' },
+    { label: 'QQ2010', appId: 'qq-login', icon: <QQPenguinIcon size={26} />, keywords: 'qq 2010 腾讯 聊天' },
     { label: 'Internet Explorer', appId: 'ie6', icon: <IE6Icon size={26} />, keywords: 'ie 浏览器 上网 空间' },
     { label: '记事本', appId: 'notepad', icon: <NotepadIcon size={24} />, keywords: 'notepad 记事本 文本' },
     { label: '计算器', appId: 'calculator', icon: <CalculatorIcon size={24} />, keywords: 'calc 计算器' },

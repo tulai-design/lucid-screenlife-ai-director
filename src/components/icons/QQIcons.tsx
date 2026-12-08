@@ -6,12 +6,15 @@ interface IconProps {
   className?: string;
 }
 
-// REAL Official QQ 2010 Penguin Icon from Tencent Res/Status/QQ/Png/GG/!
-export const QQPenguinIcon: React.FC<IconProps & { grayscale?: boolean; status?: QQStatus }> = ({
+// REAL Official QQ 2010 Penguin Icon:
+// Program icon (Desktop / Superbar pin / Taskbar tile / Start menu) is ALWAYS unified full-color /qq2010/head/1.png;
+// Only right-side Notification Area (trayMode=true) switches icons by online/away/busy/offline status!
+export const QQPenguinIcon: React.FC<IconProps & { grayscale?: boolean; status?: QQStatus; trayMode?: boolean }> = ({
   size = 32,
   className,
   grayscale,
   status = 'online',
+  trayMode = false,
 }) => {
   const statusFileMap: Record<QQStatus, string> = {
     online: 'imonline.png',
@@ -22,10 +25,9 @@ export const QQPenguinIcon: React.FC<IconProps & { grayscale?: boolean; status?:
     invisible: 'invisible.png',
     offline: 'imoffline.png',
   };
-  const src =
-    size >= 28 && !grayscale && status === 'online'
-      ? '/qq2010/head/1.png'
-      : `/qq2010/status/qq/${grayscale ? 'imoffline.png' : statusFileMap[status] || 'imonline.png'}`;
+  const src = trayMode
+    ? `/qq2010/status/qq/${grayscale ? 'imoffline.png' : statusFileMap[status] || 'imonline.png'}`
+    : '/qq2010/head/1.png';
 
   return (
     <img
@@ -40,7 +42,7 @@ export const QQPenguinIcon: React.FC<IconProps & { grayscale?: boolean; status?:
         height: size,
         objectFit: 'contain',
         display: 'block',
-        filter: grayscale ? 'grayscale(100%) opacity(0.75)' : undefined,
+        filter: trayMode && grayscale ? 'grayscale(100%) opacity(0.75)' : undefined,
       }}
     />
   );

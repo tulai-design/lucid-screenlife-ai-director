@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppId, WindowInstance } from '../../types/os';
+import { AppId, BsodConfig, SystemDialogRequest, WindowInstance } from '../../types/os';
 import { renderAppIcon } from '../xp/XpWindow';
 
 interface TaskManagerProps {
@@ -10,6 +10,8 @@ interface TaskManagerProps {
   onKillAppId: (appId: AppId) => void;
   onKillQQ: () => void;
   onOpenRun: () => void;
+  onShowDialog?: (dialog: Omit<SystemDialogRequest, 'id'>) => void;
+  onTriggerBsod?: (cfg?: BsodConfig) => void;
 }
 
 interface ProcEntry {
@@ -19,6 +21,7 @@ interface ProcEntry {
   cpu: number;
   memKb: number;
   desc: string;
+  critical?: boolean;
   killTarget?: { type: 'qq' } | { type: 'app'; appId: AppId };
 }
 
@@ -30,6 +33,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   onKillAppId,
   onKillQQ,
   onOpenRun,
+  onShowDialog,
+  onTriggerBsod,
 }) => {
   const [tab, setTab] = useState<'apps' | 'procs' | 'services' | 'perf' | 'net' | 'users'>('apps');
   const [selectedWinId, setSelectedWinId] = useState<string | null>(null);
@@ -107,8 +112,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
 
   const processes = useMemo<ProcEntry[]>(() => {
     const list: ProcEntry[] = [
-      { pid: 4, name: 'System', user: 'SYSTEM', cpu: 0, memKb: 288, desc: 'NT Kernel & System' },
-      { pid: 412, name: 'csrss.exe', user: 'SYSTEM', cpu: 0, memKb: 3824, desc: '客户端服务器运行时进程' },
+      { pid: 4, name: 'System', user: 'SYSTEM', cpu: 0, memKb: 288, desc: 'NT Kernel & System', critical: true },
+      { pid: 412, name: 'csrss.exe', user: 'SYSTEM', cpu: 0, memKb: 3824, desc: '客户端服务器运行时进程', critical: true },
       { pid: 628, name: 'svchost.exe', user: 'SYSTEM', cpu: 1, memKb: 24580, desc: 'Windows 服务主进程' },
       { pid: 1024, name: 'dwm.exe', user: 'Administrator', cpu: Math.max(1, Math.round(currentCpu * 0.18)), memKb: 42160, desc: '桌面窗口管理器 (Aero)' },
       { pid: 1188, name: 'explorer.exe', user: 'Administrator', cpu: Math.max(1, Math.round(currentCpu * 0.14)), memKb: 51420, desc: 'Windows 资源管理器' },
@@ -184,7 +189,29 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
 
   const handleEndProcess = () => {
     const proc = processes.find((p) => p.pid === selectedPid);
-    if (!proc || !proc.killTarget) return;
+    if (!proc) return;
+    if (proc.critical) {
+      onShowDialog?.({
+        title: 'Windows 任务管理器',
+        icon: 'warning',
+        heading: `您希望结束关键系统进程 ${proc.name} 吗？`,
+        message: '如果结束此关键系统进程，Windows 将立即停止响应并触发系统蓝屏，所有未保存的数据都将丢失。',
+        buttons: [
+          {
+            label: '结束进程',
+            onClick: () =>
+              onTriggerBsod?.({
+                stopName: 'CRITICAL_PROCESS_DIED',
+                stopCode: '0x000000F4 (0x00000003, 0x85A2B4C0, 0x85A2B62C, 0x82A51D80)',
+                driver: proc.name,
+              }),
+          },
+          { label: '取消', primary: true },
+        ],
+      });
+      return;
+    }
+    if (!proc.killTarget) return;
     if (proc.killTarget.type === 'qq') onKillQQ();
     else onKillAppId(proc.killTarget.appId);
     setSelectedPid(null);
@@ -315,7 +342,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
               <button
                 type="button"
                 className="xp-btn"
-                disabled={!processes.find((p) => p.pid === selectedPid)?.killTarget}
+                disabled={!processes.find((p) => p.pid === selectedPid && (p.killTarget || p.critical))}
                 onClick={handleEndProcess}
               >
                 结束进程

@@ -1,24 +1,31 @@
 import React, { useState } from 'react';
-import { AppId } from '../../types/os';
+import { AppId, BsodConfig, SystemDialogRequest } from '../../types/os';
 import { CmdIcon } from '../icons/XpIcons';
-import { soundEngine } from '../../utils/sound';
 
 interface RunDialogProps {
   onOpenApp: (appId: AppId, payload?: Record<string, any>) => void;
+  onShowDialog?: (dialog: Omit<SystemDialogRequest, 'id'>) => void;
+  onTriggerBsod?: (cfg?: BsodConfig) => void;
   onClose: () => void;
 }
 
-export const RunDialog: React.FC<RunDialogProps> = ({ onOpenApp, onClose }) => {
+export const RunDialog: React.FC<RunDialogProps> = ({ onOpenApp, onShowDialog, onTriggerBsod, onClose }) => {
   const [cmd, setCmd] = useState('qq');
-  const [error, setError] = useState('');
 
   const handleRun = (e: React.FormEvent) => {
     e.preventDefault();
     const val = cmd.trim().toLowerCase();
     if (!val) return;
-    if (val === 'qq' || val === 'qq.exe' || val === 'qq2010' || val === 'qq2008') {
+    if (val === 'qq' || val === 'qq.exe' || val === 'qq2010') {
       onOpenApp('qq-login');
       onClose();
+    } else if (val === 'bsod') {
+      onClose();
+      onTriggerBsod?.({
+        stopName: 'MANUALLY_INITIATED_CRASH',
+        stopCode: '0x000000E2 (0x00000000, 0x00000000, 0x00000000, 0x00000000)',
+        driver: 'ntoskrnl.exe',
+      });
     } else if (val === 'taskmgr' || val === 'taskmgr.exe') {
       onOpenApp('task-manager');
       onClose();
@@ -53,8 +60,12 @@ export const RunDialog: React.FC<RunDialogProps> = ({ onOpenApp, onClose }) => {
       onOpenApp('my-computer');
       onClose();
     } else {
-      soundEngine.playXpError();
-      setError(`Windows 找不到文件 '${cmd}'。请确定文件名是否正确后，再试一次。可尝试输入: qq, cmd, notepad, calc, winmine, iexplore`);
+      onShowDialog?.({
+        title: cmd.trim(),
+        icon: 'error',
+        message: `Windows 找不到文件 "${cmd.trim()}"。请确定文件名是否正确后，再试一次。`,
+        buttons: [{ label: '确定', primary: true }],
+      });
     }
   };
 
@@ -73,19 +84,10 @@ export const RunDialog: React.FC<RunDialogProps> = ({ onOpenApp, onClose }) => {
           className="xp-input"
           style={{ flex: 1 }}
           value={cmd}
-          onChange={(e) => {
-            setCmd(e.target.value);
-            setError('');
-          }}
+          onChange={(e) => setCmd(e.target.value)}
           autoFocus
         />
       </div>
-
-      {error && (
-        <div style={{ color: '#C00000', fontSize: 11, background: '#FFF2F0', border: '1px solid #F5B5B0', padding: '4px 6px' }}>
-          {error}
-        </div>
-      )}
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
         <button type="submit" className="xp-btn primary">

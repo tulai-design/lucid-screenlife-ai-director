@@ -17,10 +17,12 @@ import {
   RiPauseFill,
   RiPlayFill,
   RiRecordCircleFill,
+  RiSkull2Line,
   RiStopFill,
   RiTimeLine,
   RiUpload2Line,
   RiVideoAddLine,
+  RiWindowLine,
 } from '@remixicon/react';
 import { parseDirectorScript, serializeJsonl } from './parser';
 import { SAMPLE_STORIES } from './sampleStories';
@@ -80,6 +82,16 @@ const SNIPPETS: Array<{ label: string; icon: React.ReactNode; line: string }> = 
     label: '淡出黑幕',
     icon: <RiContrastDrop2Line size={12} />,
     line: '{"op":"camera.fade","opacity":1,"duration":900,"text":"完"}',
+  },
+  {
+    label: '系统弹框',
+    icon: <RiWindowLine size={12} />,
+    line: '{"op":"os.dialog","icon":"warning","title":"提示","message":"Windows 无法完成此操作。\\n是否重试？","buttons":["是(Y)","否(N)"]}',
+  },
+  {
+    label: '触发蓝屏',
+    icon: <RiSkull2Line size={12} />,
+    line: '{"op":"os.bsod","stopName":"IRQL_NOT_LESS_OR_EQUAL","driver":"nvlddmkm.sys"}',
   },
 ];
 

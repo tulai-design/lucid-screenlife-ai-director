@@ -99,7 +99,7 @@ export const XP_VFS: Record<string, VfsNode[]> = {
   ],
   'DVD RW 驱动器 (E:)': [],
   '桌面': [
-    { id: 'dk-qq', name: '腾讯QQ2010', type: 'app', icon: 'qq', appId: 'qq-login', fileType: '快捷方式', size: '1.4 KB' },
+    { id: 'dk-qq', name: 'QQ2010', type: 'app', icon: 'qq', appId: 'qq-login', fileType: '快捷方式', size: '1.4 KB' },
     { id: 'dk-ie', name: 'Internet Explorer', type: 'app', icon: 'ie6', appId: 'ie6', fileType: '快捷方式', size: '1.1 KB' },
     { id: 'dk-mine', name: '扫雷', type: 'app', icon: 'minesweeper', appId: 'minesweeper', fileType: '快捷方式', size: '1.2 KB' },
   ],

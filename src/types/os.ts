@@ -81,3 +81,28 @@ export interface DeletedFile {
   type: string;
   originalIcon?: DesktopIconItem;
 }
+
+export type SystemDialogIcon = 'info' | 'warning' | 'error' | 'question' | 'none';
+
+export interface SystemDialogButton {
+  label: string;
+  primary?: boolean;
+  onClick?: () => void;
+}
+
+export interface SystemDialogRequest {
+  id: string;
+  title: string;
+  heading?: string;
+  message: string;
+  icon: SystemDialogIcon;
+  buttons?: SystemDialogButton[];
+  showClose?: boolean;
+}
+
+export interface BsodConfig {
+  stopName?: string;
+  stopCode?: string;
+  driver?: string;
+  autoRebootMs?: number;
+}

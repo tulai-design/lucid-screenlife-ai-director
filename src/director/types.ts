@@ -1,4 +1,4 @@
-import { AeroColorId, AppId, ScreensaverId, SystemPhase, WallpaperId } from '../types/os';
+import { AeroColorId, AppId, BsodConfig, ScreensaverId, SystemDialogIcon, SystemDialogRequest, SystemPhase, WallpaperId } from '../types/os';
 import { QQ2010SkinId } from '../types/qq';
 
 export type CameraEasing = 'smooth' | 'snappy' | 'gentle' | 'linear';
@@ -42,6 +42,26 @@ export type DirectorStep =
       title: string;
       message: string;
       icon?: 'info' | 'qq' | 'warning';
+    }
+  | {
+      op: 'os.dialog';
+      title: string;
+      heading?: string;
+      message: string;
+      icon?: SystemDialogIcon;
+      buttons?: string[];
+    }
+  | {
+      op: 'os.dialog.close';
+    }
+  | {
+      op: 'os.bsod';
+      stopName?: string;
+      stopCode?: string;
+      driver?: string;
+    }
+  | {
+      op: 'os.bsod.clear';
     }
   | {
       op: 'qq.login';
@@ -260,6 +280,10 @@ export interface DirectorBridge {
   openApp: (appId: AppId, payload?: Record<string, any>) => void;
   closeApp: (target: AppId | 'all') => void;
   showBalloon: (title: string, message: string, icon?: 'info' | 'qq' | 'warning') => void;
+  showDialog: (dialog: Omit<SystemDialogRequest, 'id'>) => void;
+  closeDialog: () => void;
+  triggerBsod: (cfg?: BsodConfig) => void;
+  clearBsod: () => void;
   qqLogin: (account?: string) => void;
   qqLogout: () => void;
   qqIncomingMessage: (friendId: string, text: string, nudge?: boolean) => void;

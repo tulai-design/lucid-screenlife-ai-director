@@ -159,8 +159,8 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           <button className="w7-superbar-pin" title="Windows 资源管理器" onClick={() => onOpenApp('my-computer')}>
             <FolderIcon size={24} />
           </button>
-          <button data-director-id="taskbar.pin:qq" className="w7-superbar-pin" title="腾讯 QQ 2010" onClick={onQQTrayClick}>
-            <QQPenguinIcon size={24} grayscale={!qqLoggedIn} />
+          <button data-director-id="taskbar.pin:qq" className="w7-superbar-pin" title="QQ2010" onClick={onQQTrayClick}>
+            <QQPenguinIcon size={24} />
           </button>
 
           <div style={{ width: 1, height: 24, alignSelf: 'center', background: 'rgba(255,255,255,0.22)', margin: '0 3px' }} />
@@ -190,11 +190,11 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             ⌃
           </button>
 
-          {/* REAL Official QQ 2010 Tray Penguin (Hover opens authentic MsgListWnd popup!) */}
+          {/* REAL Official QQ 2010 Tray Penguin (ONLY right-side tray reflects online/away/busy/offline status!) */}
           <button
             data-director-id="taskbar.tray.qq"
             className={`w7-tray-icon-btn ${qqUnreadTotal > 0 ? 'xp-tray-qq-flash' : ''}`}
-            title={!qqLoggedIn ? '点击登录腾讯QQ2010' : undefined}
+            title={!qqLoggedIn ? '点击登录 QQ2010' : undefined}
             onMouseEnter={openMsgListPopup}
             onMouseLeave={scheduleCloseMsgListPopup}
             onClick={() => {
@@ -208,7 +208,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               setShowQQTrayMenu({ x: Math.min(e.clientX - 90, window.innerWidth - 140), y: window.innerHeight - 230 });
             }}
           >
-            <QQPenguinIcon size={18} status={qqLoggedIn ? qqStatus : 'offline'} grayscale={!qqLoggedIn} />
+            <QQPenguinIcon size={18} trayMode status={qqLoggedIn ? qqStatus : 'offline'} grayscale={!qqLoggedIn} />
           </button>
 
           {/* Network Bars */}

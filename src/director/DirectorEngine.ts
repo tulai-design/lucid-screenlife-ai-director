@@ -390,6 +390,37 @@ export class DirectorEngine {
         return;
       }
 
+      case 'os.dialog': {
+        this.bridge.showDialog({
+          title: step.title,
+          heading: step.heading,
+          message: step.message,
+          icon: step.icon || 'warning',
+          buttons: (step.buttons || ['确定']).map((label, i) => ({ label, primary: i === 0 })),
+        });
+        await this.sleep(160, myRun);
+        return;
+      }
+
+      case 'os.dialog.close': {
+        this.bridge.closeDialog();
+        return;
+      }
+
+      case 'os.bsod': {
+        this.bridge.triggerBsod({
+          stopName: step.stopName,
+          stopCode: step.stopCode,
+          driver: step.driver,
+        });
+        return;
+      }
+
+      case 'os.bsod.clear': {
+        this.bridge.clearBsod();
+        return;
+      }
+
       case 'qq.login': {
         this.bridge.qqLogin(step.account);
         await this.sleep(150, myRun);

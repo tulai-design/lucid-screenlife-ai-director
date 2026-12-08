@@ -1,17 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppId } from '../../types/os';
+import { AppId, BsodConfig, SystemDialogRequest } from '../../types/os';
 
 interface CmdPromptProps {
   onOpenApp: (appId: AppId) => void;
+  onShowDialog?: (dialog: Omit<SystemDialogRequest, 'id'>) => void;
+  onTriggerBsod?: (cfg?: BsodConfig) => void;
   onClose: () => void;
 }
 
-export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onClose }) => {
+export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, onTriggerBsod, onClose }) => {
   const [lines, setLines] = useState<string[]>([
     'Microsoft Windows [版本 6.1.7601]',
     '版权所有 (c) 2009 Microsoft Corporation。保留所有权利。',
     '',
-    '输入 help 查看可用命令，例如: ver, dir, ipconfig, ping qq.com, start qq',
+    '输入 help 查看可用命令，例如: ver, dir, ipconfig, ping qq.com, start qq, bsod',
     '',
   ]);
   const [input, setInput] = useState('');
@@ -25,7 +27,7 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onClose }) => {
     e.preventDefault();
     const raw = input.trim();
     const cmd = raw.toLowerCase();
-    const next = [...lines, `C:\\Documents and Settings\\Administrator>${raw}`];
+    const next = [...lines, `C:\\Users\\Administrator>${raw}`];
 
     if (cmd === 'cls') {
       setLines([]);
@@ -34,15 +36,33 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onClose }) => {
     } else if (cmd === 'exit') {
       onClose();
       return;
+    } else if (cmd === 'bsod') {
+      onTriggerBsod?.({
+        stopName: 'CRITICAL_PROCESS_DIED',
+        stopCode: '0x000000EF (0x85A2B4C0, 0x00000000, 0x00000000, 0x00000000)',
+        driver: 'ntoskrnl.exe',
+      });
+      setInput('');
+      return;
+    } else if (cmd.startsWith('msgbox')) {
+      const rest = raw.slice(6).trim() || 'Windows 系统提示信息。';
+      onShowDialog?.({
+        title: 'Windows',
+        icon: 'info',
+        message: rest,
+        buttons: [{ label: '确定', primary: true }],
+      });
     } else if (cmd === 'help') {
       next.push(
-        'HELP       显示 Windows XP 命令的帮助信息',
+        'HELP       显示 Windows 7 命令帮助信息',
         'VER        显示 Windows 版本',
         'DIR        显示目录中的文件和子目录列表',
         'IPCONFIG   显示本地网络连接信息',
         'PING       测试到指定主机的网络连接',
         'WHOAMI     显示当前登录用户',
-        'START QQ   启动腾讯 QQ 2008 正式版',
+        'START QQ   启动 QQ2010',
+        'MSGBOX     弹出 Windows 系统提示框',
+        'BSOD       触发系统蓝屏错误画面',
         'CLS        清除屏幕',
         'EXIT       退出命令提示符'
       );
@@ -81,7 +101,7 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onClose }) => {
         'Packets: Sent = 3, Received = 3, Lost = 0 (0% loss)'
       );
     } else if (cmd === 'start qq' || cmd === 'qq') {
-      next.push('正在启动 腾讯QQ 2008 正式版...');
+      next.push('正在启动 QQ2010...');
       onOpenApp('qq-login');
     } else if (raw) {
       next.push(`'${raw}' 不是内部或外部命令，也不是可运行的程序或批处理文件。`);

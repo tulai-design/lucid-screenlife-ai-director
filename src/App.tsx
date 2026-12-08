@@ -3,9 +3,11 @@ import {
   AeroColorId,
   AppId,
   BalloonNotification,
+  BsodConfig,
   DeletedFile,
   DesktopIconItem,
   ScreensaverId,
+  SystemDialogRequest,
   SystemPhase,
   WallpaperId,
   WindowInstance,
@@ -36,6 +38,8 @@ import { StartMenu } from './components/xp/StartMenu';
 import { renderAppIcon, SnapZone, XpWindow } from './components/xp/XpWindow';
 import { RunDialog } from './components/xp/RunDialog';
 import { ScreensaverOverlay } from './components/xp/ScreensaverOverlay';
+import { Win7MessageBox } from './components/xp/Win7MessageBox';
+import { Win7Bsod } from './components/xp/Win7Bsod';
 import { MyComputer } from './components/apps/MyComputer';
 import { IE6 } from './components/apps/IE6';
 import { Notepad } from './components/apps/Notepad';
@@ -82,7 +86,7 @@ const INITIAL_DESKTOP_ICONS: DesktopIconItem[] = [
   { id: 'ic-docs', label: 'Administrator', icon: 'my-documents', appId: 'my-computer', payload: { initialPath: 'Administrator 的文档' }, col: 0, row: 1 },
   { id: 'ic-recycle', label: '回收站', icon: 'recycle-bin', appId: 'recycle-bin', col: 0, row: 2 },
   { id: 'ic-ie', label: 'Internet Explorer', icon: 'ie6', appId: 'ie6', col: 0, row: 3 },
-  { id: 'ic-qq', label: '腾讯QQ2010', icon: 'qq', appId: 'qq-login', col: 1, row: 0 },
+  { id: 'ic-qq', label: 'QQ2010', icon: 'qq', appId: 'qq-login', col: 1, row: 0 },
   { id: 'ic-mine', label: '扫雷', icon: 'minesweeper', appId: 'minesweeper', col: 1, row: 1 },
   { id: 'ic-notepad', label: '记事本', icon: 'notepad', appId: 'notepad', col: 1, row: 2 },
   { id: 'ic-calc', label: '计算器', icon: 'calculator', appId: 'calculator', col: 1, row: 3 },
@@ -125,6 +129,19 @@ export const App: React.FC = () => {
   const zCounterRef = useRef(100);
   const [startMenuOpen, setStartMenuOpen] = useState(false);
   const [turnOffDialogOpen, setTurnOffDialogOpen] = useState(false);
+  const [systemDialog, setSystemDialog] = useState<SystemDialogRequest | null>(null);
+  const [bsodConfig, setBsodConfig] = useState<BsodConfig | null>(null);
+
+  const showSystemDialog = useCallback((dialog: Omit<SystemDialogRequest, 'id'>) => {
+    setSystemDialog({ ...dialog, id: `dlg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` });
+  }, []);
+
+  const triggerBsod = useCallback((cfg?: BsodConfig) => {
+    setSystemDialog(null);
+    setActiveScreensaver(null);
+    setStartMenuOpen(false);
+    setBsodConfig(cfg || {});
+  }, []);
 
   // ==================== JSONL DIRECTOR & CINEMATOGRAPHY ENGINE ====================
   const [cameraState, setCameraState] = useState<CameraState>(INITIAL_CAMERA_STATE);
@@ -1215,6 +1232,10 @@ export const App: React.FC = () => {
       }
     },
     showBalloon: (title, message, icon) => showBalloon(title, message, icon),
+    showDialog: (dlg) => showSystemDialog(dlg),
+    closeDialog: () => setSystemDialog(null),
+    triggerBsod: (cfg) => triggerBsod(cfg),
+    clearBsod: () => setBsodConfig(null),
     qqLogin: (account) => {
       ambientSentRef.current = true;
       handleQQLoginSuccess(account || qqProfile.qqNumber, 'online');
@@ -1304,6 +1325,10 @@ export const App: React.FC = () => {
       openApp: (...a) => directorBridgeRef.current?.openApp(...a),
       closeApp: (...a) => directorBridgeRef.current?.closeApp(...a),
       showBalloon: (...a) => directorBridgeRef.current?.showBalloon(...a),
+      showDialog: (...a) => directorBridgeRef.current?.showDialog(...a),
+      closeDialog: () => directorBridgeRef.current?.closeDialog(),
+      triggerBsod: (...a) => directorBridgeRef.current?.triggerBsod(...a),
+      clearBsod: () => directorBridgeRef.current?.clearBsod(),
       qqLogin: (...a) => directorBridgeRef.current?.qqLogin(...a),
       qqLogout: () => directorBridgeRef.current?.qqLogout(),
       qqIncomingMessage: (...a) => directorBridgeRef.current?.qqIncomingMessage(...a),
@@ -1452,7 +1477,12 @@ export const App: React.FC = () => {
           {win.appId === 'minesweeper' && <Minesweeper />}
           {win.appId === 'calculator' && <Calculator />}
           {win.appId === 'cmd' && (
-            <CmdPrompt onOpenApp={openApp} onClose={() => closeWindow(win.id)} />
+            <CmdPrompt
+              onOpenApp={openApp}
+              onShowDialog={showSystemDialog}
+              onTriggerBsod={triggerBsod}
+              onClose={() => closeWindow(win.id)}
+            />
           )}
           {win.appId === 'recycle-bin' && (
             <RecycleBin
@@ -1506,10 +1536,17 @@ export const App: React.FC = () => {
               onKillAppId={(aid) => setWindows((prev) => prev.filter((w) => w.appId !== aid))}
               onKillQQ={handleQQLogout}
               onOpenRun={() => openApp('run-dialog')}
+              onShowDialog={showSystemDialog}
+              onTriggerBsod={triggerBsod}
             />
           )}
           {win.appId === 'run-dialog' && (
-            <RunDialog onOpenApp={openApp} onClose={() => closeWindow(win.id)} />
+            <RunDialog
+              onOpenApp={openApp}
+              onShowDialog={showSystemDialog}
+              onTriggerBsod={triggerBsod}
+              onClose={() => closeWindow(win.id)}
+            />
           )}
           {win.appId === 'qq-login' && (
             <QQLogin
@@ -1759,6 +1796,14 @@ export const App: React.FC = () => {
         />
       )}
 
+      {/* Windows 7 System MessageBox Dialog (info / warning / error / question) */}
+      {systemDialog && (
+        <Win7MessageBox
+          dialog={systemDialog}
+          onDismiss={() => setSystemDialog(null)}
+        />
+      )}
+
       {/* Turn Off Dialog */}
       {turnOffDialogOpen && (
         <TurnOffDialog
@@ -1769,6 +1814,22 @@ export const App: React.FC = () => {
           }}
           onTurnOff={handleTurnOffSystem}
           onRestart={handleRestartSystem}
+        />
+      )}
+
+      {/* Authentic Windows 7 Blue Screen of Death (BSOD) */}
+      {bsodConfig && (
+        <Win7Bsod
+          config={bsodConfig}
+          onRecoverDesktop={() => setBsodConfig(null)}
+          onReboot={() => {
+            setBsodConfig(null);
+            setWindows([]);
+            setQqLoggedIn(false);
+            enteredDesktopOnce.current = false;
+            ambientSentRef.current = false;
+            setPhase('boot');
+          }}
         />
       )}
           </div>
