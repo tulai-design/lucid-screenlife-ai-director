@@ -1532,6 +1532,28 @@ export const App: React.FC = () => {
     closeDialog: () => setSystemDialog(null),
     triggerBsod: (cfg) => triggerBsod(cfg),
     clearBsod: () => setBsodConfig(null),
+    addDesktopFile: (id, label, content, col, row) => {
+      setDesktopIcons((prev) => {
+        const filtered = prev.filter((ic) => ic.id !== id);
+        const rowsPerCol = getDesktopRowsPerCol();
+        const nextIdx = filtered.length;
+        return [
+          ...filtered,
+          {
+            id,
+            label,
+            icon: 'notepad',
+            appId: 'notepad',
+            payload: { title: `${label} - 记事本`, content },
+            col: col ?? Math.floor(nextIdx / rowsPerCol),
+            row: row ?? (nextIdx % rowsPerCol),
+          },
+        ];
+      });
+    },
+    resetDesktopIcons: () => {
+      setDesktopIcons(arrangeIconsColumnFirst(INITIAL_DESKTOP_ICONS));
+    },
     setQQProfile: (patch) => {
       setQqProfile((prev) => ({
         ...prev,
@@ -1746,6 +1768,8 @@ export const App: React.FC = () => {
       closeDialog: () => directorBridgeRef.current?.closeDialog(),
       triggerBsod: (...a) => directorBridgeRef.current?.triggerBsod(...a),
       clearBsod: () => directorBridgeRef.current?.clearBsod(),
+      addDesktopFile: (...a) => directorBridgeRef.current?.addDesktopFile(...a),
+      resetDesktopIcons: () => directorBridgeRef.current?.resetDesktopIcons(),
       setQQProfile: (...a) => directorBridgeRef.current?.setQQProfile(...a),
       setQQFriends: (...a) => directorBridgeRef.current?.setQQFriends(...a),
       setQQGroups: (...a) => directorBridgeRef.current?.setQQGroups(...a),

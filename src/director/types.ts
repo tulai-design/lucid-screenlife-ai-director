@@ -141,6 +141,17 @@ export type DirectorStep =
       op: 'os.bsod.clear';
     }
   | {
+      op: 'os.desktop.addFile';
+      id: string;
+      label: string;
+      content: string;
+      col?: number;
+      row?: number;
+    }
+  | {
+      op: 'os.desktop.reset';
+    }
+  | {
       op: 'qq.profile';
       qqNumber?: string;
       nickname?: string;
@@ -410,6 +421,8 @@ export interface DirectorBridge {
   closeDialog: () => void;
   triggerBsod: (cfg?: BsodConfig) => void;
   clearBsod: () => void;
+  addDesktopFile: (id: string, label: string, content: string, col?: number, row?: number) => void;
+  resetDesktopIcons: () => void;
   setQQProfile: (patch: DirectorProfilePatch) => void;
   setQQFriends: (friends: DirectorFriendConfig[], mode: 'replace' | 'merge') => void;
   setQQGroups: (groups: DirectorGroupConfig[], mode: 'replace' | 'merge') => void;

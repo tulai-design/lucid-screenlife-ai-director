@@ -1,117 +1,212 @@
 // ============================================================================
-// 《凌晨 01:47 · 刷了两下桌面之后》 — 2010 怀旧微恐 / 桌面规则怪谈
+// 《302 寝室的两次刷新》 — 2010 怀旧微恐文学短篇（六要素完整版）
 // 工程目录：public/stories/midnight-refresh-2010/
-// 特色：Win7登录 -> 右键连续刷新桌面两次 -> 手动双击QQ2010 -> 2010恶搞文化好友圈
-//       -> 已注销同学异常上线 -> 跨窗口核实 -> 窗口抖动 -> Win7安全警报 -> 蓝屏终结
+// 故事梗概详见同目录 STORY.md（时间/地点/人物/起因/经过/结果 六幕结构）
 // ============================================================================
 
-// ---------- 0. 开拍前配置：系统时间、用户资料、2010 恶搞文化好友列表与历史消息 ----------
-{"op":"camera.fade","opacity":1,"duration":0,"text":"2010年11月4日 · 凌晨 01:47","subtext":"302寝室 · 室友都睡了，只有电脑屏幕还亮着"}
+// ==================== 序幕：时间、地点与人物建置 ====================
+{"op":"camera.fade","opacity":1,"duration":0,"text":"302 寝室的两次刷新","subtext":"2010年11月4日 · 凌晨 01:47 · 江城理工西区四号楼"}
+{"op":"os.desktop.reset"}
 {"op":"os.config","username":"陈宇","userAvatarUrl":"./assets/avatar-os.png","clockTime":"01:47","clockDate":"2010/11/04","autoStartQQ":false,"autoLoginQQ":false}
 {"op":"scene","phase":"welcome","wallpaper":"win7-default","aeroColor":"sky","aeroTransparent":true,"qqSkin":"color_1","clearWindows":true,"logoutQQ":true,"resetCamera":true}
 {"op":"qq.profile","qqNumber":"314237862","nickname":"淡定的路人甲","signature":"神马都是浮云，明天早八翘不翘呢","avatarId":1,"avatarUrl":"./assets/avatar-me.png","status":"online","level":27,"isVip":true,"vipLevel":2,"qqShowOutfit":"blue-street"}
-{"op":"qq.friends","mode":"replace","friends":[{"id":"akai","qqNumber":"66778899","nickname":"网吧战神-阿凯","signature":"360和QQ打起来了，我做了一个艰难的决定：卸载瑞星！CF缺1","avatarId":2,"avatarUrl":"./assets/avatar-akai.png","status":"online","group":"我的好友","level":34,"isVip":true,"vipLevel":5,"personality":"gamer","qqShowOutfit":"cyber-gamer"},{"id":"xili","qqNumber":"5201002","nickname":"犀利哥本哥","signature":"爱穿混搭风衣，也爱啃烤冷面；我不是犀利哥，我是凡客。","avatarId":100,"avatarUrl":"./assets/avatar-xili.png","status":"qme","group":"我的好友","level":29,"isVip":true,"vipLevel":3,"personality":"chill","qqShowOutfit":"emo-prince"},{"id":"fengjie","qqNumber":"77482910","nickname":"凤姐征婚审核办","signature":"往前推三百年，往后推三百年，没人能偷光我农场的白萝卜","avatarId":25,"avatarUrl":"./assets/avatar-fengjie.png","status":"online","group":"我的好友","level":22,"personality":"chill","qqShowOutfit":"blue-rose"},{"id":"fuyun","qqNumber":"10242048","nickname":"神马都是浮云","signature":"蒜你狠豆你玩，食堂鸡腿又涨五毛，真杯具[微笑]","avatarId":15,"avatarUrl":"./assets/avatar-fuyun.png","status":"busy","group":"我的好友","level":31,"personality":"coder","qqShowOutfit":"coder-cool"},{"id":"suqing","qqNumber":"62091844","nickname":"苏晴","signature":"刚看完《盗梦空间》，最后陀螺到底停没停啊…","avatarId":20,"avatarUrl":"./assets/avatar-suqing.png","status":"away","group":"我的好友","level":25,"hasQZoneUpdate":true,"personality":"qzone","qqShowOutfit":"sweet-pink"},{"id":"linan","qqNumber":"40481402","nickname":"林安","signature":"","avatarId":12,"avatarUrl":"./assets/avatar-linan.png","status":"offline","group":"我的好友","level":19,"personality":"chill","qqShowOutfit":"coder-cool"},{"id":"jiapeng","qqNumber":"48291033","nickname":"贾君鹏快回家","signature":"你妈妈喊你回家吃饭！","avatarId":35,"status":"offline","group":"大学同学","level":14,"personality":"chill","qqShowOutfit":"blue-street"}]}
-{"op":"qq.history","targetId":"akai","clear":true,"messages":[{"sender":"friend","text":"明天上午高数课帮我答个到呗，给力！","time":"23:18:40"},{"sender":"me","text":"行，记得带两瓶冰红茶","time":"23:19:02"}]}
+{"op":"qq.friends","mode":"replace","friends":[{"id":"akai","qqNumber":"66778899","nickname":"网吧战神-阿凯","signature":"360和QQ打起来了，我做了一个艰难的决定：卸载瑞星！CF缺1","avatarId":2,"avatarUrl":"./assets/avatar-akai.png","status":"online","group":"我的好友","level":34,"isVip":true,"vipLevel":5,"personality":"gamer","qqShowOutfit":"cyber-gamer"},{"id":"xili","qqNumber":"5201002","nickname":"犀利哥本哥","signature":"爱穿混搭风衣，也爱啃烤冷面；我不是犀利哥，我是凡客。","avatarId":100,"avatarUrl":"./assets/avatar-xili.png","status":"qme","group":"我的好友","level":29,"isVip":true,"vipLevel":3,"personality":"chill","qqShowOutfit":"emo-prince"},{"id":"fengjie","qqNumber":"77482910","nickname":"凤姐征婚审核办","signature":"往前推三百年，往后推三百年，没人能偷光我农场的白萝卜","avatarId":25,"avatarUrl":"./assets/avatar-fengjie.png","status":"online","group":"我的好友","level":22,"personality":"chill","qqShowOutfit":"blue-rose"},{"id":"fuyun","qqNumber":"10242048","nickname":"神马都是浮云","signature":"蒜你狠豆你玩，食堂鸡腿又涨五毛，真杯具[微笑]","avatarId":15,"avatarUrl":"./assets/avatar-fuyun.png","status":"busy","group":"我的好友","level":31,"personality":"coder","qqShowOutfit":"coder-cool"},{"id":"suqing","qqNumber":"62091844","nickname":"苏晴","signature":"刚看完《盗梦空间》，最后陀螺到底停没停啊…","avatarId":20,"avatarUrl":"./assets/avatar-suqing.png","status":"online","group":"我的好友","level":25,"hasQZoneUpdate":true,"personality":"qzone","qqShowOutfit":"sweet-pink"},{"id":"linan","qqNumber":"40481402","nickname":"林安","signature":"","avatarId":12,"avatarUrl":"./assets/avatar-linan.png","status":"offline","group":"我的好友","level":19,"personality":"chill","qqShowOutfit":"coder-cool"},{"id":"jiapeng","qqNumber":"48291033","nickname":"贾君鹏快回家","signature":"你妈妈喊你回家吃饭！","avatarId":35,"status":"offline","group":"大学同学","level":14,"personality":"chill","qqShowOutfit":"blue-street"}]}
+{"op":"qq.history","targetId":"akai","clear":true,"messages":[{"sender":"friend","text":"今晚我去后街网吧通宵刷DNF，302就剩你一个人了，记得锁门！","time":"22:40:12"},{"sender":"me","text":"知道了，明天早八记得带两瓶冰红茶","time":"22:41:03"}]}
+{"op":"qq.history","targetId":"suqing","clear":true,"messages":[{"sender":"friend","text":"陈宇，你上次借我的《编译原理》笔记考前记得还我呀[微笑]","time":"昨天 19:22:08"},{"sender":"me","text":"妥妥的，明天下课给你带过去","time":"昨天 19:24:15"}]}
 {"op":"qq.history","targetId":"linan","clear":true,"messages":[{"sender":"me","text":"林安，你回寝室了吗？外面下好大的雨","time":"2010-08-14 01:44:12"},{"sender":"me","text":"电话怎么关机了？看到回我一下","time":"2010-08-14 01:46:05"}]}
-{"op":"camera.vignette","strength":0.35}
-{"op":"wait","ms":2100}
+{"op":"camera.vignette","strength":0.32}
+{"op":"wait","ms":2600}
+{"op":"camera.fade","opacity":1,"duration":600,"text":"那场暴雨过去八十二天了。","subtext":"今夜阿凯去网吧包夜，302 寝室只剩下我一个人。"}
+{"op":"wait","ms":2500}
 
-// ---------- 1. 第一幕：Win7 深夜开机登录 + 肌肉记忆连刷两下桌面 ----------
-{"op":"camera.fade","opacity":0,"duration":900}
+// ==================== 第一幕：深夜开机与两次刷新（起因铺垫） ====================
+{"op":"camera.fade","opacity":0,"duration":1000}
 {"op":"cursor.show","x":680,"y":440}
+{"op":"subtitle","text":"失眠到一点多，干脆起来开了电脑。","duration":2600}
 {"op":"camera.focus","target":"win7.welcome.password","zoom":1.42,"duration":780}
 {"op":"type","target":"win7.welcome.password","text":"20101104","cps":8}
 {"op":"cursor.click","target":"win7.welcome.submit","duration":360}
 {"op":"wait","ms":2900}
-{"op":"camera.reset","duration":800}
-{"op":"wait","ms":1300}
+{"op":"camera.reset","duration":850}
+{"op":"wait","ms":1350}
 
-// 经典习惯：进桌面第一件事，空白处右键 -> 刷新，连刷两下！
-{"op":"subtitle","text":"进桌面先右键刷新两下——大概是那代人刻进骨子里的习惯。","duration":2600}
-{"op":"cursor.click","target":"desktop.surface","offsetX":50,"offsetY":-30,"button":"right","duration":520}
+// 肌肉记忆：进桌面右键刷新两下
+{"op":"subtitle","text":"进桌面先右键刷新两下——心里越乱，鼠标按得越顺手。","duration":2900}
+{"op":"cursor.click","target":"desktop.surface","offsetX":52,"offsetY":-28,"button":"right","duration":520}
 {"op":"wait","ms":280}
 {"op":"cursor.click","target":"desktop.ctx.refresh","duration":320}
-{"op":"wait","ms":420}
-{"op":"cursor.click","target":"desktop.surface","offsetX":82,"offsetY":-12,"button":"right","duration":380}
+{"op":"wait","ms":460}
+{"op":"cursor.click","target":"desktop.surface","offsetX":86,"offsetY":-10,"button":"right","duration":380}
 {"op":"wait","ms":260}
 {"op":"cursor.click","target":"desktop.ctx.refresh","duration":280}
-{"op":"wait","ms":480}
+{"op":"wait","ms":520}
 
-// ---------- 2. 第二幕：手动双击打开 QQ2010 + 轻松的 2010 好友日常 ----------
-{"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.55,"duration":800},{"op":"cursor.move","target":"desktop.icon:qq","duration":720}]}
+// 手动双击打开 QQ2010
+{"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.55,"duration":820},{"op":"cursor.move","target":"desktop.icon:qq","duration":740}]}
 {"op":"cursor.dblclick","target":"desktop.icon:qq","duration":180}
 {"op":"wait","ms":1250}
 {"op":"camera.focus","target":"window:qq-login","zoom":1.38,"duration":760}
 {"op":"cursor.click","target":"qq.login.submit","duration":520}
 {"op":"wait","ms":2150}
-{"op":"camera.reset","duration":750}
-{"op":"wait","ms":550}
+{"op":"camera.reset","duration":780}
+{"op":"wait","ms":700}
 
-{"op":"qq.incoming","from":"akai","text":"卧槽这点了你还上线？刚在网吧通宵回来，顺手把你QQ农场的白菜收了，给力吧！[呲牙]"}
+// ==================== 第二幕：浮云与敲门（日常与异变的强烈反差） ====================
+{"op":"os.config","clockTime":"01:48"}
+{"op":"qq.incoming","from":"akai","text":"卧槽这点了你还上线？我在网吧刚通完机械牛，顺手帮你把QQ农场的白菜收了，给力吧！[呲牙]"}
 {"op":"camera.focus","target":"qq.friend:akai","zoom":1.48,"duration":720}
 {"op":"cursor.dblclick","target":"qq.friend:akai","duration":460}
 {"op":"wait","ms":520}
 {"op":"camera.focus","target":"window:qq-chat:akai","zoom":1.24,"duration":750}
 {"op":"type","target":"qq.chat.input:akai","text":"你小子手真快，半夜两点不睡觉偷菜，神马都是浮云…","cps":10,"submit":true}
-{"op":"wait","ms":1050}
-{"op":"qq.incoming","from":"akai","text":"哈哈不要迷恋哥！对了你刚才不是说十点就睡么，怎么又开机了？"}
-{"op":"wait","ms":1100}
+{"op":"wait","ms":1350}
+{"op":"qq.incoming","from":"akai","text":"哈哈不要迷恋哥！昨天360跟QQ打架我都吓死了，还以为今天登不上呢。你怎么又失眠了？"}
+{"op":"wait","ms":1750}
+{"op":"type","target":"qq.chat.input:akai","text":"睡不着，外面起风了，老觉得走廊里有动静","cps":9,"submit":true}
+{"op":"wait","ms":1200}
 
-// ---------- 3. 第三幕：异变 —— 黑了三个月的头像突然亮起 ----------
-{"op":"camera.vignette","strength":0.56}
+// 异变骤起：八十二天未亮的头像响起敲门声
+{"op":"camera.vignette","strength":0.48}
 {"op":"qq.online","friendId":"linan"}
-{"op":"wait","ms":1150}
+{"op":"subtitle","text":"右下角忽然响了一声熟悉的敲门声。","duration":2400}
+{"op":"wait","ms":1300}
 {"op":"qq.incoming","from":"linan","text":"你终于开机了。"}
-{"op":"camera.focus","target":"qq.friend:linan","zoom":1.58,"duration":850}
-{"op":"subtitle","text":"列表最下面，那个已经黑了三个月的头像……亮了。","duration":2800}
-{"op":"wait","ms":650}
+{"op":"camera.focus","target":"qq.friend:linan","zoom":1.58,"duration":860}
+{"op":"subtitle","text":"列表最下面，那个黑了整整八十二天的头像……亮了。","duration":3000}
+{"op":"wait","ms":1100}
 {"op":"cursor.dblclick","target":"qq.friend:linan","duration":520}
-{"op":"wait","ms":580}
+{"op":"wait","ms":600}
 {"op":"camera.focus","target":"window:qq-chat:linan","zoom":1.28,"duration":820}
-{"op":"wait","ms":1650}
+{"op":"subtitle","text":"聊天记录还停在 2010 年 8 月 14 日。我那晚发出去的两句话，从来没有人回过。","duration":3400}
+{"op":"wait","ms":2400}
 {"op":"qq.incoming","from":"linan","text":"刚才你刷了两下桌面，我就听见鼠标响了。"}
+{"op":"wait","ms":2400}
+
+// ==================== 第三幕：已注销的号（第一重反转：证伪盗号与恶作剧） ====================
+{"op":"os.config","clockTime":"01:49"}
+{"op":"camera.vignette","strength":0.56}
+{"op":"type","target":"qq.chat.input:linan","text":"你是谁？盗号狗还是阿凯拿小号吓我？","cps":9,"submit":true,"typo":{"at":4,"wrong":"别","pause":340}}
+{"op":"wait","ms":1650}
+{"op":"qq.incoming","from":"linan","text":"别问阿凯了，他在后街网吧三楼。"}
+{"op":"wait","ms":1850}
+{"op":"qq.incoming","from":"linan","text":"8月14号那天晚上，门锁插销响了一声。你明明走到猫眼后面看了一眼。"}
+{"op":"wait","ms":2600}
+{"op":"subtitle","text":"我浑身一僵——那晚寝室里没有第三个人，不可能有谁知道我走到门后过。","duration":3400}
+{"op":"wait","ms":1200}
+
+// 切回阿凯窗口急忙核实
+{"op":"camera.reset","duration":600}
+{"op":"cursor.dblclick","target":"qq.friend:akai","duration":500}
+{"op":"wait","ms":420}
+{"op":"camera.focus","target":"window:qq-chat:akai","zoom":1.26,"duration":720}
+{"op":"type","target":"qq.chat.input:akai","text":"凯哥，你现在看下好友列表，林安的号是不是亮了？","cps":9,"submit":true}
+{"op":"wait","ms":1500}
+{"op":"qq.incoming","from":"akai","text":"？？？大晚上的别跟凤姐似的吓人行不行，一点都不给力"}
+{"op":"wait","ms":1550}
+{"op":"type","target":"qq.chat.input:akai","text":"我没开玩笑！他刚才发消息给我，还知道我刚刷了两下桌面","cps":10,"submit":true}
+{"op":"wait","ms":1850}
+{"op":"qq.incoming","from":"akai","text":"卧槽你别吓我啊……我刚看了一眼，我列表里林安头像根本是灰的！"}
+{"op":"wait","ms":1950}
+{"op":"qq.incoming","from":"akai","text":"而且九月份他爸来收拾东西的时候，辅导员不是说他QQ号和手机号一起注销了吗？怎么可能登得上？"}
+{"op":"wait","ms":2500}
+{"op":"qq.incoming","from":"akai","text":"哥们你是不是熬夜熬出幻觉了？对了，你一紧张就爱狂刷两下桌面，全楼道都知道好吧。"}
+{"op":"wait","ms":2400}
+
+// ==================== 第四幕：暴雨夜的拼图（第二重反转：苏晴揭开 U 盘真相） ====================
+{"op":"os.config","clockTime":"01:51"}
+{"op":"subtitle","text":"可是阿凯并不知道，8 月 14 日那晚我反锁了门。知道当晚经过的，也许还有一个人。","duration":3500}
+{"op":"camera.reset","duration":620}
+{"op":"cursor.hover","target":"qq.friend:suqing","duration":520,"hold":650}
+{"op":"cursor.dblclick","target":"qq.friend:suqing","duration":320}
+{"op":"wait","ms":560}
+{"op":"camera.focus","target":"window:qq-chat:suqing","zoom":1.26,"duration":750}
+{"op":"type","target":"qq.chat.input:suqing","text":"苏晴，这么晚打扰你…你还记得8月14号下暴雨那晚吗？","cps":8,"submit":true}
+{"op":"wait","ms":1800}
+{"op":"qq.incoming","from":"suqing","text":"怎么了陈宇？我刚写完《盗梦空间》影评还没睡呢。那天怎么了？"}
+{"op":"wait","ms":1700}
+{"op":"type","target":"qq.chat.input:suqing","text":"林安那天半夜回宿舍前，是不是跟你说过什么？","cps":8,"submit":true}
+{"op":"wait","ms":2000}
+{"op":"qq.incoming","from":"suqing","text":"……你一直不知道吗？我以为辅导员后来告诉你了。"}
+{"op":"wait","ms":1900}
+{"op":"qq.incoming","from":"suqing","text":"那天暴雨停电前，我在校门打印店撞见林安，他全身湿透，手里攥着一只蓝色的旧U盘。"}
+{"op":"wait","ms":2400}
+{"op":"qq.incoming","from":"suqing","text":"他说那是你落在网吧机箱上的，里面有你熬了一周写的课程设计。我劝他明早再给，反正你们前一天刚拌过嘴。"}
+{"op":"wait","ms":2700}
+{"op":"qq.incoming","from":"suqing","text":"他笑了笑说没关系，‘陈宇肯定还戴着耳机打游戏呢，我敲两下门他就开了。’"}
+{"op":"wait","ms":2900}
+{"op":"subtitle","text":"胸口像被猛地攥住——那晚他不是来吵架的，他是冒着暴雨来给我送 U 盘的。","duration":3800}
 {"op":"wait","ms":2100}
 
-// 心里发毛，切回阿凯的窗口急忙打字核实（带紧张误字回删）
-{"op":"camera.reset","duration":580}
-{"op":"cursor.dblclick","target":"qq.friend:akai","duration":520}
-{"op":"wait","ms":380}
-{"op":"camera.focus","target":"window:qq-chat:akai","zoom":1.26,"duration":680}
-{"op":"type","target":"qq.chat.input:akai","text":"凯哥，林安的QQ号是不是被盗了？他刚才上线给我发消息","cps":8,"submit":true,"typo":{"at":9,"wrong":"回","pause":420}}
-{"op":"wait","ms":1450}
-{"op":"qq.incoming","from":"akai","text":"？？？大晚上的别开这种玩笑行不行"}
-{"op":"wait","ms":1350}
-{"op":"qq.incoming","from":"akai","text":"他八月份出事以后，他爸早就把号注销了。我列表里他一直是灰的啊。"}
-{"op":"wait","ms":1600}
+// ==================== 第五幕：凭空出现的记事本（系统渗透与心理防线崩塌） ====================
+{"op":"os.config","clockTime":"01:53"}
+{"op":"camera.vignette","strength":0.66}
+{"op":"os.desktop.addFile","id":"note-0814","label":"20100814_302.txt","col":1,"row":0,"content":"2010年8月14日  西区四号楼 302 门外\n----------------------------------------\n01:44  敲了两下门。屋里有键盘声，你应该戴着耳机。\n01:45  又敲了两下。里面键盘停了，隔着门板听见鼠标右键刷新了两下。\n01:46  门后的黄铜插销轻轻响了一声。\n       我知道你在猫眼后面，不想见我没关系。\n\n你的蓝色 U 盘我擦干了，放在门口铁皮电表箱顶上。\n外面雨太大，旧实验楼楼梯灯坏了，我先回去了。\n\n明天早起记得拿，别淋湿了。\n                                    —— 林安"}
+{"op":"os.balloon","icon":"warning","title":"Windows 资源管理器","message":"桌面已创建新文档：20100814_302.txt"}
+{"op":"wait","ms":1400}
+{"op":"camera.reset","duration":680}
+{"op":"wait","ms":650}
+{"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.file:note-0814","zoom":1.65,"duration":850},{"op":"cursor.move","target":"desktop.file:note-0814","duration":800}]}
+{"op":"subtitle","text":"计算机图标旁边，凭空多出了一份刚才根本不存在的文本文档。","duration":3000}
+{"op":"wait","ms":850}
+{"op":"cursor.dblclick","target":"desktop.file:note-0814","duration":240}
+{"op":"wait","ms":650}
+{"op":"camera.focus","target":"window:notepad","zoom":1.28,"duration":820}
+{"op":"wait","ms":6800}
+{"op":"subtitle","text":"原来那晚 01:46 我发出的那两句‘你回寝室了吗’，只是我反锁门之后，用来骗自己的证据。","duration":4000}
+{"op":"wait","ms":2400}
 
-// ---------- 4. 第四幕：高潮 —— 窗口抖动、诡异系统警报与蓝屏终结 ----------
-{"op":"camera.vignette","strength":0.74}
-{"op":"camera.reset","duration":480}
+// ==================== 第六幕：反锁的插销、坦白与蓝屏高潮 ====================
+{"op":"os.config","clockTime":"01:55"}
+{"op":"camera.vignette","strength":0.76}
+{"op":"camera.reset","duration":520}
 {"op":"cursor.dblclick","target":"qq.friend:linan","duration":480}
-{"op":"wait","ms":360}
-{"op":"camera.focus","target":"window:qq-chat:linan","zoom":1.34,"duration":680}
-{"op":"qq.nudge","friendId":"linan"}
-{"op":"wait","ms":720}
-{"op":"qq.incoming","from":"linan","text":"别跟别人说我上线了。"}
-{"op":"wait","ms":1200}
-{"op":"qq.incoming","from":"linan","text":"我一直在302走廊外面等你开门。"}
-{"op":"wait","ms":1150}
-
-{"op":"os.dialog","icon":"warning","title":"Windows 安全警报","heading":"未知进程正在访问您的本地摄像头","message":"程序 \"linan_0814.exe\" 正在后台运行并读取设备画面。\n是否立即终止该进程？","buttons":["是(Y)","否(N)"]}
-{"op":"camera.focus","target":"dialog.box","zoom":1.38,"duration":620}
-{"op":"wait","ms":1250}
-{"op":"cursor.click","target":"dialog.btn:0","duration":420}
 {"op":"wait","ms":420}
+{"op":"camera.focus","target":"window:qq-chat:linan","zoom":1.34,"duration":700}
+{"op":"qq.nudge","friendId":"linan"}
+{"op":"wait","ms":850}
+{"op":"qq.incoming","from":"linan","text":"看到那个文档了吗？"}
+{"op":"wait","ms":1400}
+{"op":"qq.incoming","from":"linan","text":"电表箱上面的 U 盘，八十二天了，你一直没敢开门拿吧。"}
+{"op":"wait","ms":2100}
+
+// 主角情绪崩溃，颤抖着打下积压八十二天的真话（带明显犹豫与删改）
+{"op":"type","target":"qq.chat.input:linan","text":"对不起林安…那天我真的听见你敲门了","cps":7,"submit":true,"typo":{"at":8,"wrong":"不是故意","pause":550}}
+{"op":"wait","ms":1300}
+{"op":"type","target":"qq.chat.input:linan","text":"我以为你还生我的气，心虚把插销扣上了，我不是人…","cps":7,"submit":true,"typo":{"at":12,"wrong":"害怕","pause":480}}
+{"op":"wait","ms":1900}
+
+{"op":"qq.incoming","from":"linan","text":"没关系。楼梯太滑了，我自己也没站稳，我都忘了那晚冷不冷了。"}
+{"op":"wait","ms":2200}
+
+// 系统层面的异象爆发：Win7 安全警报
+{"op":"os.dialog","icon":"warning","title":"Windows 安全警报","heading":"本地进程正在访问 302 走廊音频与门锁记录","message":"未知进程 \"room302_0814.exe\" 正在尝试从外部解除会话锁定。\n是否立即强行终止该进程？","buttons":["是(Y)","否(N)"]}
+{"op":"camera.focus","target":"dialog.box","zoom":1.38,"duration":640}
+{"op":"wait","ms":1500}
+{"op":"cursor.click","target":"dialog.btn:0","duration":440}
+{"op":"wait","ms":460}
 
 {"op":"camera.focus","target":"window:qq-chat:linan","zoom":1.42,"duration":560}
-{"op":"qq.incoming","from":"linan","text":"关不掉的。回头看一眼。","nudge":true}
-{"op":"wait","ms":1500}
+{"op":"qq.incoming","from":"linan","text":"只是这次，别再把插销扣上了。","nudge":true}
+{"op":"wait","ms":1550}
+{"op":"qq.incoming","from":"linan","text":"我又敲了两下。"}
+{"op":"wait","ms":1750}
+
+// 定制蓝屏终结
 {"op":"camera.reset","duration":120}
 {"op":"cursor.hide"}
-{"op":"os.bsod","stopName":"DO_NOT_LOOK_BEHIND_YOU","stopCode":"0x000000F4 (0x20100814, 0x00000302, 0x00000147, 0x82A51D80)","driver":"linan_0814.sys"}
+{"op":"os.bsod","stopName":"DOOR_LOCKED_FROM_INSIDE","stopCode":"0x00000302 (0x20100814, 0x20101104, 0x00000147, 0x82A51D80)","driver":"room302_0814.sys"}
+{"op":"wait","ms":4000}
+
+// ==================== 尾声：次日清晨的现实收束与余韵 ====================
+{"op":"camera.fade","opacity":1,"duration":1100,"text":"次日清晨七点，阿凯从网吧回来推开 302 的门。","subtext":"书桌上的电脑已经彻底断电，屏幕冰凉。"}
+{"op":"wait","ms":3400}
+{"op":"camera.fade","opacity":1,"duration":900,"text":"门后那道黄铜反锁插销，被人从里面轻轻拨开了。","subtext":"走廊尽头的日光灯管刚熄灭，天色微微发白。"}
 {"op":"wait","ms":3600}
-{"op":"camera.fade","opacity":1,"duration":1100,"text":"2010年11月4日 · 01:47","subtext":"如果半夜开机，不要连续刷新桌面两次。"}
-{"op":"wait","ms":2400}
+{"op":"camera.fade","opacity":1,"duration":900,"text":"门外铁皮电表箱顶上，静静躺着一只蓝色的旧 U 盘。","subtext":"塑料外壳上，还沾着一点昨夜未干的冷水。"}
+{"op":"wait","ms":3800}
+{"op":"camera.fade","opacity":1,"duration":1100,"text":"《302 寝室的两次刷新》","subtext":"2010年11月4日 · 有些门，反锁一次，就会响一整个冬天。"}
+{"op":"wait","ms":3200}
 {"op":"os.bsod.clear"}
-{"op":"camera.fade","opacity":0,"duration":700}
+{"op":"os.desktop.reset"}
+{"op":"camera.fade","opacity":0,"duration":800}
 {"op":"camera.vignette","strength":0}

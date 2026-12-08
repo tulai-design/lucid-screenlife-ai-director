@@ -15,6 +15,8 @@ const VALID_OPS = new Set<string>([
   'os.shutdown',
   'os.bsod',
   'os.bsod.clear',
+  'os.desktop.addFile',
+  'os.desktop.reset',
   'qq.profile',
   'qq.friends',
   'qq.groups',

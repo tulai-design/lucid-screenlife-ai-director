@@ -524,6 +524,17 @@ export class DirectorEngine {
         return;
       }
 
+      case 'os.desktop.addFile': {
+        this.bridge.addDesktopFile(step.id, step.label, step.content, step.col, step.row);
+        await this.sleep(100, myRun);
+        return;
+      }
+
+      case 'os.desktop.reset': {
+        this.bridge.resetDesktopIcons();
+        return;
+      }
+
       case 'qq.profile': {
         this.bridge.setQQProfile({
           qqNumber: step.qqNumber,

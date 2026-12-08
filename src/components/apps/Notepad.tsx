@@ -5,7 +5,7 @@ interface NotepadProps {
 }
 
 export const Notepad: React.FC<NotepadProps> = ({
-  initialContent = `欢迎使用 Windows XP 记事本！\n\n这台电脑已经为您安装好了：\n1. Microsoft Windows XP Professional (SP3 经典蓝天白云主题)\n2. 腾讯 QQ 2008 正式版 (双击桌面企鹅图标即可登录)\n3. Internet Explorer 6.0 (内置 2008 年 hao123、百度、腾讯网、QQ空间)\n4. 经典扫雷、计算器、命令提示符、我的电脑\n\n祝您重温愉快的 2008 年怀旧时光！`,
+  initialContent = '',
 }) => {
   const [text, setText] = useState(initialContent);
   const [wordWrap, setWordWrap] = useState(true);
@@ -35,6 +35,7 @@ export const Notepad: React.FC<NotepadProps> = ({
       </div>
 
       <textarea
+        data-director-id="notepad.textarea"
         value={text}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}

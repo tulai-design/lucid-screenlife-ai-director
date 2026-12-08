@@ -153,6 +153,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           <div
             key={ic.id}
             data-director-id={`desktop.icon:${ic.icon}`}
+            data-director-subid={`desktop.file:${ic.id}`}
             className={`w7-desktop-icon ${selected ? 'selected' : ''} ${refreshing ? 'refreshing' : ''} ${
               hState === 'hidden' ? 'icon-hidden' : iconHydration ? 'icon-appearing' : ''
             }`}
