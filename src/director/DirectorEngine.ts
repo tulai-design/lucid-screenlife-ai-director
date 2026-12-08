@@ -7,14 +7,22 @@ import {
   DirectorStep,
   GhostCursorState,
   ParsedDirectorStep,
+  SogouImeState,
   SubtitleState,
 } from './types';
 import {
   INITIAL_CAMERA_STATE,
   INITIAL_CURSOR_STATE,
+  INITIAL_IME_STATE,
   INITIAL_SUBTITLE_STATE,
 } from './CameraStage';
 import { resolveStoryAssetUrl } from './storyLoader';
+import {
+  buildSogouFrames,
+  hasChinese,
+  measureCaretStagePosition,
+  segmentForSogouIme,
+} from '../utils/sogouPinyin';
 
 export interface DirectorEngineCallbacks {
   getStageEl: () => HTMLDivElement | null;
@@ -23,6 +31,7 @@ export interface DirectorEngineCallbacks {
   getCursor: () => GhostCursorState;
   setCursor: (updater: (prev: GhostCursorState) => GhostCursorState) => void;
   setSubtitle: (updater: (prev: SubtitleState) => SubtitleState) => void;
+  setIme: (updater: (prev: SogouImeState) => SogouImeState) => void;
   onStatusChange: (status: DirectorStatus) => void;
   onStepChange: (index: number, total: number, line: number) => void;
   onLog?: (msg: string) => void;
@@ -89,6 +98,7 @@ export class DirectorEngine {
     this.cb.setCamera(() => ({ ...INITIAL_CAMERA_STATE, durationMs: 350 }));
     this.cb.setCursor(() => ({ ...INITIAL_CURSOR_STATE }));
     this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+    this.cb.setIme(() => ({ ...INITIAL_IME_STATE }));
     this.cb.onStatusChange('idle');
     this.cb.onStepChange(-1, 0, -1);
   }
@@ -839,13 +849,20 @@ export class DirectorEngine {
         const typo = step.typo;
         const playSound = step.sound !== false;
 
-        const appendChar = async (ch: string) => {
-          currentVal += ch;
-          if (inputEl) setNativeInputValue(inputEl, currentVal);
-          else {
+        const appendChunk = (chunk: string) => {
+          currentVal += chunk;
+          if (inputEl) {
+            setNativeInputValue(inputEl, currentVal);
+            inputEl.selectionStart = currentVal.length;
+            inputEl.selectionEnd = currentVal.length;
+          } else {
             el!.textContent = currentVal;
             el!.dispatchEvent(new Event('input', { bubbles: true }));
           }
+        };
+
+        const appendChar = async (ch: string) => {
+          appendChunk(ch);
           if (playSound) soundEngine.playKeystroke(ch === ' ' ? 'space' : 'key');
           const jitter = baseDelay * (0.72 + Math.random() * 0.62);
           const punctExtra = /[，。！？、,.!?~…—]/.test(ch) ? baseDelay * 1.15 : 0;
@@ -856,8 +873,11 @@ export class DirectorEngine {
           const arr = Array.from(currentVal);
           arr.pop();
           currentVal = arr.join('');
-          if (inputEl) setNativeInputValue(inputEl, currentVal);
-          else {
+          if (inputEl) {
+            setNativeInputValue(inputEl, currentVal);
+            inputEl.selectionStart = currentVal.length;
+            inputEl.selectionEnd = currentVal.length;
+          } else {
             el!.textContent = currentVal;
             el!.dispatchEvent(new Event('input', { bubbles: true }));
           }
@@ -865,18 +885,83 @@ export class DirectorEngine {
           await this.sleep(baseDelay * 0.72, myRun);
         };
 
-        for (let idx = 0; idx < chars.length; idx++) {
-          if (typo && idx === typo.at) {
-            for (const wch of Array.from(typo.wrong)) {
-              await appendChar(wch);
+        const isPasswordField =
+          Boolean(step.target?.includes('password')) ||
+          (el instanceof HTMLInputElement && el.type === 'password');
+        const useSogouIme = step.ime !== false && !isPasswordField && hasChinese(step.text);
+
+        const typeWithSogou = async (segmentText: string) => {
+          const tokens = segmentForSogouIme(segmentText);
+          // Calibrate per-pinyin-letter delay (~1/2.8 of Hanzi delay so overall WPM matches cps cleanly)
+          const letterBaseDelay = Math.max(42, Math.min(115, Math.round(baseDelay * 0.36)));
+
+          for (const tok of tokens) {
+            if (tok.kind === 'raw') {
+              this.cb.setIme(() => ({ ...INITIAL_IME_STATE }));
+              for (const rch of Array.from(tok.text)) {
+                await appendChar(rch);
+              }
+              continue;
             }
-            await this.sleep(typo.pause ?? 340, myRun);
-            for (let b = 0; b < Array.from(typo.wrong).length; b++) {
-              await backspaceOne();
+
+            const frames = buildSogouFrames(tok.text);
+            const pos = measureCaretStagePosition(el!, this.cb.getStageEl());
+            for (const frame of frames) {
+              this.cb.setIme(() => ({
+                visible: true,
+                x: pos.x,
+                y: pos.y,
+                pinyin: frame.displayPinyin,
+                candidates: frame.candidates,
+                selectedIdx: 0,
+              }));
+              if (playSound) soundEngine.playKeystroke('key');
+              const jitter = letterBaseDelay * (0.72 + Math.random() * 0.56);
+              await this.sleep(jitter, myRun);
             }
-            await this.sleep(160, myRun);
+
+            // Brief human visual confirmation before pressing Space to commit candidate #1
+            await this.sleep(Math.round(65 + Math.random() * 55), myRun);
+            if (playSound) soundEngine.playKeystroke('space');
+            this.cb.setIme(() => ({ ...INITIAL_IME_STATE }));
+            appendChunk(tok.text);
+            await this.sleep(Math.round(60 + Math.random() * 55), myRun);
           }
-          await appendChar(chars[idx]);
+        };
+
+        try {
+          if (useSogouIme) {
+            if (typo && typo.at >= 0 && typo.at <= chars.length) {
+              const before = chars.slice(0, typo.at).join('');
+              const after = chars.slice(typo.at).join('');
+              if (before) await typeWithSogou(before);
+              await typeWithSogou(typo.wrong);
+              await this.sleep(typo.pause ?? 380, myRun);
+              for (let b = 0; b < Array.from(typo.wrong).length; b++) {
+                await backspaceOne();
+              }
+              await this.sleep(170, myRun);
+              if (after) await typeWithSogou(after);
+            } else {
+              await typeWithSogou(step.text);
+            }
+          } else {
+            for (let idx = 0; idx < chars.length; idx++) {
+              if (typo && idx === typo.at) {
+                for (const wch of Array.from(typo.wrong)) {
+                  await appendChar(wch);
+                }
+                await this.sleep(typo.pause ?? 340, myRun);
+                for (let b = 0; b < Array.from(typo.wrong).length; b++) {
+                  await backspaceOne();
+                }
+                await this.sleep(160, myRun);
+              }
+              await appendChar(chars[idx]);
+            }
+          }
+        } finally {
+          this.cb.setIme(() => ({ ...INITIAL_IME_STATE }));
         }
 
         if (step.submit) {

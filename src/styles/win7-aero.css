@@ -2777,3 +2777,204 @@ body.w7-working, body.w7-working * {
   background: linear-gradient(180deg, #E5F3FF 0%, #CBE5FC 100%);
   border-color: #7DA2CE;
 }
+
+
+/* ==================== 2010 SOGOU PINYIN 5.0 IME (搜狗拼音输入法 5.0) ==================== */
+@keyframes sogouCaretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.sogou-cand-box {
+  position: absolute;
+  z-index: 97000;
+  min-width: 248px;
+  max-width: 420px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F7FAFD 68%, #EDF3FA 100%);
+  border: 1px solid #6F98C4;
+  border-top: 2px solid #F26B1D;
+  border-radius: 3px;
+  box-shadow: 2px 4px 12px rgba(0, 26, 58, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  font-family: 'SimSun', 'Microsoft YaHei', Tahoma, sans-serif;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.sogou-cand-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 3px 7px 2px 8px;
+  border-bottom: 1px solid #D7E4F2;
+  background: linear-gradient(180deg, #FFFDFB 0%, #FFF6EE 100%);
+}
+
+.sogou-cand-pinyin {
+  display: inline-flex;
+  align-items: center;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #D44700;
+  letter-spacing: 0.3px;
+  line-height: 18px;
+}
+
+.sogou-cand-caret {
+  display: inline-block;
+  width: 1px;
+  height: 13px;
+  background: #D44700;
+  margin-left: 1px;
+  animation: sogouCaretBlink 0.9s steps(1) infinite;
+}
+
+.sogou-cand-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.sogou-brand-s {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #FF8B36 0%, #E85609 100%);
+  color: #FFFFFF;
+  font-family: Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.sogou-brand-txt {
+  font-size: 10px;
+  color: #7B90A6;
+  letter-spacing: 0.2px;
+}
+
+.sogou-cand-list {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 7px 5px 8px;
+  white-space: nowrap;
+}
+
+.sogou-cand-item {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 13px;
+  color: #1F2A36;
+  line-height: 18px;
+}
+
+.sogou-cand-item .sogou-cand-num {
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 12px;
+  color: #6B8299;
+  margin-right: 1px;
+}
+
+.sogou-cand-item.active {
+  color: #D94300;
+  font-weight: 700;
+}
+
+.sogou-cand-item.active .sogou-cand-num {
+  color: #D94300;
+}
+
+.sogou-cand-arrows {
+  margin-left: auto;
+  padding-left: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sogou-statusbar {
+  position: fixed;
+  right: 22px;
+  bottom: 48px;
+  z-index: 8200;
+  height: 24px;
+  padding: 0 5px 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #EEF5FC 54%, #DAE7F5 100%);
+  border: 1px solid #84A3C4;
+  border-radius: 3px;
+  box-shadow: 0 2px 7px rgba(0, 28, 64, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  user-select: none;
+}
+
+.sogou-statusbar.composing {
+  border-color: #E8782E;
+  box-shadow: 0 2px 9px rgba(232, 100, 24, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.sogou-sb-logo {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #FF8E3A 0%, #E75509 100%);
+  border: 1px solid #C84405;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  font-family: Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 1px rgba(120, 30, 0, 0.45);
+}
+
+.sogou-sb-sep {
+  width: 1px;
+  height: 14px;
+  background: #BFD2E6;
+  margin: 0 1px;
+}
+
+.sogou-sb-btn {
+  height: 18px;
+  min-width: 18px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: var(--w7-cur-pointer);
+}
+
+.sogou-sb-btn:hover {
+  background: linear-gradient(180deg, #FFFFFF 0%, #DCECF9 100%);
+  border-color: #93B7DB;
+}
+
+.sogou-sb-lang {
+  font-family: 'Microsoft YaHei', 'SimSun', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: #164C88;
+  line-height: 1;
+}
+
+.sogou-sb-punct {
+  font-family: 'SimSun', serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #2B5E92;
+  letter-spacing: -1px;
+  line-height: 1;
+}

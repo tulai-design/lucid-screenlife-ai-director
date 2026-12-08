@@ -56,8 +56,10 @@ import {
   CameraStage,
   INITIAL_CAMERA_STATE,
   INITIAL_CURSOR_STATE,
+  INITIAL_IME_STATE,
   INITIAL_SUBTITLE_STATE,
 } from './director/CameraStage';
+import { SogouStatusBar } from './components/xp/SogouIme';
 import { DirectorEngine } from './director/DirectorEngine';
 import { DirectorStudio } from './director/DirectorStudio';
 import { parseDirectorScript } from './director/parser';
@@ -68,6 +70,7 @@ import {
   DirectorBridge,
   DirectorStatus,
   GhostCursorState,
+  SogouImeState,
   SubtitleState,
 } from './director/types';
 import { TaskManager } from './components/apps/TaskManager';
@@ -184,6 +187,7 @@ export const App: React.FC = () => {
   const [cameraState, setCameraState] = useState<CameraState>(INITIAL_CAMERA_STATE);
   const [ghostCursor, setGhostCursor] = useState<GhostCursorState>(INITIAL_CURSOR_STATE);
   const [subtitleState, setSubtitleState] = useState<SubtitleState>(INITIAL_SUBTITLE_STATE);
+  const [imeState, setImeState] = useState<SogouImeState>(INITIAL_IME_STATE);
   const [directorStatus, setDirectorStatus] = useState<DirectorStatus>('idle');
   const [directorStepIdx, setDirectorStepIdx] = useState(-1);
   const [directorTotalSteps, setDirectorTotalSteps] = useState(0);
@@ -1863,6 +1867,7 @@ export const App: React.FC = () => {
       getCursor: () => cursorRef.current,
       setCursor: setGhostCursor,
       setSubtitle: setSubtitleState,
+      setIme: setImeState,
       onStatusChange: setDirectorStatus,
       onStepChange: (idx, total, line) => {
         setDirectorStepIdx(idx);
@@ -1963,6 +1968,7 @@ export const App: React.FC = () => {
         camera={cameraState}
         cursor={ghostCursor}
         subtitle={subtitleState}
+        ime={imeState}
         stageRef={stageRef}
       >
         {phase !== 'desktop' ? (
@@ -2289,6 +2295,12 @@ export const App: React.FC = () => {
           {win.appId === 'qq-about' && <QQAboutDialog onClose={() => closeWindow(win.id)} />}
         </XpWindow>
       ))}
+
+      {/* Classic 2010 Sogou Pinyin 5.0 Floating Status Bar */}
+      <SogouStatusBar
+        visible={!bsodConfig && !activeScreensaver && !turnOffDialogOpen}
+        composing={imeState.visible}
+      />
 
       {/* Windows 7 Aero Glass Start Menu */}
       {startMenuOpen && (

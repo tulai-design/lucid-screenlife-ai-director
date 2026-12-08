@@ -293,6 +293,7 @@ export type DirectorStep =
       clear?: boolean;
       submit?: boolean;
       sound?: boolean;
+      ime?: boolean; // Show 2010 Sogou Pinyin candidate bar for Chinese text (default true)
       typo?: {
         at: number;
         wrong: string;
@@ -427,6 +428,15 @@ export interface SubtitleState {
   text: string;
   speaker?: string;
   position: 'bottom' | 'top' | 'center';
+}
+
+export interface SogouImeState {
+  visible: boolean;
+  x: number;
+  y: number;
+  pinyin: string;
+  candidates: string[];
+  selectedIdx: number;
 }
 
 export type DirectorStatus = 'idle' | 'playing' | 'paused';

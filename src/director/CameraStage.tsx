@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { CameraEasing, CameraState, GhostCursorState, SubtitleState } from './types';
+import { CameraEasing, CameraState, GhostCursorState, SogouImeState, SubtitleState } from './types';
 import { BusyCursorMode, cursorActivity } from '../utils/cursorActivity';
+import { SogouCandidatePopup } from '../components/xp/SogouIme';
 
 interface CameraStageProps {
   camera: CameraState;
   cursor: GhostCursorState;
   subtitle: SubtitleState;
+  ime: SogouImeState;
   stageRef: React.RefObject<HTMLDivElement | null>;
   children: React.ReactNode;
 }
@@ -58,10 +60,20 @@ export const INITIAL_SUBTITLE_STATE: SubtitleState = {
   position: 'bottom',
 };
 
+export const INITIAL_IME_STATE: SogouImeState = {
+  visible: false,
+  x: 0,
+  y: 0,
+  pinyin: '',
+  candidates: [],
+  selectedIdx: 0,
+};
+
 export const CameraStage: React.FC<CameraStageProps> = ({
   camera,
   cursor,
   subtitle,
+  ime,
   stageRef,
   children,
 }) => {
@@ -116,6 +128,9 @@ export const CameraStage: React.FC<CameraStageProps> = ({
         }}
       >
         {children}
+
+        {/* Classic 2010 Sogou Pinyin 5.0 Candidate Window (inside camera space so it scales with zoom!) */}
+        <SogouCandidatePopup ime={ime} />
 
         {/* Click Ripple Effect (inside camera space so it scales with zoom) */}
         {cursor.rippleKey > 0 && (
