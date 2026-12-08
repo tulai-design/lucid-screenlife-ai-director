@@ -42,6 +42,8 @@ const VALID_OPS = new Set<string>([
   'subtitle',
   'wait',
   'audio.sfx',
+  'audio.play',
+  'audio.stop',
   'parallel',
 ]);
 

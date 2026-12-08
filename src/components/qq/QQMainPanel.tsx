@@ -168,7 +168,7 @@ export const QQMainPanel: React.FC<QQMainPanelProps> = ({
               onOpenApp('qq-profile', { mode: 'self' });
             }}
           >
-            <QQAvatar avatarId={profile.avatarId} size={42} />
+            <QQAvatar avatarId={profile.avatarId} avatarUrl={profile.avatarUrl} size={42} />
           </div>
 
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 2 }}>
@@ -509,7 +509,7 @@ export const QQMainPanel: React.FC<QQMainPanelProps> = ({
                               onMouseLeave={() => setHoverFriend(null)}
                             >
                               <div className="qq-friend-avatar-wrap">
-                                <QQAvatar avatarId={friend.avatarId} size={34} />
+                                <QQAvatar avatarId={friend.avatarId} avatarUrl={friend.avatarUrl} size={34} />
                                 {!isOffline && friend.status !== 'online' && (
                                   <span style={{ position: 'absolute', right: 0, bottom: 0 }}>
                                     <QQStatusBadge status={friend.status} size={11} />
@@ -589,7 +589,7 @@ export const QQMainPanel: React.FC<QQMainPanelProps> = ({
                           onDoubleClick={() => onOpenFriendChat(friend.id)}
                         >
                           <div className="qq-friend-avatar-wrap" style={{ width: 28, height: 28 }}>
-                            <QQAvatar avatarId={friend.avatarId} size={26} />
+                            <QQAvatar avatarId={friend.avatarId} avatarUrl={friend.avatarUrl} size={26} />
                           </div>
                           <div className="qq-friend-meta">
                             <div className="qq-friend-name">{friend.nickname}</div>

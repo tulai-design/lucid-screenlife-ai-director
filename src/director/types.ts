@@ -9,6 +9,7 @@ export interface DirectorFriendConfig {
   nickname: string;
   signature?: string;
   avatarId?: number;
+  avatarUrl?: string;
   status?: QQStatus;
   group?: string;
   level?: number;
@@ -41,6 +42,7 @@ export interface DirectorProfilePatch {
   nickname?: string;
   signature?: string;
   avatarId?: number;
+  avatarUrl?: string;
   status?: QQStatus;
   level?: number;
   isVip?: boolean;
@@ -50,6 +52,7 @@ export interface DirectorProfilePatch {
 
 export interface DirectorOsConfig {
   username?: string;
+  userAvatarUrl?: string | null; // Custom Win7 logon & Start Menu avatar (null resets to default)
   clockTime?: string | null; // e.g. "21:30" (null resets to real clock)
   clockDate?: string | null; // e.g. "2010/08/14"
 }
@@ -59,6 +62,7 @@ export type DirectorStep =
       op: 'scene';
       phase?: SystemPhase;
       wallpaper?: WallpaperId;
+      wallpaperUrl?: string | null;
       aeroColor?: AeroColorId;
       aeroTransparent?: boolean;
       qqSkin?: QQ2010SkinId;
@@ -77,7 +81,8 @@ export type DirectorStep =
     }
   | {
       op: 'os.wallpaper';
-      id: WallpaperId;
+      id?: WallpaperId;
+      url?: string | null;
     }
   | {
       op: 'os.aeroColor';
@@ -108,6 +113,7 @@ export type DirectorStep =
   | {
       op: 'os.config';
       username?: string;
+      userAvatarUrl?: string | null;
       clockTime?: string | null;
       clockDate?: string | null;
     }
@@ -136,6 +142,7 @@ export type DirectorStep =
       nickname?: string;
       signature?: string;
       avatarId?: number;
+      avatarUrl?: string;
       status?: QQStatus;
       level?: number;
       isVip?: boolean;
@@ -317,6 +324,18 @@ export type DirectorStep =
         | 'qq-sys';
     }
   | {
+      op: 'audio.play';
+      src: string; // Supports story-local ./assets/... or /...
+      id?: string;
+      volume?: number;
+      loop?: boolean;
+      wait?: boolean;
+    }
+  | {
+      op: 'audio.stop';
+      id?: string;
+    }
+  | {
       op: 'parallel';
       steps: DirectorStep[];
     };
@@ -374,6 +393,7 @@ export interface DirectorBridge {
   startShutdown: (to: 'shutdown' | 'off') => void;
   setOsConfig: (cfg: DirectorOsConfig) => void;
   setWallpaper: (wp: WallpaperId) => void;
+  setWallpaperUrl: (url: string | null) => void;
   setAeroColor: (color: AeroColorId) => void;
   setAeroTransparent: (val: boolean) => void;
   setQQSkin: (skinId: QQ2010SkinId) => void;

@@ -14,6 +14,7 @@ import { QQPenguinIcon } from '../icons/QQIcons';
 
 interface StartMenuProps {
   username?: string;
+  userAvatarUrl?: string;
   onOpenApp: (appId: AppId, payload?: Record<string, any>) => void;
   onLogOff: () => void;
   onTurnOff: () => void;
@@ -22,6 +23,7 @@ interface StartMenuProps {
 
 export const StartMenu: React.FC<StartMenuProps> = ({
   username = 'Administrator',
+  userAvatarUrl,
   onOpenApp,
   onLogOff,
   onTurnOff,
@@ -42,7 +44,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
     { label: '计算器', appId: 'calculator', icon: <CalculatorIcon size={24} />, keywords: 'calc 计算器' },
     { label: '扫雷', appId: 'minesweeper', icon: <MinesweeperIcon size={24} />, keywords: 'mine 扫雷 游戏' },
     { label: '命令提示符', appId: 'cmd', icon: <CmdIcon size={24} />, keywords: 'cmd 命令行 终端' },
-    { label: '个性化 (更换壁纸)', appId: 'display-props', icon: <DisplayPropsIcon size={24} />, keywords: 'wallpaper 壁纸 主题' },
+    { label: '个性化', appId: 'display-props', icon: <DisplayPropsIcon size={24} />, keywords: 'wallpaper 壁纸 主题 个性化' },
     { label: '运行...', appId: 'run-dialog', icon: <CmdIcon size={24} />, keywords: 'run 运行' },
   ];
 
@@ -55,7 +57,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       {/* Protruding Classic Windows 7 User Avatar */}
       <div className="w7-start-user-float">
         <div style={{ width: '100%', height: '100%', borderRadius: 3, overflow: 'hidden' }}>
-          <XpUserAvatar size={46} />
+          <XpUserAvatar size={46} src={userAvatarUrl} />
         </div>
       </div>
 
@@ -119,9 +121,6 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         </div>
         <div className="w7-start-rlink" onClick={() => launch('display-props')}>
           控制面板
-        </div>
-        <div className="w7-start-rlink" onClick={() => launch('ie6', { url: 'http://qzone.qq.com' })}>
-          QQ空间 (IE)
         </div>
         <div className="w7-start-rlink" onClick={() => launch('run-dialog')}>
           运行...

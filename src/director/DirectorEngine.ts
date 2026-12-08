@@ -14,6 +14,7 @@ import {
   INITIAL_CURSOR_STATE,
   INITIAL_SUBTITLE_STATE,
 } from './CameraStage';
+import { resolveStoryAssetUrl } from './storyLoader';
 
 export interface DirectorEngineCallbacks {
   getStageEl: () => HTMLDivElement | null;
@@ -49,10 +50,23 @@ export class DirectorEngine {
   private pauseResolve: (() => void) | null = null;
   private subtitleTimer: number | null = null;
   private lastHoveredEl: HTMLElement | null = null;
+  private storyBaseUrl: string | null = null;
 
   constructor(bridge: DirectorBridge, callbacks: DirectorEngineCallbacks) {
     this.bridge = bridge;
     this.cb = callbacks;
+  }
+
+  public setStoryBaseUrl(baseUrl: string | null) {
+    this.storyBaseUrl = baseUrl;
+  }
+
+  public getStoryBaseUrl(): string | null {
+    return this.storyBaseUrl;
+  }
+
+  private resolveAsset(url: string | undefined | null): string | undefined {
+    return resolveStoryAssetUrl(url, this.storyBaseUrl);
   }
 
   public getStatus(): DirectorStatus {
@@ -71,6 +85,7 @@ export class DirectorEngine {
       window.clearTimeout(this.subtitleTimer);
       this.subtitleTimer = null;
     }
+    soundEngine.stopCustomUrl();
     this.cb.setCamera(() => ({ ...INITIAL_CAMERA_STATE, durationMs: 350 }));
     this.cb.setCursor(() => ({ ...INITIAL_CURSOR_STATE }));
     this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
@@ -339,7 +354,13 @@ export class DirectorEngine {
         if (step.clearWindows) this.bridge.clearWindows();
         if (step.logoutQQ) this.bridge.qqLogout();
         if (step.phase) this.bridge.setPhase(step.phase);
-        if (step.wallpaper) this.bridge.setWallpaper(step.wallpaper);
+        if (step.wallpaper) {
+          this.bridge.setWallpaperUrl(null);
+          this.bridge.setWallpaper(step.wallpaper);
+        }
+        if (step.wallpaperUrl !== undefined) {
+          this.bridge.setWallpaperUrl(step.wallpaperUrl ? (this.resolveAsset(step.wallpaperUrl) ?? null) : null);
+        }
         if (step.aeroColor) this.bridge.setAeroColor(step.aeroColor);
         if (step.aeroTransparent !== undefined) this.bridge.setAeroTransparent(step.aeroTransparent);
         if (step.qqSkin) this.bridge.setQQSkin(step.qqSkin);
@@ -370,7 +391,12 @@ export class DirectorEngine {
       }
 
       case 'os.wallpaper': {
-        this.bridge.setWallpaper(step.id);
+        if (step.url !== undefined) {
+          this.bridge.setWallpaperUrl(step.url ? (this.resolveAsset(step.url) ?? null) : null);
+        } else if (step.id) {
+          this.bridge.setWallpaperUrl(null);
+          this.bridge.setWallpaper(step.id);
+        }
         return;
       }
 
@@ -410,6 +436,12 @@ export class DirectorEngine {
       case 'os.config': {
         this.bridge.setOsConfig({
           username: step.username,
+          userAvatarUrl:
+            step.userAvatarUrl === undefined
+              ? undefined
+              : step.userAvatarUrl === null
+                ? null
+                : (this.resolveAsset(step.userAvatarUrl) ?? null),
           clockTime: step.clockTime,
           clockDate: step.clockDate,
         });
@@ -461,6 +493,7 @@ export class DirectorEngine {
           nickname: step.nickname,
           signature: step.signature,
           avatarId: step.avatarId,
+          avatarUrl: step.avatarUrl !== undefined ? this.resolveAsset(step.avatarUrl) : undefined,
           status: step.status,
           level: step.level,
           isVip: step.isVip,
@@ -471,7 +504,11 @@ export class DirectorEngine {
       }
 
       case 'qq.friends': {
-        this.bridge.setQQFriends(step.friends || [], step.mode || 'replace');
+        const resolvedFriends = (step.friends || []).map((f) => ({
+          ...f,
+          avatarUrl: f.avatarUrl !== undefined ? this.resolveAsset(f.avatarUrl) : undefined,
+        }));
+        this.bridge.setQQFriends(resolvedFriends, step.mode || 'replace');
         return;
       }
 
@@ -906,6 +943,24 @@ export class DirectorEngine {
           case 'qq-nudge': soundEngine.playQQNudge(); break;
           case 'qq-sys': soundEngine.playQQSystem(); break;
         }
+        return;
+      }
+
+      case 'audio.play': {
+        const url = this.resolveAsset(step.src);
+        if (url) {
+          await soundEngine.playCustomUrl(url, {
+            id: step.id,
+            volume: step.volume,
+            loop: step.loop,
+            wait: step.wait,
+          });
+        }
+        return;
+      }
+
+      case 'audio.stop': {
+        soundEngine.stopCustomUrl(step.id);
         return;
       }
 

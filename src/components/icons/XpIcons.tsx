@@ -168,8 +168,18 @@ export const CmdIcon: React.FC<IconProps> = ({ size = 36 }) => (
   </svg>
 );
 
-// Classic Windows 7 Close-Up Orange Gerbera Daisy Avatar (matching official logon tile!)
-export const XpUserAvatar: React.FC<IconProps> = ({ size = 48 }) => (
+// Classic Windows 7 Close-Up Orange Gerbera Daisy Avatar (or custom story user avatar image)
+export const XpUserAvatar: React.FC<IconProps & { src?: string }> = ({ size = 48, src }) =>
+  src ? (
+    <img
+      src={src}
+      alt="用户头像"
+      width={size}
+      height={size}
+      draggable={false}
+      style={{ width: size, height: size, objectFit: 'cover', display: 'block' }}
+    />
+  ) : (
   <svg width={size} height={size} viewBox="0 0 100 100" style={{ display: 'block' }}>
     <defs>
       <linearGradient id="w7-d-sky" x1="0" y1="0" x2="0" y2="1">

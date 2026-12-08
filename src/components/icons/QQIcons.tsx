@@ -170,10 +170,14 @@ export const QQPetIcon: React.FC<IconProps> = ({ size = 15 }) => (
   </svg>
 );
 
-// REAL Official QQ 2010 Avatars from Data/Head/{id}.png!
-export const QQAvatar: React.FC<{ avatarId: number; size?: number }> = ({ avatarId, size = 40 }) => (
+// REAL Official QQ 2010 Avatars from Data/Head/{id}.png (or custom story avatarUrl)!
+export const QQAvatar: React.FC<{ avatarId: number; avatarUrl?: string; size?: number }> = ({
+  avatarId,
+  avatarUrl,
+  size = 40,
+}) => (
   <img
-    src={`/qq2010/head/${avatarId}.png`}
+    src={avatarUrl || `/qq2010/head/${avatarId}.png`}
     alt={`Avatar ${avatarId}`}
     width={size}
     height={size}

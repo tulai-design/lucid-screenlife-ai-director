@@ -68,6 +68,8 @@ class SoundEngine {
   private captureDest: MediaStreamAudioDestinationNode | null = null;
   private bufferCache = new Map<SoundKey, AudioBuffer>();
   private loadingPromises = new Map<SoundKey, Promise<AudioBuffer | null>>();
+  private customUrlCache = new Map<string, AudioBuffer>();
+  private activeCustomTracks = new Map<string, AudioBufferSourceNode>();
   private preloaded = false;
   private lastKeyIdx = -1;
 
@@ -323,6 +325,72 @@ class SoundEngine {
     const rate = 0.97 + Math.random() * 0.06;
     this.playSample('mouse-down', { gain: 0.62, rate });
     this.playSample('mouse-up', { gain: 0.45, rate, delaySec: 0.065 });
+  }
+
+  // ==================== CUSTOM STORY AUDIO TRACKS (BGM / VOICEOVER) ====================
+  public async playCustomUrl(
+    url: string,
+    opts?: { id?: string; volume?: number; loop?: boolean; wait?: boolean }
+  ): Promise<void> {
+    if (this.muted || this.volume <= 0) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+
+    const trackId = opts?.id || url;
+    this.stopCustomUrl(trackId);
+
+    let buf = this.customUrlCache.get(url);
+    if (!buf) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const ab = await res.arrayBuffer();
+        buf = await ctx.decodeAudioData(ab);
+        this.customUrlCache.set(url, buf);
+      } catch {
+        return;
+      }
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = Boolean(opts?.loop);
+
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = (opts?.volume ?? 0.85) * this.volume;
+
+    src.connect(gainNode);
+    gainNode.connect(this.getOut(ctx));
+    this.activeCustomTracks.set(trackId, src);
+
+    const done = new Promise<void>((resolve) => {
+      src.onended = () => {
+        if (this.activeCustomTracks.get(trackId) === src) {
+          this.activeCustomTracks.delete(trackId);
+        }
+        resolve();
+      };
+    });
+
+    src.start();
+    if (opts?.wait && !src.loop) {
+      await done;
+    }
+  }
+
+  public stopCustomUrl(id?: string) {
+    if (id) {
+      const node = this.activeCustomTracks.get(id);
+      if (node) {
+        try { node.stop(); } catch { /* ignore */ }
+        this.activeCustomTracks.delete(id);
+      }
+      return;
+    }
+    this.activeCustomTracks.forEach((node) => {
+      try { node.stop(); } catch { /* ignore */ }
+    });
+    this.activeCustomTracks.clear();
   }
 }
 

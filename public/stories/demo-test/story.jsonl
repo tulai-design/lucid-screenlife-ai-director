@@ -1,0 +1,35 @@
+// ============================================================
+// 最小剧本工程测试脚本 — 验证文件夹相对路径资源与导演编排管线
+// 目录：public/stories/demo-test/
+// ============================================================
+
+// 1. 初始化场景、系统时钟与自定义系统用户头像（相对路径 ./assets/...）
+{"op":"scene","phase":"desktop","wallpaper":"win7-default","aeroColor":"sky","qqSkin":"color_1","clearWindows":true,"logoutQQ":true}
+{"op":"os.config","username":"小宇","userAvatarUrl":"./assets/avatar-os.png","clockTime":"20:30","clockDate":"2010/08/15"}
+
+// 2. 配置 QQ 个人信息与好友列表（直接引用本剧本文件夹下的 ./assets/ 头像）
+{"op":"qq.profile","qqNumber":"20100815","nickname":"夏末微风","signature":"测试本地资源头像加载","avatarId":10,"avatarUrl":"./assets/avatar-me.png","status":"online","level":24,"isVip":true,"vipLevel":2}
+{"op":"qq.friends","mode":"replace","friends":[{"id":"test-1","qqNumber":"88480001","nickname":"阿宁","signature":"正在听周杰伦 - 晴天","avatarId":20,"avatarUrl":"./assets/avatar-friend.png","status":"online","group":"我的好友","level":21,"isVip":true,"vipLevel":1,"personality":"chill"}]}
+{"op":"qq.history","targetId":"test-1","clear":true,"messages":[{"sender":"friend","text":"测试历史消息：本地头像与剧本文件夹已就绪！","time":"20:28:10"}]}
+
+// 3. 启动 QQ2010 并完成登录
+{"op":"cursor.show","x":640,"y":360}
+{"op":"subtitle","text":"正在验证剧本文件夹模式与本地资源加载…","duration":2200}
+{"op":"cursor.dblclick","target":"desktop.icon:qq","duration":650}
+{"op":"wait","ms":1300}
+{"op":"camera.focus","target":"window:qq-login","zoom":1.42,"duration":750}
+{"op":"cursor.click","target":"qq.login.submit","duration":580}
+{"op":"wait","ms":2100}
+{"op":"camera.reset","duration":700}
+
+// 4. 收到好友消息并双击好友打开聊天窗回复
+{"op":"qq.incoming","from":"test-1","text":"收到啦！左边和上面显示的都是 ./assets/ 里的自定义头像。"}
+{"op":"wait","ms":800}
+{"op":"camera.focus","target":"window:qq-main","zoom":1.35,"duration":700}
+{"op":"cursor.dblclick","target":"qq.friend:test-1","duration":620}
+{"op":"wait","ms":700}
+{"op":"camera.focus","target":"window:qq-chat","zoom":1.32,"duration":800}
+{"op":"type","target":"qq.chat.input","text":"测试通过，接下来可以开始写正式故事啦！","cps":10,"submit":true}
+{"op":"wait","ms":1200}
+{"op":"camera.reset","duration":800}
+{"op":"cursor.hide"}

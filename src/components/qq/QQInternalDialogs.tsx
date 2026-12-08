@@ -63,6 +63,7 @@ export const QQMsgBoxDialog: React.FC<QQMsgBoxDialogProps> = ({
       id: string;
       name: string;
       avatarId?: number;
+      avatarUrl?: string;
       groupIcon?: string;
       unread: number;
       lastMsg: string;
@@ -79,6 +80,7 @@ export const QQMsgBoxDialog: React.FC<QQMsgBoxDialogProps> = ({
         id: f.id,
         name: f.nickname,
         avatarId: f.avatarId,
+        avatarUrl: f.avatarUrl,
         unread: f.unreadCount,
         lastMsg: last ? last.content : '',
         lastTime: last ? last.timestamp : '',
@@ -210,7 +212,7 @@ export const QQMsgBoxDialog: React.FC<QQMsgBoxDialogProps> = ({
                 >
                   <div className="qq-msgbox-avatar">
                     {item.type === 'friend' ? (
-                      <QQAvatar avatarId={item.avatarId || 1} size={30} />
+                      <QQAvatar avatarId={item.avatarId || 1} avatarUrl={item.avatarUrl} size={30} />
                     ) : (
                       <img src={item.groupIcon || '/qq2010/group/normal_group_40.png'} alt="" style={{ width: 30, height: 30 }} />
                     )}
@@ -389,7 +391,7 @@ export const QQMsgMgrDialog: React.FC<QQMsgMgrDialogProps> = ({
                   setNotice('');
                 }}
               >
-                <QQAvatar avatarId={f.avatarId} size={18} />
+                <QQAvatar avatarId={f.avatarId} avatarUrl={f.avatarUrl} size={18} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {f.nickname}
                 </span>
@@ -591,7 +593,7 @@ export const QQProfileDialog: React.FC<QQProfileDialogProps> = ({
               justifyContent: 'center',
             }}
           >
-            <QQAvatar avatarId={displayAvatar} size={46} />
+            <QQAvatar avatarId={displayAvatar} avatarUrl={isSelf ? profile.avatarUrl : friend?.avatarUrl} size={46} />
           </div>
           {isSelf ? (
             <span

@@ -12,13 +12,16 @@ import {
   RiDownload2Line,
   RiErrorWarningLine,
   RiFocus3Line,
+  RiFolderOpenLine,
   RiFullscreenExitLine,
   RiGroupLine,
   RiHistoryLine,
   RiKeyboardLine,
+  RiMusic2Line,
   RiPauseFill,
   RiPlayFill,
   RiRecordCircleFill,
+  RiRefreshLine,
   RiRestartLine,
   RiSkull2Line,
   RiStopFill,
@@ -30,6 +33,7 @@ import {
 } from '@remixicon/react';
 import { parseDirectorScript, serializeJsonl } from './parser';
 import { SAMPLE_STORIES } from './sampleStories';
+import { loadStoryProject, loadStoryRegistry, StoryProjectManifest } from './storyLoader';
 import { DirectorStatus } from './types';
 import { ActionScriptRecorder, VideoCaptureSession } from './DirectorRecorder';
 import { DirectorEngine } from './DirectorEngine';
@@ -105,12 +109,17 @@ const SNIPPETS: Array<{ label: string; icon: React.ReactNode; line: string }> = 
   {
     label: '定制好友',
     icon: <RiGroupLine size={12} />,
-    line: '{"op":"qq.friends","mode":"replace","friends":[{"id":"c-1","nickname":"苏晴","signature":"晚风好温柔","avatarId":20,"status":"online","group":"我的好友"}]}',
+    line: '{"op":"qq.friends","mode":"replace","friends":[{"id":"c-1","nickname":"苏晴","signature":"晚风好温柔","avatarId":20,"avatarUrl":"./assets/avatar-friend.png","status":"online","group":"我的好友"}]}',
   },
   {
     label: '历史消息',
     icon: <RiHistoryLine size={12} />,
     line: '{"op":"qq.history","targetId":"c-1","clear":true,"messages":[{"sender":"friend","text":"昨天的作业抄完了吗？","time":"20:40:12"}]}',
+  },
+  {
+    label: '本地音轨',
+    icon: <RiMusic2Line size={12} />,
+    line: '{"op":"audio.play","src":"./assets/bgm.mp3","id":"bgm","volume":0.5,"loop":true}',
   },
   {
     label: '触发蓝屏',
@@ -130,7 +139,11 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
   hudVisible,
   onSetOpen,
 }) => {
-  const [selectedSampleId, setSelectedSampleId] = useState(SAMPLE_STORIES[0].id);
+  const [storyProjects, setStoryProjects] = useState<StoryProjectManifest[]>([]);
+  const [selectedSourceKey, setSelectedSourceKey] = useState(`sample:${SAMPLE_STORIES[0].id}`);
+  const [activeBaseUrl, setActiveBaseUrl] = useState<string | null>(null);
+  const [activeFolderPath, setActiveFolderPath] = useState<string | null>(null);
+  const [reloadingProject, setReloadingProject] = useState(false);
   const [scriptText, setScriptText] = useState(SAMPLE_STORIES[0].script);
   const [inspecting, setInspecting] = useState(false);
   const [hoverInfo, setHoverInfo] = useState<{ id: string; rect: DOMRect; x: number; y: number } | null>(null);
@@ -146,6 +159,65 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
 
   const parsed = useMemo(() => parseDirectorScript(scriptText), [scriptText]);
   const lineCount = useMemo(() => Math.max(1, scriptText.split(/\r?\n/).length), [scriptText]);
+
+  const selectAndLoadProject = async (projectId: string) => {
+    setReloadingProject(true);
+    try {
+      const loaded = await loadStoryProject(projectId);
+      if (loaded) {
+        setSelectedSourceKey(`project:${loaded.id}`);
+        setScriptText(loaded.script);
+        setActiveBaseUrl(loaded.baseUrl);
+        setActiveFolderPath(loaded.folderPath);
+        engineRef.current?.setStoryBaseUrl(loaded.baseUrl);
+      }
+    } finally {
+      setReloadingProject(false);
+    }
+  };
+
+  // Discover disk story project folders from public/stories/index.json on mount
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const list = await loadStoryRegistry();
+      if (cancelled) return;
+      setStoryProjects(list);
+      if (list.length > 0) {
+        const first = await loadStoryProject(list[0].id);
+        if (!cancelled && first) {
+          setSelectedSourceKey(`project:${first.id}`);
+          setScriptText(first.script);
+          setActiveBaseUrl(first.baseUrl);
+          setActiveFolderPath(first.folderPath);
+          engineRef.current?.setStoryBaseUrl(first.baseUrl);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [engineRef]);
+
+  const handleReloadProjects = async () => {
+    setReloadingProject(true);
+    try {
+      const list = await loadStoryRegistry();
+      setStoryProjects(list);
+      if (selectedSourceKey.startsWith('project:')) {
+        const id = selectedSourceKey.slice('project:'.length);
+        const loaded = await loadStoryProject(id);
+        if (loaded) {
+          setScriptText(loaded.script);
+          setActiveBaseUrl(loaded.baseUrl);
+          setActiveFolderPath(loaded.folderPath);
+          engineRef.current?.setStoryBaseUrl(loaded.baseUrl);
+        }
+      }
+    } finally {
+      setReloadingProject(false);
+    }
+  };
 
   // Anchor Inspector mode: hover any Win7/QQ element to see its data-director-id & click to insert
   useEffect(() => {
@@ -194,6 +266,7 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
     const engine = engineRef.current;
     if (!engine || parsed.errors.length > 0 || parsed.steps.length === 0) return;
     setCaptureErr(null);
+    engine.setStoryBaseUrl(activeBaseUrl);
     if (hideStudio) onSetOpen(false);
     await engine.play(parsed.steps, 0);
   };
@@ -202,6 +275,7 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
     const engine = engineRef.current;
     if (!engine || parsed.errors.length > 0 || parsed.steps.length === 0) return;
     setCaptureErr(null);
+    engine.setStoryBaseUrl(activeBaseUrl);
     const session = new VideoCaptureSession();
     videoCaptureRef.current = session;
     try {
@@ -249,7 +323,8 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${selectedSampleId || 'story'}.jsonl`;
+    const rawId = selectedSourceKey.replace(/^(project|sample):/, '') || 'story';
+    a.download = `${rawId}.jsonl`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -374,24 +449,55 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
             </button>
           </div>
 
-          {/* Preset & Import/Export Row */}
+          {/* Story Project / Preset & Import/Export Row */}
           <div className="director-studio-section">
             <select
               className="director-studio-select"
-              value={selectedSampleId}
+              value={selectedSourceKey}
               onChange={(e) => {
-                const nextId = e.target.value;
-                setSelectedSampleId(nextId);
-                const found = SAMPLE_STORIES.find((s) => s.id === nextId);
-                if (found) setScriptText(found.script);
+                const key = e.target.value;
+                setSelectedSourceKey(key);
+                if (key.startsWith('project:')) {
+                  void selectAndLoadProject(key.slice('project:'.length));
+                } else if (key.startsWith('sample:')) {
+                  const id = key.slice('sample:'.length);
+                  const found = SAMPLE_STORIES.find((s) => s.id === id);
+                  if (found) {
+                    setScriptText(found.script);
+                    setActiveBaseUrl(null);
+                    setActiveFolderPath(null);
+                    engineRef.current?.setStoryBaseUrl(null);
+                  }
+                }
               }}
             >
-              {SAMPLE_STORIES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  示例剧本：{s.title}
-                </option>
-              ))}
+              {storyProjects.length > 0 && (
+                <optgroup label="剧本工程文件夹 (public/stories/)">
+                  {storyProjects.map((p) => (
+                    <option key={`project:${p.id}`} value={`project:${p.id}`}>
+                      工程：{p.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="内置示例剧本">
+                {SAMPLE_STORIES.map((s) => (
+                  <option key={`sample:${s.id}`} value={`sample:${s.id}`}>
+                    示例：{s.title}
+                  </option>
+                ))}
+              </optgroup>
             </select>
+            <button
+              type="button"
+              className="director-studio-btn"
+              title="重新从磁盘读取 public/stories/ 剧本与清单"
+              disabled={reloadingProject}
+              onClick={handleReloadProjects}
+            >
+              <RiRefreshLine size={13} />
+              <span>重载</span>
+            </button>
             <button type="button" className="director-studio-btn" onClick={() => fileInputRef.current?.click()}>
               <RiUpload2Line size={13} />
               <span>导入</span>
@@ -408,6 +514,28 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
               onChange={handleImportJsonl}
             />
           </div>
+
+          {/* Active Story Folder Indicator */}
+          {activeFolderPath && (
+            <div
+              className="director-studio-section"
+              style={{
+                padding: '5px 12px',
+                background: '#0E0E11',
+                fontSize: 11,
+                color: '#A1A1AA',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <RiFolderOpenLine size={12} color="#38BDF8" style={{ flexShrink: 0 }} />
+                <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', color: '#E4E4E7', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {activeFolderPath}
+                </span>
+              </div>
+              <span style={{ color: '#71717A', flexShrink: 0 }}>./assets/ 自动解析</span>
+            </div>
+          )}
 
           {/* Playback & Capture Toolbar */}
           <div className="director-studio-section" style={{ flexWrap: 'wrap' }}>

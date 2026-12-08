@@ -141,7 +141,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
         >
           <div style={{ width: 32, height: 32, borderRadius: 2, overflow: 'hidden', background: '#FFF' }}>
             {targetType === 'friend' ? (
-              <QQAvatar avatarId={friend?.avatarId || 1} size={32} />
+              <QQAvatar avatarId={friend?.avatarId || 1} avatarUrl={friend?.avatarUrl} size={32} />
             ) : (
               <img src={group?.groupIcon || '/qq2010/group/normal_group_40.png'} alt="" style={{ width: 32, height: 32, display: 'block' }} />
             )}

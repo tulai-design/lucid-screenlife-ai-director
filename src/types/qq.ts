@@ -34,6 +34,7 @@ export interface QQUserProfile {
   nickname: string;
   signature: string;
   avatarId: number; // Maps to real /qq2010/head/{id}.png
+  avatarUrl?: string; // Optional custom avatar image URL (supports story-local ./assets/...)
   status: QQStatus;
   level: number;
   activeDays: number;
@@ -49,6 +50,7 @@ export interface QQFriend {
   remark?: string;
   signature: string;
   avatarId: number; // Real /qq2010/head/{id}.png
+  avatarUrl?: string; // Optional custom avatar image URL (supports story-local ./assets/...)
   status: QQStatus;
   group: string;
   level: number;

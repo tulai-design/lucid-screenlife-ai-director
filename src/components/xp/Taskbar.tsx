@@ -11,6 +11,7 @@ export interface QQTrayUnreadItem {
   id: string;
   name: string;
   avatarId?: number;
+  avatarUrl?: string;
   groupIcon?: string;
   unreadCount: number;
   lastPreview: string;
@@ -381,7 +382,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 >
                   <div className="qq2010-tray-msglist-avatar">
                     {item.type === 'friend' ? (
-                      <QQAvatar avatarId={item.avatarId || 1} size={22} />
+                      <QQAvatar avatarId={item.avatarId || 1} avatarUrl={item.avatarUrl} size={22} />
                     ) : (
                       <img src={item.groupIcon || '/qq2010/group/normal_group_40.png'} alt="" style={{ width: 22, height: 22 }} />
                     )}

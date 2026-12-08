@@ -1,0 +1,13 @@
+{
+  "id": "demo-test",
+  "title": "剧本工程测试（本地资源验证）",
+  "description": "用于验证独立剧本文件夹结构与 ./assets/ 相对路径头像、自定义 OS 账号及基础交互编排的最小测试剧本。",
+  "script": "story.jsonl",
+  "author": "sim-qq",
+  "tags": ["test", "assets", "qq2010"],
+  "assets": [
+    "./assets/avatar-os.png",
+    "./assets/avatar-me.png",
+    "./assets/avatar-friend.png"
+  ]
+}

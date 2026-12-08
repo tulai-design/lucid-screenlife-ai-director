@@ -6,6 +6,7 @@ import { soundEngine } from '../../utils/sound';
 interface BootScreenProps {
   phase: SystemPhase;
   username?: string;
+  userAvatarUrl?: string;
   initialBootSubPhase?: 'bios' | 'video';
   bootNonce?: number;
   onEnterWelcome: () => void;
@@ -34,6 +35,7 @@ const BIOS_LINES = [
 export const BootScreen: React.FC<BootScreenProps> = ({
   phase,
   username = 'Administrator',
+  userAvatarUrl,
   initialBootSubPhase = 'bios',
   bootNonce = 0,
   onEnterWelcome,
@@ -204,7 +206,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
               >
                 <div className="w7-logon-avatar-frame">
                   <div className="w7-logon-avatar-inner">
-                    <XpUserAvatar size={110} />
+                    <XpUserAvatar size={110} src={userAvatarUrl} />
                   </div>
                 </div>
                 <div className="w7-logon-username">{username}</div>
@@ -220,7 +222,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
                 title="点击直接登录"
               >
                 <div className="w7-logon-avatar-inner">
-                  <XpUserAvatar size={110} />
+                  <XpUserAvatar size={110} src={userAvatarUrl} />
                 </div>
               </div>
 

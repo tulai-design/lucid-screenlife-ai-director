@@ -62,6 +62,7 @@ import { DirectorEngine } from './director/DirectorEngine';
 import { DirectorStudio } from './director/DirectorStudio';
 import { parseDirectorScript } from './director/parser';
 import { SAMPLE_STORIES } from './director/sampleStories';
+import { loadStoryProject } from './director/storyLoader';
 import {
   CameraState,
   DirectorBridge,
@@ -82,15 +83,29 @@ import {
   QQSettingsDialog,
 } from './components/qq/QQInternalDialogs';
 
+const getDesktopRowsPerCol = () => {
+  if (typeof window === 'undefined') return 8;
+  return Math.max(1, Math.floor((window.innerHeight - 52) / 88));
+};
+
+const arrangeIconsColumnFirst = (list: DesktopIconItem[]): DesktopIconItem[] => {
+  const rowsPerCol = getDesktopRowsPerCol();
+  return list.map((ic, idx) => ({
+    ...ic,
+    col: Math.floor(idx / rowsPerCol),
+    row: idx % rowsPerCol,
+  }));
+};
+
 const INITIAL_DESKTOP_ICONS: DesktopIconItem[] = [
   { id: 'ic-computer', label: '计算机', icon: 'my-computer', appId: 'my-computer', col: 0, row: 0 },
   { id: 'ic-docs', label: 'Administrator', icon: 'my-documents', appId: 'my-computer', payload: { initialPath: 'Administrator 的文档' }, col: 0, row: 1 },
   { id: 'ic-recycle', label: '回收站', icon: 'recycle-bin', appId: 'recycle-bin', col: 0, row: 2 },
   { id: 'ic-ie', label: 'Internet Explorer', icon: 'ie6', appId: 'ie6', col: 0, row: 3 },
-  { id: 'ic-qq', label: 'QQ2010', icon: 'qq', appId: 'qq-login', col: 1, row: 0 },
-  { id: 'ic-mine', label: '扫雷', icon: 'minesweeper', appId: 'minesweeper', col: 1, row: 1 },
-  { id: 'ic-notepad', label: '记事本', icon: 'notepad', appId: 'notepad', col: 1, row: 2 },
-  { id: 'ic-calc', label: '计算器', icon: 'calculator', appId: 'calculator', col: 1, row: 3 },
+  { id: 'ic-qq', label: 'QQ2010', icon: 'qq', appId: 'qq-login', col: 0, row: 4 },
+  { id: 'ic-mine', label: '扫雷', icon: 'minesweeper', appId: 'minesweeper', col: 0, row: 5 },
+  { id: 'ic-notepad', label: '记事本', icon: 'notepad', appId: 'notepad', col: 0, row: 6 },
+  { id: 'ic-calc', label: '计算器', icon: 'calculator', appId: 'calculator', col: 0, row: 7 },
 ];
 
 const INITIAL_DELETED: DeletedFile[] = [
@@ -122,7 +137,9 @@ export const App: React.FC = () => {
   const [snapPreview, setSnapPreview] = useState<SnapZone>(null);
   const [altTabOpen, setAltTabOpen] = useState(false);
   const [altTabIdx, setAltTabIdx] = useState(0);
-  const [desktopIcons, setDesktopIcons] = useState<DesktopIconItem[]>(INITIAL_DESKTOP_ICONS);
+  const [desktopIcons, setDesktopIcons] = useState<DesktopIconItem[]>(() =>
+    arrangeIconsColumnFirst(INITIAL_DESKTOP_ICONS)
+  );
   const [deletedFiles, setDeletedFiles] = useState<DeletedFile[]>(INITIAL_DELETED);
 
   const [windows, setWindows] = useState<WindowInstance[]>([]);
@@ -133,6 +150,8 @@ export const App: React.FC = () => {
   const [systemDialog, setSystemDialog] = useState<SystemDialogRequest | null>(null);
   const [bsodConfig, setBsodConfig] = useState<BsodConfig | null>(null);
   const [osUsername, setOsUsername] = useState('Administrator');
+  const [osUserAvatarUrl, setOsUserAvatarUrl] = useState<string | undefined>(undefined);
+  const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
   const [clockTimeOverride, setClockTimeOverride] = useState<string | null>(null);
   const [clockDateOverride, setClockDateOverride] = useState<string | null>(null);
   const [bootSubPhasePref, setBootSubPhasePref] = useState<'bios' | 'video'>('bios');
@@ -1205,6 +1224,7 @@ export const App: React.FC = () => {
           id: f.id,
           name: f.nickname,
           avatarId: f.avatarId,
+          avatarUrl: f.avatarUrl,
           unreadCount: f.unreadCount,
           lastPreview: last ? last.content : '发来了一条新消息',
         });
@@ -1281,8 +1301,9 @@ export const App: React.FC = () => {
   const handleCreateTextFile = () => {
     const count = desktopIcons.filter((i) => i.label.startsWith('新建文本文档')).length;
     const label = count === 0 ? '新建文本文档.txt' : `新建文本文档 (${count + 1}).txt`;
-    const nextRow = desktopIcons.length % 5;
-    const nextCol = Math.floor(desktopIcons.length / 5);
+    const rowsPerCol = getDesktopRowsPerCol();
+    const nextRow = desktopIcons.length % rowsPerCol;
+    const nextCol = Math.floor(desktopIcons.length / rowsPerCol);
     setDesktopIcons((prev) => [
       ...prev,
       {
@@ -1406,13 +1427,7 @@ export const App: React.FC = () => {
   }, [phase, screensaver, screensaverWaitMin, activeScreensaver]);
 
   const handleArrangeIcons = () => {
-    setDesktopIcons((prev) =>
-      prev.map((ic, idx) => ({
-        ...ic,
-        col: Math.floor(idx / 5),
-        row: idx % 5,
-      }))
-    );
+    setDesktopIcons((prev) => arrangeIconsColumnFirst(prev));
   };
 
   const handleTurnOffSystem = () => {
@@ -1471,10 +1486,15 @@ export const App: React.FC = () => {
     },
     setOsConfig: (cfg) => {
       if (cfg.username !== undefined) setOsUsername(cfg.username || 'Administrator');
+      if (cfg.userAvatarUrl !== undefined) setOsUserAvatarUrl(cfg.userAvatarUrl || undefined);
       if (cfg.clockTime !== undefined) setClockTimeOverride(cfg.clockTime);
       if (cfg.clockDate !== undefined) setClockDateOverride(cfg.clockDate);
     },
-    setWallpaper: (wp) => setWallpaper(wp),
+    setWallpaper: (wp) => {
+      setCustomWallpaperUrl(null);
+      setWallpaper(wp);
+    },
+    setWallpaperUrl: (url) => setCustomWallpaperUrl(url),
     setAeroColor: (c) => setAeroColor(c),
     setAeroTransparent: (v) => setAeroTransparent(v),
     setQQSkin: (skin) => setQqSkinId(skin),
@@ -1509,6 +1529,7 @@ export const App: React.FC = () => {
         ...(patch.nickname !== undefined ? { nickname: patch.nickname } : {}),
         ...(patch.signature !== undefined ? { signature: patch.signature } : {}),
         ...(patch.avatarId !== undefined ? { avatarId: patch.avatarId } : {}),
+        ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.level !== undefined ? { level: patch.level } : {}),
         ...(patch.isVip !== undefined ? { isVip: patch.isVip } : {}),
@@ -1523,6 +1544,7 @@ export const App: React.FC = () => {
         nickname: c.nickname,
         signature: c.signature ?? '',
         avatarId: c.avatarId ?? ((idx % 40) + 1),
+        avatarUrl: c.avatarUrl,
         status: c.status ?? 'online',
         group: c.group || '我的好友',
         level: c.level ?? 16,
@@ -1701,6 +1723,7 @@ export const App: React.FC = () => {
       startShutdown: (...a) => directorBridgeRef.current?.startShutdown(...a),
       setOsConfig: (...a) => directorBridgeRef.current?.setOsConfig(...a),
       setWallpaper: (...a) => directorBridgeRef.current?.setWallpaper(...a),
+      setWallpaperUrl: (...a) => directorBridgeRef.current?.setWallpaperUrl(...a),
       setAeroColor: (...a) => directorBridgeRef.current?.setAeroColor(...a),
       setAeroTransparent: (...a) => directorBridgeRef.current?.setAeroTransparent(...a),
       setQQSkin: (...a) => directorBridgeRef.current?.setQQSkin(...a),
@@ -1744,9 +1767,19 @@ export const App: React.FC = () => {
 
     // Expose programmatic API for Playwright / FFmpeg headless batch video rendering
     (window as unknown as Record<string, unknown>).__SIM_DIRECTOR__ = {
-      playJsonl: async (jsonlText: string) => {
+      playJsonl: async (jsonlText: string, baseUrl?: string | null) => {
         const res = parseDirectorScript(jsonlText);
         if (res.errors.length > 0) throw new Error(`Line ${res.errors[0].line}: ${res.errors[0].message}`);
+        engine.setStoryBaseUrl(baseUrl ?? null);
+        setDirectorOpen(false);
+        return engine.play(res.steps, 0);
+      },
+      playStory: async (storyId: string) => {
+        const project = await loadStoryProject(storyId);
+        if (!project) throw new Error(`Story folder not found: public/stories/${storyId}/`);
+        const res = parseDirectorScript(project.script);
+        if (res.errors.length > 0) throw new Error(`Line ${res.errors[0].line}: ${res.errors[0].message}`);
+        engine.setStoryBaseUrl(project.baseUrl);
         setDirectorOpen(false);
         return engine.play(res.steps, 0);
       },
@@ -1755,19 +1788,33 @@ export const App: React.FC = () => {
       openStudio: (v: boolean) => setDirectorOpen(v),
     };
 
-    // Optional URL autoplay support: ?story=summer-2010-qq&autoplay=1&hud=0
+    // Optional URL autoplay support: ?story=demo-2010-summer&autoplay=1&hud=0
     const params = new URLSearchParams(window.location.search);
     const storyParam = params.get('story');
     if (storyParam && params.get('autoplay') === '1') {
-      const sample = SAMPLE_STORIES.find((s) => s.id === storyParam);
-      if (sample) {
-        const res = parseDirectorScript(sample.script);
-        if (res.errors.length === 0) {
-          window.setTimeout(() => {
-            engine.play(res.steps, 0);
-          }, 300);
+      void (async () => {
+        const project = await loadStoryProject(storyParam);
+        if (project) {
+          const res = parseDirectorScript(project.script);
+          if (res.errors.length === 0) {
+            engine.setStoryBaseUrl(project.baseUrl);
+            window.setTimeout(() => {
+              engine.play(res.steps, 0);
+            }, 300);
+          }
+          return;
         }
-      }
+        const sample = SAMPLE_STORIES.find((s) => s.id === storyParam);
+        if (sample) {
+          const res = parseDirectorScript(sample.script);
+          if (res.errors.length === 0) {
+            engine.setStoryBaseUrl(null);
+            window.setTimeout(() => {
+              engine.play(res.steps, 0);
+            }, 300);
+          }
+        }
+      })();
     }
 
     return () => {
@@ -1787,9 +1834,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const activeAero = AERO_COLORS[aeroColor];
+  const activeAero = AERO_COLORS[aeroColor] || AERO_COLORS.sky;
   const desktopRootStyle: React.CSSProperties = {
-    ...WALLPAPER_STYLES[wallpaper].css,
+    ...(WALLPAPER_STYLES[wallpaper] || WALLPAPER_STYLES['win7-default']).css,
+    ...(customWallpaperUrl
+      ? {
+          backgroundImage: `url("${customWallpaperUrl}")`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+        }
+      : {}),
     ['--w7-aero-tint' as string]: aeroTransparent ? activeAero.tint : activeAero.swatch,
     ['--w7-aero-inactive' as string]: aeroTransparent ? activeAero.inactive : '#D5E2EE',
   };
@@ -1806,6 +1861,7 @@ export const App: React.FC = () => {
           <BootScreen
             phase={phase}
             username={osUsername}
+            userAvatarUrl={osUserAvatarUrl}
             initialBootSubPhase={bootSubPhasePref}
             bootNonce={bootNonce}
             onEnterWelcome={() => setPhase('welcome')}
@@ -1901,7 +1957,10 @@ export const App: React.FC = () => {
               aeroColor={aeroColor}
               aeroTransparent={aeroTransparent}
               screensaver={screensaver}
-              onApplyWallpaper={setWallpaper}
+              onApplyWallpaper={(wp) => {
+                setCustomWallpaperUrl(null);
+                setWallpaper(wp);
+              }}
               onChangeAeroColor={setAeroColor}
               onToggleAeroTransparent={setAeroTransparent}
               onOpenApp={openApp}
@@ -2113,6 +2172,7 @@ export const App: React.FC = () => {
       {startMenuOpen && (
         <StartMenu
           username={osUsername}
+          userAvatarUrl={osUserAvatarUrl}
           onOpenApp={openApp}
           onLogOff={() => {
             soundEngine.playXpShutdown();
