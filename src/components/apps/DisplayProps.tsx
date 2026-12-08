@@ -312,6 +312,7 @@ export const DisplayProps: React.FC<DisplayPropsProps> = ({
                     return (
                       <button
                         key={t.id}
+                        data-director-id={`pers.theme:${t.id}`}
                         type="button"
                         className={`w7-theme-card ${active ? 'active' : ''}`}
                         onClick={() => applyAeroTheme(t)}
@@ -338,6 +339,7 @@ export const DisplayProps: React.FC<DisplayPropsProps> = ({
                     return (
                       <button
                         key={t.id}
+                        data-director-id={`pers.theme:${t.id}`}
                         type="button"
                         className={`w7-theme-card ${active ? 'active' : ''}`}
                         onClick={() => applyBasicTheme(t)}
@@ -366,7 +368,7 @@ export const DisplayProps: React.FC<DisplayPropsProps> = ({
 
               {/* Iconic Win7 Bottom 4 Quick Tiles (Desktop Background / Window Color / Sounds / Screen Saver) */}
               <div className="w7-pers-bottom-row">
-                <button type="button" className="w7-pers-bottom-tile" onClick={() => navigate('background')}>
+                <button data-director-id="pers.tile:background" type="button" className="w7-pers-bottom-tile" onClick={() => navigate('background')}>
                   <div
                     style={{
                       width: 52,
@@ -380,7 +382,7 @@ export const DisplayProps: React.FC<DisplayPropsProps> = ({
                   <small>{WALLPAPER_STYLES[currentWallpaper].label}</small>
                 </button>
 
-                <button type="button" className="w7-pers-bottom-tile" onClick={() => navigate('color')}>
+                <button data-director-id="pers.tile:color" type="button" className="w7-pers-bottom-tile" onClick={() => navigate('color')}>
                   <div
                     style={{
                       width: 38,
@@ -395,13 +397,13 @@ export const DisplayProps: React.FC<DisplayPropsProps> = ({
                   <small>{AERO_COLORS[aeroColor].label}</small>
                 </button>
 
-                <button type="button" className="w7-pers-bottom-tile" onClick={() => onOpenApp('sound-props')}>
+                <button data-director-id="pers.tile:sound" type="button" className="w7-pers-bottom-tile" onClick={() => onOpenApp('sound-props')}>
                   <SoundPianoTileIcon />
                   <span>声音</span>
                   <small>Windows 默认</small>
                 </button>
 
-                <button type="button" className="w7-pers-bottom-tile" onClick={() => onOpenApp('screensaver-props')}>
+                <button data-director-id="pers.tile:screensaver" type="button" className="w7-pers-bottom-tile" onClick={() => onOpenApp('screensaver-props')}>
                   <ScreenSaverTileIcon active={screensaver !== 'none'} />
                   <span>屏幕保护程序</span>
                   <small>{curSsInfo.label}</small>

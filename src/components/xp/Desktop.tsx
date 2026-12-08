@@ -130,6 +130,7 @@ export const Desktop: React.FC<DesktopProps> = ({
   return (
     <div
       ref={areaRef}
+      data-director-id="desktop.surface"
       className="w7-desktop-area"
       onMouseDown={handleDesktopMouseDown}
       onContextMenu={(e) => handleContextMenu(e)}
@@ -139,6 +140,7 @@ export const Desktop: React.FC<DesktopProps> = ({
         return (
           <div
             key={ic.id}
+            data-director-id={`desktop.icon:${ic.icon}`}
             className={`w7-desktop-icon ${selected ? 'selected' : ''} ${refreshing ? 'refreshing' : ''}`}
             style={{
               left: 12 + ic.col * 86,

@@ -322,6 +322,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
 
   return (
     <div
+      data-director-id={`window:${win.appId}`}
       className={`${isQQ ? 'qq-window' : 'w7-window'} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
       onMouseDown={() => onFocus(win.id)}
@@ -393,6 +394,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
         )
       ) : (
         <div
+          data-director-id={`window:${win.appId}.titlebar`}
           className="w7-titlebar"
           onMouseDown={startDrag}
           onDoubleClick={() => !win.hideMaximizer && win.resizable && onToggleMaximize(win.id)}
@@ -418,7 +420,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
                 <Win7MaxGlyph restored={win.maximized} />
               </button>
             )}
-            <button className="w7-cap-btn close" title="关闭" onClick={() => onClose(win.id)}>
+            <button data-director-id={`window:${win.appId}.close`} className="w7-cap-btn close" title="关闭" onClick={() => onClose(win.id)}>
               <Win7CloseGlyph />
             </button>
           </div>

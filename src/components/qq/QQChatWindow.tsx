@@ -495,6 +495,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
               </button>
               {targetType === 'friend' && (
                 <button
+                  data-director-id="qq.chat.nudge"
                   type="button"
                   className="qq-tool-icon-btn"
                   title="向好友发送窗口抖动"
@@ -586,6 +587,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
           {/* EditMsgEditFrame (Exact height=95px, borderless, flush left!) */}
           <textarea
             ref={inputRef}
+            data-director-id="qq.chat.input"
             className="qq-chat-input"
             style={{
               height: 92,
@@ -606,6 +608,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
           <div className="qq-chat-bottom">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button
+                data-director-id="qq.chat.close"
                 type="button"
                 className="qq2010-aio-btn"
                 onFocus={() => setSendFocused(false)}
@@ -617,6 +620,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
               {/* Official QQ 2010 Split Send Button using real aiobtn_normal / aiobtn_fouce / aiobtn_right_normal sprites! */}
               <div className={`qq2010-aio-send-group ${sendFocused ? 'is-focused' : ''}`}>
                 <button
+                  data-director-id="qq.chat.send"
                   type="button"
                   className="qq2010-aio-send-main"
                   onFocus={() => setSendFocused(true)}

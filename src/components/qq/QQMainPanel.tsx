@@ -475,6 +475,7 @@ export const QQMainPanel: React.FC<QQMainPanelProps> = ({
                           return (
                             <div
                               key={friend.id}
+                              data-director-id={`qq.friend:${friend.id}`}
                               className={`qq-friend-row ${isOffline ? 'offline' : ''} ${friend.isVip ? 'vip' : ''} ${
                                 selectedId === friend.id ? 'selected' : ''
                               } ${friend.unreadCount > 0 ? 'unread' : ''}`}

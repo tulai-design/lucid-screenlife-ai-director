@@ -1,0 +1,241 @@
+/* ==================== DIRECTOR STAGE & GHOST CURSOR ==================== */
+.director-ghost-cursor {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  pointer-events: none;
+  z-index: 99980;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.42));
+  transform-origin: 0 0;
+  transition: transform 65ms ease;
+}
+.director-ghost-cursor.clicking {
+  transform: scale(0.88);
+}
+
+.director-click-ripple {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
+  border-radius: 50%;
+  border: 2px solid rgba(110, 210, 255, 0.92);
+  background: rgba(110, 210, 255, 0.22);
+  pointer-events: none;
+  z-index: 99979;
+  animation: directorRipple 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes directorRipple {
+  0% {
+    transform: scale(0.28);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+/* ==================== CINEMATIC SUBTITLE BAR ==================== */
+.director-subtitle-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 40px;
+}
+.director-subtitle-wrap.pos-bottom {
+  bottom: 58px;
+}
+.director-subtitle-wrap.pos-top {
+  top: 28px;
+}
+.director-subtitle-wrap.pos-center {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.director-subtitle-box {
+  max-width: 780px;
+  padding: 9px 20px;
+  border-radius: 6px;
+  background: rgba(8, 14, 24, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: #F6FAFF;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: 0.4px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  animation: directorSubIn 220ms ease-out;
+}
+
+.director-subtitle-speaker {
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: rgba(60, 160, 255, 0.28);
+  border: 1px solid rgba(110, 195, 255, 0.45);
+  color: #8FD4FF;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@keyframes directorSubIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==================== FLOATING DIRECTOR STUDIO CONSOLE ==================== */
+.director-launcher-pill {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 99997;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(12, 22, 38, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #E8F3FF;
+  font-family: var(--w7-font);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: var(--w7-cur-pointer);
+  opacity: 0.78;
+  transition: opacity 0.16s, background 0.16s;
+}
+.director-launcher-pill:hover {
+  opacity: 1;
+  background: rgba(18, 42, 74, 0.86);
+}
+
+.director-studio-panel {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  width: 470px;
+  max-width: calc(100vw - 32px);
+  height: calc(100vh - 68px);
+  max-height: 760px;
+  z-index: 99998;
+  border-radius: 10px;
+  background: rgba(15, 21, 32, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(130, 185, 245, 0.32);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62);
+  color: #E6EFFA;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  user-select: text;
+}
+
+.director-studio-header {
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(38, 56, 84, 0.9) 0%, rgba(22, 33, 52, 0.9) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.director-studio-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ECF4FF;
+  font-size: 12px;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: var(--w7-cur-pointer);
+  white-space: nowrap;
+}
+.director-studio-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(140, 200, 255, 0.5);
+}
+.director-studio-btn:disabled {
+  opacity: 0.45;
+  cursor: var(--w7-cur-not-allowed);
+}
+.director-studio-btn.primary {
+  background: linear-gradient(180deg, #2D93F0 0%, #166EC2 100%);
+  border-color: #5BB5FF;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.director-studio-btn.danger {
+  background: linear-gradient(180deg, #DC4A3E 0%, #B22C22 100%);
+  border-color: #F57A6F;
+  color: #FFFFFF;
+}
+.director-studio-btn.active {
+  background: rgba(70, 175, 255, 0.3);
+  border-color: #5BB5FF;
+  color: #9EE0FF;
+}
+
+.director-editor-textarea {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  padding: 10px 12px;
+  background: #0B1019;
+  color: #D6E7FA;
+  font-family: 'SFMono-Regular', Consolas, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  tab-size: 2;
+  cursor: var(--w7-cur-text);
+}
+
+.director-inspector-badge {
+  position: fixed;
+  z-index: 99999;
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(12, 32, 62, 0.92);
+  border: 1px solid #59B4FF;
+  color: #BCE6FF;
+  font-family: Consolas, Menlo, monospace;
+  font-size: 11px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.director-inspector-highlight {
+  position: fixed;
+  z-index: 99996;
+  pointer-events: none;
+  border: 2px solid #44B4FF;
+  background: rgba(68, 180, 255, 0.14);
+  border-radius: 3px;
+}

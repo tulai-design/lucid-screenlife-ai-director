@@ -1,0 +1,818 @@
+import { soundEngine } from '../utils/sound';
+import {
+  CameraEasing,
+  CameraState,
+  DirectorBridge,
+  DirectorStatus,
+  DirectorStep,
+  GhostCursorState,
+  ParsedDirectorStep,
+  SubtitleState,
+} from './types';
+import {
+  INITIAL_CAMERA_STATE,
+  INITIAL_CURSOR_STATE,
+  INITIAL_SUBTITLE_STATE,
+} from './CameraStage';
+
+export interface DirectorEngineCallbacks {
+  getStageEl: () => HTMLDivElement | null;
+  getCamera: () => CameraState;
+  setCamera: (updater: (prev: CameraState) => CameraState) => void;
+  getCursor: () => GhostCursorState;
+  setCursor: (updater: (prev: GhostCursorState) => GhostCursorState) => void;
+  setSubtitle: (updater: (prev: SubtitleState) => SubtitleState) => void;
+  onStatusChange: (status: DirectorStatus) => void;
+  onStepChange: (index: number, total: number, line: number) => void;
+  onLog?: (msg: string) => void;
+  onComplete?: (aborted: boolean) => void;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) setter.call(el, value);
+  else el.value = value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+export class DirectorEngine {
+  private bridge: DirectorBridge;
+  private cb: DirectorEngineCallbacks;
+  private status: DirectorStatus = 'idle';
+  private runId = 0;
+  private pausePromise: Promise<void> | null = null;
+  private pauseResolve: (() => void) | null = null;
+  private subtitleTimer: number | null = null;
+  private lastHoveredEl: HTMLElement | null = null;
+
+  constructor(bridge: DirectorBridge, callbacks: DirectorEngineCallbacks) {
+    this.bridge = bridge;
+    this.cb = callbacks;
+  }
+
+  public getStatus(): DirectorStatus {
+    return this.status;
+  }
+
+  public stop() {
+    this.runId += 1;
+    this.status = 'idle';
+    if (this.pauseResolve) {
+      this.pauseResolve();
+      this.pauseResolve = null;
+      this.pausePromise = null;
+    }
+    if (this.subtitleTimer) {
+      window.clearTimeout(this.subtitleTimer);
+      this.subtitleTimer = null;
+    }
+    this.cb.setCamera(() => ({ ...INITIAL_CAMERA_STATE, durationMs: 350 }));
+    this.cb.setCursor(() => ({ ...INITIAL_CURSOR_STATE }));
+    this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+    this.cb.onStatusChange('idle');
+    this.cb.onStepChange(-1, 0, -1);
+  }
+
+  public pause() {
+    if (this.status !== 'playing') return;
+    this.status = 'paused';
+    this.cb.onStatusChange('paused');
+    this.pausePromise = new Promise<void>((res) => {
+      this.pauseResolve = res;
+    });
+  }
+
+  public resume() {
+    if (this.status !== 'paused') return;
+    this.status = 'playing';
+    this.cb.onStatusChange('playing');
+    if (this.pauseResolve) {
+      this.pauseResolve();
+      this.pauseResolve = null;
+      this.pausePromise = null;
+    }
+  }
+
+  public async play(steps: ParsedDirectorStep[], startIndex = 0): Promise<boolean> {
+    this.runId += 1;
+    const myRun = this.runId;
+    this.status = 'playing';
+    this.cb.onStatusChange('playing');
+
+    let aborted = false;
+    try {
+      for (let i = startIndex; i < steps.length; i++) {
+        await this.checkPauseAndAbort(myRun);
+        const item = steps[i];
+        this.cb.onStepChange(i, steps.length, item.line);
+        this.cb.onLog?.(`[L${item.line}] ${item.step.op}`);
+        await this.executeStep(item.step, myRun);
+      }
+    } catch (err) {
+      if ((err as Error).message === '__DIRECTOR_ABORT__') {
+        aborted = true;
+      } else {
+        this.cb.onLog?.(`执行异常: ${(err as Error).message}`);
+      }
+    }
+
+    if (this.runId === myRun) {
+      this.status = 'idle';
+      this.cb.onStatusChange('idle');
+      this.cb.onComplete?.(aborted);
+    }
+    return !aborted;
+  }
+
+  public async runSingleStep(step: DirectorStep): Promise<void> {
+    const myRun = this.runId;
+    await this.executeStep(step, myRun);
+  }
+
+  private async checkPauseAndAbort(myRun: number) {
+    if (this.runId !== myRun) throw new Error('__DIRECTOR_ABORT__');
+    if (this.pausePromise) {
+      await this.pausePromise;
+      if (this.runId !== myRun) throw new Error('__DIRECTOR_ABORT__');
+    }
+  }
+
+  private async sleep(ms: number, myRun: number): Promise<void> {
+    if (ms <= 0) return;
+    const chunk = 50;
+    let remaining = ms;
+    while (remaining > 0) {
+      await this.checkPauseAndAbort(myRun);
+      const step = Math.min(chunk, remaining);
+      await new Promise((r) => window.setTimeout(r, step));
+      remaining -= step;
+    }
+  }
+
+  private findElementNow(target: string): HTMLElement | null {
+    if (target.startsWith('css:')) {
+      return document.querySelector<HTMLElement>(target.slice(4));
+    }
+    if (target.startsWith('text:')) {
+      const needle = target.slice(5).trim();
+      const all = Array.from(document.querySelectorAll<HTMLElement>('button, a, span, div, td'));
+      return all.find((el) => el.childElementCount === 0 && el.textContent?.trim() === needle) || null;
+    }
+    return document.querySelector<HTMLElement>(`[data-director-id="${CSS.escape(target)}"]`);
+  }
+
+  private async resolveTarget(target: string, myRun: number, timeoutMs = 2000): Promise<HTMLElement | null> {
+    const start = performance.now();
+    while (performance.now() - start < timeoutMs) {
+      await this.checkPauseAndAbort(myRun);
+      const el = this.findElementNow(target);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) return el;
+      }
+      await new Promise((r) => window.setTimeout(r, 60));
+    }
+    return this.findElementNow(target);
+  }
+
+  private getStageRect(el: HTMLElement): { x: number; y: number; width: number; height: number } {
+    const stageEl = this.cb.getStageEl();
+    const rect = el.getBoundingClientRect();
+    if (!stageEl) {
+      return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+    }
+    const sRect = stageEl.getBoundingClientRect();
+    const curScale = sRect.width / (stageEl.offsetWidth || window.innerWidth || 1);
+    return {
+      x: (rect.left - sRect.left) / curScale,
+      y: (rect.top - sRect.top) / curScale,
+      width: rect.width / curScale,
+      height: rect.height / curScale,
+    };
+  }
+
+  private computeClampedCamera(cx: number, cy: number, zoom: number, free = false): { tx: number; ty: number; scale: number } {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const scale = Math.max(0.5, Math.min(3.5, zoom));
+    let tx = vw / 2 - cx * scale;
+    let ty = vh / 2 - cy * scale;
+    if (!free && scale >= 1) {
+      tx = Math.min(0, Math.max(vw - vw * scale, tx));
+      ty = Math.min(0, Math.max(vh - vh * scale, ty));
+    }
+    return { tx, ty, scale };
+  }
+
+  private detectCursorVariant(el: HTMLElement | null): GhostCursorState['variant'] {
+    if (!el) return 'default';
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || el.isContentEditable) return 'text';
+    if (tag === 'a' || el.classList.contains('w7-cp-link') || el.classList.contains('w7-pers-bottom-tile')) {
+      return 'pointer';
+    }
+    return 'default';
+  }
+
+  private async animateCursorTo(
+    destX: number,
+    destY: number,
+    durationMs: number,
+    arcBias: number | undefined,
+    myRun: number,
+    targetEl?: HTMLElement | null
+  ): Promise<void> {
+    const cur = this.cb.getCursor();
+    const startX = cur.visible ? cur.x : Math.round(window.innerWidth * 0.52);
+    const startY = cur.visible ? cur.y : Math.round(window.innerHeight * 0.54);
+
+    if (!cur.visible) {
+      this.cb.setCursor((p) => ({ ...p, visible: true, x: startX, y: startY }));
+    }
+
+    const dx = destX - startX;
+    const dy = destY - startY;
+    const dist = Math.hypot(dx, dy);
+    const dur = Math.max(80, durationMs ?? Math.min(950, Math.max(260, dist * 0.85)));
+
+    // Subtle human curved arc perpendicular to travel vector
+    const arc = arcBias !== undefined ? arcBias : Math.min(55, dist * 0.12) * (dx >= 0 ? -1 : 1);
+    const nx = dist > 1 ? -dy / dist : 0;
+    const ny = dist > 1 ? dx / dist : 0;
+    const ctrlX = (startX + destX) / 2 + nx * arc;
+    const ctrlY = (startY + destY) / 2 + ny * arc;
+
+    const startTime = performance.now();
+
+    return new Promise<void>((resolve, reject) => {
+      const tick = () => {
+        if (this.runId !== myRun) {
+          reject(new Error('__DIRECTOR_ABORT__'));
+          return;
+        }
+        const elapsed = performance.now() - startTime;
+        const rawT = Math.min(1, elapsed / dur);
+        const t = easeOutCubic(rawT);
+        const inv = 1 - t;
+        const x = inv * inv * startX + 2 * inv * t * ctrlX + t * t * destX;
+        const y = inv * inv * startY + 2 * inv * t * ctrlY + t * t * destY;
+
+        const variant = rawT > 0.78 ? this.detectCursorVariant(targetEl || null) : 'default';
+        this.cb.setCursor((p) => ({ ...p, visible: true, x, y, variant }));
+
+        const cam = this.cb.getCamera();
+        if (cam.followCursor) {
+          const nextCam = this.computeClampedCamera(x, y, cam.followZoom);
+          this.cb.setCamera((prev) => ({
+            ...prev,
+            tx: nextCam.tx,
+            ty: nextCam.ty,
+            scale: nextCam.scale,
+            durationMs: 140,
+            easing: 'linear',
+          }));
+        }
+
+        if (rawT < 1) {
+          requestAnimationFrame(tick);
+        } else {
+          resolve();
+        }
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  private dispatchMouseOn(el: HTMLElement, type: string, button = 0) {
+    const rect = el.getBoundingClientRect();
+    const clientX = rect.left + rect.width / 2;
+    const clientY = rect.top + rect.height / 2;
+    const ev = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX,
+      clientY,
+      button,
+      buttons: type === 'mousedown' ? (button === 2 ? 2 : 1) : 0,
+    });
+    el.dispatchEvent(ev);
+  }
+
+  private async resolvePoint(
+    target?: string,
+    x?: number,
+    y?: number,
+    offsetX = 0,
+    offsetY = 0,
+    myRun = this.runId
+  ): Promise<{ x: number; y: number; el: HTMLElement | null }> {
+    if (target) {
+      const el = await this.resolveTarget(target, myRun);
+      if (el) {
+        const r = this.getStageRect(el);
+        return {
+          x: r.x + r.width / 2 + offsetX,
+          y: r.y + r.height / 2 + offsetY,
+          el,
+        };
+      }
+      this.cb.onLog?.(`未找到目标锚点: ${target}`);
+    }
+    return {
+      x: (x ?? window.innerWidth / 2) + offsetX,
+      y: (y ?? window.innerHeight / 2) + offsetY,
+      el: null,
+    };
+  }
+
+  private async executeStep(step: DirectorStep, myRun: number): Promise<void> {
+    await this.checkPauseAndAbort(myRun);
+
+    switch (step.op) {
+      case 'scene': {
+        if (step.clearWindows) this.bridge.clearWindows();
+        if (step.logoutQQ) this.bridge.qqLogout();
+        if (step.phase) this.bridge.setPhase(step.phase);
+        if (step.wallpaper) this.bridge.setWallpaper(step.wallpaper);
+        if (step.aeroColor) this.bridge.setAeroColor(step.aeroColor);
+        if (step.aeroTransparent !== undefined) this.bridge.setAeroTransparent(step.aeroTransparent);
+        if (step.qqSkin) this.bridge.setQQSkin(step.qqSkin);
+        if (step.resetCamera !== false) {
+          this.cb.setCamera((prev) => ({
+            ...prev,
+            tx: 0,
+            ty: 0,
+            scale: 1,
+            followCursor: false,
+            durationMs: 0,
+          }));
+        }
+        await this.sleep(60, myRun);
+        return;
+      }
+
+      case 'os.open': {
+        this.bridge.openApp(step.appId, step.payload);
+        await this.sleep(120, myRun);
+        return;
+      }
+
+      case 'os.close': {
+        this.bridge.closeApp(step.target);
+        await this.sleep(100, myRun);
+        return;
+      }
+
+      case 'os.wallpaper': {
+        this.bridge.setWallpaper(step.id);
+        return;
+      }
+
+      case 'os.aeroColor': {
+        this.bridge.setAeroColor(step.id);
+        if (step.transparent !== undefined) this.bridge.setAeroTransparent(step.transparent);
+        return;
+      }
+
+      case 'os.screensaver': {
+        this.bridge.setScreensaver(step.mode);
+        return;
+      }
+
+      case 'os.balloon': {
+        this.bridge.showBalloon(step.title, step.message, step.icon);
+        return;
+      }
+
+      case 'qq.login': {
+        this.bridge.qqLogin(step.account);
+        await this.sleep(150, myRun);
+        return;
+      }
+
+      case 'qq.incoming': {
+        this.bridge.qqIncomingMessage(step.from, step.text, step.nudge);
+        return;
+      }
+
+      case 'qq.online': {
+        this.bridge.qqFriendOnline(step.friendId);
+        return;
+      }
+
+      case 'qq.nudge': {
+        this.bridge.qqFriendNudge(step.friendId);
+        return;
+      }
+
+      case 'qq.skin': {
+        this.bridge.setQQSkin(step.skinId);
+        return;
+      }
+
+      case 'cursor.show': {
+        this.cb.setCursor((p) => ({
+          ...p,
+          visible: true,
+          x: step.x ?? p.x,
+          y: step.y ?? p.y,
+        }));
+        return;
+      }
+
+      case 'cursor.hide': {
+        this.cb.setCursor((p) => ({ ...p, visible: false }));
+        return;
+      }
+
+      case 'cursor.move': {
+        const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 620, step.arc, myRun, pt.el);
+        return;
+      }
+
+      case 'cursor.hover': {
+        const pt = await this.resolvePoint(step.target, undefined, undefined, 0, 0, myRun);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 520, undefined, myRun, pt.el);
+        if (this.lastHoveredEl && this.lastHoveredEl !== pt.el) {
+          this.dispatchMouseOn(this.lastHoveredEl, 'mouseleave');
+          this.dispatchMouseOn(this.lastHoveredEl, 'mouseout');
+        }
+        if (pt.el) {
+          this.dispatchMouseOn(pt.el, 'mouseover');
+          this.dispatchMouseOn(pt.el, 'mouseenter');
+          this.lastHoveredEl = pt.el;
+        }
+        if (step.hold) {
+          await this.sleep(step.hold, myRun);
+          if (pt.el) {
+            this.dispatchMouseOn(pt.el, 'mouseleave');
+            this.dispatchMouseOn(pt.el, 'mouseout');
+            this.lastHoveredEl = null;
+          }
+        }
+        return;
+      }
+
+      case 'cursor.click': {
+        const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 540, undefined, myRun, pt.el);
+        this.cb.setCursor((p) => ({
+          ...p,
+          clicking: true,
+          rippleKey: step.ripple === false ? p.rippleKey : p.rippleKey + 1,
+          rippleX: pt.x,
+          rippleY: pt.y,
+        }));
+        soundEngine.playMouseClick();
+        const btn = step.button === 'right' ? 2 : 0;
+        if (pt.el) {
+          this.dispatchMouseOn(pt.el, 'mousedown', btn);
+          await this.sleep(75, myRun);
+          this.dispatchMouseOn(pt.el, 'mouseup', btn);
+          if (btn === 2) {
+            this.dispatchMouseOn(pt.el, 'contextmenu', 2);
+          } else {
+            pt.el.click();
+          }
+        } else {
+          await this.sleep(75, myRun);
+        }
+        this.cb.setCursor((p) => ({ ...p, clicking: false }));
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'cursor.dblclick': {
+        const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 580, undefined, myRun, pt.el);
+        for (let c = 0; c < 2; c++) {
+          this.cb.setCursor((p) => ({
+            ...p,
+            clicking: true,
+            rippleKey: p.rippleKey + 1,
+            rippleX: pt.x,
+            rippleY: pt.y,
+          }));
+          soundEngine.playMouseClick();
+          if (pt.el) {
+            this.dispatchMouseOn(pt.el, 'mousedown', 0);
+            await this.sleep(45, myRun);
+            this.dispatchMouseOn(pt.el, 'mouseup', 0);
+            pt.el.click();
+          } else {
+            await this.sleep(45, myRun);
+          }
+          this.cb.setCursor((p) => ({ ...p, clicking: false }));
+          if (c === 0) await this.sleep(85, myRun);
+        }
+        if (pt.el) {
+          this.dispatchMouseOn(pt.el, 'dblclick', 0);
+        }
+        await this.sleep(100, myRun);
+        return;
+      }
+
+      case 'cursor.drag': {
+        const fromPt =
+          typeof step.from === 'string'
+            ? await this.resolvePoint(step.from, undefined, undefined, 0, 0, myRun)
+            : { x: step.from.x, y: step.from.y, el: null };
+        const toPt =
+          typeof step.to === 'string'
+            ? await this.resolvePoint(step.to, undefined, undefined, 0, 0, myRun)
+            : { x: step.to.x, y: step.to.y, el: null };
+
+        await this.animateCursorTo(fromPt.x, fromPt.y, 450, undefined, myRun, fromPt.el);
+        this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'move' }));
+        soundEngine.playMouseClick();
+
+        const stageEl = this.cb.getStageEl();
+        const sRect = stageEl?.getBoundingClientRect();
+        const curScale = stageEl && sRect ? sRect.width / (stageEl.offsetWidth || window.innerWidth || 1) : 1;
+        const toClient = (sx: number, sy: number) => ({
+          cx: (sRect?.left || 0) + sx * curScale,
+          cy: (sRect?.top || 0) + sy * curScale,
+        });
+
+        const startC = toClient(fromPt.x, fromPt.y);
+        if (fromPt.el) {
+          fromPt.el.dispatchEvent(
+            new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: startC.cx, clientY: startC.cy, button: 0, buttons: 1 })
+          );
+        }
+
+        const dur = step.duration ?? 720;
+        const t0 = performance.now();
+        await new Promise<void>((resolve, reject) => {
+          const tick = () => {
+            if (this.runId !== myRun) {
+              reject(new Error('__DIRECTOR_ABORT__'));
+              return;
+            }
+            const rawT = Math.min(1, (performance.now() - t0) / dur);
+            const t = easeOutCubic(rawT);
+            const sx = fromPt.x + (toPt.x - fromPt.x) * t;
+            const sy = fromPt.y + (toPt.y - fromPt.y) * t;
+            this.cb.setCursor((p) => ({ ...p, x: sx, y: sy }));
+            const c = toClient(sx, sy);
+            window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: c.cx, clientY: c.cy, buttons: 1 }));
+            if (rawT < 1) requestAnimationFrame(tick);
+            else resolve();
+          };
+          requestAnimationFrame(tick);
+        });
+
+        const endC = toClient(toPt.x, toPt.y);
+        window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: endC.cx, clientY: endC.cy, button: 0 }));
+        this.cb.setCursor((p) => ({ ...p, clicking: false, variant: 'default' }));
+        await this.sleep(100, myRun);
+        return;
+      }
+
+      case 'type': {
+        let el: HTMLElement | null = null;
+        if (step.target) {
+          const pt = await this.resolvePoint(step.target, undefined, undefined, 0, 0, myRun);
+          el = pt.el;
+          if (el) {
+            await this.animateCursorTo(pt.x, pt.y, 420, undefined, myRun, el);
+            this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
+            soundEngine.playMouseClick();
+            el.focus();
+            el.click();
+            await this.sleep(60, myRun);
+            this.cb.setCursor((p) => ({ ...p, clicking: false }));
+          }
+        } else {
+          el = document.activeElement as HTMLElement | null;
+        }
+        if (!el) return;
+
+        const inputEl = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+        let currentVal = step.clear ? '' : inputEl ? inputEl.value : el.textContent || '';
+        if (step.clear) {
+          if (inputEl) setNativeInputValue(inputEl, '');
+          else el.textContent = '';
+        }
+
+        const cps = Math.max(2, step.cps ?? 9);
+        const baseDelay = 1000 / cps;
+        const chars = Array.from(step.text);
+        const typo = step.typo;
+        const playSound = step.sound !== false;
+
+        const appendChar = async (ch: string) => {
+          currentVal += ch;
+          if (inputEl) setNativeInputValue(inputEl, currentVal);
+          else {
+            el!.textContent = currentVal;
+            el!.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          if (playSound) soundEngine.playKeystroke(ch === ' ');
+          const jitter = baseDelay * (0.68 + Math.random() * 0.65);
+          const punctExtra = /[，。！？,.!?~]/.test(ch) ? baseDelay * 0.9 : 0;
+          await this.sleep(jitter + punctExtra, myRun);
+        };
+
+        const backspaceOne = async () => {
+          const arr = Array.from(currentVal);
+          arr.pop();
+          currentVal = arr.join('');
+          if (inputEl) setNativeInputValue(inputEl, currentVal);
+          else {
+            el!.textContent = currentVal;
+            el!.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          if (playSound) soundEngine.playKeystroke(true);
+          await this.sleep(baseDelay * 0.72, myRun);
+        };
+
+        for (let idx = 0; idx < chars.length; idx++) {
+          if (typo && idx === typo.at) {
+            for (const wch of Array.from(typo.wrong)) {
+              await appendChar(wch);
+            }
+            await this.sleep(typo.pause ?? 340, myRun);
+            for (let b = 0; b < Array.from(typo.wrong).length; b++) {
+              await backspaceOne();
+            }
+            await this.sleep(160, myRun);
+          }
+          await appendChar(chars[idx]);
+        }
+
+        if (step.submit) {
+          await this.sleep(160, myRun);
+          if (playSound) soundEngine.playKeystroke(true);
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+          el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
+        }
+        return;
+      }
+
+      case 'key': {
+        const targetEl = (document.activeElement as HTMLElement) || window;
+        targetEl.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: step.key,
+            ctrlKey: Boolean(step.ctrl),
+            altKey: Boolean(step.alt),
+            shiftKey: Boolean(step.shift),
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        await this.sleep(60, myRun);
+        targetEl.dispatchEvent(
+          new KeyboardEvent('keyup', {
+            key: step.key,
+            ctrlKey: Boolean(step.ctrl),
+            altKey: Boolean(step.alt),
+            shiftKey: Boolean(step.shift),
+            bubbles: true,
+          })
+        );
+        return;
+      }
+
+      case 'camera.focus': {
+        const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
+        const zoom = step.zoom ?? 1.45;
+        const durationMs = step.duration ?? 820;
+        const easing: CameraEasing = step.easing ?? 'smooth';
+        const nextCam = this.computeClampedCamera(pt.x, pt.y, zoom, Boolean(step.free));
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          tx: nextCam.tx,
+          ty: nextCam.ty,
+          scale: nextCam.scale,
+          durationMs,
+          easing,
+          followCursor: false,
+        }));
+        await this.sleep(durationMs, myRun);
+        return;
+      }
+
+      case 'camera.follow': {
+        const zoom = step.zoom ?? 1.4;
+        const durationMs = step.duration ?? 450;
+        if (step.enabled) {
+          const cur = this.cb.getCursor();
+          const nextCam = this.computeClampedCamera(cur.x, cur.y, zoom);
+          this.cb.setCamera((prev) => ({
+            ...prev,
+            tx: nextCam.tx,
+            ty: nextCam.ty,
+            scale: nextCam.scale,
+            durationMs,
+            easing: 'smooth',
+            followCursor: true,
+            followZoom: zoom,
+          }));
+        } else {
+          this.cb.setCamera((prev) => ({ ...prev, followCursor: false }));
+        }
+        return;
+      }
+
+      case 'camera.reset': {
+        const durationMs = step.duration ?? 800;
+        const easing: CameraEasing = step.easing ?? 'smooth';
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          tx: 0,
+          ty: 0,
+          scale: 1,
+          durationMs,
+          easing,
+          followCursor: false,
+        }));
+        await this.sleep(durationMs, myRun);
+        return;
+      }
+
+      case 'camera.vignette': {
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          vignette: Math.max(0, Math.min(1, step.strength)),
+        }));
+        return;
+      }
+
+      case 'camera.fade': {
+        const durationMs = step.duration ?? 700;
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          fadeOpacity: Math.max(0, Math.min(1, step.opacity)),
+          fadeDurationMs: durationMs,
+          fadeText: step.text !== undefined ? step.text : step.opacity === 0 ? '' : prev.fadeText,
+          fadeSubtext: step.subtext !== undefined ? step.subtext : step.opacity === 0 ? '' : prev.fadeSubtext,
+        }));
+        await this.sleep(durationMs, myRun);
+        return;
+      }
+
+      case 'subtitle': {
+        if (this.subtitleTimer) {
+          window.clearTimeout(this.subtitleTimer);
+          this.subtitleTimer = null;
+        }
+        if (!step.text) {
+          this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+          return;
+        }
+        this.cb.setSubtitle(() => ({
+          visible: true,
+          text: step.text,
+          speaker: step.speaker,
+          position: step.position ?? 'bottom',
+        }));
+        const dur = step.duration ?? 2600;
+        if (step.blocking) {
+          await this.sleep(dur, myRun);
+          this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+        } else if (dur > 0) {
+          this.subtitleTimer = window.setTimeout(() => {
+            this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+          }, dur);
+        }
+        return;
+      }
+
+      case 'wait': {
+        await this.sleep(step.ms, myRun);
+        return;
+      }
+
+      case 'audio.sfx': {
+        switch (step.sound) {
+          case 'startup': soundEngine.playXpStartup(); break;
+          case 'shutdown': soundEngine.playXpShutdown(); break;
+          case 'ding': soundEngine.playXpDing(); break;
+          case 'error': soundEngine.playXpError(); break;
+          case 'balloon': soundEngine.playXpBalloon(); break;
+          case 'recycle': soundEngine.playXpRecycle(); break;
+          case 'qq-msg': soundEngine.playQQMessage(); break;
+          case 'qq-online': soundEngine.playQQOnlineKnock(); break;
+          case 'qq-login': soundEngine.playQQLogin(); break;
+          case 'qq-nudge': soundEngine.playQQNudge(); break;
+          case 'qq-sys': soundEngine.playQQSystem(); break;
+        }
+        return;
+      }
+
+      case 'parallel': {
+        await Promise.all(step.steps.map((s) => this.executeStep(s, myRun)));
+        return;
+      }
+    }
+  }
+}

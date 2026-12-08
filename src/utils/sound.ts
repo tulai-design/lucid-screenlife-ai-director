@@ -2,6 +2,8 @@
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private captureDest: MediaStreamAudioDestinationNode | null = null;
   public volume = 0.7;
   public muted = false;
 
@@ -12,12 +14,36 @@ class SoundEngine {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = 1;
+        this.masterGain.connect(this.ctx.destination);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  private getOut(ctx: AudioContext): AudioNode {
+    if (!this.masterGain) {
+      this.masterGain = ctx.createGain();
+      this.masterGain.gain.value = 1;
+      this.masterGain.connect(ctx.destination);
+    }
+    return this.masterGain;
+  }
+
+  /** Returns a MediaStream containing all synthesized Windows 7 & QQ 2010 audio for video recording */
+  public getCaptureStream(): MediaStream | null {
+    const ctx = this.getCtx();
+    if (!ctx) return null;
+    const out = this.getOut(ctx);
+    if (!this.captureDest && typeof ctx.createMediaStreamDestination === 'function') {
+      this.captureDest = ctx.createMediaStreamDestination();
+      out.connect(this.captureDest);
+    }
+    return this.captureDest ? this.captureDest.stream : null;
   }
 
   private playTone(
@@ -46,7 +72,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOut(ctx));
 
     osc.start(now);
     osc.stop(now + duration + 0.05);
@@ -127,8 +153,57 @@ class SoundEngine {
     gain.gain.value = 0.35 * this.volume;
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOut(ctx));
     noise.start();
+  }
+
+  // Subtle tactile 2010 membrane/mechanical keyboard tap for ghost typing
+  public playKeystroke(isSpaceOrEnter = false) {
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const len = Math.floor(ctx.sampleRate * 0.022);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.exp(-i / (len * 0.25));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = isSpaceOrEnter ? 920 : 1850 + Math.random() * 550;
+    filter.Q.value = 1.6;
+    const gain = ctx.createGain();
+    gain.gain.value = (isSpaceOrEnter ? 0.11 : 0.075) * this.volume;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getOut(ctx));
+    src.start();
+  }
+
+  // Crisp subtle desktop mouse micro-switch click
+  public playMouseClick() {
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const len = Math.floor(ctx.sampleRate * 0.014);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.exp(-i / (len * 0.18));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 2200;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.09 * this.volume;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getOut(ctx));
+    src.start();
   }
 
   // ICONIC QQ 2008 "滴滴滴滴" (didi-didi) classic message sound!

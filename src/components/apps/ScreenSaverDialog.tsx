@@ -167,6 +167,7 @@ export const ScreenSaverDialog: React.FC<ScreenSaverDialogProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
             <select
+              data-director-id="screensaver.select"
               className="w7-select"
               style={{ flex: 1, minWidth: 0 }}
               value={draftSs}
@@ -191,6 +192,7 @@ export const ScreenSaverDialog: React.FC<ScreenSaverDialogProps> = ({
               设置
             </button>
             <button
+              data-director-id="screensaver.preview"
               type="button"
               className="xp-btn"
               style={{ minWidth: 62 }}

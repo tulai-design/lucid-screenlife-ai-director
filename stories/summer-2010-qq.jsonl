@@ -1,0 +1,41 @@
+// 2010夏夜 · 滴滴声响起 (JSONL 导演剧本示例)
+{"op":"camera.fade","opacity":1,"duration":0,"text":"2010年8月14日 · 晚 21:30","subtext":"那年夏天，最期待的就是电脑右下角传来的滴滴声"}
+{"op":"scene","phase":"desktop","wallpaper":"win7-default","aeroColor":"sky","aeroTransparent":true,"qqSkin":"color_1","clearWindows":true,"logoutQQ":true,"resetCamera":true}
+{"op":"camera.vignette","strength":0.45}
+{"op":"wait","ms":1600}
+{"op":"camera.fade","opacity":0,"duration":900}
+{"op":"subtitle","text":"刚吃完西瓜坐到电脑前，先挂上 QQ2010。","duration":2400}
+{"op":"cursor.show","x":520,"y":340}
+{"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.55,"duration":900},{"op":"cursor.move","target":"desktop.icon:qq","duration":820}]}
+{"op":"wait","ms":260}
+{"op":"cursor.dblclick","target":"desktop.icon:qq","duration":180}
+{"op":"wait","ms":500}
+{"op":"camera.focus","target":"window:qq-login","zoom":1.38,"duration":850}
+{"op":"subtitle","text":"经典的 2010 上海世博会登录横幅，自动登录早已勾好。","duration":2200}
+{"op":"cursor.click","target":"qq.login.submit","duration":640}
+{"op":"wait","ms":1800}
+{"op":"camera.reset","duration":850}
+{"op":"wait","ms":500}
+{"op":"qq.online","friendId":"f-2"}
+{"op":"subtitle","text":"熟悉的上线敲门声响起——柠檬草上线了。","duration":2300}
+{"op":"wait","ms":950}
+{"op":"qq.incoming","from":"f-2","text":"在吗？刚录了一首许嵩的《素颜》传到QQ空间啦，快去听听！"}
+{"op":"camera.focus","target":"qq.friend:f-2","zoom":1.6,"duration":850}
+{"op":"cursor.hover","target":"qq.friend:f-2","duration":650,"hold":1100}
+{"op":"cursor.dblclick","target":"qq.friend:f-2","duration":240}
+{"op":"wait","ms":450}
+{"op":"camera.focus","target":"window:qq-chat","zoom":1.26,"duration":850}
+{"op":"subtitle","text":"打开聊天框，回复消息（带真实人类打字节奏与误字回删）。","duration":2600}
+{"op":"type","target":"qq.chat.input","text":"来了来了！我这就打开空间去踩踩，顺便听你的新歌~","cps":9,"typo":{"at":8,"wrong":"去才","pause":360}}
+{"op":"wait","ms":260}
+{"op":"cursor.click","target":"qq.chat.send","duration":520}
+{"op":"wait","ms":1100}
+{"op":"qq.incoming","from":"f-2","text":"嘿嘿快点呀！别光顾着偷我QQ农场的白萝卜！","nudge":true}
+{"op":"subtitle","text":"屏幕一阵抖动——那是 2010 年最直接的催促方式。","duration":2600}
+{"op":"wait","ms":1700}
+{"op":"parallel","steps":[{"op":"camera.reset","duration":1050},{"op":"cursor.hide"}]}
+{"op":"wait","ms":600}
+{"op":"camera.fade","opacity":1,"duration":1100,"text":"完","subtext":"Windows 7 Ultimate · Tencent QQ 2010"}
+{"op":"wait","ms":1200}
+{"op":"camera.fade","opacity":0,"duration":700}
+{"op":"camera.vignette","strength":0}

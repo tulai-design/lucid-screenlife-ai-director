@@ -47,6 +47,23 @@ import { AERO_COLORS, DisplayProps, WALLPAPER_STYLES } from './components/apps/D
 import { SoundDialog } from './components/apps/SoundDialog';
 import { ScreenSaverDialog } from './components/apps/ScreenSaverDialog';
 import { MousePropsDialog } from './components/apps/MousePropsDialog';
+import {
+  CameraStage,
+  INITIAL_CAMERA_STATE,
+  INITIAL_CURSOR_STATE,
+  INITIAL_SUBTITLE_STATE,
+} from './director/CameraStage';
+import { DirectorEngine } from './director/DirectorEngine';
+import { DirectorStudio } from './director/DirectorStudio';
+import { parseDirectorScript } from './director/parser';
+import { SAMPLE_STORIES } from './director/sampleStories';
+import {
+  CameraState,
+  DirectorBridge,
+  DirectorStatus,
+  GhostCursorState,
+  SubtitleState,
+} from './director/types';
 import { TaskManager } from './components/apps/TaskManager';
 import { QQLogin } from './components/qq/QQLogin';
 import { QQMainPanel } from './components/qq/QQMainPanel';
@@ -108,6 +125,29 @@ export const App: React.FC = () => {
   const zCounterRef = useRef(100);
   const [startMenuOpen, setStartMenuOpen] = useState(false);
   const [turnOffDialogOpen, setTurnOffDialogOpen] = useState(false);
+
+  // ==================== JSONL DIRECTOR & CINEMATOGRAPHY ENGINE ====================
+  const [cameraState, setCameraState] = useState<CameraState>(INITIAL_CAMERA_STATE);
+  const [ghostCursor, setGhostCursor] = useState<GhostCursorState>(INITIAL_CURSOR_STATE);
+  const [subtitleState, setSubtitleState] = useState<SubtitleState>(INITIAL_SUBTITLE_STATE);
+  const [directorStatus, setDirectorStatus] = useState<DirectorStatus>('idle');
+  const [directorStepIdx, setDirectorStepIdx] = useState(-1);
+  const [directorTotalSteps, setDirectorTotalSteps] = useState(0);
+  const [directorActiveLine, setDirectorActiveLine] = useState(-1);
+  const [directorLogs, setDirectorLogs] = useState<string[]>([]);
+  const [directorOpen, setDirectorOpen] = useState(false);
+  const [directorHudVisible] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return new URLSearchParams(window.location.search).get('hud') !== '0';
+  });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const cameraRef = useRef(cameraState);
+  cameraRef.current = cameraState;
+  const cursorRef = useRef(ghostCursor);
+  cursorRef.current = ghostCursor;
+  const directorEngineRef = useRef<DirectorEngine | null>(null);
+  const directorBridgeRef = useRef<DirectorBridge | null>(null);
   const [balloon, setBalloon] = useState<BalloonNotification | null>(null);
 
   // QQ 2010 State
@@ -618,9 +658,9 @@ export const App: React.FC = () => {
     }
   }, [phase, openApp, showBalloon]);
 
-  // Ambient incoming QQ message shortly after logging in
+  // Ambient incoming QQ message shortly after logging in (suppressed during Director playback)
   useEffect(() => {
-    if (!qqLoggedIn || ambientSentRef.current) return;
+    if (!qqLoggedIn || ambientSentRef.current || directorStatus !== 'idle') return;
     ambientSentRef.current = true;
 
     const timer = setTimeout(() => {
@@ -1143,22 +1183,191 @@ export const App: React.FC = () => {
     }, 1800);
   };
 
-  if (phase !== 'desktop') {
-    return (
-      <BootScreen
-        phase={phase}
-        onEnterWelcome={() => setPhase('welcome')}
-        onLoginDesktop={() => setPhase('desktop')}
-        onPowerOn={() => {
-          setWindows([]);
-          setQqLoggedIn(false);
-          enteredDesktopOnce.current = false;
-          ambientSentRef.current = false;
-          setPhase('boot');
-        }}
-      />
-    );
-  }
+  // Keep DirectorBridge synced with latest React state callbacks every render
+  directorBridgeRef.current = {
+    setPhase: (nextPhase) => {
+      if (nextPhase === 'desktop') enteredDesktopOnce.current = true;
+      setPhase(nextPhase);
+    },
+    setWallpaper: (wp) => setWallpaper(wp),
+    setAeroColor: (c) => setAeroColor(c),
+    setAeroTransparent: (v) => setAeroTransparent(v),
+    setQQSkin: (skin) => setQqSkinId(skin),
+    setScreensaver: (mode) => setScreensaver(mode),
+    clearWindows: () => {
+      setWindows([]);
+      setActiveWinId(null);
+      setStartMenuOpen(false);
+      setAltTabOpen(false);
+      setActiveScreensaver(null);
+    },
+    openApp: (aid, payload) => openApp(aid, payload),
+    closeApp: (target) => {
+      if (target === 'all') {
+        setWindows([]);
+        setActiveWinId(null);
+      } else {
+        setWindows((prev) => prev.filter((w) => w.appId !== target));
+      }
+    },
+    showBalloon: (title, message, icon) => showBalloon(title, message, icon),
+    qqLogin: (account) => {
+      ambientSentRef.current = true;
+      handleQQLoginSuccess(account || qqProfile.qqNumber, 'online');
+    },
+    qqLogout: () => {
+      handleQQLogout();
+      ambientSentRef.current = true;
+    },
+    qqIncomingMessage: (friendId, text, nudge) => {
+      const friend = friends.find((f) => f.id === friendId) || INITIAL_QQ_FRIENDS.find((f) => f.id === friendId);
+      if (!friend) return;
+      const incoming: QQMessage = {
+        id: `m-dir-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        senderId: friendId,
+        senderName: friend.nickname,
+        content: text,
+        timestamp: formatTimeNow(),
+        type: 'text',
+      };
+      setMessagesMap((prev) => ({
+        ...prev,
+        [friendId]: [...(prev[friendId] || []), incoming],
+      }));
+      setRecentIds((prev) => [friendId, ...prev.filter((id) => id !== friendId)]);
+
+      const chatWin = windows.find((w) => w.appId === 'qq-chat' && w.payload?.targetId === friendId);
+      if (!chatWin) {
+        setFriends((prev) =>
+          prev.map((f) => (f.id === friendId ? { ...f, unreadCount: f.unreadCount + 1 } : f))
+        );
+      }
+      if (nudge) {
+        soundEngine.playQQNudge();
+        if (chatWin) {
+          setNudgingWinId(chatWin.id);
+          window.setTimeout(() => setNudgingWinId(null), 560);
+        }
+      } else {
+        soundEngine.playQQMessage();
+      }
+    },
+    qqFriendOnline: (friendId) => {
+      const friend = friends.find((f) => f.id === friendId);
+      soundEngine.playQQOnlineKnock();
+      setFriends((prev) => prev.map((f) => (f.id === friendId ? { ...f, status: 'online' } : f)));
+      if (friend) {
+        showBalloon('好友上线提醒', `${friend.nickname} 上线了`, 'qq');
+      }
+    },
+    qqFriendNudge: (friendId) => {
+      const friend = friends.find((f) => f.id === friendId);
+      soundEngine.playQQNudge();
+      const chatWin = windows.find((w) => w.appId === 'qq-chat' && w.payload?.targetId === friendId);
+      if (chatWin) {
+        setNudgingWinId(chatWin.id);
+        window.setTimeout(() => setNudgingWinId(null), 560);
+      }
+      if (friend) {
+        setMessagesMap((prev) => ({
+          ...prev,
+          [friendId]: [
+            ...(prev[friendId] || []),
+            {
+              id: `m-nudge-${Date.now()}`,
+              senderId: 'system',
+              senderName: '系统',
+              content: `${friend.nickname} 给您发送了一个窗口抖动。`,
+              timestamp: formatTimeNow(),
+              type: 'nudge',
+            },
+          ],
+        }));
+      }
+    },
+  };
+
+  // Instantiate DirectorEngine once and expose window.__SIM_DIRECTOR__ for Playwright/CLI rendering
+  useEffect(() => {
+    const proxyBridge: DirectorBridge = {
+      setPhase: (...a) => directorBridgeRef.current?.setPhase(...a),
+      setWallpaper: (...a) => directorBridgeRef.current?.setWallpaper(...a),
+      setAeroColor: (...a) => directorBridgeRef.current?.setAeroColor(...a),
+      setAeroTransparent: (...a) => directorBridgeRef.current?.setAeroTransparent(...a),
+      setQQSkin: (...a) => directorBridgeRef.current?.setQQSkin(...a),
+      setScreensaver: (...a) => directorBridgeRef.current?.setScreensaver(...a),
+      clearWindows: () => directorBridgeRef.current?.clearWindows(),
+      openApp: (...a) => directorBridgeRef.current?.openApp(...a),
+      closeApp: (...a) => directorBridgeRef.current?.closeApp(...a),
+      showBalloon: (...a) => directorBridgeRef.current?.showBalloon(...a),
+      qqLogin: (...a) => directorBridgeRef.current?.qqLogin(...a),
+      qqLogout: () => directorBridgeRef.current?.qqLogout(),
+      qqIncomingMessage: (...a) => directorBridgeRef.current?.qqIncomingMessage(...a),
+      qqFriendOnline: (...a) => directorBridgeRef.current?.qqFriendOnline(...a),
+      qqFriendNudge: (...a) => directorBridgeRef.current?.qqFriendNudge(...a),
+    };
+
+    const engine = new DirectorEngine(proxyBridge, {
+      getStageEl: () => stageRef.current,
+      getCamera: () => cameraRef.current,
+      setCamera: setCameraState,
+      getCursor: () => cursorRef.current,
+      setCursor: setGhostCursor,
+      setSubtitle: setSubtitleState,
+      onStatusChange: setDirectorStatus,
+      onStepChange: (idx, total, line) => {
+        setDirectorStepIdx(idx);
+        setDirectorTotalSteps(total);
+        setDirectorActiveLine(line);
+      },
+      onLog: (msg) => setDirectorLogs((prev) => [...prev.slice(-19), msg]),
+    });
+    directorEngineRef.current = engine;
+
+    // Expose programmatic API for Playwright / FFmpeg headless batch video rendering
+    (window as unknown as Record<string, unknown>).__SIM_DIRECTOR__ = {
+      playJsonl: async (jsonlText: string) => {
+        const res = parseDirectorScript(jsonlText);
+        if (res.errors.length > 0) throw new Error(`Line ${res.errors[0].line}: ${res.errors[0].message}`);
+        setDirectorOpen(false);
+        return engine.play(res.steps, 0);
+      },
+      stop: () => engine.stop(),
+      getStatus: () => engine.getStatus(),
+      openStudio: (v: boolean) => setDirectorOpen(v),
+    };
+
+    // Optional URL autoplay support: ?story=summer-2010-qq&autoplay=1&hud=0
+    const params = new URLSearchParams(window.location.search);
+    const storyParam = params.get('story');
+    if (storyParam && params.get('autoplay') === '1') {
+      const sample = SAMPLE_STORIES.find((s) => s.id === storyParam);
+      if (sample) {
+        const res = parseDirectorScript(sample.script);
+        if (res.errors.length === 0) {
+          window.setTimeout(() => {
+            engine.play(res.steps, 0);
+          }, 300);
+        }
+      }
+    }
+
+    return () => {
+      engine.stop();
+    };
+  }, []);
+
+  // Global shortcut: Ctrl+Shift+D / Cmd+Shift+D toggles Director Studio
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setDirectorOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const activeAero = AERO_COLORS[aeroColor];
   const desktopRootStyle: React.CSSProperties = {
@@ -1168,10 +1377,31 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div
-      className={`w7-desktop-root ${turnOffDialogOpen ? 'shutting-down' : ''}`}
-      style={desktopRootStyle}
-    >
+    <>
+      <CameraStage
+        camera={cameraState}
+        cursor={ghostCursor}
+        subtitle={subtitleState}
+        stageRef={stageRef}
+      >
+        {phase !== 'desktop' ? (
+          <BootScreen
+            phase={phase}
+            onEnterWelcome={() => setPhase('welcome')}
+            onLoginDesktop={() => setPhase('desktop')}
+            onPowerOn={() => {
+              setWindows([]);
+              setQqLoggedIn(false);
+              enteredDesktopOnce.current = false;
+              ambientSentRef.current = false;
+              setPhase('boot');
+            }}
+          />
+        ) : (
+          <div
+            className={`w7-desktop-root ${turnOffDialogOpen ? 'shutting-down' : ''}`}
+            style={desktopRootStyle}
+          >
       {/* Desktop Icons & Context Menu */}
       <Desktop
         icons={desktopIcons}
@@ -1496,7 +1726,23 @@ export const App: React.FC = () => {
           onRestart={handleRestartSystem}
         />
       )}
-    </div>
+          </div>
+        )}
+      </CameraStage>
+
+      {/* Unobtrusive Floating JSONL Director Studio (auto-hides during playback & capture) */}
+      <DirectorStudio
+        engineRef={directorEngineRef}
+        status={directorStatus}
+        activeStepIdx={directorStepIdx}
+        totalSteps={directorTotalSteps}
+        activeLine={directorActiveLine}
+        logs={directorLogs}
+        open={directorOpen}
+        hudVisible={directorHudVisible}
+        onSetOpen={setDirectorOpen}
+      />
+    </>
   );
 };
 

@@ -456,6 +456,7 @@ export const QQLogin: React.FC<QQLoginProps> = ({
         </div>
 
         <button
+          data-director-id="qq.login.submit"
           type="submit"
           className="qq2010-aio-btn is-default-focus"
           style={{ width: 69, height: 22, minWidth: 69, padding: 0 }}

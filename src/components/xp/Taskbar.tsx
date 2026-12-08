@@ -143,6 +143,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
       >
         {/* Official Windows 7 Glowing Start Orb */}
         <button
+          data-director-id="taskbar.start"
           className={`w7-start-orb ${startMenuOpen ? 'active' : ''}`}
           title="开始"
           onClick={onToggleStartMenu}
@@ -158,7 +159,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           <button className="w7-superbar-pin" title="Windows 资源管理器" onClick={() => onOpenApp('my-computer')}>
             <FolderIcon size={24} />
           </button>
-          <button className="w7-superbar-pin" title="腾讯 QQ 2010" onClick={onQQTrayClick}>
+          <button data-director-id="taskbar.pin:qq" className="w7-superbar-pin" title="腾讯 QQ 2010" onClick={onQQTrayClick}>
             <QQPenguinIcon size={24} grayscale={!qqLoggedIn} />
           </button>
 
@@ -169,6 +170,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             return (
               <button
                 key={w.id}
+                data-director-id={`taskbar.win:${w.appId}`}
                 className={`w7-task-tile ${isActive ? 'active' : ''} ${w.flashing ? 'flashing' : ''}`}
                 onClick={() => onTaskbarWindowClick(w.id)}
                 title={w.title}
@@ -190,6 +192,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
 
           {/* REAL Official QQ 2010 Tray Penguin (Hover opens authentic MsgListWnd popup!) */}
           <button
+            data-director-id="taskbar.tray.qq"
             className={`w7-tray-icon-btn ${qqUnreadTotal > 0 ? 'xp-tray-qq-flash' : ''}`}
             title={!qqLoggedIn ? '点击登录腾讯QQ2010' : undefined}
             onMouseEnter={openMsgListPopup}
@@ -230,7 +233,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           </button>
 
           {/* Two-Line Windows 7 Clock */}
-          <div className="w7-clock" title={dateTooltip}>
+          <div data-director-id="taskbar.clock" className="w7-clock" title={dateTooltip}>
             <span>{timeStr}</span>
             <span>{dateStr}</span>
           </div>
