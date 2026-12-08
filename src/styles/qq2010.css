@@ -1825,6 +1825,10 @@
 .qq-login-input-field::placeholder {
   color: #8E9AA6;
 }
+.qq-login-input-field::selection {
+  background: #3399FF;
+  color: #FFFFFF;
+}
 
 /* Official Unpacked LoginPanel_window_windowBkg.png (250x561 StdLoginPanel & Logining Panel!) */
 .qq-window.qq-stdlogin-frame {

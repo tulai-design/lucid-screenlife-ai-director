@@ -481,6 +481,7 @@ export interface DirectorBridge {
   setQQFriends: (friends: DirectorFriendConfig[], mode: 'replace' | 'merge') => void;
   setQQGroups: (groups: DirectorGroupConfig[], mode: 'replace' | 'merge') => void;
   setQQHistory: (targetId: string, messages: DirectorHistoryMessage[], clear?: boolean) => void;
+  clearQQMessages: () => void;
   resetQQData: () => void;
   qqLogin: (account?: string) => void;
   setQQLoginConfig: (cfg: DirectorQQLoginConfig) => void;

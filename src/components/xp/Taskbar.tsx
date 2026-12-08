@@ -515,19 +515,29 @@ export const Taskbar: React.FC<TaskbarProps> = ({
         </div>
       )}
 
-      {/* Windows 7 Notification Balloon */}
+      {/* Official Windows 7 Notification Area Balloon */}
       {balloon && (
         <div className="xp-balloon" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="xp-balloon-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {balloon.icon === 'qq' ? <QQPenguinIcon size={16} /> : <span style={{ color: '#2472E0' }}>ℹ</span>}
-              <span>{balloon.title}</span>
+          <div className="xp-balloon-row">
+            <div className="xp-balloon-icon">
+              {balloon.icon === 'qq' ? (
+                <QQPenguinIcon size={18} />
+              ) : balloon.icon === 'warning' ? (
+                <img src="/win7/icons/msgbox/warning.png" alt="" draggable={false} style={{ width: 18, height: 18, display: 'block' }} />
+              ) : (
+                <img src="/win7/icons/msgbox/info.png" alt="" draggable={false} style={{ width: 18, height: 18, display: 'block' }} />
+              )}
             </div>
-            <button className="xp-balloon-close" onClick={onDismissBalloon}>
-              ×
-            </button>
+            <div className="xp-balloon-body">
+              <div className="xp-balloon-header">
+                <span>{balloon.title}</span>
+                <button className="xp-balloon-close" title="关闭" onClick={onDismissBalloon}>
+                  ×
+                </button>
+              </div>
+              <div className="xp-balloon-msg">{balloon.message}</div>
+            </div>
           </div>
-          <div style={{ fontSize: 12, lineHeight: 1.5, color: '#222' }}>{balloon.message}</div>
         </div>
       )}
     </>

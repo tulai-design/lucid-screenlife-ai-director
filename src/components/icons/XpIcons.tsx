@@ -266,22 +266,38 @@ export const NetworkTrayIcon: React.FC<IconProps & { connected?: boolean }> = ({
   connected = true,
 }) => (
   <svg width={size} height={size} viewBox="0 0 18 18">
+    <defs>
+      <linearGradient id="w7-net-screen" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#6AA4DC" />
+        <stop offset="100%" stopColor="#26548A" />
+      </linearGradient>
+      <linearGradient id="w7-net-redx" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#FF6B5B" />
+        <stop offset="50%" stopColor="#DF2218" />
+        <stop offset="100%" stopColor="#9C0C08" />
+      </linearGradient>
+    </defs>
     {connected ? (
       <>
-        <rect x="2" y="12" width="2.2" height="4" fill="#FFFFFF" />
-        <rect x="5.4" y="9.5" width="2.2" height="6.5" fill="#FFFFFF" />
-        <rect x="8.8" y="7" width="2.2" height="9" fill="#FFFFFF" />
-        <rect x="12.2" y="4" width="2.2" height="12" fill="#FFFFFF" />
+        {/* Authentic Windows 7 Wired Network Monitor + Side Cable Plug */}
+        <path d="M1.8 4.2 H3.6 V11.2 H1.8 Z" fill="#D4DEE8" stroke="#6E7C8C" strokeWidth="0.6" />
+        <line x1="2.7" y1="11.2" x2="2.7" y2="13.8" stroke="#C4D2E0" strokeWidth="1.2" />
+        <rect x="4.5" y="2.8" width="11.4" height="8.6" rx="1" fill="#F2F6FA" stroke="#4D5F75" strokeWidth="0.9" />
+        <rect x="5.7" y="4" width="9" height="6.2" fill="url(#w7-net-screen)" />
+        <rect x="8.6" y="11.5" width="3.2" height="1.9" fill="#DCE5EE" stroke="#5A6C80" strokeWidth="0.5" />
+        <rect x="6.5" y="13.4" width="7.4" height="1.5" rx="0.5" fill="#EFF4F9" stroke="#526478" strokeWidth="0.6" />
       </>
     ) : (
       <>
-        {/* Authentic Windows 7 Desktop Wired Monitor + Bright Red X ("未连接") */}
-        <rect x="1.5" y="2.5" width="11.5" height="8.5" rx="1" fill="#DCE8F5" stroke="#FFFFFF" strokeWidth="1.1" />
-        <rect x="3" y="4" width="8.5" height="5.5" fill="#2A5885" />
-        <rect x="5.5" y="11" width="3.5" height="2" fill="#FFFFFF" />
-        <rect x="3.5" y="13" width="7.5" height="1.4" rx="0.5" fill="#FFFFFF" />
-        <circle cx="13.2" cy="13.2" r="4.2" fill="#E32222" stroke="#FFFFFF" strokeWidth="0.9" />
-        <path d="M11.4 11.4 L15 15 M15 11.4 L11.4 15" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
+        {/* Authentic Windows 7 Disconnected Wired Network Monitor + Glossy Red X Circle */}
+        <path d="M1.6 4.2 H3.4 V10.8 H1.6 Z" fill="#D4DEE8" stroke="#6E7C8C" strokeWidth="0.6" />
+        <line x1="2.5" y1="10.8" x2="2.5" y2="13.2" stroke="#C4D2E0" strokeWidth="1.1" />
+        <rect x="4.2" y="2.6" width="10.8" height="8.2" rx="1" fill="#ECEFF3" stroke="#4D5F75" strokeWidth="0.9" />
+        <rect x="5.4" y="3.8" width="8.4" height="5.8" fill="#5A6978" />
+        <rect x="8.1" y="10.9" width="3" height="1.8" fill="#DCE5EE" stroke="#5A6C80" strokeWidth="0.5" />
+        <rect x="6.1" y="12.7" width="7" height="1.4" rx="0.5" fill="#EFF4F9" stroke="#526478" strokeWidth="0.6" />
+        <circle cx="13.4" cy="13.2" r="4.1" fill="url(#w7-net-redx)" stroke="#FFFFFF" strokeWidth="0.95" />
+        <path d="M11.6 11.4 L15.2 15 M15.2 11.4 L11.6 15" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
       </>
     )}
   </svg>

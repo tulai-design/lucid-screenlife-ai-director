@@ -1592,7 +1592,7 @@ export const App: React.FC = () => {
       } else {
         soundEngine.playWin7HwRemove();
         if (notify) {
-          showBalloon('本地连接', '网络电缆被拔出 — 未连接', 'warning');
+          showBalloon('本地连接', '网络电缆被拔出', 'warning');
         }
       }
     },
@@ -1747,6 +1747,10 @@ export const App: React.FC = () => {
         [targetId]: clear ? converted : [...(prev[targetId] || []), ...converted],
       }));
     },
+    clearQQMessages: () => {
+      setMessagesMap({});
+      setTypingMap({});
+    },
     resetQQData: () => {
       qqProfileRef.current = DEFAULT_USER_PROFILE;
       friendsRef.current = INITIAL_QQ_FRIENDS;
@@ -1873,6 +1877,7 @@ export const App: React.FC = () => {
       setQQFriends: (...a) => directorBridgeRef.current?.setQQFriends(...a),
       setQQGroups: (...a) => directorBridgeRef.current?.setQQGroups(...a),
       setQQHistory: (...a) => directorBridgeRef.current?.setQQHistory(...a),
+      clearQQMessages: () => directorBridgeRef.current?.clearQQMessages(),
       resetQQData: () => directorBridgeRef.current?.resetQQData(),
       qqLogin: (...a) => directorBridgeRef.current?.qqLogin(...a),
       setQQLoginConfig: (...a) => directorBridgeRef.current?.setQQLoginConfig(...a),

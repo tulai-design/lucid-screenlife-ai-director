@@ -397,7 +397,10 @@ export class DirectorEngine {
     switch (step.op) {
       case 'scene': {
         if (step.clearWindows) this.bridge.clearWindows();
-        if (step.logoutQQ) this.bridge.qqLogout();
+        if (step.logoutQQ) {
+          this.bridge.qqLogout();
+          this.bridge.clearQQMessages();
+        }
         if (step.phase) this.bridge.setPhase(step.phase);
         if (step.wallpaper) {
           this.bridge.setWallpaperUrl(null);
@@ -854,17 +857,30 @@ export class DirectorEngine {
         if (!el) return;
 
         const inputEl = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
-        let currentVal = step.clear ? '' : inputEl ? inputEl.value : el.textContent || '';
+        const existingVal = inputEl ? inputEl.value : el.textContent || '';
+        const playSound = step.sound !== false;
+        let currentVal = existingVal;
         if (step.clear) {
-          if (inputEl) setNativeInputValue(inputEl, '');
-          else el.textContent = '';
+          if (existingVal.length > 0 && inputEl) {
+            // Realistic human behavior: select existing text in blue, pause briefly, press Backspace!
+            inputEl.focus();
+            inputEl.setSelectionRange(0, existingVal.length);
+            await this.sleep(340, myRun);
+            if (playSound) soundEngine.playKeystroke('backspace');
+            setNativeInputValue(inputEl, '');
+            currentVal = '';
+            await this.sleep(210, myRun);
+          } else {
+            currentVal = '';
+            if (inputEl) setNativeInputValue(inputEl, '');
+            else el.textContent = '';
+          }
         }
 
         const cps = Math.max(2, step.cps ?? 5.8);
         const baseDelay = 1000 / cps;
         const chars = Array.from(step.text);
         const typo = step.typo;
-        const playSound = step.sound !== false;
 
         const appendChunk = (chunk: string) => {
           currentVal += chunk;

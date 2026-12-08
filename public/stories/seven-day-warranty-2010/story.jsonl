@@ -108,85 +108,91 @@
 // 预载前机主「北风吹（赵凯）」的资料、好友（含最底端无名纯黑头像「七天包换」）与历史记录
 {"op":"qq.profile","qqNumber":"519402817","nickname":"北风吹","signature":"棉纺厂宿舍206","avatarId":5,"avatarUrl":"./assets/avatar-zhaokai.png","status":"online","level":22,"isVip":false,"qqShowOutfit":"coder-cool"}
 {"op":"qq.friends","mode":"replace","friends":[{"id":"daliu","qqNumber":"39481022","nickname":"大刘","signature":"加班狗，有事电联","avatarId":100,"avatarUrl":"./assets/avatar-daliu.png","status":"offline","group":"我的好友","level":27,"personality":"chill","qqShowOutfit":"emo-prince"},{"id":"colleague","qqNumber":"48291033","nickname":"车间老陈","signature":"明日早班","avatarId":35,"avatarUrl":"./assets/avatar-colleague.png","status":"offline","group":"同事","level":14,"personality":"chill","qqShowOutfit":"blue-street"},{"id":"warranty","qqNumber":"00000007","nickname":"   ","signature":"七天包换。","avatarId":1,"avatarUrl":"./assets/avatar-black.png","status":"online","group":"我的好友","level":1,"personality":"chill","qqShowOutfit":"coder-cool"}]}
-{"op":"qq.history","targetId":"daliu","clear":true,"messages":[{"sender":"me","text":"大刘，哥们捡大漏了，下午在电脑城三楼角落花了1400收了台联想G460，Win7系统，跟新的一样。","time":"2010-10-29 21:14:02"},{"sender":"friend","text":"吹牛逼吧，1400？你别买个板砖回来。","time":"2010-10-29 21:15:30"},{"sender":"me","text":"真事儿！老板还让我签了个手写保修单，七天包换呢。","time":"2010-10-29 21:16:12"},{"sender":"me","text":"大刘，睡了没？QQ上要是有个号怎么删都删不掉，拉黑过两分钟自己又跳出来，是不是中木马了？","time":"2010-11-01 01:12:40"},{"sender":"friend","text":"八成是中病毒了，360杀个毒呗，大半夜的吓人。","time":"2010-11-01 08:40:05"},{"sender":"me","text":"大刘，不是病毒！我今天回三楼找那个卖电脑的，铁门锁得死死的积了一指厚灰，隔壁说空了大半年！","time":"2010-11-03 23:18:22"},{"sender":"friend","text":"凯子，你最近是不是加班加魔怔了？是不是记错楼层了？","time":"2010-11-03 23:21:10"},{"sender":"me","text":"我明白“七天包换”是什么意思了。拔了网线它还是发来我门外楼道照片。它说今晚十二点第七天结束要来找我换，唯一办法是七天内原价1400卖给下一个人，让对方亲手写上名字和住址。","time":"2010-11-04 22:50:19"},{"sender":"friend","text":"你别吓我了凯子！把电脑关了，别瞎想，明早我请假陪你去医院看看。","time":"2010-11-04 22:53:04"},{"sender":"me","text":"它在敲门了我没开不对门锁自己转了它进来让我看保修单救命","time":"2010-11-05 00:08:14"}]}
+{"op":"qq.history","targetId":"warranty","clear":true,"messages":[]}
+{"op":"qq.history","targetId":"daliu","clear":true,"messages":[{"sender":"me","text":"大刘，下午在电脑城三楼角落1400收了台联想G460，老板还签了七天包换单子","time":"2010-10-29 21:14:02"},{"sender":"friend","text":"1400？你别买个板砖回来","time":"2010-10-29 21:15:30"},{"sender":"me","text":"大刘，我刚回三楼找卖电脑的，铁门锁得死死的积了一指厚灰，隔壁说空了大半年！","time":"2010-11-03 23:18:22"},{"sender":"friend","text":"凯子你是不是加班魔怔了，记错楼层了吧？","time":"2010-11-03 23:21:10"},{"sender":"me","text":"我明白七天包换啥意思了。拔了网线它还发我门外楼道照片。今晚十二点第七天结束，它说要么1400原价卖给下一个人签住址，要么来找我换。","time":"2010-11-04 22:50:19"},{"sender":"friend","text":"别瞎想了！关电脑早点睡，明早我陪你去医院看看","time":"2010-11-04 22:53:04"},{"sender":"me","text":"它在敲门了我没开不对门锁自己转了它进来让我看保修单救命","time":"2010-11-05 00:08:14"}]}
 
 // 下拉选择「北风吹」自动带出已保存密码并登录
 {"op":"camera.focus","target":"window:qq-login","zoom":1.44,"duration":740}
 {"op":"cursor.click","target":"qq.login.acct-drop","duration":480}
-{"op":"wait","ms":450}
+{"op":"wait","ms":460}
 {"op":"cursor.click","target":"qq.login.acct:519402817","duration":420}
-{"op":"wait","ms":480}
+{"op":"wait","ms":520}
 {"op":"cursor.click","target":"qq.login.submit","duration":460}
 {"op":"wait","ms":2150}
 {"op":"camera.reset","duration":720}
-{"op":"wait","ms":600}
+{"op":"wait","ms":800}
 
 // 聚焦最底端无名纯黑头像「七天包换。」
 {"op":"camera.focus","target":"qq.friend:warranty","zoom":1.6,"duration":850}
-{"op":"subtitle","text":"“我的好友”里头——孤零零亮着一个没有名字的纯黑头像，签名写着：七天包换。","duration":3600}
-{"op":"wait","ms":1600}
+{"op":"subtitle","text":"好友几乎全灰着，唯独底端亮着个没有名字的纯黑头像，签名写着：七天包换。","duration":3800}
+{"op":"wait","ms":2200}
 
 // 不敢点黑头像，先双击「大刘」查看完整聊天记录
-{"op":"camera.reset","duration":560}
+{"op":"camera.reset","duration":580}
 {"op":"cursor.dblclick","target":"qq.friend:daliu","duration":500}
-{"op":"wait","ms":520}
-{"op":"camera.focus","target":"window:qq-chat:daliu","zoom":1.28,"duration":780}
-{"op":"subtitle","text":"最后一条停在今天凌晨 00:08:14——那是昨天夜里。","duration":3600}
-{"op":"wait","ms":5600}
+{"op":"wait","ms":550}
+{"op":"camera.focus","target":"window:qq-chat:daliu","zoom":1.28,"duration":800}
+{"op":"subtitle","text":"最后一条停在今天凌晨 00:08:14——连标点都没来得及打，那是昨天夜里。","duration":3800}
+{"op":"wait","ms":6200}
 
-// 点开左上角「北风吹」个人资料看清赵凯的头像照片
+// 心里闪过荒唐念头：点开左上角「北风吹」头像查看资料照片
+{"op":"os.config","clockTime":"22:26"}
 {"op":"camera.reset","duration":560}
 {"op":"cursor.click","target":"qq.main.avatar","duration":540}
-{"op":"wait","ms":500}
-{"op":"camera.focus","target":"window:qq-profile","zoom":1.36,"duration":760}
-{"op":"subtitle","text":"我的呼吸瞬间断在喉咙里——资料里的年轻小伙，和今天下午卖我电脑的瘦高个长得一模一样！","duration":4000}
-{"op":"wait","ms":2800}
+{"op":"wait","ms":520}
+{"op":"camera.focus","target":"window:qq-profile","zoom":1.36,"duration":780}
+{"op":"subtitle","text":"我呼吸瞬间断在喉咙里——这号主人叫赵凯，照片里穿深灰连帽衫的脸，跟下午卖我电脑的瘦高个一模一样！","duration":4400}
+{"op":"wait","ms":3400}
 {"op":"os.close","target":"qq-profile"}
+{"op":"wait","ms":600}
 
-// ==================== 第四幕：22:30 大刘上线揭开死讯 -> 黑头像弹窗抖动 -> 猛扯网线！ ====================
-{"op":"os.config","clockTime":"22:30"}
+// ==================== 第四幕：22:28 大刘上线崩溃质问 -> 核实昨晚死讯 -> 黑头像强行弹窗 -> 扯网线 ====================
+{"op":"os.config","clockTime":"22:28"}
 {"op":"camera.vignette","strength":0.56}
 {"op":"camera.focus","target":"window:qq-chat:daliu","zoom":1.28,"duration":680}
 {"op":"qq.online","friendId":"daliu"}
-{"op":"qq.incoming","from":"daliu","text":"凯子？！操，你没事啊？！","cps":6.0,"readMs":500}
-{"op":"qq.incoming","from":"daliu","text":"刚才棉纺厂宿舍的房东打我电话，说从早上敲你门就一直没人应，门从里头反锁着，他报警了！我正打车往你那儿赶呢！","cps":5.5}
-{"op":"wait","ms":1300}
+{"op":"wait","ms":700}
+{"op":"qq.incoming","from":"daliu","text":"凯子？？","cps":5.8,"readMs":500}
+{"op":"qq.incoming","from":"daliu","text":"操，你号怎么亮了？？","cps":5.8,"readMs":420}
+{"op":"qq.incoming","from":"daliu","text":"房东晚上八点敲不开你门报警了，我打你电话一直关机，你他妈现在到底在哪呢？","cps":5.2}
+{"op":"wait","ms":1600}
 
-{"op":"type","target":"qq.chat.input:daliu","text":"你好，我不是赵凯。我下午三点在电脑城三楼拐角花了1400买了他的笔记本，卖电脑的人长得跟赵凯一模一样……你们是不是在搞恶作剧？","cps":4.8,"submit":true,"typo":{"at":16,"wrong":"二楼","pause":460}}
+{"op":"type","target":"qq.chat.input:daliu","text":"大哥你先别急，我不是赵凯…下午三点我在电脑城三楼收了他的联想本，卖我电脑的人跟这号照片长一模一样","cps":4.8,"submit":true,"typo":{"at":22,"wrong":"二楼","pause":460}}
 
-// 对方正在输入... 闪了两下停了，又闪起来又停了
-{"op":"wait","ms":950}
+// 大刘看到回复彻底懵了：手抖反复输入又删掉，情绪从惊愕转为暴怒崩溃
+{"op":"wait","ms":1100}
 {"op":"qq.typing","friendId":"daliu","active":true}
-{"op":"wait","ms":2400}
-{"op":"qq.typing","friendId":"daliu","active":false}
-{"op":"wait","ms":1200}
-{"op":"qq.typing","friendId":"daliu","active":true}
-{"op":"wait","ms":2200}
+{"op":"wait","ms":2500}
 {"op":"qq.typing","friendId":"daliu","active":false}
 {"op":"wait","ms":1300}
+{"op":"qq.typing","friendId":"daliu","active":true}
+{"op":"wait","ms":2100}
+{"op":"qq.typing","friendId":"daliu","active":false}
+{"op":"wait","ms":1000}
 
-{"op":"os.config","clockTime":"22:33"}
+{"op":"os.config","clockTime":"22:32"}
 {"op":"camera.vignette","strength":0.68}
-{"op":"qq.incoming","from":"daliu","text":"别他妈开玩笑了。","cps":5.4}
-{"op":"qq.incoming","from":"daliu","text":"我刚到棉纺厂宿舍楼下。警察和开锁的刚把门破开。","cps":4.8}
-{"op":"qq.incoming","from":"daliu","text":"赵凯早就僵在电脑桌前头了。法医说，人起码死了十几个小时了……桌子上空荡荡的，笔记本不见了。","cps":4.4}
-{"op":"wait","ms":2400}
+{"op":"qq.incoming","from":"daliu","text":"你他妈有病吧？","cps":5.8,"readMs":400}
+{"op":"qq.incoming","from":"daliu","text":"拿死人号开这种玩笑你还是人吗？？","cps":5.4}
+{"op":"qq.incoming","from":"daliu","text":"我他妈刚从206楼下出来，人拉走了！","cps":5.0}
+{"op":"qq.incoming","from":"daliu","text":"警察说昨晚半夜人就没气了，电脑桌上是空的。你少在这装神弄鬼，机子是不是你偷的？我现在就把记录给民警看","cps":4.6}
+{"op":"wait","ms":2800}
 
 // 「咚！」黑头像「七天包换」聊天窗自己弹了出来，死死盖在大刘对话框上头！
 {"op":"os.open","appId":"qq-chat","payload":{"targetType":"friend","targetId":"warranty","title":"与    聊天中","instant":true}}
-{"op":"wait","ms":260}
+{"op":"wait","ms":280}
 {"op":"qq.nudge","friendId":"warranty"}
 {"op":"camera.focus","target":"window:qq-chat:warranty","zoom":1.34,"duration":540}
-{"op":"wait","ms":950}
+{"op":"wait","ms":1100}
 
-// 发了疯一样弯腰狠狠扯掉蓝色宽带网线！右下角出现红叉「未连接」
-{"op":"subtitle","text":"我一把攥住侧面蓝色宽带网线狠狠扯了下来——右下角网络图标瞬间变成红叉！","duration":3200}
+// 发了疯一样弯腰狠狠扯掉蓝色宽带网线！右下角出现红叉「未连接」与 Win7 气泡
+{"op":"subtitle","text":"昨晚半夜人就没气了……那下午卖我电脑的是什么东西？！我一把狠狠扯掉了宽带网线！","duration":3600}
 {"op":"camera.reset","duration":460}
 {"op":"os.network","connected":false,"notify":true}
 {"op":"qq.profile","status":"offline"}
 {"op":"qq.friends","mode":"merge","friends":[{"id":"daliu","nickname":"大刘","status":"offline"}]}
-{"op":"camera.focus","target":"taskbar.tray.network","zoom":1.9,"duration":680}
-{"op":"wait","ms":1900}
+{"op":"camera.focus","target":"taskbar.tray.network","zoom":1.75,"duration":680}
+{"op":"wait","ms":2300}
 
 // ==================== 第五幕：22:34 断网状态下继续抖动、发来 402 门照片、记事本凭空续写 ====================
 {"op":"os.config","clockTime":"22:34"}
