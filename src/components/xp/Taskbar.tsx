@@ -41,6 +41,7 @@ interface TaskbarProps {
   onQQTrayOpenItem: (type: 'friend' | 'group', id: string) => void;
   onQQTrayIgnoreAll: () => void;
   onQQChangeStatus: (status: QQStatus) => void;
+  onQQSwitchAccount: () => void;
   onQQExit: () => void;
   onDismissBalloon: () => void;
 }
@@ -69,6 +70,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   onQQTrayOpenItem,
   onQQTrayIgnoreAll,
   onQQChangeStatus,
+  onQQSwitchAccount,
   onQQExit,
   onDismissBalloon,
 }) => {
@@ -224,7 +226,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               e.preventDefault();
               e.stopPropagation();
               setShowMsgListPopup(false);
-              setShowQQTrayMenu({ x: Math.min(e.clientX - 90, window.innerWidth - 140), y: window.innerHeight - 230 });
+              setShowQQTrayMenu({ x: Math.max(12, window.innerWidth - 166), y: Math.max(20, window.innerHeight - 266) });
             }}
           >
             <QQPenguinIcon size={18} trayMode status={qqLoggedIn ? qqStatus : 'offline'} grayscale={!qqLoggedIn} />
@@ -331,15 +333,28 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             <span>打开 QQ 2010 主面板</span>
           </div>
           {qqLoggedIn && (
-            <div
-              className="qq-status-menu-item"
-              onClick={() => {
-                onQQExit();
-                setShowQQTrayMenu(null);
-              }}
-            >
-              <span>退出 QQ 2010</span>
-            </div>
+            <>
+              <div
+                data-director-id="taskbar.tray.qq.switch"
+                className="qq-status-menu-item"
+                onClick={() => {
+                  onQQSwitchAccount();
+                  setShowQQTrayMenu(null);
+                }}
+              >
+                <span>更改用户</span>
+              </div>
+              <div
+                data-director-id="taskbar.tray.qq.exit"
+                className="qq-status-menu-item"
+                onClick={() => {
+                  onQQExit();
+                  setShowQQTrayMenu(null);
+                }}
+              >
+                <span>退出 QQ 2010</span>
+              </div>
+            </>
           )}
         </div>
       )}

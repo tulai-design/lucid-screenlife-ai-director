@@ -23,6 +23,7 @@ const VALID_OPS = new Set<string>([
   'qq.history',
   'qq.resetData',
   'qq.login',
+  'qq.loginConfig',
   'qq.logout',
   'qq.incoming',
   'qq.typing',

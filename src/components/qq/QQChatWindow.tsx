@@ -348,14 +348,6 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                   </div>
                 );
               })}
-              {isTyping && targetType === 'friend' && (
-                <div
-                  className="qq-msg-system"
-                  style={{ textAlign: 'left', color: '#5A7694', fontStyle: 'italic', paddingLeft: 2 }}
-                >
-                  {friend?.nickname || '对方'} 正在输入...
-                </div>
-              )}
               <div ref={msgEndRef} />
             </div>
 

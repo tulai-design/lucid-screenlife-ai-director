@@ -71,7 +71,7 @@ import {
   SubtitleState,
 } from './director/types';
 import { TaskManager } from './components/apps/TaskManager';
-import { QQLogin } from './components/qq/QQLogin';
+import { QQLogin, SavedQQAccount } from './components/qq/QQLogin';
 import { QQMainPanel } from './components/qq/QQMainPanel';
 import { QQChatWindow } from './components/qq/QQChatWindow';
 import { QQFindDialog } from './components/qq/QQFindDialog';
@@ -209,6 +209,13 @@ export const App: React.FC = () => {
   const [qqAutoStart, setQqAutoStart] = useState(false); // Disabled by default; configurable via QQ Settings or os.config
   const [qqAutoLogin, setQqAutoLogin] = useState(false); // Disabled by default; configurable via QQ Settings / Login / os.config
   const [qqLoginMode, setQqLoginMode] = useState<'mini' | 'std'>('mini');
+  const [qqLoginInitialAcct, setQqLoginInitialAcct] = useState<string>(DEFAULT_USER_PROFILE.qqNumber);
+  const [qqLoginInitialPwd, setQqLoginInitialPwd] = useState<string>('20100808');
+  const [qqSavedAccounts, setQqSavedAccounts] = useState<SavedQQAccount[]>([
+    { qqNumber: '88482010', password: '20100808' },
+    { qqNumber: '520131488', password: '20100808' },
+    { qqNumber: '314237862', password: '20100808' },
+  ]);
   const [qqSkinId, setQqSkinId] = useState<QQ2010SkinId>('color_1'); // Default QQ 2010 classic sky-blue (#1EA9E0)
   const [qqProfile, setQqProfile] = useState<QQUserProfile>(DEFAULT_USER_PROFILE);
   const [friends, setFriends] = useState<QQFriend[]>(INITIAL_QQ_FRIENDS);
@@ -218,6 +225,10 @@ export const App: React.FC = () => {
   const [typingMap, setTypingMap] = useState<Record<string, boolean>>({});
   const [nudgingWinId, setNudgingWinId] = useState<string | null>(null);
   const ambientSentRef = useRef(false);
+  const qqProfileRef = useRef<QQUserProfile>(qqProfile);
+  qqProfileRef.current = qqProfile;
+  const friendsRef = useRef<QQFriend[]>(friends);
+  friendsRef.current = friends;
 
   const nextZ = () => {
     zCounterRef.current += 1;
@@ -1016,6 +1027,19 @@ export const App: React.FC = () => {
     );
   };
 
+  const handleQQSwitchAccount = () => {
+    setQqLoggedIn(false);
+    ambientSentRef.current = false;
+    setQqLoginInitialAcct('');
+    setQqLoginInitialPwd('');
+    setWindows((prev) =>
+      prev.filter((w) => !['qq-main', 'qq-chat', 'qq-find', 'qq-login'].includes(w.appId))
+    );
+    window.setTimeout(() => {
+      openApp('qq-login', { instant: true });
+    }, 120);
+  };
+
   const openFriendChat = useCallback(
     (friendId: string) => {
       const friend = friends.find((f) => f.id === friendId);
@@ -1555,8 +1579,8 @@ export const App: React.FC = () => {
       setDesktopIcons(arrangeIconsColumnFirst(INITIAL_DESKTOP_ICONS));
     },
     setQQProfile: (patch) => {
-      setQqProfile((prev) => ({
-        ...prev,
+      const next: QQUserProfile = {
+        ...qqProfileRef.current,
         ...(patch.qqNumber !== undefined ? { qqNumber: patch.qqNumber } : {}),
         ...(patch.nickname !== undefined ? { nickname: patch.nickname } : {}),
         ...(patch.signature !== undefined ? { signature: patch.signature } : {}),
@@ -1567,7 +1591,9 @@ export const App: React.FC = () => {
         ...(patch.isVip !== undefined ? { isVip: patch.isVip } : {}),
         ...(patch.vipLevel !== undefined ? { vipLevel: patch.vipLevel } : {}),
         ...(patch.qqShowOutfit !== undefined ? { qqShowOutfit: patch.qqShowOutfit } : {}),
-      }));
+      };
+      qqProfileRef.current = next;
+      setQqProfile(next);
     },
     setQQFriends: (configs, mode) => {
       const toFriend = (c: (typeof configs)[number], idx: number): QQFriend => ({
@@ -1589,26 +1615,30 @@ export const App: React.FC = () => {
       });
 
       if (mode === 'replace') {
-        setFriends(configs.map(toFriend));
+        const nextList = configs.map(toFriend);
+        friendsRef.current = nextList;
+        setFriends(nextList);
       } else {
-        setFriends((prev) => {
-          const map = new Map(prev.map((f) => [f.id, f]));
-          configs.forEach((c, idx) => {
-            const existing = map.get(c.id);
-            if (existing) {
-              map.set(c.id, {
-                ...existing,
-                ...c,
-              });
-            } else {
-              map.set(c.id, toFriend(c, prev.length + idx));
-            }
-          });
-          return Array.from(map.values());
+        const prev = friendsRef.current;
+        const map = new Map(prev.map((f) => [f.id, f]));
+        configs.forEach((c, idx) => {
+          const existing = map.get(c.id);
+          if (existing) {
+            map.set(c.id, {
+              ...existing,
+              ...c,
+            });
+          } else {
+            map.set(c.id, toFriend(c, prev.length + idx));
+          }
         });
+        const nextList = Array.from(map.values());
+        friendsRef.current = nextList;
+        setFriends(nextList);
       }
     },
     setQQGroups: (configs, mode) => {
+      const curProfile = qqProfileRef.current;
       const toGroup = (c: (typeof configs)[number], idx: number): QQGroup => ({
         id: c.id,
         groupNumber: c.groupNumber || String(88000000 + idx * 11111),
@@ -1619,7 +1649,7 @@ export const App: React.FC = () => {
         totalCount: 38,
         unreadCount: c.unreadCount ?? 0,
         members: [
-          { nickname: qqProfile.nickname, qqNumber: qqProfile.qqNumber, avatarId: qqProfile.avatarId, role: 'member', online: true },
+          { nickname: curProfile.nickname, qqNumber: curProfile.qqNumber, avatarId: curProfile.avatarId, role: 'member', online: true },
         ],
       });
       if (mode === 'replace') {
@@ -1647,13 +1677,14 @@ export const App: React.FC = () => {
       }
     },
     setQQHistory: (targetId, msgs, clear = true) => {
-      const friend = friends.find((f) => f.id === targetId);
+      const friend = friendsRef.current.find((f) => f.id === targetId);
+      const curProfile = qqProfileRef.current;
       const converted: QQMessage[] = msgs.map((m, idx) => ({
         id: `m-cfg-${Date.now()}-${idx}`,
         senderId: m.sender === 'me' ? 'me' : m.sender === 'system' ? 'system' : targetId,
         senderName:
           m.senderName ||
-          (m.sender === 'me' ? qqProfile.nickname : m.sender === 'system' ? '系统' : friend?.nickname || '好友'),
+          (m.sender === 'me' ? curProfile.nickname : m.sender === 'system' ? '系统' : friend?.nickname || '好友'),
         content: m.text,
         timestamp: m.time || formatTimeNow(),
         type: m.type || (m.sender === 'system' ? 'system' : 'text'),
@@ -1664,6 +1695,8 @@ export const App: React.FC = () => {
       }));
     },
     resetQQData: () => {
+      qqProfileRef.current = DEFAULT_USER_PROFILE;
+      friendsRef.current = INITIAL_QQ_FRIENDS;
       setQqProfile(DEFAULT_USER_PROFILE);
       setFriends(INITIAL_QQ_FRIENDS);
       setGroups(INITIAL_QQ_GROUPS);
@@ -1672,14 +1705,19 @@ export const App: React.FC = () => {
     },
     qqLogin: (account) => {
       ambientSentRef.current = true;
-      handleQQLoginSuccess(account || qqProfile.qqNumber, 'online');
+      handleQQLoginSuccess(account || qqProfileRef.current.qqNumber, 'online');
+    },
+    setQQLoginConfig: (cfg) => {
+      if (cfg.initialAccount !== undefined) setQqLoginInitialAcct(cfg.initialAccount);
+      if (cfg.initialPassword !== undefined) setQqLoginInitialPwd(cfg.initialPassword);
+      if (cfg.savedAccounts !== undefined) setQqSavedAccounts(cfg.savedAccounts);
     },
     qqLogout: () => {
       handleQQLogout();
       ambientSentRef.current = true;
     },
     qqIncomingMessage: (friendId, text, nudge) => {
-      const friend = friends.find((f) => f.id === friendId) || INITIAL_QQ_FRIENDS.find((f) => f.id === friendId);
+      const friend = friendsRef.current.find((f) => f.id === friendId) || INITIAL_QQ_FRIENDS.find((f) => f.id === friendId);
       if (!friend) return;
       const incoming: QQMessage = {
         id: `m-dir-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1697,9 +1735,10 @@ export const App: React.FC = () => {
 
       const chatWin = windows.find((w) => w.appId === 'qq-chat' && w.payload?.targetId === friendId);
       if (!chatWin) {
-        setFriends((prev) =>
-          prev.map((f) => (f.id === friendId ? { ...f, unreadCount: f.unreadCount + 1 } : f))
+        friendsRef.current = friendsRef.current.map((f) =>
+          f.id === friendId ? { ...f, unreadCount: f.unreadCount + 1 } : f
         );
+        setFriends(friendsRef.current);
       }
       if (nudge) {
         soundEngine.playQQNudge();
@@ -1715,15 +1754,16 @@ export const App: React.FC = () => {
       setTypingMap((prev) => ({ ...prev, [friendId]: active }));
     },
     qqFriendOnline: (friendId) => {
-      const friend = friends.find((f) => f.id === friendId);
+      const friend = friendsRef.current.find((f) => f.id === friendId);
       soundEngine.playQQOnlineKnock();
-      setFriends((prev) => prev.map((f) => (f.id === friendId ? { ...f, status: 'online' } : f)));
+      friendsRef.current = friendsRef.current.map((f) => (f.id === friendId ? { ...f, status: 'online' } : f));
+      setFriends(friendsRef.current);
       if (friend) {
         showBalloon('好友上线提醒', `${friend.nickname} 上线了`, 'qq');
       }
     },
     qqFriendNudge: (friendId) => {
-      const friend = friends.find((f) => f.id === friendId);
+      const friend = friendsRef.current.find((f) => f.id === friendId);
       soundEngine.playQQNudge();
       const chatWin = windows.find((w) => w.appId === 'qq-chat' && w.payload?.targetId === friendId);
       if (chatWin) {
@@ -1779,6 +1819,7 @@ export const App: React.FC = () => {
       setQQHistory: (...a) => directorBridgeRef.current?.setQQHistory(...a),
       resetQQData: () => directorBridgeRef.current?.resetQQData(),
       qqLogin: (...a) => directorBridgeRef.current?.qqLogin(...a),
+      setQQLoginConfig: (...a) => directorBridgeRef.current?.setQQLoginConfig(...a),
       qqLogout: () => directorBridgeRef.current?.qqLogout(),
       qqIncomingMessage: (...a) => directorBridgeRef.current?.qqIncomingMessage(...a),
       setQQTyping: (...a) => directorBridgeRef.current?.setQQTyping(...a),
@@ -2043,10 +2084,18 @@ export const App: React.FC = () => {
           )}
           {win.appId === 'qq-login' && (
             <QQLogin
-              defaultQQ={qqProfile.qqNumber}
+              defaultQQ={qqLoginInitialAcct}
+              defaultPassword={qqLoginInitialPwd}
+              savedAccounts={qqSavedAccounts}
               mode={qqLoginMode}
               autoLoginEnabled={qqAutoLogin}
               onAutoLoginChange={setQqAutoLogin}
+              onRememberAccount={(acct) =>
+                setQqSavedAccounts((prev) => {
+                  const rest = prev.filter((item) => item.qqNumber !== acct.qqNumber);
+                  return [acct, ...rest];
+                })
+              }
               onToggleMode={(nextMode) => {
                 setQqLoginMode(nextMode);
                 const vw = window.innerWidth;
@@ -2255,6 +2304,7 @@ export const App: React.FC = () => {
         }}
         onQQTrayIgnoreAll={handleIgnoreAllUnread}
         onQQChangeStatus={(status) => setQqProfile((p) => ({ ...p, status }))}
+        onQQSwitchAccount={handleQQSwitchAccount}
         onQQExit={handleQQLogout}
         onDismissBalloon={() => setBalloon(null)}
       />

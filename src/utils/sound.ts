@@ -281,16 +281,38 @@ class SoundEngine {
   }
 
   public playQQLogin() {
-    this.playSample('qq-system', { gain: 0.9 });
+    this.playSample('qq-online', { gain: 0.42, rate: 1.08 });
   }
 
   public playQQNudge() {
-    // Crisp burst of QQ system/alert + rapid rattle matching classic window nudge impact
-    this.playSample('qq-system', { gain: 0.9, rate: 1.18, durationSec: 0.42 });
+    // Gentle, authentic QQ 2010 subtle vibration/rattle buzz (no harsh cough!)
+    if (this.muted || this.volume <= 0) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const out = this.getOut(ctx);
+    const now = ctx.currentTime;
+    const pulses = [0, 0.065, 0.13, 0.195, 0.26];
+    pulses.forEach((offset, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx % 2 === 0 ? 155 : 132, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(92, now + offset + 0.045);
+
+      const peak = 0.14 * this.volume * (1 - idx * 0.12);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.linearRampToValueAtTime(peak, now + offset + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.05);
+
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.055);
+    });
   }
 
   public playQQSystem() {
-    this.playSample('qq-system', { gain: 0.9 });
+    this.playSample('qq-system', { gain: 0.55 });
   }
 
   // ==================== REAL MECHANICAL KEYBOARD & MOUSE FOLEY ====================

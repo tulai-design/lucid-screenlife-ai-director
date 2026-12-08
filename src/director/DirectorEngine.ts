@@ -581,6 +581,15 @@ export class DirectorEngine {
         return;
       }
 
+      case 'qq.loginConfig': {
+        this.bridge.setQQLoginConfig({
+          initialAccount: step.initialAccount,
+          initialPassword: step.initialPassword,
+          savedAccounts: step.savedAccounts,
+        });
+        return;
+      }
+
       case 'qq.logout': {
         this.bridge.qqLogout();
         await this.sleep(150, myRun);

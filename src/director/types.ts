@@ -50,6 +50,18 @@ export interface DirectorProfilePatch {
   qqShowOutfit?: string;
 }
 
+export interface DirectorSavedQQAccount {
+  qqNumber: string;
+  password?: string;
+  nickname?: string;
+}
+
+export interface DirectorQQLoginConfig {
+  initialAccount?: string;
+  initialPassword?: string;
+  savedAccounts?: DirectorSavedQQAccount[];
+}
+
 export interface DirectorOsConfig {
   username?: string;
   userAvatarUrl?: string | null; // Custom Win7 logon & Start Menu avatar (null resets to default)
@@ -186,6 +198,12 @@ export type DirectorStep =
   | {
       op: 'qq.login';
       account?: string;
+    }
+  | {
+      op: 'qq.loginConfig';
+      initialAccount?: string;
+      initialPassword?: string;
+      savedAccounts?: DirectorSavedQQAccount[];
     }
   | {
       op: 'qq.logout';
@@ -441,6 +459,7 @@ export interface DirectorBridge {
   setQQHistory: (targetId: string, messages: DirectorHistoryMessage[], clear?: boolean) => void;
   resetQQData: () => void;
   qqLogin: (account?: string) => void;
+  setQQLoginConfig: (cfg: DirectorQQLoginConfig) => void;
   qqLogout: () => void;
   qqIncomingMessage: (friendId: string, text: string, nudge?: boolean) => void;
   setQQTyping: (friendId: string, active: boolean) => void;

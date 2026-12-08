@@ -12,6 +12,7 @@
 {"op":"os.desktop.reset"}
 {"op":"os.desktop.addFile","id":"seller-note","label":"卖家留字.txt","col":1,"row":0,"content":"买主你好：\n\n这台联想本成色九成新，绝无暗病，1400 卖给你不讲价。\n我走得急，只求你帮一个小忙：\n\n机器里的 QQ2010 还记着我旧号（20104031）的密码，\n你千万别手欠登上去，更别回里面一个叫【303房东-刘叔】的人的消息。\n\n看完把这份文档删了就行，谢谢。"}
 {"op":"os.config","username":"Lenovo","userAvatarUrl":"./assets/avatar-os.png","clockTime":"23:42","clockDate":"2010/11/05","autoStartQQ":false,"autoLoginQQ":false}
+{"op":"qq.loginConfig","initialAccount":"","initialPassword":"","savedAccounts":[{"qqNumber":"20104031","password":"chen2010","nickname":"小陈"}]}
 {"op":"scene","phase":"welcome","wallpaper":"win7-default","aeroColor":"sky","aeroTransparent":true,"qqSkin":"color_1","clearWindows":true,"logoutQQ":true,"resetCamera":true}
 {"op":"qq.profile","qqNumber":"88482010","nickname":"淡定的路人甲","signature":"台式机主板烧了，下午去电脑城淘了台二手本，真给力","avatarId":1,"avatarUrl":"./assets/avatar-me.png","status":"online","level":28,"isVip":true,"vipLevel":2,"qqShowOutfit":"blue-street"}
 {"op":"qq.friends","mode":"replace","friends":[{"id":"zhao","qqNumber":"5201002","nickname":"犀利哥本哥","signature":"爱穿混搭风衣，也爱啃烤冷面；我不是犀利哥，我是凡客。","avatarId":100,"avatarUrl":"./assets/avatar-zhao.png","status":"online","group":"我的好友","level":32,"isVip":true,"vipLevel":4,"personality":"chill","qqShowOutfit":"emo-prince"},{"id":"gamer","qqNumber":"66778899","nickname":"网吧五连坐","signature":"360和QQ打起来了，我做了一个艰难的决定：卸载瑞星！CF缺1","avatarId":2,"avatarUrl":"./assets/avatar-gamer.png","status":"qme","group":"我的好友","level":35,"isVip":true,"vipLevel":5,"personality":"gamer","qqShowOutfit":"cyber-gamer"},{"id":"fengjie","qqNumber":"77482910","nickname":"凤姐征婚审核办","signature":"往前推三百年，往后推三百年，没人能偷光我农场的白萝卜","avatarId":25,"avatarUrl":"./assets/avatar-fengjie.png","status":"online","group":"我的好友","level":22,"personality":"chill","qqShowOutfit":"blue-rose"},{"id":"fuyun","qqNumber":"10242048","nickname":"神马都是浮云","signature":"蒜你狠豆你玩，食堂鸡腿又涨五毛，真杯具[微笑]","avatarId":15,"avatarUrl":"./assets/avatar-fuyun.png","status":"busy","group":"我的好友","level":29,"personality":"coder","qqShowOutfit":"coder-cool"}]}
@@ -43,12 +44,14 @@
 {"op":"cursor.click","target":"desktop.ctx.refresh","duration":280}
 {"op":"wait","ms":520}
 
-// 双击 QQ2010，登自己的号跟死党老赵显摆
+// 双击 QQ2010：新收的二手本尚未登过自己账号，输入框为空，手动输入自己的账号密码登录
 {"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.52,"duration":800},{"op":"cursor.move","target":"desktop.icon:qq","duration":720}]}
 {"op":"cursor.dblclick","target":"desktop.icon:qq","duration":180}
 {"op":"wait","ms":1250}
-{"op":"camera.focus","target":"window:qq-login","zoom":1.38,"duration":760}
-{"op":"cursor.click","target":"qq.login.submit","duration":520}
+{"op":"camera.focus","target":"window:qq-login","zoom":1.42,"duration":760}
+{"op":"type","target":"qq.login.account","text":"88482010","cps":6.5,"clear":true}
+{"op":"type","target":"qq.login.password","text":"zm201009","cps":6.5,"clear":true}
+{"op":"cursor.click","target":"qq.login.submit","duration":480}
 {"op":"wait","ms":2150}
 {"op":"camera.reset","duration":750}
 {"op":"wait","ms":550}
@@ -87,26 +90,31 @@
 {"op":"type","target":"qq.chat.input:zhao","text":"也对，我就登上去看一眼马上退","cps":5.6,"submit":true}
 {"op":"wait","ms":950}
 
-// ==================== 第三幕：切换登录原机主旧号，翻看历史记录与老楼规矩 ====================
+// ==================== 第三幕：托盘右键「更改用户」，下拉选中原机主旧号自动带出密码 ====================
 {"op":"os.config","clockTime":"23:49"}
-{"op":"camera.reset","duration":650}
-{"op":"os.close","target":"qq-chat"}
+{"op":"camera.reset","duration":600}
 {"op":"os.close","target":"notepad"}
-{"op":"qq.logout"}
+{"op":"parallel","steps":[{"op":"camera.focus","target":"taskbar.tray.qq","zoom":1.55,"duration":720},{"op":"cursor.move","target":"taskbar.tray.qq","duration":660}]}
+{"op":"cursor.click","target":"taskbar.tray.qq","button":"right","duration":180}
+{"op":"wait","ms":420}
+{"op":"cursor.click","target":"taskbar.tray.qq.switch","duration":360}
+{"op":"wait","ms":520}
+
+// 预载原机主小陈的账号资料、好友与历史记录（已通过同步 ref 保证昵称完全一致）
 {"op":"qq.profile","qqNumber":"20104031","nickname":"小陈","signature":"10月底搬家，有事直接打电话","avatarId":18,"avatarUrl":"./assets/avatar-chen.png","status":"online","level":19,"isVip":false,"qqShowOutfit":"coder-cool"}
 {"op":"qq.friends","mode":"replace","friends":[{"id":"landlord","qqNumber":"30399001","nickname":"303房东-刘叔","signature":"老城西区三号楼招租，短租勿扰","avatarId":35,"avatarUrl":"./assets/avatar-landlord.png","status":"online","group":"我的好友","level":11,"personality":"chill","qqShowOutfit":"blue-street"},{"id":"mover","qqNumber":"13802190","nickname":"搬家老李","signature":"市内拉货搬家，价格公道","avatarId":5,"avatarUrl":"./assets/avatar-mover.png","status":"offline","group":"我的好友","level":15,"personality":"chill","qqShowOutfit":"coder-cool"},{"id":"seller","qqNumber":"40301400","nickname":"二手回收-老张","signature":"","avatarId":12,"avatarUrl":"./assets/avatar-seller.png","status":"offline","group":"我的好友","level":9,"personality":"chill","qqShowOutfit":"coder-cool"}]}
 {"op":"qq.history","targetId":"mover","clear":true,"messages":[{"sender":"me","text":"李哥，11月1号早上七点帮我拉趟行李，老楼303这屋我一宿都住不下去了","time":"2010-10-31 22:14:08"},{"sender":"friend","text":"咋了老弟，不是才签了半年吗？","time":"2010-10-31 22:16:33"},{"sender":"me","text":"楼上403半夜老有人挪凳子敲水管，房东说403去年死了人一直锁着。我东西都打包好了","time":"2010-10-31 22:18:19"}]}
 {"op":"qq.history","targetId":"landlord","clear":true,"messages":[{"sender":"me","text":"刘叔，昨晚两点楼上403又敲水管，还有人下楼敲我门问电脑卖不卖，听着真渗人","time":"2010-10-29 09:32:10"},{"sender":"friend","text":"小陈你别自己吓自己。403去年那个收二手电脑的租客出事以后，门锁早换了，钥匙一直在我抽屉里。","time":"2010-10-29 09:41:25"},{"sender":"friend","text":"不过老街坊有句话你记着：过十二点以后，不管门外谁敲门问收不收二手东西，别应声，更别留地址。他生前最认死理，签了字的单子，半夜都要上门履约。","time":"2010-10-29 09:43:50"}]}
 {"op":"qq.history","targetId":"seller","clear":true,"messages":[{"sender":"me","text":"师傅，我打算搬家，台式机不带了，你之前留纸条说收二手电脑？","time":"2010-10-27 18:05:12"},{"sender":"friend","text":"收。联想笔记本我也收，留个地址，晚上我顺路过来拿。","time":"2010-10-27 23:58:44"}]}
-{"op":"wait","ms":550}
 
-// 双击 QQ2010 登录原机主记住密码的旧号 20104031
-{"op":"parallel","steps":[{"op":"camera.focus","target":"desktop.icon:qq","zoom":1.5,"duration":750},{"op":"cursor.move","target":"desktop.icon:qq","duration":680}]}
-{"op":"cursor.dblclick","target":"desktop.icon:qq","duration":180}
-{"op":"wait","ms":1200}
-{"op":"camera.focus","target":"window:qq-login","zoom":1.38,"duration":740}
-{"op":"subtitle","text":"下拉框里果然存着原机主 20104031 的密码，直接就能登。","duration":2600}
-{"op":"cursor.click","target":"qq.login.submit","duration":520}
+// 展开登录框历史账号下拉菜单，点选原机主 20104031，自动带出已保存密码并登录
+{"op":"camera.focus","target":"window:qq-login","zoom":1.44,"duration":740}
+{"op":"subtitle","text":"点开历史帐号下拉框，上一任机主 20104031 果然还在里面。","duration":2800}
+{"op":"cursor.click","target":"qq.login.acct-drop","duration":520}
+{"op":"wait","ms":460}
+{"op":"cursor.click","target":"qq.login.acct:20104031","duration":420}
+{"op":"wait","ms":520}
+{"op":"cursor.click","target":"qq.login.submit","duration":460}
 {"op":"wait","ms":2150}
 {"op":"camera.reset","duration":740}
 {"op":"wait","ms":600}
@@ -168,12 +176,12 @@
 {"op":"qq.online","friendId":"seller"}
 {"op":"subtitle","text":"零点零三分。列表最底端那个灰色头像，响了一声敲门声，亮了。","duration":3000}
 {"op":"wait","ms":1100}
-{"op":"qq.incoming","from":"seller","text":"同学，电脑用着还顺手吧。","cps":4.2,"readMs":600}
+{"op":"qq.incoming","from":"seller","text":"小陈早回老家了。半夜登着这个号的，是下午花1400买本子的那位同学吧。","cps":4.0,"readMs":600}
 {"op":"camera.reset","duration":520}
 {"op":"cursor.dblclick","target":"qq.friend:seller","duration":460}
 {"op":"wait","ms":520}
 {"op":"camera.focus","target":"window:qq-chat:seller","zoom":1.34,"duration":720}
-{"op":"qq.incoming","from":"seller","text":"下午七天保修单忘夹在包里了，我按你签单子上的地址送过来了。","cps":3.8}
+{"op":"qq.incoming","from":"seller","text":"电脑用着还顺手吗？下午七天保修单忘夹在包里了，我按你签单子上的地址送过来了。","cps":3.8}
 {"op":"qq.incoming","from":"seller","text":"就在你门外，开下门签个字吧。","cps":4.0}
 {"op":"wait","ms":1600}
 {"op":"qq.nudge","friendId":"seller"}

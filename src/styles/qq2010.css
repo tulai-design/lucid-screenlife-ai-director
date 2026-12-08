@@ -818,14 +818,13 @@
 }
 
 .qq-msg-system {
-  text-align: center;
-  color: #6E8296;
+  text-align: left;
+  color: #7A8694;
   font-size: 11px;
-  background: #F4FAFF;
-  border: 1px dashed #BBD8F2;
-  padding: 3px 8px;
-  margin: 6px 0;
-  border-radius: 3px;
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  margin: 4px 0;
 }
 
 .qq-chat-toolbar {

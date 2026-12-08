@@ -3,11 +3,20 @@ import { QQStatus } from '../../types/qq';
 import { QQPenguinIcon, QQStatusBadge } from '../icons/QQIcons';
 import { soundEngine } from '../../utils/sound';
 
+export interface SavedQQAccount {
+  qqNumber: string;
+  password?: string;
+  nickname?: string;
+}
+
 interface QQLoginProps {
   defaultQQ: string;
+  defaultPassword?: string;
+  savedAccounts?: SavedQQAccount[];
   mode: 'mini' | 'std';
   autoLoginEnabled?: boolean;
   onAutoLoginChange?: (v: boolean) => void;
+  onRememberAccount?: (acct: SavedQQAccount) => void;
   onToggleMode: (nextMode: 'mini' | 'std') => void;
   onLoggingInChange?: (loggingIn: boolean) => void;
   onLoginSuccess: (qqNumber: string, status: QQStatus) => void;
@@ -23,20 +32,27 @@ const STATUS_ITEMS: Array<{ status: QQStatus; label: string }> = [
   { status: 'invisible', label: '隐身' },
 ];
 
-const SAVED_ACCOUNTS = ['88482010', '520131488', '314237862'];
+const DEFAULT_SAVED_ACCOUNTS: SavedQQAccount[] = [
+  { qqNumber: '88482010', password: '20100808' },
+  { qqNumber: '520131488', password: '20100808' },
+  { qqNumber: '314237862', password: '20100808' },
+];
 
 export const QQLogin: React.FC<QQLoginProps> = ({
   defaultQQ,
+  defaultPassword = '20100808',
+  savedAccounts = DEFAULT_SAVED_ACCOUNTS,
   mode,
   autoLoginEnabled = false,
   onAutoLoginChange,
+  onRememberAccount,
   onToggleMode,
   onLoggingInChange,
   onLoginSuccess,
 }) => {
   const [qqNum, setQqNum] = useState(defaultQQ);
-  const [password, setPassword] = useState('20100808');
-  const [rememberPwd, setRememberPwd] = useState(true);
+  const [password, setPassword] = useState(defaultPassword);
+  const [rememberPwd, setRememberPwd] = useState(Boolean(defaultPassword));
   const [autoLogin, setAutoLogin] = useState(autoLoginEnabled);
   const [loginStatus, setLoginStatus] = useState<QQStatus>('online');
   const [showStatusDrop, setShowStatusDrop] = useState(false);
@@ -54,6 +70,23 @@ export const QQLogin: React.FC<QQLoginProps> = ({
   }, [defaultQQ]);
 
   useEffect(() => {
+    setPassword(defaultPassword);
+    setRememberPwd(Boolean(defaultPassword));
+  }, [defaultPassword]);
+
+  const handleSelectSavedAccount = (acct: SavedQQAccount) => {
+    setQqNum(acct.qqNumber);
+    if (acct.password) {
+      setPassword(acct.password);
+      setRememberPwd(true);
+    } else {
+      setPassword('');
+      setRememberPwd(false);
+    }
+    setShowAcctDrop(false);
+  };
+
+  useEffect(() => {
     setAutoLogin(autoLoginEnabled);
   }, [autoLoginEnabled]);
 
@@ -61,7 +94,10 @@ export const QQLogin: React.FC<QQLoginProps> = ({
     if (autoLoginEnabled && !autoSubmittedRef.current && qqNum.trim()) {
       autoSubmittedRef.current = true;
       const t = window.setTimeout(() => {
-        setLoggingIn(true);
+        if (rememberPwd && qqNum.trim()) {
+      onRememberAccount?.({ qqNumber: qqNum.trim(), password });
+    }
+    setLoggingIn(true);
         onLoggingInChange?.(true);
         loginTimerRef.current = window.setTimeout(() => {
           soundEngine.playQQLogin();
@@ -90,6 +126,9 @@ export const QQLogin: React.FC<QQLoginProps> = ({
     setShowStatusDrop(false);
     setShowAcctDrop(false);
     setShowSettingsMenu(false);
+    if (rememberPwd && qqNum.trim()) {
+      onRememberAccount?.({ qqNumber: qqNum.trim(), password });
+    }
     setLoggingIn(true);
     onLoggingInChange?.(true);
 
@@ -223,6 +262,7 @@ export const QQLogin: React.FC<QQLoginProps> = ({
               placeholder="<请输入帐号>"
             />
             <button
+              data-director-id="qq.login.acct-drop"
               type="button"
               title="选择历史帐号"
               onClick={(e) => {
@@ -252,17 +292,20 @@ export const QQLogin: React.FC<QQLoginProps> = ({
                 style={{ position: 'absolute', left: 0, top: 25, width: 206, zIndex: 40 }}
                 onClick={(e) => e.stopPropagation()}
               >
-                {SAVED_ACCOUNTS.map((acct) => (
+                {savedAccounts.map((acct) => (
                   <div
-                    key={acct}
+                    key={acct.qqNumber}
+                    data-director-id={`qq.login.acct:${acct.qqNumber}`}
                     className="qq-status-menu-item"
-                    onClick={() => {
-                      setQqNum(acct);
-                      setShowAcctDrop(false);
-                    }}
+                    onClick={() => handleSelectSavedAccount(acct)}
                   >
                     <QQPenguinIcon size={14} />
-                    <span>{acct}</span>
+                    <span>{acct.qqNumber}</span>
+                    {acct.nickname && (
+                      <span style={{ marginLeft: 'auto', fontSize: 11, color: '#6E859C' }}>
+                        {acct.nickname}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -451,6 +494,7 @@ export const QQLogin: React.FC<QQLoginProps> = ({
               placeholder="<请输入帐号>"
             />
             <button
+              data-director-id="qq.login.acct-drop"
               type="button"
               title="选择历史帐号"
               onClick={(e) => {
@@ -483,17 +527,20 @@ export const QQLogin: React.FC<QQLoginProps> = ({
               style={{ position: 'absolute', left: 41, top: 24, width: 184, zIndex: 40 }}
               onClick={(e) => e.stopPropagation()}
             >
-              {SAVED_ACCOUNTS.map((acct) => (
+              {savedAccounts.map((acct) => (
                 <div
-                  key={acct}
+                  key={acct.qqNumber}
+                  data-director-id={`qq.login.acct:${acct.qqNumber}`}
                   className="qq-status-menu-item"
-                  onClick={() => {
-                    setQqNum(acct);
-                    setShowAcctDrop(false);
-                  }}
+                  onClick={() => handleSelectSavedAccount(acct)}
                 >
                   <QQPenguinIcon size={14} />
-                  <span>{acct}</span>
+                  <span>{acct.qqNumber}</span>
+                  {acct.nickname && (
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: '#6E859C' }}>
+                      {acct.nickname}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
