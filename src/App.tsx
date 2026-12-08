@@ -1,0 +1,1441 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AeroColorId,
+  AppId,
+  BalloonNotification,
+  DeletedFile,
+  DesktopIconItem,
+  ScreensaverId,
+  SystemPhase,
+  WallpaperId,
+  WindowInstance,
+} from './types/os';
+import {
+  QQ2010SkinId,
+  QQFontStyle,
+  QQFriend,
+  QQGroup,
+  QQMessage,
+  QQStatus,
+  QQUserProfile,
+} from './types/qq';
+import {
+  DEFAULT_USER_PROFILE,
+  formatTimeNow,
+  generateGroupReply,
+  generateNostalgicReply,
+  INITIAL_MESSAGES,
+  INITIAL_QQ_FRIENDS,
+  INITIAL_QQ_GROUPS,
+} from './data/qqData';
+import { soundEngine } from './utils/sound';
+import { BootScreen, TurnOffDialog } from './components/xp/BootScreen';
+import { Desktop } from './components/xp/Desktop';
+import { Taskbar, QQTrayUnreadItem } from './components/xp/Taskbar';
+import { StartMenu } from './components/xp/StartMenu';
+import { renderAppIcon, SnapZone, XpWindow } from './components/xp/XpWindow';
+import { RunDialog } from './components/xp/RunDialog';
+import { ScreensaverOverlay } from './components/xp/ScreensaverOverlay';
+import { MyComputer } from './components/apps/MyComputer';
+import { IE6 } from './components/apps/IE6';
+import { Notepad } from './components/apps/Notepad';
+import { Minesweeper } from './components/apps/Minesweeper';
+import { Calculator } from './components/apps/Calculator';
+import { CmdPrompt } from './components/apps/CmdPrompt';
+import { RecycleBin } from './components/apps/RecycleBin';
+import { AERO_COLORS, DisplayProps, WALLPAPER_STYLES } from './components/apps/DisplayProps';
+import { TaskManager } from './components/apps/TaskManager';
+import { QQLogin } from './components/qq/QQLogin';
+import { QQMainPanel } from './components/qq/QQMainPanel';
+import { QQChatWindow } from './components/qq/QQChatWindow';
+import { QQFindDialog } from './components/qq/QQFindDialog';
+import {
+  QQAboutDialog,
+  QQMsgBoxDialog,
+  QQMsgMgrDialog,
+  QQProfileDialog,
+  QQSettingsDialog,
+} from './components/qq/QQInternalDialogs';
+
+const INITIAL_DESKTOP_ICONS: DesktopIconItem[] = [
+  { id: 'ic-computer', label: '计算机', icon: 'my-computer', appId: 'my-computer', col: 0, row: 0 },
+  { id: 'ic-docs', label: 'Administrator', icon: 'my-documents', appId: 'my-computer', payload: { initialPath: 'Administrator 的文档' }, col: 0, row: 1 },
+  { id: 'ic-recycle', label: '回收站', icon: 'recycle-bin', appId: 'recycle-bin', col: 0, row: 2 },
+  { id: 'ic-ie', label: 'Internet Explorer', icon: 'ie6', appId: 'ie6', col: 0, row: 3 },
+  { id: 'ic-qq', label: '腾讯QQ2010', icon: 'qq', appId: 'qq-login', col: 1, row: 0 },
+  { id: 'ic-mine', label: '扫雷', icon: 'minesweeper', appId: 'minesweeper', col: 1, row: 1 },
+  { id: 'ic-notepad', label: '记事本', icon: 'notepad', appId: 'notepad', col: 1, row: 2 },
+  { id: 'ic-calc', label: '计算器', icon: 'calculator', appId: 'calculator', col: 1, row: 3 },
+];
+
+const INITIAL_DELETED: DeletedFile[] = [
+  { id: 'del-1', name: 'QQ2008_Setup.exe', originalLocation: 'D:\\Downloads', size: '24.6 MB', deletedDate: '2010-08-07 20:15', type: '应用程序' },
+  { id: 'del-2', name: '暑假作业计划.txt', originalLocation: 'C:\\Users\\Administrator\\Desktop', size: '2 KB', deletedDate: '2010-08-08 09:40', type: '文本文档' },
+];
+
+const OUTFITS = [
+  'blue-street',
+  'qq-star',
+  'emo-prince',
+  'sweet-pink',
+  'cyber-gamer',
+  'olympic-2008',
+  'coder-cool',
+  'blue-rose',
+  'angel-crown',
+];
+
+export const App: React.FC = () => {
+  const [phase, setPhase] = useState<SystemPhase>('boot');
+  const [wallpaper, setWallpaper] = useState<WallpaperId>('win7-default');
+  const [aeroColor, setAeroColor] = useState<AeroColorId>('sky');
+  const [aeroTransparent, setAeroTransparent] = useState(true);
+  const [screensaver, setScreensaver] = useState<ScreensaverId>('mystify');
+  const [screensaverWaitMin, setScreensaverWaitMin] = useState(3);
+  const [screensaverText, setScreensaverText] = useState('Windows 7');
+  const [activeScreensaver, setActiveScreensaver] = useState<Exclude<ScreensaverId, 'none'> | null>(null);
+  const [snapPreview, setSnapPreview] = useState<SnapZone>(null);
+  const [altTabOpen, setAltTabOpen] = useState(false);
+  const [altTabIdx, setAltTabIdx] = useState(0);
+  const [desktopIcons, setDesktopIcons] = useState<DesktopIconItem[]>(INITIAL_DESKTOP_ICONS);
+  const [deletedFiles, setDeletedFiles] = useState<DeletedFile[]>(INITIAL_DELETED);
+
+  const [windows, setWindows] = useState<WindowInstance[]>([]);
+  const [activeWinId, setActiveWinId] = useState<string | null>(null);
+  const zCounterRef = useRef(100);
+  const [startMenuOpen, setStartMenuOpen] = useState(false);
+  const [turnOffDialogOpen, setTurnOffDialogOpen] = useState(false);
+  const [balloon, setBalloon] = useState<BalloonNotification | null>(null);
+
+  // QQ 2010 State
+  const [qqLoggedIn, setQqLoggedIn] = useState(false);
+  const [qqLoginMode, setQqLoginMode] = useState<'mini' | 'std'>('mini');
+  const [qqSkinId, setQqSkinId] = useState<QQ2010SkinId>('color_1'); // Default QQ 2010 classic sky-blue (#1EA9E0)
+  const [qqProfile, setQqProfile] = useState<QQUserProfile>(DEFAULT_USER_PROFILE);
+  const [friends, setFriends] = useState<QQFriend[]>(INITIAL_QQ_FRIENDS);
+  const [groups, setGroups] = useState<QQGroup[]>(INITIAL_QQ_GROUPS);
+  const [messagesMap, setMessagesMap] = useState<Record<string, QQMessage[]>>(INITIAL_MESSAGES);
+  const [recentIds, setRecentIds] = useState<string[]>(['f-2', 'f-3', 'g-1']);
+  const [typingMap, setTypingMap] = useState<Record<string, boolean>>({});
+  const [nudgingWinId, setNudgingWinId] = useState<string | null>(null);
+  const ambientSentRef = useRef(false);
+
+  const nextZ = () => {
+    zCounterRef.current += 1;
+    return zCounterRef.current;
+  };
+
+  const showBalloon = useCallback((title: string, message: string, icon: 'info' | 'qq' | 'warning' = 'info') => {
+    const id = `b-${Date.now()}`;
+    setBalloon({ id, title, message, icon });
+    soundEngine.playXpBalloon();
+    setTimeout(() => {
+      setBalloon((cur) => (cur?.id === id ? null : cur));
+    }, 6500);
+  }, []);
+
+  const focusWindow = useCallback((id: string) => {
+    const z = nextZ();
+    setWindows((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, zIndex: z, minimized: false, flashing: false } : w))
+    );
+    setActiveWinId(id);
+  }, []);
+
+  const closeWindow = useCallback((id: string) => {
+    setWindows((prev) => prev.filter((w) => w.id !== id));
+    setActiveWinId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const minimizeWindow = useCallback((id: string) => {
+    setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, minimized: true } : w)));
+    setActiveWinId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const toggleMaximize = useCallback((id: string) => {
+    setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)));
+  }, []);
+
+  const updateWindowRect = useCallback(
+    (id: string, rect: { x: number; y: number; width: number; height: number }) => {
+      setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, ...rect } : w)));
+    },
+    []
+  );
+
+  const openApp = useCallback(
+    (appId: AppId, payload?: Record<string, any>) => {
+      setStartMenuOpen(false);
+
+      if (appId === 'qq-login' && qqLoggedIn) {
+        const existingMain = windows.find((w) => w.appId === 'qq-main');
+        if (existingMain) {
+          focusWindow(existingMain.id);
+          return;
+        }
+        appId = 'qq-main';
+      }
+
+      const singletons: AppId[] = [
+        'qq-login',
+        'qq-main',
+        'qq-find',
+        'qq-msgbox',
+        'qq-settings',
+        'qq-about',
+        'task-manager',
+        'display-props',
+        'run-dialog',
+        'recycle-bin',
+        'calculator',
+        'minesweeper',
+      ];
+      if (singletons.includes(appId)) {
+        const existing = windows.find((w) => w.appId === appId);
+        if (existing) {
+          focusWindow(existing.id);
+          return;
+        }
+      }
+
+      if (appId === 'qq-msgmgr') {
+        const existingMgr = windows.find((w) => w.appId === 'qq-msgmgr');
+        if (existingMgr) {
+          if (payload?.initialTargetId) {
+            setWindows((prev) =>
+              prev.map((w) => (w.id === existingMgr.id ? { ...w, payload } : w))
+            );
+          }
+          focusWindow(existingMgr.id);
+          return;
+        }
+      }
+
+      if (appId === 'qq-profile') {
+        const existingProf = windows.find(
+          (w) =>
+            w.appId === 'qq-profile' &&
+            (w.payload?.friendId || 'self') === (payload?.friendId || 'self')
+        );
+        if (existingProf) {
+          focusWindow(existingProf.id);
+          return;
+        }
+      }
+
+      if (appId === 'qq-chat' && payload?.targetId) {
+        const existingChat = windows.find(
+          (w) => w.appId === 'qq-chat' && w.payload?.targetId === payload.targetId
+        );
+        if (existingChat) {
+          focusWindow(existingChat.id);
+          return;
+        }
+      }
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight - 40;
+      const offset = (windows.length % 6) * 24;
+      const z = nextZ();
+      const id = `win-${appId}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+
+      let spec: Omit<WindowInstance, 'id' | 'zIndex' | 'minimized' | 'maximized'>;
+
+      switch (appId) {
+        case 'qq-login':
+          spec = {
+            appId,
+            title: 'QQ用户登录',
+            icon: 'qq',
+            x: Math.max(40, Math.round((vw - (qqLoginMode === 'std' ? 256 : 344)) / 2)),
+            y: Math.max(30, Math.round((vh - (qqLoginMode === 'std' ? 561 : 246)) / 2) - 10),
+            width: qqLoginMode === 'std' ? 256 : 344,
+            height: qqLoginMode === 'std' ? 561 : 246,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+          };
+          break;
+        case 'qq-main':
+          spec = {
+            appId,
+            title: 'QQ2010',
+            icon: 'qq',
+            x: Math.max(20, vw - 274),
+            y: 16,
+            width: 250,
+            height: Math.min(600, vh - 36),
+            minWidth: 250,
+            minHeight: 360,
+            resizable: true,
+            customChrome: true,
+            hideMaximizer: true,
+          };
+          break;
+        case 'qq-chat':
+          spec = {
+            appId,
+            title: payload?.title || 'QQ 聊天',
+            icon: 'qq',
+            x: Math.max(50, Math.round((vw - 534) / 2) - 60 + offset),
+            y: Math.max(20, Math.round((vh - 505) / 2) + offset / 2),
+            width: 534,
+            height: 505,
+            minWidth: 440,
+            minHeight: 390,
+            resizable: true,
+            customChrome: true,
+            payload,
+          };
+          break;
+        case 'qq-find':
+          spec = {
+            appId,
+            title: '查找/添加好友 - QQ2010',
+            icon: 'qq',
+            x: Math.max(60, Math.round((vw - 440) / 2)),
+            y: Math.max(50, Math.round((vh - 370) / 2)),
+            width: 440,
+            height: 370,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+          };
+          break;
+        case 'qq-msgbox':
+          spec = {
+            appId,
+            title: '消息盒子 - QQ2010',
+            icon: 'qq',
+            x: Math.max(50, Math.round((vw - 486) / 2)),
+            y: Math.max(40, Math.round((vh - 365) / 2)),
+            width: 486,
+            height: 365,
+            minWidth: 420,
+            minHeight: 300,
+            resizable: true,
+            customChrome: true,
+          };
+          break;
+        case 'qq-msgmgr':
+          spec = {
+            appId,
+            title: '消息管理器 - QQ2010',
+            icon: 'qq',
+            x: Math.max(40, Math.round((vw - 640) / 2)),
+            y: Math.max(30, Math.round((vh - 445) / 2)),
+            width: 640,
+            height: 445,
+            minWidth: 520,
+            minHeight: 350,
+            resizable: true,
+            customChrome: true,
+            payload,
+          };
+          break;
+        case 'qq-profile': {
+          const isSelf = !payload?.friendId || payload?.mode === 'self';
+          spec = {
+            appId,
+            title: isSelf ? '我的资料' : '好友资料',
+            icon: 'qq',
+            x: Math.max(30, Math.round((vw - 640) / 2) + offset / 2),
+            y: Math.max(24, Math.round((vh - 438) / 2) + offset / 2),
+            width: 640,
+            height: 438,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+            payload,
+          };
+          break;
+        }
+        case 'qq-settings':
+          spec = {
+            appId,
+            title: '系统设置 - QQ2010',
+            icon: 'qq',
+            x: Math.max(50, Math.round((vw - 560) / 2)),
+            y: Math.max(36, Math.round((vh - 418) / 2)),
+            width: 560,
+            height: 418,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+          };
+          break;
+        case 'qq-about':
+          spec = {
+            appId,
+            title: '关于腾讯QQ2010',
+            icon: 'qq',
+            x: Math.max(60, Math.round((vw - 385) / 2)),
+            y: Math.max(50, Math.round((vh - 308) / 2)),
+            width: 385,
+            height: 308,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+          };
+          break;
+        case 'my-computer':
+          spec = {
+            appId,
+            title: payload?.initialPath || '计算机',
+            icon: payload?.initialPath === 'Administrator 的文档' ? 'my-documents' : 'my-computer',
+            x: 110 + offset,
+            y: 52 + offset,
+            width: 740,
+            height: 490,
+            minWidth: 480,
+            minHeight: 320,
+            resizable: true,
+            payload,
+          };
+          break;
+        case 'ie6':
+          spec = {
+            appId,
+            title: 'hao123 网址之家 - Windows Internet Explorer',
+            icon: 'ie6',
+            x: 90 + offset,
+            y: 36 + offset,
+            width: 860,
+            height: 560,
+            minWidth: 560,
+            minHeight: 380,
+            resizable: true,
+            payload,
+          };
+          break;
+        case 'notepad':
+          spec = {
+            appId,
+            title: payload?.title || '无标题 - 记事本',
+            icon: 'notepad',
+            x: 160 + offset,
+            y: 85 + offset,
+            width: 520,
+            height: 380,
+            minWidth: 300,
+            minHeight: 220,
+            resizable: true,
+            payload,
+          };
+          break;
+        case 'minesweeper':
+          spec = {
+            appId,
+            title: '扫雷',
+            icon: 'minesweeper',
+            x: Math.max(80, Math.round((vw - 260) / 2)),
+            y: 80,
+            width: 266,
+            height: 344,
+            resizable: false,
+            hideMaximizer: true,
+          };
+          break;
+        case 'calculator':
+          spec = {
+            appId,
+            title: '计算器',
+            icon: 'calculator',
+            x: 240 + offset,
+            y: 100 + offset,
+            width: 234,
+            height: 326,
+            resizable: false,
+            hideMaximizer: true,
+          };
+          break;
+        case 'cmd':
+          spec = {
+            appId,
+            title: 'C:\\Windows\\system32\\cmd.exe',
+            icon: 'cmd',
+            x: 140 + offset,
+            y: 90 + offset,
+            width: 600,
+            height: 360,
+            minWidth: 400,
+            minHeight: 240,
+            resizable: true,
+          };
+          break;
+        case 'recycle-bin':
+          spec = {
+            appId,
+            title: '回收站',
+            icon: 'recycle-bin',
+            x: 140 + offset,
+            y: 72 + offset,
+            width: 640,
+            height: 410,
+            minWidth: 440,
+            minHeight: 280,
+            resizable: true,
+          };
+          break;
+        case 'display-props':
+          spec = {
+            appId,
+            title: '个性化',
+            icon: 'display-props',
+            x: Math.max(40, Math.round((vw - 680) / 2)),
+            y: Math.max(26, Math.round((vh - 480) / 2)),
+            width: 680,
+            height: 480,
+            minWidth: 560,
+            minHeight: 420,
+            resizable: true,
+          };
+          break;
+        case 'task-manager':
+          spec = {
+            appId,
+            title: 'Windows 任务管理器',
+            icon: 'task-manager',
+            x: Math.max(50, Math.round((vw - 440) / 2)),
+            y: Math.max(36, Math.round((vh - 460) / 2)),
+            width: 440,
+            height: 460,
+            minWidth: 380,
+            minHeight: 380,
+            resizable: true,
+          };
+          break;
+        case 'run-dialog':
+          spec = {
+            appId,
+            title: '运行',
+            icon: 'cmd',
+            x: 22,
+            y: Math.max(60, vh - 200),
+            width: 364,
+            height: 184,
+            resizable: false,
+            hideMaximizer: true,
+          };
+          break;
+        default:
+          spec = {
+            appId,
+            title: '计算机',
+            icon: 'my-computer',
+            x: 120,
+            y: 80,
+            width: 680,
+            height: 440,
+            resizable: true,
+          };
+      }
+
+      const newWin: WindowInstance = {
+        ...spec,
+        id,
+        zIndex: z,
+        minimized: false,
+        maximized: false,
+      };
+      setWindows((prev) => [...prev, newWin]);
+      setActiveWinId(id);
+    },
+    [windows, qqLoggedIn, qqLoginMode, focusWindow]
+  );
+
+  // Auto-open QQ 2010 Login on first entering Windows 7 desktop
+  const enteredDesktopOnce = useRef(false);
+  useEffect(() => {
+    if (phase === 'desktop' && !enteredDesktopOnce.current) {
+      enteredDesktopOnce.current = true;
+      const t1 = setTimeout(() => {
+        openApp('qq-login');
+      }, 420);
+      const t2 = setTimeout(() => {
+        showBalloon(
+          '腾讯 QQ 2010 正式版已就绪',
+          '采用原版 QQ 2010 真实资源！登录后点右上角画板图标即可切换 8 套官方皮肤，体验原版动态 GIF 表情与窗口抖动！',
+          'qq'
+        );
+      }, 950);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+  }, [phase, openApp, showBalloon]);
+
+  // Ambient incoming QQ message shortly after logging in
+  useEffect(() => {
+    if (!qqLoggedIn || ambientSentRef.current) return;
+    ambientSentRef.current = true;
+
+    const timer = setTimeout(() => {
+      const friendId = 'f-1';
+      const friend = INITIAL_QQ_FRIENDS.find((f) => f.id === friendId);
+      if (!friend) return;
+
+      soundEngine.playQQMessage();
+      const incoming: QQMessage = {
+        id: `m-amb-${Date.now()}`,
+        senderId: friendId,
+        senderName: friend.nickname,
+        content: '兄弟终于上线了！[呲牙] Win7 旗舰版配 QQ 2010 太帅了！快双击我聊天，点右上角画板还能切换“飘雪/山水”官方皮肤！[酷]',
+        timestamp: formatTimeNow(),
+        type: 'text',
+      };
+
+      setMessagesMap((prev) => ({
+        ...prev,
+        [friendId]: [...(prev[friendId] || []), incoming],
+      }));
+      setFriends((prev) =>
+        prev.map((f) => (f.id === friendId ? { ...f, unreadCount: f.unreadCount + 1 } : f))
+      );
+      setRecentIds((prev) => [friendId, ...prev.filter((id) => id !== friendId)]);
+      showBalloon(
+        `${friend.nickname} 发来消息`,
+        '兄弟终于上线了！快双击跳动头像或点击右下角 QQ 企鹅查看~',
+        'qq'
+      );
+    }, 3600);
+
+    return () => clearTimeout(timer);
+  }, [qqLoggedIn, showBalloon]);
+
+  const handleQQLoginSuccess = (qqNumber: string, status: QQStatus) => {
+    setQqProfile((p) => ({ ...p, qqNumber, status }));
+    setQqLoggedIn(true);
+    setWindows((prev) => prev.filter((w) => w.appId !== 'qq-login'));
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight - 40;
+    const z = nextZ();
+    const id = `win-qq-main-${Date.now()}`;
+    const mainWin: WindowInstance = {
+      id,
+      appId: 'qq-main',
+      title: 'QQ2010',
+      icon: 'qq',
+      x: Math.max(20, vw - 274),
+      y: 16,
+      width: 250,
+      height: Math.min(600, vh - 36),
+      minWidth: 250,
+      minHeight: 360,
+      zIndex: z,
+      minimized: false,
+      maximized: false,
+      resizable: true,
+      customChrome: true,
+      hideMaximizer: true,
+    };
+    setWindows((prev) => [...prev, mainWin]);
+    setActiveWinId(id);
+
+    setTimeout(() => {
+      soundEngine.playQQOnlineKnock();
+    }, 1500);
+  };
+
+  const handleQQLogout = () => {
+    setQqLoggedIn(false);
+    ambientSentRef.current = false;
+    setWindows((prev) =>
+      prev.filter((w) => !['qq-main', 'qq-chat', 'qq-find'].includes(w.appId))
+    );
+  };
+
+  const openFriendChat = useCallback(
+    (friendId: string) => {
+      const friend = friends.find((f) => f.id === friendId);
+      if (!friend) return;
+      setFriends((prev) => prev.map((f) => (f.id === friendId ? { ...f, unreadCount: 0 } : f)));
+      setRecentIds((prev) => [friendId, ...prev.filter((id) => id !== friendId)]);
+      openApp('qq-chat', {
+        targetType: 'friend',
+        targetId: friendId,
+        title: `与 ${friend.nickname} 聊天中`,
+      });
+    },
+    [friends, openApp]
+  );
+
+  const openGroupChat = useCallback(
+    (groupId: string) => {
+      const group = groups.find((g) => g.id === groupId);
+      if (!group) return;
+      setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, unreadCount: 0 } : g)));
+      setRecentIds((prev) => [groupId, ...prev.filter((id) => id !== groupId)]);
+      openApp('qq-chat', {
+        targetType: 'group',
+        targetId: groupId,
+        title: `${group.name} (${group.groupNumber})`,
+      });
+    },
+    [groups, openApp]
+  );
+
+  const triggerNudgeOnWindow = (winId: string) => {
+    soundEngine.playQQNudge();
+    setNudgingWinId(winId);
+    setTimeout(() => {
+      setNudgingWinId((cur) => (cur === winId ? null : cur));
+    }, 520);
+  };
+
+  const handleSendQQMessage = (
+    winId: string,
+    targetType: 'friend' | 'group',
+    targetId: string,
+    text: string,
+    fontStyle: QQFontStyle
+  ) => {
+    const myMsg: QQMessage = {
+      id: `m-${Date.now()}`,
+      senderId: 'me',
+      senderName: qqProfile.nickname,
+      content: text,
+      timestamp: formatTimeNow(),
+      type: 'text',
+      fontStyle,
+    };
+
+    setMessagesMap((prev) => ({
+      ...prev,
+      [targetId]: [...(prev[targetId] || []), myMsg],
+    }));
+
+    if (targetType === 'friend') {
+      const friend = friends.find((f) => f.id === targetId);
+      if (!friend) return;
+
+      if (friend.status === 'offline') {
+        setTimeout(() => {
+          setMessagesMap((prev) => ({
+            ...prev,
+            [targetId]: [
+              ...(prev[targetId] || []),
+              {
+                id: `m-sys-${Date.now()}`,
+                senderId: 'system',
+                senderName: '系统',
+                content: `对方当前处于离线状态，您发送的消息将在 ${friend.nickname} 下次上线时收到。`,
+                timestamp: formatTimeNow(),
+                type: 'system',
+              },
+            ],
+          }));
+        }, 400);
+        return;
+      }
+
+      setTypingMap((prev) => ({ ...prev, [targetId]: true }));
+      const delay = 850 + Math.random() * 900;
+      setTimeout(() => {
+        setTypingMap((prev) => ({ ...prev, [targetId]: false }));
+        const reply = generateNostalgicReply(friend, text, false);
+        const replyMsg: QQMessage = {
+          id: `m-rep-${Date.now()}`,
+          senderId: friend.id,
+          senderName: friend.nickname,
+          content: reply.text,
+          timestamp: formatTimeNow(),
+          type: 'text',
+        };
+        soundEngine.playQQMessage();
+        setMessagesMap((prev) => ({
+          ...prev,
+          [targetId]: [...(prev[targetId] || []), replyMsg],
+        }));
+        setWindows((prev) =>
+          prev.map((w) =>
+            w.id === winId && (w.minimized || activeWinId !== winId) ? { ...w, flashing: true } : w
+          )
+        );
+      }, delay);
+    } else {
+      const group = groups.find((g) => g.id === targetId);
+      if (!group) return;
+      setTimeout(() => {
+        const rep = generateGroupReply(group, text);
+        soundEngine.playQQMessage();
+        setMessagesMap((prev) => ({
+          ...prev,
+          [targetId]: [
+            ...(prev[targetId] || []),
+            {
+              id: `m-grep-${Date.now()}`,
+              senderId: rep.senderId,
+              senderName: rep.senderName,
+              content: rep.text,
+              timestamp: formatTimeNow(),
+              type: 'text',
+            },
+          ],
+        }));
+      }, 1000 + Math.random() * 800);
+    }
+  };
+
+  const handleSendNudge = (winId: string, friendId: string) => {
+    const friend = friends.find((f) => f.id === friendId);
+    if (!friend) return;
+    triggerNudgeOnWindow(winId);
+
+    setMessagesMap((prev) => ({
+      ...prev,
+      [friendId]: [
+        ...(prev[friendId] || []),
+        {
+          id: `m-ndg-${Date.now()}`,
+          senderId: 'system',
+          senderName: '系统',
+          content: '您发送了一个窗口抖动。',
+          timestamp: formatTimeNow(),
+          type: 'nudge',
+        },
+      ],
+    }));
+
+    if (friend.status !== 'offline') {
+      setTypingMap((prev) => ({ ...prev, [friendId]: true }));
+      setTimeout(() => {
+        setTypingMap((prev) => ({ ...prev, [friendId]: false }));
+        const reply = generateNostalgicReply(friend, '', true);
+        if (reply.nudgeBack) {
+          triggerNudgeOnWindow(winId);
+          setMessagesMap((prev) => ({
+            ...prev,
+            [friendId]: [
+              ...(prev[friendId] || []),
+              {
+                id: `m-ndgb-${Date.now()}`,
+                senderId: 'system',
+                senderName: '系统',
+                content: `${friend.nickname} 给您回了一个窗口抖动！`,
+                timestamp: formatTimeNow(),
+                type: 'nudge',
+              },
+            ],
+          }));
+        } else {
+          soundEngine.playQQMessage();
+        }
+        setMessagesMap((prev) => ({
+          ...prev,
+          [friendId]: [
+            ...(prev[friendId] || []),
+            {
+              id: `m-nrep-${Date.now()}`,
+              senderId: friend.id,
+              senderName: friend.nickname,
+              content: reply.text,
+              timestamp: formatTimeNow(),
+              type: 'text',
+            },
+          ],
+        }));
+      }, 950);
+    }
+  };
+
+  const qqUnreadTotal = useMemo(
+    () =>
+      friends.reduce((s, f) => s + f.unreadCount, 0) +
+      groups.reduce((s, g) => s + g.unreadCount, 0),
+    [friends, groups]
+  );
+
+  const qqUnreadItems = useMemo<QQTrayUnreadItem[]>(() => {
+    const out: QQTrayUnreadItem[] = [];
+    for (const f of friends) {
+      if (f.unreadCount > 0) {
+        const list = messagesMap[f.id] || [];
+        const last = list[list.length - 1];
+        out.push({
+          type: 'friend',
+          id: f.id,
+          name: f.nickname,
+          avatarId: f.avatarId,
+          unreadCount: f.unreadCount,
+          lastPreview: last ? last.content : '发来了一条新消息',
+        });
+      }
+    }
+    for (const g of groups) {
+      if (g.unreadCount > 0) {
+        const list = messagesMap[g.id] || [];
+        const last = list[list.length - 1];
+        out.push({
+          type: 'group',
+          id: g.id,
+          name: g.name,
+          groupIcon: g.groupIcon,
+          unreadCount: g.unreadCount,
+          lastPreview: last ? `${last.senderName}: ${last.content}` : '有新群消息',
+        });
+      }
+    }
+    return out;
+  }, [friends, groups, messagesMap]);
+
+  const handleIgnoreAllUnread = useCallback(() => {
+    setFriends((prev) => prev.map((f) => ({ ...f, unreadCount: 0 })));
+    setGroups((prev) => prev.map((g) => ({ ...g, unreadCount: 0 })));
+  }, []);
+
+  const handleIgnoreSingleUnread = useCallback((type: 'friend' | 'group', id: string) => {
+    if (type === 'friend') {
+      setFriends((prev) => prev.map((f) => (f.id === id ? { ...f, unreadCount: 0 } : f)));
+    } else {
+      setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, unreadCount: 0 } : g)));
+    }
+  }, []);
+
+  const handleQQTrayClick = () => {
+    if (!qqLoggedIn) {
+      openApp('qq-login');
+      return;
+    }
+    const unreadFriend = friends.find((f) => f.unreadCount > 0);
+    if (unreadFriend) {
+      openFriendChat(unreadFriend.id);
+      return;
+    }
+    const mainWin = windows.find((w) => w.appId === 'qq-main');
+    if (mainWin) {
+      if (mainWin.minimized || activeWinId !== mainWin.id) {
+        focusWindow(mainWin.id);
+      } else {
+        minimizeWindow(mainWin.id);
+      }
+    } else {
+      openApp('qq-main');
+    }
+  };
+
+  const handleTaskbarWindowClick = (id: string) => {
+    const win = windows.find((w) => w.id === id);
+    if (!win) return;
+    if (win.minimized || activeWinId !== id) {
+      focusWindow(id);
+    } else {
+      minimizeWindow(id);
+    }
+  };
+
+  const handleShowDesktop = () => {
+    const anyVisible = windows.some((w) => !w.minimized);
+    setWindows((prev) => prev.map((w) => ({ ...w, minimized: anyVisible })));
+    if (anyVisible) setActiveWinId(null);
+  };
+
+  const handleCreateTextFile = () => {
+    const count = desktopIcons.filter((i) => i.label.startsWith('新建文本文档')).length;
+    const label = count === 0 ? '新建文本文档.txt' : `新建文本文档 (${count + 1}).txt`;
+    const nextRow = desktopIcons.length % 5;
+    const nextCol = Math.floor(desktopIcons.length / 5);
+    setDesktopIcons((prev) => [
+      ...prev,
+      {
+        id: `ic-txt-${Date.now()}`,
+        label,
+        icon: 'notepad',
+        appId: 'notepad',
+        payload: { title: `${label} - 记事本`, content: '' },
+        col: nextCol,
+        row: nextRow,
+      },
+    ]);
+  };
+
+  const handleDeleteDesktopIcon = (id: string) => {
+    const icon = desktopIcons.find((ic) => ic.id === id);
+    if (!icon) return;
+    soundEngine.playXpRecycle();
+    setDesktopIcons((prev) => prev.filter((ic) => ic.id !== id));
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dateStr = `2010-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    setDeletedFiles((prev) => [
+      {
+        id: `del-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        name: icon.label,
+        originalLocation: 'C:\\Users\\Administrator\\Desktop',
+        size: icon.appId === 'notepad' ? '2 KB' : '1.4 KB',
+        deletedDate: dateStr,
+        type: icon.appId === 'notepad' ? '文本文档' : '快捷方式',
+        originalIcon: icon,
+      },
+      ...prev,
+    ]);
+  };
+
+  const handleRestoreRecycleItem = (id: string) => {
+    const item = deletedFiles.find((d) => d.id === id);
+    if (!item) return;
+    soundEngine.playXpDing();
+    setDeletedFiles((prev) => prev.filter((d) => d.id !== id));
+    if (item.originalIcon) {
+      setDesktopIcons((prev) =>
+        prev.some((ic) => ic.id === item.originalIcon!.id) ? prev : [...prev, item.originalIcon!]
+      );
+    }
+  };
+
+  const handleRestoreAllRecycle = () => {
+    soundEngine.playXpDing();
+    const toRestore = deletedFiles.filter((d) => d.originalIcon).map((d) => d.originalIcon!);
+    if (toRestore.length > 0) {
+      setDesktopIcons((prev) => {
+        const ids = new Set(prev.map((i) => i.id));
+        return [...prev, ...toRestore.filter((ic) => !ids.has(ic.id))];
+      });
+    }
+    setDeletedFiles([]);
+  };
+
+  const handleRenameDesktopIcon = (id: string, nextLabel: string) => {
+    setDesktopIcons((prev) => prev.map((ic) => (ic.id === id ? { ...ic, label: nextLabel } : ic)));
+  };
+
+  // Global Win7 Shortcuts: Ctrl+Shift+Esc (Task Manager) & Alt+Tab / Alt+Q (Aero Window Switcher)
+  useEffect(() => {
+    if (phase !== 'desktop') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Escape') {
+        e.preventDefault();
+        openApp('task-manager');
+        return;
+      }
+      if (e.altKey && (e.key === 'Tab' || e.key.toLowerCase() === 'q')) {
+        if (windows.length === 0) return;
+        e.preventDefault();
+        setAltTabOpen(true);
+        setAltTabIdx((prev) => (altTabOpen ? (prev + 1) % windows.length : windows.length > 1 ? 1 : 0));
+      } else if (altTabOpen && e.key === 'Escape') {
+        setAltTabOpen(false);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' && altTabOpen) {
+        const sorted = [...windows].sort((a, b) => b.zIndex - a.zIndex);
+        const picked = sorted[altTabIdx % Math.max(1, sorted.length)];
+        setAltTabOpen(false);
+        if (picked) focusWindow(picked.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [phase, windows, altTabOpen, altTabIdx, openApp, focusWindow]);
+
+  // Idle timer for Windows 7 Screensaver
+  useEffect(() => {
+    if (phase !== 'desktop' || screensaver === 'none' || activeScreensaver) return;
+    let idleTimer = window.setTimeout(() => {
+      setActiveScreensaver(screensaver);
+    }, screensaverWaitMin * 60_000);
+
+    const resetIdle = () => {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        setActiveScreensaver(screensaver);
+      }, screensaverWaitMin * 60_000);
+    };
+    window.addEventListener('mousemove', resetIdle);
+    window.addEventListener('mousedown', resetIdle);
+    window.addEventListener('keydown', resetIdle);
+    return () => {
+      window.clearTimeout(idleTimer);
+      window.removeEventListener('mousemove', resetIdle);
+      window.removeEventListener('mousedown', resetIdle);
+      window.removeEventListener('keydown', resetIdle);
+    };
+  }, [phase, screensaver, screensaverWaitMin, activeScreensaver]);
+
+  const handleArrangeIcons = () => {
+    setDesktopIcons((prev) =>
+      prev.map((ic, idx) => ({
+        ...ic,
+        col: Math.floor(idx / 5),
+        row: idx % 5,
+      }))
+    );
+  };
+
+  const handleTurnOffSystem = () => {
+    setTurnOffDialogOpen(false);
+    soundEngine.playXpShutdown();
+    setPhase('shutdown');
+    setTimeout(() => {
+      setPhase('off');
+    }, 2200);
+  };
+
+  const handleRestartSystem = () => {
+    setTurnOffDialogOpen(false);
+    soundEngine.playXpShutdown();
+    setPhase('shutdown');
+    setTimeout(() => {
+      setWindows([]);
+      setQqLoggedIn(false);
+      enteredDesktopOnce.current = false;
+      ambientSentRef.current = false;
+      setPhase('boot');
+    }, 1800);
+  };
+
+  if (phase !== 'desktop') {
+    return (
+      <BootScreen
+        phase={phase}
+        onEnterWelcome={() => setPhase('welcome')}
+        onLoginDesktop={() => setPhase('desktop')}
+        onPowerOn={() => {
+          setWindows([]);
+          setQqLoggedIn(false);
+          enteredDesktopOnce.current = false;
+          ambientSentRef.current = false;
+          setPhase('boot');
+        }}
+      />
+    );
+  }
+
+  const activeAero = AERO_COLORS[aeroColor];
+  const desktopRootStyle: React.CSSProperties = {
+    ...WALLPAPER_STYLES[wallpaper].css,
+    ['--w7-aero-tint' as string]: aeroTransparent ? activeAero.tint : activeAero.swatch,
+    ['--w7-aero-inactive' as string]: aeroTransparent ? activeAero.inactive : '#D5E2EE',
+  };
+
+  return (
+    <div
+      className={`w7-desktop-root ${turnOffDialogOpen ? 'shutting-down' : ''}`}
+      style={desktopRootStyle}
+    >
+      {/* Desktop Icons & Context Menu */}
+      <Desktop
+        icons={desktopIcons}
+        recycleFull={deletedFiles.length > 0}
+        onOpenApp={openApp}
+        onMoveIcon={(id, col, row) =>
+          setDesktopIcons((prev) => prev.map((ic) => (ic.id === id ? { ...ic, col, row } : ic)))
+        }
+        onDeleteIcon={handleDeleteDesktopIcon}
+        onRenameIcon={handleRenameDesktopIcon}
+        onCreateTextFile={handleCreateTextFile}
+        onArrangeIcons={handleArrangeIcons}
+        onCloseStartMenu={() => setStartMenuOpen(false)}
+      />
+
+      {/* Aero Snap Frosted Preview Overlay */}
+      {snapPreview && (
+        <div
+          className={`w7-aero-snap-preview snap-${snapPreview}`}
+        />
+      )}
+
+      {/* Open Windows (Win7 Aero Glass & QQ 2010 Skin Chrome) */}
+      {windows.map((win) => (
+        <XpWindow
+          key={win.id}
+          win={win}
+          active={win.id === activeWinId}
+          nudging={nudgingWinId === win.id}
+          recycleFull={deletedFiles.length > 0}
+          qqSkinId={qqSkinId}
+          onFocus={focusWindow}
+          onClose={closeWindow}
+          onMinimize={minimizeWindow}
+          onToggleMaximize={toggleMaximize}
+          onUpdateRect={updateWindowRect}
+          onSnapPreview={setSnapPreview}
+        >
+          {win.appId === 'my-computer' && (
+            <MyComputer initialPath={win.payload?.initialPath} onOpenApp={openApp} />
+          )}
+          {win.appId === 'ie6' && <IE6 initialUrl={win.payload?.url} />}
+          {win.appId === 'notepad' && <Notepad initialContent={win.payload?.content} />}
+          {win.appId === 'minesweeper' && <Minesweeper />}
+          {win.appId === 'calculator' && <Calculator />}
+          {win.appId === 'cmd' && (
+            <CmdPrompt onOpenApp={openApp} onClose={() => closeWindow(win.id)} />
+          )}
+          {win.appId === 'recycle-bin' && (
+            <RecycleBin
+              items={deletedFiles}
+              onEmpty={() => {
+                soundEngine.playXpRecycle();
+                setDeletedFiles([]);
+              }}
+              onRestoreAll={handleRestoreAllRecycle}
+              onRestoreItem={handleRestoreRecycleItem}
+              onDeleteItem={(id) => {
+                soundEngine.playXpRecycle();
+                setDeletedFiles((prev) => prev.filter((d) => d.id !== id));
+              }}
+            />
+          )}
+          {win.appId === 'display-props' && (
+            <DisplayProps
+              currentWallpaper={wallpaper}
+              aeroColor={aeroColor}
+              aeroTransparent={aeroTransparent}
+              screensaver={screensaver}
+              screensaverWaitMin={screensaverWaitMin}
+              screensaverText={screensaverText}
+              onApplyWallpaper={setWallpaper}
+              onChangeAeroColor={setAeroColor}
+              onToggleAeroTransparent={setAeroTransparent}
+              onChangeScreensaver={setScreensaver}
+              onChangeScreensaverWait={setScreensaverWaitMin}
+              onChangeScreensaverText={setScreensaverText}
+              onPreviewScreensaver={(mode) => setActiveScreensaver(mode)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'task-manager' && (
+            <TaskManager
+              windows={windows}
+              qqLoggedIn={qqLoggedIn}
+              onFocusWindow={focusWindow}
+              onCloseWindow={closeWindow}
+              onKillAppId={(aid) => setWindows((prev) => prev.filter((w) => w.appId !== aid))}
+              onKillQQ={handleQQLogout}
+              onOpenRun={() => openApp('run-dialog')}
+            />
+          )}
+          {win.appId === 'run-dialog' && (
+            <RunDialog onOpenApp={openApp} onClose={() => closeWindow(win.id)} />
+          )}
+          {win.appId === 'qq-login' && (
+            <QQLogin
+              defaultQQ={qqProfile.qqNumber}
+              mode={qqLoginMode}
+              onToggleMode={(nextMode) => {
+                setQqLoginMode(nextMode);
+                const vw = window.innerWidth;
+                const vh = window.innerHeight - 40;
+                const w = nextMode === 'std' ? 256 : 344;
+                const h = nextMode === 'std' ? Math.min(561, vh - 30) : 246;
+                updateWindowRect(win.id, {
+                  x: nextMode === 'std' ? Math.max(20, vw - 280) : Math.max(40, Math.round((vw - w) / 2)),
+                  y: Math.max(20, Math.round((vh - h) / 2)),
+                  width: w,
+                  height: h,
+                });
+              }}
+              onLoginSuccess={handleQQLoginSuccess}
+              onCancel={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'qq-main' && (
+            <QQMainPanel
+              profile={qqProfile}
+              skinId={qqSkinId}
+              friends={friends}
+              groups={groups}
+              recentIds={recentIds}
+              onChangeSkin={setQqSkinId}
+              onChangeStatus={(status) => setQqProfile((p) => ({ ...p, status }))}
+              onUpdateSignature={(signature) => setQqProfile((p) => ({ ...p, signature }))}
+              onOpenFriendChat={openFriendChat}
+              onOpenGroupChat={openGroupChat}
+              onOpenFindDialog={() => openApp('qq-find')}
+              onOpenApp={openApp}
+              onLogout={handleQQLogout}
+            />
+          )}
+          {win.appId === 'qq-chat' && (
+            <QQChatWindow
+              profile={qqProfile}
+              targetType={win.payload?.targetType || 'friend'}
+              friend={friends.find((f) => f.id === win.payload?.targetId)}
+              group={groups.find((g) => g.id === win.payload?.targetId)}
+              messages={messagesMap[win.payload?.targetId] || []}
+              isTyping={Boolean(typingMap[win.payload?.targetId])}
+              onSendMessage={(text, fontStyle) =>
+                handleSendQQMessage(
+                  win.id,
+                  win.payload?.targetType || 'friend',
+                  win.payload?.targetId,
+                  text,
+                  fontStyle
+                )
+              }
+              onSendNudge={() => handleSendNudge(win.id, win.payload?.targetId)}
+              onCycleMyOutfit={() =>
+                setQqProfile((p) => {
+                  const idx = OUTFITS.indexOf(p.qqShowOutfit);
+                  return { ...p, qqShowOutfit: OUTFITS[(idx + 1) % OUTFITS.length] };
+                })
+              }
+              onOpenApp={openApp}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'qq-find' && (
+            <QQFindDialog
+              existingIds={friends.map((f) => f.id)}
+              onAddFriend={(newFriend) => setFriends((prev) => [newFriend, ...prev])}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'qq-msgbox' && (
+            <QQMsgBoxDialog
+              friends={friends}
+              groups={groups}
+              messagesMap={messagesMap}
+              onOpenFriendChat={(fid) => openFriendChat(fid)}
+              onOpenGroupChat={(gid) => openGroupChat(gid)}
+              onIgnoreItem={handleIgnoreSingleUnread}
+              onIgnoreAll={handleIgnoreAllUnread}
+              onOpenSettings={() => openApp('qq-settings')}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'qq-msgmgr' && (
+            <QQMsgMgrDialog
+              friends={friends}
+              groups={groups}
+              messagesMap={messagesMap}
+              initialTargetId={win.payload?.initialTargetId}
+              onClearHistory={(tid) =>
+                setMessagesMap((prev) => ({ ...prev, [tid]: [] }))
+              }
+              onOpenFriendChat={(fid) => openFriendChat(fid)}
+              onOpenGroupChat={(gid) => openGroupChat(gid)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'qq-profile' && (
+            <QQProfileDialog
+              mode={win.payload?.mode === 'friend' ? 'friend' : 'self'}
+              profile={qqProfile}
+              friend={friends.find((f) => f.id === win.payload?.friendId)}
+              onUpdateProfile={(patch) => setQqProfile((p) => ({ ...p, ...patch }))}
+              onOpenSettings={() => openApp('qq-settings')}
+              onStartChat={(fid) => openFriendChat(fid)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'qq-settings' && (
+            <QQSettingsDialog
+              skinId={qqSkinId}
+              status={qqProfile.status}
+              onChangeSkin={setQqSkinId}
+              onChangeStatus={(status) => setQqProfile((p) => ({ ...p, status }))}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'qq-about' && <QQAboutDialog onClose={() => closeWindow(win.id)} />}
+        </XpWindow>
+      ))}
+
+      {/* Windows 7 Aero Glass Start Menu */}
+      {startMenuOpen && (
+        <StartMenu
+          onOpenApp={openApp}
+          onLogOff={() => {
+            soundEngine.playXpShutdown();
+            setPhase('welcome');
+          }}
+          onTurnOff={() => setTurnOffDialogOpen(true)}
+          onClose={() => setStartMenuOpen(false)}
+        />
+      )}
+
+      {/* Windows 7 Aero Glass Superbar */}
+      <Taskbar
+        windows={windows}
+        activeWindowId={activeWinId}
+        startMenuOpen={startMenuOpen}
+        recycleFull={deletedFiles.length > 0}
+        qqLoggedIn={qqLoggedIn}
+        qqProfile={qqProfile}
+        qqStatus={qqProfile.status}
+        qqUnreadTotal={qqUnreadTotal}
+        qqUnreadItems={qqUnreadItems}
+        balloon={balloon}
+        onToggleStartMenu={() => setStartMenuOpen((v) => !v)}
+        onTaskbarWindowClick={handleTaskbarWindowClick}
+        onShowDesktop={handleShowDesktop}
+        onOpenApp={openApp}
+        onQQTrayClick={handleQQTrayClick}
+        onQQTrayOpenItem={(type, id) => {
+          if (type === 'friend') openFriendChat(id);
+          else openGroupChat(id);
+        }}
+        onQQTrayIgnoreAll={handleIgnoreAllUnread}
+        onQQChangeStatus={(status) => setQqProfile((p) => ({ ...p, status }))}
+        onQQExit={handleQQLogout}
+        onDismissBalloon={() => setBalloon(null)}
+      />
+
+      {/* Windows 7 Aero Alt+Tab Window Switcher */}
+      {altTabOpen && windows.length > 0 && (() => {
+        const sorted = [...windows].sort((a, b) => b.zIndex - a.zIndex);
+        const cur = sorted[altTabIdx % sorted.length];
+        return (
+          <div className="w7-alttab-overlay" onMouseDown={() => setAltTabOpen(false)}>
+            <div className="w7-alttab-box" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="w7-alttab-grid">
+                {sorted.map((w, idx) => {
+                  const sel = idx === altTabIdx % sorted.length;
+                  return (
+                    <div
+                      key={w.id}
+                      className={`w7-alttab-tile ${sel ? 'selected' : ''}`}
+                      onMouseEnter={() => setAltTabIdx(idx)}
+                      onClick={() => {
+                        setAltTabOpen(false);
+                        focusWindow(w.id);
+                      }}
+                    >
+                      <div className="w7-alttab-thumb">
+                        {renderAppIcon(w.icon, 36, deletedFiles.length > 0)}
+                      </div>
+                      <div className="w7-alttab-name">{w.title}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="w7-alttab-title">{cur?.title}</div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Real Windows 7 Canvas Screensaver Overlay */}
+      {activeScreensaver && (
+        <ScreensaverOverlay
+          mode={activeScreensaver}
+          text3dValue={screensaverText}
+          onExit={() => setActiveScreensaver(null)}
+        />
+      )}
+
+      {/* Turn Off Dialog */}
+      {turnOffDialogOpen && (
+        <TurnOffDialog
+          onCancel={() => setTurnOffDialogOpen(false)}
+          onStandby={() => {
+            setTurnOffDialogOpen(false);
+            setPhase('welcome');
+          }}
+          onTurnOff={handleTurnOffSystem}
+          onRestart={handleRestartSystem}
+        />
+      )}
+    </div>
+  );
+};
+
+export default App;

@@ -1,0 +1,1765 @@
+/* =====================================================================
+   Tencent QQ 2010 (正式版) — 1:1 Authentic Official Assets & Skin CSS
+   ===================================================================== */
+
+.qq-window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  background-color: #22B6E7;
+  background-size: cover;
+  background-position: top left;
+  border: 1px solid rgba(16, 68, 124, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 10px 28px rgba(0, 22, 54, 0.45);
+  overflow: visible;
+  font-family: 'Tahoma', 'SimSun', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+}
+
+.qq-window.inactive {
+  border-color: rgba(68, 108, 152, 0.62);
+  box-shadow: 0 4px 14px rgba(0, 15, 42, 0.25);
+}
+
+.qq-window.nudging {
+  animation: qqNudgeShake 0.48s linear;
+}
+
+@keyframes qqLoginSlide {
+  0% { left: -45%; }
+  100% { left: 105%; }
+}
+
+@keyframes qqNudgeShake {
+  0%   { transform: translate(0, 0); }
+  10%  { transform: translate(-9px, -6px); }
+  20%  { transform: translate(9px, 5px); }
+  30%  { transform: translate(-8px, 6px); }
+  40%  { transform: translate(8px, -6px); }
+  50%  { transform: translate(-7px, 4px); }
+  60%  { transform: translate(7px, -4px); }
+  70%  { transform: translate(-5px, -3px); }
+  80%  { transform: translate(5px, 3px); }
+  90%  { transform: translate(-3px, 2px); }
+  100% { transform: translate(0, 0); }
+}
+
+.qq-titlebar {
+  height: 24px;
+  padding: 0 2px 0 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  border-radius: 5px 5px 0 0;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.qq-titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 24px;
+  color: #0B2E56;
+  font-weight: 700;
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.72);
+}
+
+/* Official QQ 2010 Flush-Top SysButton Strip (Exact 25x18, 25x18, 38x18 Tencent PNGs!) */
+.qq-titlebar-controls {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
+.qq-sysbtn {
+  height: 18px;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: top center;
+  background-size: 100% 100%;
+  cursor: pointer;
+  display: block;
+}
+
+.qq-sysbtn.mini {
+  width: 25px;
+  background-image: url('/qq2010/ui/sysbtn/btn_mini_normal.png');
+}
+.qq-sysbtn.mini:hover {
+  background-image: url('/qq2010/ui/sysbtn/btn_mini_highlight.png');
+}
+.qq-sysbtn.mini:active {
+  background-image: url('/qq2010/ui/sysbtn/btn_mini_down.png');
+}
+
+.qq-sysbtn.max {
+  width: 25px;
+  background-image: url('/qq2010/ui/sysbtn/btn_max_normal.png');
+}
+.qq-sysbtn.max:hover {
+  background-image: url('/qq2010/ui/sysbtn/btn_max_highlight.png');
+}
+.qq-sysbtn.max:active {
+  background-image: url('/qq2010/ui/sysbtn/btn_max_down.png');
+}
+
+.qq-sysbtn.restore {
+  width: 25px;
+  background-image: url('/qq2010/ui/sysbtn/btn_restore_normal.png');
+}
+.qq-sysbtn.restore:hover {
+  background-image: url('/qq2010/ui/sysbtn/btn_restore_highlight.png');
+}
+.qq-sysbtn.restore:active {
+  background-image: url('/qq2010/ui/sysbtn/btn_restore_down.png');
+}
+
+.qq-sysbtn.close {
+  width: 38px;
+  background-image: url('/qq2010/ui/sysbtn/btn_close_normal.png');
+}
+.qq-sysbtn.close:hover {
+  background-image: url('/qq2010/ui/sysbtn/btn_close_highlight.png');
+}
+.qq-sysbtn.close:active {
+  background-image: url('/qq2010/ui/sysbtn/btn_close_down.png');
+}
+
+/* ==================== QQ 2010 LOGIN DIALOG ==================== */
+.qq-login-banner-img {
+  width: 100%;
+  height: 78px;
+  background-color: #0976B8;
+  background-size: cover;
+  background-position: center;
+  position: relative;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.qq-login-body {
+  background: linear-gradient(180deg, #F0F8FF 0%, #DDEFFF 100%);
+  padding: 12px 16px 10px 16px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border-radius: 0 0 5px 5px;
+}
+
+.qq-login-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qq-input {
+  flex: 1;
+  height: 23px;
+  padding: 1px 6px;
+  background: #FFFFFF;
+  border: 1px solid #7BAAD5;
+  border-radius: 2px;
+  font-size: 12px;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  color: #000;
+  outline: none;
+}
+.qq-input:focus {
+  border-color: #1D8CE0;
+  box-shadow: 0 0 3px rgba(29, 140, 224, 0.45);
+}
+
+.qq-link {
+  color: #1463B8;
+  text-decoration: none;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.qq-link:hover {
+  color: #FF6600;
+  text-decoration: underline;
+}
+
+.qq-btn {
+  height: 24px;
+  min-width: 68px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 1px solid #4A8AC6;
+  background: linear-gradient(180deg, #F8FCFF 0%, #DCEEFF 48%, #C4E2FD 52%, #E1F2FF 100%);
+  color: #0E3E72;
+  font-family: 'Microsoft YaHei', 'SimSun', sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.85);
+}
+.qq-btn:hover {
+  background: linear-gradient(180deg, #FFFFFF 0%, #E7F4FF 48%, #D2EAFF 52%, #EFF8FF 100%);
+  border-color: #2676C5;
+}
+.qq-btn.primary {
+  font-weight: 700;
+  border-color: #1B70C6;
+  background: linear-gradient(180deg, #74C6FF 0%, #3CA0F2 48%, #1E86E5 52%, #52B0FA 100%);
+  color: #FFFFFF;
+  text-shadow: 0 1px 1px rgba(0, 40, 100, 0.55);
+}
+.qq-btn.primary:hover {
+  background: linear-gradient(180deg, #8CD4FF 0%, #52AEFA 48%, #3495F0 52%, #6CC2FF 100%);
+}
+
+/* ==================== QQ 2010 MAIN PANEL ==================== */
+.qq-main-header {
+  padding: 6px 9px 6px 9px;
+}
+
+.qq-profile-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.qq-avatar-box {
+  width: 46px;
+  height: 46px;
+  border-radius: 4px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 5px rgba(0, 20, 50, 0.45);
+  overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+  background: #FFFFFF;
+  cursor: pointer;
+}
+
+.qq-avatar-status-dot {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 13px;
+  height: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qq-profile-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qq-nickname-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.qq-signature {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+  padding: 1px 3px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+.qq-signature:hover {
+  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.qq-services-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.qq-head-status-btn {
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.qq-head-status-btn:hover {
+  background: rgba(255, 255, 255, 0.35);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.qq-service-btn {
+  width: 21px;
+  height: 21px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+.qq-service-btn:hover {
+  background: rgba(255, 255, 255, 0.38);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+/* Official MainPanel_SearchControlConfig (main_search_bkg.png frosted translucent bar!) */
+.qq-search-bar {
+  height: 24px;
+  padding: 0 4px 0 6px;
+  background:
+    url('/qq2010/ui/main/main_search_bkg.png') left top / 100% 100% no-repeat,
+    rgba(255, 255, 255, 0.72);
+  border-top: 1px solid rgba(255, 255, 255, 0.55);
+  border-bottom: 1px solid rgba(170, 204, 232, 0.58);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qq-search-input {
+  flex: 1;
+  height: 20px;
+  border: none;
+  padding: 0 2px;
+  font-size: 11px;
+  color: #1F354D;
+  background: transparent;
+  outline: none;
+}
+.qq-search-input::placeholder {
+  color: #6B7E91;
+}
+
+.qq-search-clear-btn {
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: url('/qq2010/ui/main/main_search_delbormal.png') center / contain no-repeat;
+  cursor: pointer;
+  padding: 0;
+}
+.qq-search-clear-btn:hover {
+  background-image: url('/qq2010/ui/main/main_search_delhighlight.png');
+}
+.qq-search-clear-btn:active {
+  background-image: url('/qq2010/ui/main/main_search_deldown.png');
+}
+
+/* Official QQ 2010 Translucent Glass 3-Tab Bar (main_tab_bkg.png + main_tabbtn_check.png!) */
+.qq2010-tabs-bar {
+  height: 27px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background:
+    url('/qq2010/ui/main/main_tab_bkg.png') left top / 100% 100% no-repeat,
+    rgba(225, 240, 252, 0.52);
+  border-bottom: 1px solid rgba(164, 200, 228, 0.65);
+}
+
+.qq2010-tab-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #215284;
+  position: relative;
+}
+.qq2010-tab-btn:hover {
+  background: url('/qq2010/ui/main/main_tabbtn_highlight.png') center / 100% 100% no-repeat;
+}
+.qq2010-tab-btn.active {
+  background:
+    url('/qq2010/ui/main/main_tabbtn_check.png') center / 100% 100% no-repeat,
+    rgba(255, 255, 255, 0.92);
+  background-blend-mode: screen;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.qq-contact-pane {
+  flex: 1;
+  overflow-y: auto;
+  background: rgba(255, 255, 255, 0.96);
+  padding: 2px 0;
+}
+
+/* Official MainPanel_FolderNode (expand/collapse PNG arrows + main_group_highlight.png hover!) */
+.qq-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 7px;
+  cursor: pointer;
+  color: #000000;
+  font-size: 12px;
+  font-weight: 400;
+}
+.qq-group-header:hover {
+  background: url('/qq2010/ui/main/main_group_highlight.png') left top / 100% 100% no-repeat;
+}
+.qq-group-arrow {
+  width: 9px;
+  height: 9px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+/* Official MainPanel_ContactNode (exact decoded ARGB hover & amber-gold selected colors!) */
+.qq-friend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  cursor: pointer;
+  position: relative;
+  border: 1px solid transparent;
+  margin: 0 1px;
+  border-radius: 1px;
+}
+.qq-friend-row:hover {
+  background: linear-gradient(180deg, #C6E4F9 0%, #BFE0F8 100%);
+  border-color: #D2EEFF;
+}
+.qq-friend-row.selected {
+  background: linear-gradient(180deg, #FDEDB0 0%, #FCE99E 100%);
+  border-color: #FAE297;
+}
+
+.qq-friend-avatar-wrap {
+  width: 36px;
+  height: 36px;
+  border-radius: 2px;
+  border: 1px solid #FFFFFF;
+  box-shadow: 0 0 0 1px rgba(140, 170, 200, 0.55);
+  overflow: hidden;
+  flex-shrink: 0;
+  position: relative;
+  background: #FFFFFF;
+}
+.qq-friend-row:hover .qq-friend-avatar-wrap {
+  border-color: #FF8C00;
+  box-shadow: 0 0 3px rgba(255, 140, 0, 0.55);
+}
+
+.qq-friend-row.offline .qq-friend-avatar-wrap {
+  filter: grayscale(100%) opacity(0.65);
+}
+
+.qq-friend-row.unread .qq-friend-avatar-wrap {
+  animation: qqAvatarJump 0.52s infinite;
+  border-color: #FF8800;
+  box-shadow: 0 0 5px rgba(255, 136, 0, 0.85);
+}
+
+@keyframes qqAvatarJump {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-1px, -3px); }
+  50% { transform: translate(1px, 0); }
+  75% { transform: translate(1px, -2px); }
+}
+
+.qq-friend-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qq-friend-name {
+  font-size: 12px;
+  color: #000000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.qq-friend-row.vip .qq-friend-name {
+  color: #E60000;
+}
+.qq-friend-row.offline .qq-friend-name {
+  color: #777777;
+}
+
+.qq-friend-sig {
+  font-size: 11px;
+  color: #808080;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qq-unread-badge {
+  background: #FF6600;
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 8px;
+  line-height: 15px;
+}
+
+/* Official QQ 2010 Transparent Bottom Bar over Skin + Glowing Glass Penguin Orb! */
+.qq-main-footer {
+  padding: 4px 8px 6px 8px;
+  background:
+    url('/qq2010/ui/main/MainPanel_BottomBackgroundBluelight_background.png') left bottom / 100% 100% no-repeat,
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 0 0 5px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qq-footer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Official MainPanel_MainMenuButton: translucent white penguin glass ring -> full color penguin on hover! */
+.qq2010-orb-menu-btn {
+  width: 40px;
+  height: 40px;
+  border: none;
+  background: url('/qq2010/ui/main/menu_btn_normal.png') center / contain no-repeat;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+.qq2010-orb-menu-btn:hover {
+  background-image: url('/qq2010/ui/main/menu_btn_highlight.png');
+  filter: drop-shadow(0 0 4px rgba(120, 215, 255, 0.9));
+}
+.qq2010-orb-menu-btn:active {
+  transform: translateY(1px);
+}
+
+.qq2010-sidebar-toggle-btn {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  width: 14px;
+  height: 14px;
+  border: none;
+  background-color: transparent;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  padding: 0;
+}
+.qq2010-sidebar-toggle-btn.open {
+  background-image: url('/qq2010/ui/main/main_tabbtn_leftnormal.png');
+}
+.qq2010-sidebar-toggle-btn.open:hover {
+  background-image: url('/qq2010/ui/main/main_tabbtn_lefthighlight.png');
+}
+.qq2010-sidebar-toggle-btn.closed {
+  background-image: url('/qq2010/ui/main/main_tabbtn_rightnormal.png');
+}
+.qq2010-sidebar-toggle-btn.closed:hover {
+  background-image: url('/qq2010/ui/main/main_tabbtn_righthighlight.png');
+}
+
+.qq2010-footer-icon-btn {
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #0B3560;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8);
+  font-size: 11px;
+  cursor: pointer;
+}
+.qq2010-footer-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+/* Skin Picker Popover */
+.qq2010-skin-picker {
+  position: absolute;
+  right: 8px;
+  top: 28px;
+  width: 224px;
+  background: #FFFFFF;
+  border: 1px solid #4A8AC6;
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0, 30, 75, 0.4);
+  padding: 8px;
+  z-index: 9500;
+}
+
+.qq2010-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.qq2010-skin-swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  font-size: 10px;
+  color: #2A4C70;
+}
+.qq2010-skin-swatch:hover {
+  background: #EAF5FF;
+  border-color: #82BCEE;
+}
+.qq2010-skin-swatch.active {
+  background: #D8EEFF;
+  border-color: #1E80D8;
+  font-weight: 700;
+}
+
+/* Official ContactTips_Wnd Mini Profile Hover Card (278x167, layout/ContactTips/ContactTips2.json) */
+.qq-contact-tips-card {
+  position: fixed;
+  width: 278px;
+  height: 167px;
+  background: linear-gradient(180deg, #E8F6FF 0%, #FFFFFF 42%, #F3FAFF 100%);
+  border: 1px solid #4A8EC9;
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0, 32, 78, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 80000;
+  pointer-events: none;
+}
+
+.qq-contact-tips-top {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  padding: 5px 8px 4px 5px;
+  min-height: 0;
+}
+
+.qq-contact-tips-show {
+  width: 82px;
+  height: 132px;
+  border: 1px solid #A4C6E0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #FFFFFF;
+  flex-shrink: 0;
+}
+
+.qq-contact-tips-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+
+.qq-contact-tips-sig {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #5C728A;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.qq-contact-tips-vas {
+  height: 24px;
+  padding: 0 8px;
+  background: linear-gradient(180deg, #E5F3FD 0%, #D3EBFC 100%);
+  border-top: 1px solid #B7D5EE;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.qq-contact-tips-vas img {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  cursor: pointer;
+}
+
+/* ==================== QQ 2010 CHAT WINDOW ==================== */
+.qq-chat-topbar {
+  height: 40px;
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.55);
+  border-bottom: 1px solid rgba(130, 180, 224, 0.72);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qq-chat-action {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #0B3A6E;
+  font-size: 12px;
+  cursor: pointer;
+}
+.qq-chat-action:hover {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: #77B2E4;
+}
+
+.qq-chat-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  padding: 0 3px 0 0;
+  gap: 0;
+  background: transparent;
+  border-top: none;
+  border-radius: 0 0 5px 5px;
+  overflow: hidden;
+}
+
+.qq-chat-left {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Official ChatFrame_ShowMsgFrame_Texture: flush left, borderless, uniform frosted ice-white over skin */
+.qq-chat-msg-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: none;
+  background: linear-gradient(180deg, rgba(235, 247, 254, 0.93) 0%, rgba(245, 252, 255, 0.95) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.qq-chat-messages {
+  flex: 1;
+  background: transparent;
+  border: none;
+  padding: 6px 10px 8px 8px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.qq-msg-block {
+  margin-bottom: 8px;
+}
+
+.qq-msg-header {
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+.qq-msg-header.friend {
+  color: #0000FF;
+}
+.qq-msg-header.me {
+  color: #008040;
+}
+
+.qq-msg-content {
+  padding-left: 10px;
+  line-height: 1.65;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.qq-msg-system {
+  text-align: center;
+  color: #6E8296;
+  font-size: 11px;
+  background: #F4FAFF;
+  border: 1px dashed #BBD8F2;
+  padding: 3px 8px;
+  margin: 6px 0;
+  border-radius: 3px;
+}
+
+.qq-chat-toolbar {
+  height: 26px;
+  background:
+    url('/qq2010/ui/chat/aio_quickbar_bkg.png') left top / 100% 100% no-repeat,
+    linear-gradient(180deg, rgba(220, 238, 250, 0.88) 0%, rgba(234, 246, 254, 0.92) 100%);
+  border-top: 1px solid rgba(170, 204, 230, 0.6);
+  border-bottom: 1px solid rgba(186, 214, 236, 0.65);
+  border-left: none;
+  border-right: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 3px;
+  position: relative;
+}
+
+.qq-chat-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.qq-tool-icon-btn {
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: #0F4075;
+  cursor: pointer;
+}
+.qq-tool-icon-btn:hover,
+.qq-tool-icon-btn.active {
+  background: #FFFFFF;
+  border-color: #77B2E4;
+}
+
+.qq-font-bar {
+  padding: 4px 6px;
+  background: #EEF7FF;
+  border-left: 1px solid #8ABCE6;
+  border-right: 1px solid #8ABCE6;
+  border-top: 1px solid #C6E2FA;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Official ChatFrame_EditMsgFrame_Texture: borderless, flush left, crisp white */
+.qq-chat-input {
+  height: 92px;
+  width: 100%;
+  resize: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.97);
+  padding: 6px 8px;
+  outline: none;
+  font-family: 'Microsoft YaHei', 'SimSun', sans-serif;
+  font-size: 13px;
+  user-select: text;
+  display: block;
+}
+
+/* Official FunButtonAndBottom: bottom-to-top theme-color blue gradient! */
+.qq-chat-bottom {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 6px 2px 6px;
+  position: relative;
+  flex-shrink: 0;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--qq-skin-accent, #22B6E7) 58%, rgba(205, 236, 252, 0.72)) 0%,
+    color-mix(in srgb, var(--qq-skin-accent, #22B6E7) 22%, rgba(235, 248, 255, 0.9)) 62%,
+    rgba(248, 252, 255, 0.95) 100%
+  );
+}
+
+.qq-chat-splitter {
+  width: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--qq-skin-accent, #22B6E7) 35%, rgba(226, 243, 253, 0.88)) 0%,
+    rgba(235, 247, 254, 0.9) 14%,
+    rgba(242, 250, 255, 0.92) 100%
+  );
+}
+
+.qq-chat-right {
+  width: 144px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 2px 0 3px 0;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--qq-skin-accent, #22B6E7) 38%, rgba(226, 243, 253, 0.88)) 0%,
+    rgba(236, 248, 254, 0.91) 14%,
+    rgba(244, 251, 255, 0.93) 100%
+  );
+}
+
+.qq-show-card {
+  flex: 1;
+  min-height: 0;
+  background: #FFFFFF;
+  border: 1px solid rgba(164, 198, 224, 0.78);
+  border-radius: 1px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65);
+}
+
+/* Authentic QQ 2010 proportion matching official screenshot:
+   Friend QQ Show takes full 140x226 height, My QQ Show fills remaining space flush to bottom */
+.qq-show-card-friend {
+  flex: 1.4 1 228px;
+  max-height: 228px;
+}
+
+.qq-show-card-me {
+  flex: 1;
+  max-height: 228px;
+}
+
+.qq-show-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+/* Official QQ 2010 overlaid translucent bottom bar on QQ Show (aio_mouseover_bkg.png) */
+.qq-show-overlay-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 20px;
+  padding: 0 3px;
+  background:
+    url('/qq2010/ui/qqshow/aio_mouseover_bkg.png') left top / 100% 100% no-repeat,
+    rgba(214, 224, 232, 0.78);
+  border-top: 1px solid rgba(255, 255, 255, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  z-index: 30;
+  transition: opacity 0.16s ease;
+}
+
+.qq-show-overlay-visible {
+  opacity: 0.92;
+}
+.qq-show-stage:hover .qq-show-overlay-visible {
+  opacity: 1;
+}
+
+.qq-show-overlay-hover {
+  opacity: 0;
+}
+.qq-show-stage:hover .qq-show-overlay-hover {
+  opacity: 0.96;
+}
+
+.qq-show-hover-only {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.qq-show-stage:hover .qq-show-hover-only {
+  opacity: 1;
+}
+
+.qq-show-mini-btn {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qq-show-mini-btn img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+  display: block;
+}
+.qq-show-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(110, 162, 206, 0.85);
+}
+
+.qq-show-bar {
+  height: 20px;
+  flex-shrink: 0;
+  background: #D7ECFE;
+  border-top: 1px solid #A8D0F2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  font-size: 11px;
+  color: #164C84;
+}
+
+/* Official 60-GIF Emoticon Picker Popup */
+.qq-emoticon-picker {
+  position: absolute;
+  left: 4px;
+  bottom: 30px;
+  width: 372px;
+  background: #FFFFFF;
+  border: 1px solid #4A8AC6;
+  border-radius: 3px;
+  box-shadow: 0 6px 20px rgba(0, 35, 85, 0.38);
+  padding: 7px;
+  z-index: 9000;
+}
+
+.qq-emoticon-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 1px;
+  background: #DCEBFA;
+  border: 1px solid #DCEBFA;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.qq-emoticon-cell {
+  width: 29px;
+  height: 29px;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+.qq-emoticon-cell:hover {
+  background: #E2F2FF;
+  outline: 1px solid #3C94E8;
+  z-index: 2;
+}
+
+.qq-status-menu {
+  position: fixed;
+  width: 132px;
+  background: #FFFFFF;
+  border: 1px solid #4A8AC6;
+  border-radius: 3px;
+  box-shadow: 2px 4px 12px rgba(0, 35, 85, 0.35);
+  padding: 3px;
+  z-index: 95000;
+}
+
+.qq-status-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 12px;
+  color: #000;
+}
+.qq-status-menu-item:hover {
+  background: #3187E0;
+  color: #FFFFFF;
+}
+
+/* ==================== EXACT QQ 2010 XML/JSON SPECS HELPERS ==================== */
+.qq2010-pwd-box {
+  position: relative;
+  background: #FFFFFF;
+  border: 1px solid #7BAAD5;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+}
+.qq2010-pwd-box:focus-within {
+  border-color: #1D8CE0;
+  box-shadow: 0 0 3px rgba(29, 140, 224, 0.45);
+}
+
+.qq2010-kb-btn {
+  position: absolute;
+  left: 5px;
+  top: 4px;
+  width: 17px;
+  height: 17px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qq2010-pwd-input {
+  width: 100%;
+  height: 100%;
+  border: none;
+  outline: none;
+  padding: 0 6px 0 25px;
+  font-size: 12px;
+  font-family: 'Tahoma', 'SimSun', sans-serif;
+  background: transparent;
+}
+
+.qq2010-status-picker-btn {
+  width: 34px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  padding: 0;
+}
+.qq2010-status-picker-btn:hover {
+  border-color: #82BCEE;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+/* Official LoginPanel_LoginButton using Res/LoginPanel/login_btn_*.png! */
+.qq2010-login-big-btn {
+  width: 78px;
+  height: 30px;
+  border: none;
+  outline: none;
+  border-radius: 3px;
+  background: url('/qq2010/ui/login/login_btn_normal.png') center / 100% 100% no-repeat;
+  color: #1B1B1B;
+  font-family: 'SimSun', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+}
+.qq2010-login-big-btn:focus,
+.qq2010-login-big-btn:focus-visible {
+  background-image: url('/qq2010/ui/login/login_btn_focus.png');
+  box-shadow: 0 0 4px rgba(0, 182, 255, 0.65);
+}
+.qq2010-login-big-btn:hover {
+  background-image: url('/qq2010/ui/login/login_btn_highlight.png');
+}
+.qq2010-login-big-btn:active {
+  background-image: url('/qq2010/ui/login/login_btn_down.png');
+}
+
+.qq2010-assist-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #145EA8;
+  font-size: 12px;
+  cursor: pointer;
+}
+.qq2010-assist-link:hover {
+  color: #FF6600;
+  text-decoration: underline;
+}
+
+/* MainPanelSidebarFrame: Exact width=31px with official main_tab_background.png! */
+.qq2010-left-sidebar {
+  width: 31px;
+  background:
+    url('/qq2010/ui/main/main_tab_background.png') left top / 100% 100% no-repeat,
+    rgba(225, 240, 252, 0.76);
+  border-right: 1px solid rgba(164, 200, 228, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.qq2010-sidebar-btn {
+  width: 26px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.qq2010-sidebar-btn:hover {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: #8DC2EC;
+}
+.qq2010-sidebar-btn.active {
+  background: #FFFFFF;
+  border-color: #6EAEE2;
+  border-right-color: #FFFFFF;
+  border-radius: 4px 0 0 4px;
+  width: 29px;
+  margin-left: 3px;
+  box-shadow: -1px 1px 2px rgba(0, 45, 95, 0.12);
+}
+
+/* Official QQ 2010 Chat TopToolbar Button (Transparent over skin, official aio_toolbar_highligh/down.png!) */
+.qq2010-toptool-btn {
+  height: 30px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.qq2010-toptool-btn:hover {
+  background: url('/qq2010/ui/chat/aio_toolbar_highligh.png') center / 100% 100% no-repeat;
+}
+.qq2010-toptool-btn:active {
+  background: url('/qq2010/ui/chat/aio_toolbar_down.png') center / 100% 100% no-repeat;
+}
+
+/* Official QQ 2010 Silvery-Gray Bottom Buttons with Cyan-Blue Inner & Outer Glow on Focus!
+   (Exact official sprites: btn_normal / btn_foucs / btn_highlight / btn_down & aiobtn_normal / aiobtn_fouce / aiobtn_right_*) */
+.qq2010-aio-btn {
+  height: 23px;
+  min-width: 68px;
+  padding: 0 10px;
+  border: none;
+  outline: none;
+  border-radius: 3px;
+  background-color: transparent;
+  background-image: url('/qq2010/ui/chat/btn_normal.png');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  color: #1B1B1B;
+  font-family: 'SimSun', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qq2010-aio-btn.is-default-focus,
+.qq2010-aio-btn:focus,
+.qq2010-aio-btn:focus-visible {
+  background-image: url('/qq2010/ui/chat/btn_foucs.png');
+  box-shadow: 0 0 4px rgba(0, 182, 255, 0.72), inset 0 0 3px rgba(0, 182, 255, 0.45);
+}
+.qq2010-aio-btn:hover {
+  background-image: url('/qq2010/ui/chat/btn_highlight.png');
+}
+.qq2010-aio-btn:active {
+  background-image: url('/qq2010/ui/chat/btn_down.png');
+}
+
+.qq2010-aio-send-group {
+  display: inline-flex;
+  align-items: stretch;
+  position: relative;
+  border-radius: 3px;
+}
+.qq2010-aio-send-group.is-focused {
+  box-shadow: 0 0 4px rgba(0, 182, 255, 0.72);
+}
+
+.qq2010-aio-send-main {
+  height: 23px;
+  min-width: 58px;
+  padding: 0 9px;
+  border: none;
+  outline: none;
+  border-radius: 3px 0 0 3px;
+  background-color: transparent;
+  background-image: url('/qq2010/ui/chat/aiobtn_normal.png');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  color: #1B1B1B;
+  font-family: 'SimSun', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qq2010-aio-send-group.is-focused .qq2010-aio-send-main,
+.qq2010-aio-send-main:focus,
+.qq2010-aio-send-main:focus-visible {
+  background-image: url('/qq2010/ui/chat/aiobtn_fouce.png');
+}
+.qq2010-aio-send-main:hover {
+  background-image: url('/qq2010/ui/chat/aiobtn_highlight.png');
+}
+.qq2010-aio-send-main:active {
+  background-image: url('/qq2010/ui/chat/aiobtn_down.png');
+}
+
+.qq2010-aio-send-drop {
+  width: 18px;
+  height: 23px;
+  border: none;
+  outline: none;
+  border-radius: 0 3px 3px 0;
+  background-color: transparent;
+  background-image: url('/qq2010/ui/chat/aiobtn_right_normal.png');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  padding: 0;
+}
+.qq2010-aio-send-group.is-focused .qq2010-aio-send-drop {
+  box-shadow: inset 0 1px 0 rgba(0, 188, 255, 0.85), inset 0 -1px 0 rgba(0, 188, 255, 0.85), inset -1px 0 0 rgba(0, 188, 255, 0.85);
+}
+.qq2010-aio-send-drop:hover {
+  background-image: url('/qq2010/ui/chat/aiobtn_right_highlight.png');
+}
+.qq2010-aio-send-drop:active {
+  background-image: url('/qq2010/ui/chat/aiobtn_right_down.png');
+}
+
+
+/* ==================== QQ 2010 TRAY HOVER MSG LIST POPUP (MsgListWnd.json) ==================== */
+.qq2010-tray-msglist {
+  position: fixed;
+  right: 88px;
+  bottom: 43px;
+  width: 226px;
+  background: #FFFFFF;
+  border: 1px solid #4A8AC6;
+  border-radius: 4px;
+  box-shadow: 0 6px 22px rgba(0, 28, 70, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  z-index: 95000;
+  overflow: hidden;
+  font-family: 'SimSun', 'Microsoft YaHei', sans-serif;
+}
+
+.qq2010-tray-msglist-head {
+  height: 28px;
+  padding: 0 7px 0 9px;
+  background: linear-gradient(180deg, #E2F3FF 0%, #C6E5FC 100%);
+  border-bottom: 1px solid #9EC5E6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: #0B3A6E;
+}
+
+.qq2010-tray-msglist-body {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px 0;
+  background: #FFFFFF;
+}
+
+.qq2010-tray-msglist-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.qq2010-tray-msglist-item:hover {
+  background: linear-gradient(180deg, #EAF6FF 0%, #D4ECFF 100%);
+}
+
+.qq2010-tray-msglist-avatar {
+  width: 24px;
+  height: 24px;
+  border: 1px solid #A4C5E0;
+  border-radius: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #FFF;
+}
+
+.qq2010-tray-msglist-foot {
+  height: 26px;
+  padding: 0 9px;
+  background: #EFF7FE;
+  border-top: 1px solid #CFE3F5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ==================== QQ 2010 INTERNAL DIALOGS (MsgBox / MsgMgr / Profile / Settings / About) ==================== */
+.qq-dialog-shell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: rgba(235, 247, 255, 0.94);
+  border-radius: 0 0 5px 5px;
+  overflow: hidden;
+}
+
+.qq-msgbox-topbar {
+  height: 30px;
+  padding: 0 6px;
+  background:
+    url('/qq2010/ui/msgbox/msgbox_topbarframe_background.png') left top / 100% 100% no-repeat,
+    linear-gradient(180deg, #E8F5FF 0%, #D2EBFD 100%);
+  border-bottom: 1px solid #A8CBE8;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.qq-vsep {
+  width: 1px;
+  height: 16px;
+  background: rgba(130, 174, 212, 0.75);
+  margin: 0 3px;
+}
+
+.qq-subtabs {
+  height: 26px;
+  padding: 0 8px;
+  background: #EDF6FE;
+  border-bottom: 1px solid #B5D2EA;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qq-subtab {
+  height: 22px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  font-size: 12px;
+  color: #2A5785;
+  cursor: pointer;
+}
+.qq-subtab:hover {
+  background: rgba(255, 255, 255, 0.6);
+}
+.qq-subtab.active {
+  background: #FFFFFF;
+  border-color: #A8CBE8;
+  color: #0B3E75;
+  font-weight: 700;
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+}
+
+.qq-dialog-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.qq-dialog-footer {
+  height: 36px;
+  padding: 0 10px;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--qq-skin-accent, #22B6E7) 42%, rgba(215, 238, 254, 0.85)) 0%,
+    rgba(235, 247, 255, 0.94) 100%
+  );
+  border-top: 1px solid #B5D2EA;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.qq-msgbox-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #EBF4FC;
+  cursor: pointer;
+}
+.qq-msgbox-row:hover {
+  background: #EAF6FF;
+}
+.qq-msgbox-row.selected {
+  background: linear-gradient(180deg, #FDEDB0 0%, #FCE99E 100%);
+}
+
+.qq-msgbox-avatar {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #9EC5E6;
+  border-radius: 3px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #FFF;
+}
+
+.qq-sysnotice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  background: #F6FBFF;
+  border: 1px solid #D2E6F7;
+  border-radius: 3px;
+}
+
+.qq-msgmgr-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 16px;
+  font-size: 12px;
+  color: #1F3B57;
+  cursor: pointer;
+}
+.qq-msgmgr-node:hover {
+  background: #E5F3FF;
+}
+.qq-msgmgr-node.active {
+  background: linear-gradient(180deg, #FDEDB0 0%, #FCE99E 100%);
+  font-weight: 700;
+}
+
+.qq-page-btn {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qq-page-btn:hover:not(:disabled) {
+  background: #FFFFFF;
+  border-color: #8ABCE6;
+}
+.qq-page-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.qq-settings-nav {
+  background: #EEF7FE;
+  border-right: 1px solid #B5D2EA;
+  padding: 8px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.qq-settings-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #487099;
+  padding: 3px 8px;
+}
+
+.qq-settings-nav-item {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+  color: #1A3C60;
+  cursor: pointer;
+}
+.qq-settings-nav-item:hover {
+  background: rgba(255, 255, 255, 0.72);
+}
+.qq-settings-nav-item.active {
+  background: linear-gradient(180deg, #D5ECFE 0%, #BCE1FC 100%);
+  border-color: #82BBE6;
+  font-weight: 700;
+  color: #093C73;
+}
+
+.qq-settings-heading {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0D4B8C;
+  border-bottom: 1px solid #D5E8F7;
+  padding-bottom: 4px;
+}
+
+.qq-playsound-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: url('/qq2010/ui/settings/ConfigCenterFrame_playSound_normalBackground.png') center / contain no-repeat;
+  cursor: pointer;
+  padding: 0;
+}
+.qq-playsound-btn:hover {
+  background-image: url('/qq2010/ui/settings/ConfigCenterFrame_playSound_highlightBackground.png');
+}
+.qq-playsound-btn:active {
+  background-image: url('/qq2010/ui/settings/ConfigCenterFrame_playSound_pushedBackground.png');
+}
+
+.qq-form-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+}
+.qq-form-row > label {
+  width: 68px;
+  text-align: right;
+  color: #365C82;
+  padding-top: 4px;
+  flex-shrink: 0;
+}
+
+
+/* Official SkinMiniPortalFrame (236px, layout/SkinMgr/SkinMiniPortal.json) */
+.qq2010-skinportal {
+  position: absolute;
+  width: 236px;
+  background: #FFFFFF;
+  border: 1px solid #4A8AC6;
+  border-radius: 3px;
+  box-shadow: 0 6px 20px rgba(0, 30, 75, 0.42);
+  z-index: 9500;
+  overflow: hidden;
+}
+
+.qq2010-skinportal-tabs {
+  height: 30px;
+  padding: 0 4px;
+  background: linear-gradient(180deg, #E8F5FF 0%, #D2EBFD 100%);
+  border-bottom: 1px solid #A8CBE8;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.qq2010-skinportal-tab {
+  width: 34px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.qq2010-skinportal-tab img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.qq2010-skinportal-tab:hover {
+  background: rgba(255, 255, 255, 0.7);
+}
+.qq2010-skinportal-tab.active {
+  background: #FFFFFF;
+  border-color: #8ABCE6;
+}
+
+.qq-color-tile {
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qq-color-tile:hover {
+  border-color: #6DB3EB;
+  background: #EAF6FF;
+}
+.qq-color-tile.active {
+  border-color: #008CE6;
+  box-shadow: 0 0 3px rgba(0, 150, 240, 0.55);
+}
+
+/* ContactInfoFrame structured 2-column field & separator line */
+.qq-ci-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qq-ci-field > label {
+  font-size: 11px;
+  color: #456585;
+}
+.qq-ci-sepline {
+  height: 1px;
+  background: linear-gradient(90deg, #D0E3F3 0%, #E8F2FA 100%);
+  margin: 2px 0;
+}

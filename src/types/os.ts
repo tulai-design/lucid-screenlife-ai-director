@@ -1,0 +1,78 @@
+export type AppId =
+  | 'my-computer'
+  | 'my-documents'
+  | 'network-places'
+  | 'recycle-bin'
+  | 'ie6'
+  | 'notepad'
+  | 'minesweeper'
+  | 'calculator'
+  | 'cmd'
+  | 'display-props'
+  | 'run-dialog'
+  | 'task-manager'
+  | 'qq-login'
+  | 'qq-main'
+  | 'qq-chat'
+  | 'qq-find'
+  | 'qq-msgbox'
+  | 'qq-msgmgr'
+  | 'qq-profile'
+  | 'qq-settings'
+  | 'qq-about';
+
+export interface WindowInstance {
+  id: string;
+  appId: AppId;
+  title: string;
+  icon: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  minWidth?: number;
+  minHeight?: number;
+  zIndex: number;
+  minimized: boolean;
+  maximized: boolean;
+  resizable: boolean;
+  flashing?: boolean;
+  customChrome?: boolean; // true for QQ 2010 custom skin windows
+  hideMaximizer?: boolean;
+  payload?: Record<string, any>;
+}
+
+export interface DesktopIconItem {
+  id: string;
+  label: string;
+  icon: string;
+  appId: AppId;
+  payload?: Record<string, any>;
+  col: number;
+  row: number;
+}
+
+export interface BalloonNotification {
+  id: string;
+  title: string;
+  message: string;
+  icon?: 'info' | 'qq' | 'warning';
+}
+
+export type SystemPhase = 'boot' | 'welcome' | 'desktop' | 'shutdown' | 'off';
+
+export type WallpaperId = 'win7-default' | 'win7-landscape' | 'win7-architecture' | 'win7-nature' | 'bliss';
+
+export type ScreensaverId = 'none' | 'mystify' | 'ribbons' | 'bubbles' | 'text3d';
+
+export type AeroColorId = 'sky' | 'twilight' | 'sea' | 'leaf' | 'ruby' | 'lavender' | 'graphite' | 'frost';
+
+export interface DeletedFile {
+  id: string;
+  name: string;
+  originalLocation: string;
+  size: string;
+  deletedDate: string;
+  type: string;
+  originalIcon?: DesktopIconItem;
+}
