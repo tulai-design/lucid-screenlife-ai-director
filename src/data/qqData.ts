@@ -96,8 +96,8 @@ export const QQ2010_SKINS: QQ2010SkinInfo[] = [
 
 export const DEFAULT_USER_PROFILE: QQUserProfile = {
   qqNumber: '88482010',
-  nickname: '★冰封の记忆★',
-  signature: 'QQ2010 在线精彩！别忘了帮我给QQ农场浇水哦~',
+  nickname: '淡定的路人甲',
+  signature: '神马都是浮云，今晚记得帮我收QQ农场的菜',
   avatarId: 1, // Real classic winking QQ penguin (/qq2010/head/1.png)
   status: 'online',
   level: 35, // 2 Suns, 0 Moons, 3 Stars!
@@ -111,8 +111,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-1',
     qqNumber: '520131488',
-    nickname: '☆葬爱★冷少☆',
-    signature: '听着许嵩的《素颜》发呆...那年夏天我们一起挂QQ太阳',
+    nickname: '哥只是个传说',
+    signature: '不要迷恋哥，哥只是个传说。刚装完Win7旗舰版，真给力！',
     avatarId: 100, // Real Monkey King / classic head
     status: 'online',
     group: '我的好友',
@@ -127,8 +127,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-2',
     qqNumber: '39481022',
-    nickname: '︶ㄣ柠檬草的味道',
-    signature: '踩踩我的空间哦~ 互踩必回！谁偷了我QQ农场的白萝卜！',
+    nickname: '柠檬草的味道',
+    signature: '刚看完《盗梦空间》，最后陀螺到底停没停啊？顺便别偷我农场白萝卜！',
     avatarId: 20, // Real anime pink-hair girl
     status: 'online',
     group: '我的好友',
@@ -142,7 +142,7 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
     id: 'f-3',
     qqNumber: '66778899',
     nickname: '网吧五连坐',
-    signature: '速度来！CF沙漠灰/DNF刷悲鸣/浩方澄海3C缺1！',
+    signature: 'CF沙漠灰/DNF刷悲鸣缺1！不给力啊老湿，速度上线！',
     avatarId: 2, // Real iconic green QQ dinosaur!
     status: 'qme',
     group: '我的好友',
@@ -156,8 +156,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-4',
     qqNumber: '20100501',
-    nickname: '小燕子飞呀飞',
-    signature: '刚去完上海世博会中国馆回来！城市让生活更美好~',
+    nickname: '犀利哥的小迷弟',
+    signature: '爱穿混搭风衣，也爱网吧通宵；我不是犀利哥，我是凡客。',
     avatarId: 15,
     status: 'online',
     group: '我的好友',
@@ -170,8 +170,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-5',
     qqNumber: '10242048',
-    nickname: '沉默是金',
-    signature: '刚装上 Windows 7 旗舰版，Aero 毛玻璃特效真丝滑！',
+    nickname: '神马都是浮云',
+    signature: '360和QQ打起来了，我做了一个非常艰难的决定：卸载瑞星小狮子',
     avatarId: 10, // Real classic chef boy!
     status: 'busy',
     group: '我的好友',
@@ -183,8 +183,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-6',
     qqNumber: '77482910',
-    nickname: '★蓝色妖姬★',
-    signature: '出去吃麻辣烫，一会儿回来[微笑]',
+    nickname: '凤姐征婚审核办',
+    signature: '往前推三百年，往后推三百年，没人能偷走我QQ农场的菜[微笑]',
     avatarId: 25,
     status: 'away',
     group: '我的好友',
@@ -211,8 +211,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-8',
     qqNumber: '48291033',
-    nickname: '奔跑的蜗牛',
-    signature: '放假啦！回家偷菜去~',
+    nickname: '贾君鹏快回家',
+    signature: '你妈妈喊你回家吃饭！蒜你狠豆你玩，食堂又涨价了真杯具',
     avatarId: 35, // Real walrus!
     status: 'offline',
     group: '我的好友',
@@ -225,7 +225,7 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
     id: 'f-9',
     qqNumber: '51902381',
     nickname: '班长-李明',
-    signature: '周末同学聚会，大家记得在群里报名！',
+    signature: '周末同学聚会，大家记得在群里报名，你懂的！',
     avatarId: 5,
     status: 'online',
     group: '同学录',
@@ -237,8 +237,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-10',
     qqNumber: '62091844',
-    nickname: '同桌的你',
-    signature: '单曲循环周杰伦《烟花易冷》中...',
+    nickname: '苏晴',
+    signature: '单曲循环周杰伦《烟花易冷》中，上海世博会排队排哭了',
     avatarId: 18,
     status: 'online',
     group: '同学录',
@@ -252,7 +252,7 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
     id: 'f-11',
     qqNumber: '90817263',
     nickname: '阿强（体育委员）',
-    signature: '下午4点篮球场不见不散',
+    signature: '植物大战僵尸无尽版终于过50波了，给力！',
     avatarId: 40,
     status: 'offline',
     group: '同学录',
@@ -264,8 +264,8 @@ export const INITIAL_QQ_FRIENDS: QQFriend[] = [
   {
     id: 'f-12',
     qqNumber: '123456789',
-    nickname: '飘过的风',
-    signature: '路过加个好友',
+    nickname: '路过打酱油',
+    signature: '围观群众，路过打个酱油',
     avatarId: 50,
     status: 'offline',
     group: '陌生人',
@@ -288,11 +288,11 @@ export const INITIAL_QQ_GROUPS: QQGroup[] = [
     unreadCount: 0,
     members: [
       { nickname: '班长-李明', qqNumber: '51902381', avatarId: 5, role: 'owner', online: true },
-      { nickname: '★冰封の记忆★', qqNumber: '88482010', avatarId: 1, role: 'admin', online: true },
-      { nickname: '︶ㄣ柠檬草的味道', qqNumber: '39481022', avatarId: 20, role: 'member', online: true },
-      { nickname: '沉默是金', qqNumber: '10242048', avatarId: 10, role: 'member', online: true },
-      { nickname: '同桌的你', qqNumber: '62091844', avatarId: 18, role: 'member', online: true },
-      { nickname: '奔跑的蜗牛', qqNumber: '48291033', avatarId: 35, role: 'member', online: false },
+      { nickname: '淡定的路人甲', qqNumber: '88482010', avatarId: 1, role: 'admin', online: true },
+      { nickname: '柠檬草的味道', qqNumber: '39481022', avatarId: 20, role: 'member', online: true },
+      { nickname: '神马都是浮云', qqNumber: '10242048', avatarId: 10, role: 'member', online: true },
+      { nickname: '苏晴', qqNumber: '62091844', avatarId: 18, role: 'member', online: true },
+      { nickname: '贾君鹏快回家', qqNumber: '48291033', avatarId: 35, role: 'member', online: false },
     ],
   },
   {
@@ -306,8 +306,8 @@ export const INITIAL_QQ_GROUPS: QQGroup[] = [
     unreadCount: 0,
     members: [
       { nickname: '网吧五连坐', qqNumber: '66778899', avatarId: 2, role: 'owner', online: true },
-      { nickname: '★冰封の记忆★', qqNumber: '88482010', avatarId: 1, role: 'member', online: true },
-      { nickname: '☆葬爱★冷少☆', qqNumber: '520131488', avatarId: 100, role: 'admin', online: true },
+      { nickname: '淡定的路人甲', qqNumber: '88482010', avatarId: 1, role: 'member', online: true },
+      { nickname: '哥只是个传说', qqNumber: '520131488', avatarId: 100, role: 'admin', online: true },
       { nickname: '阿强（体育委员）', qqNumber: '90817263', avatarId: 40, role: 'member', online: false },
     ],
   },
@@ -321,9 +321,9 @@ export const INITIAL_QQ_GROUPS: QQGroup[] = [
     totalCount: 30,
     unreadCount: 0,
     members: [
-      { nickname: '☆葬爱★冷少☆', qqNumber: '520131488', avatarId: 100, role: 'owner', online: true },
-      { nickname: '︶ㄣ柠檬草的味道', qqNumber: '39481022', avatarId: 20, role: 'admin', online: true },
-      { nickname: '★蓝色妖姬★', qqNumber: '77482910', avatarId: 25, role: 'member', online: true },
+      { nickname: '哥只是个传说', qqNumber: '520131488', avatarId: 100, role: 'owner', online: true },
+      { nickname: '柠檬草的味道', qqNumber: '39481022', avatarId: 20, role: 'admin', online: true },
+      { nickname: '凤姐征婚审核办', qqNumber: '77482910', avatarId: 25, role: 'member', online: true },
     ],
   },
 ];
@@ -333,7 +333,7 @@ export const INITIAL_MESSAGES: Record<string, QQMessage[]> = {
     {
       id: 'm-init-1',
       senderId: 'f-2',
-      senderName: '︶ㄣ柠檬草的味道',
+      senderName: '柠檬草的味道',
       content: '哈喽~ 在吗？[微笑] 我刚升级了 QQ 2010 换了“花朵”皮肤超好看！快去帮我踩踩空间，顺便别偷我农场刚种的玫瑰哦[调皮][玫瑰]',
       timestamp: '14:12:18',
       type: 'text',

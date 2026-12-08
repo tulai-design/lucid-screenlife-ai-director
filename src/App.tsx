@@ -206,6 +206,8 @@ export const App: React.FC = () => {
 
   // QQ 2010 State
   const [qqLoggedIn, setQqLoggedIn] = useState(false);
+  const [qqAutoStart, setQqAutoStart] = useState(false); // Disabled by default; configurable via QQ Settings or os.config
+  const [qqAutoLogin, setQqAutoLogin] = useState(false); // Disabled by default; configurable via QQ Settings / Login / os.config
   const [qqLoginMode, setQqLoginMode] = useState<'mini' | 'std'>('mini');
   const [qqSkinId, setQqSkinId] = useState<QQ2010SkinId>('color_1'); // Default QQ 2010 classic sky-blue (#1EA9E0)
   const [qqProfile, setQqProfile] = useState<QQUserProfile>(DEFAULT_USER_PROFILE);
@@ -917,19 +919,21 @@ export const App: React.FC = () => {
     [windows, qqLoggedIn, qqLoginMode, focusWindow]
   );
 
-  // Auto-open QQ 2010 Login on first entering Windows 7 desktop (after staggered desktop load finishes; suppressed during Director playback)
+  // Auto-open QQ 2010 Login on first entering Windows 7 desktop ONLY when qqAutoStart is explicitly enabled
   const enteredDesktopOnce = useRef(false);
   useEffect(() => {
-    if (phase === 'desktop' && !enteredDesktopOnce.current && directorStatus === 'idle') {
+    if (phase === 'desktop' && !enteredDesktopOnce.current) {
       enteredDesktopOnce.current = true;
-      const t1 = setTimeout(() => {
-        openApp('qq-login');
-      }, 1750);
-      return () => {
-        clearTimeout(t1);
-      };
+      if (qqAutoStart && directorStatus === 'idle') {
+        const t1 = setTimeout(() => {
+          openApp('qq-login');
+        }, 1750);
+        return () => {
+          clearTimeout(t1);
+        };
+      }
     }
-  }, [phase, openApp, directorStatus]);
+  }, [phase, openApp, directorStatus, qqAutoStart]);
 
   // Ambient incoming QQ message shortly after logging in (suppressed during Director playback)
   useEffect(() => {
@@ -1077,6 +1081,7 @@ export const App: React.FC = () => {
       if (!friend) return;
 
       if (friend.status === 'offline') {
+        if (directorStatus !== 'idle') return;
         setTimeout(() => {
           setMessagesMap((prev) => ({
             ...prev,
@@ -1095,6 +1100,9 @@ export const App: React.FC = () => {
         }, 400);
         return;
       }
+
+      // Suppress random nostalgic auto-reply during scripted Director playback
+      if (directorStatus !== 'idle') return;
 
       setTypingMap((prev) => ({ ...prev, [targetId]: true }));
       const delay = 850 + Math.random() * 900;
@@ -1489,6 +1497,8 @@ export const App: React.FC = () => {
       if (cfg.userAvatarUrl !== undefined) setOsUserAvatarUrl(cfg.userAvatarUrl || undefined);
       if (cfg.clockTime !== undefined) setClockTimeOverride(cfg.clockTime);
       if (cfg.clockDate !== undefined) setClockDateOverride(cfg.clockDate);
+      if (cfg.autoStartQQ !== undefined) setQqAutoStart(Boolean(cfg.autoStartQQ));
+      if (cfg.autoLoginQQ !== undefined) setQqAutoLogin(Boolean(cfg.autoLoginQQ));
     },
     setWallpaper: (wp) => {
       setCustomWallpaperUrl(null);
@@ -2007,6 +2017,8 @@ export const App: React.FC = () => {
             <QQLogin
               defaultQQ={qqProfile.qqNumber}
               mode={qqLoginMode}
+              autoLoginEnabled={qqAutoLogin}
+              onAutoLoginChange={setQqAutoLogin}
               onToggleMode={(nextMode) => {
                 setQqLoginMode(nextMode);
                 const vw = window.innerWidth;
@@ -2159,8 +2171,12 @@ export const App: React.FC = () => {
             <QQSettingsDialog
               skinId={qqSkinId}
               status={qqProfile.status}
+              autoStart={qqAutoStart}
+              autoLogin={qqAutoLogin}
               onChangeSkin={setQqSkinId}
               onChangeStatus={(status) => setQqProfile((p) => ({ ...p, status }))}
+              onChangeAutoStart={setQqAutoStart}
+              onChangeAutoLogin={setQqAutoLogin}
               onClose={() => closeWindow(win.id)}
             />
           )}

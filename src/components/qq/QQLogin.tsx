@@ -6,6 +6,8 @@ import { soundEngine } from '../../utils/sound';
 interface QQLoginProps {
   defaultQQ: string;
   mode: 'mini' | 'std';
+  autoLoginEnabled?: boolean;
+  onAutoLoginChange?: (v: boolean) => void;
   onToggleMode: (nextMode: 'mini' | 'std') => void;
   onLoggingInChange?: (loggingIn: boolean) => void;
   onLoginSuccess: (qqNumber: string, status: QQStatus) => void;
@@ -26,6 +28,8 @@ const SAVED_ACCOUNTS = ['88482010', '520131488', '314237862'];
 export const QQLogin: React.FC<QQLoginProps> = ({
   defaultQQ,
   mode,
+  autoLoginEnabled = false,
+  onAutoLoginChange,
   onToggleMode,
   onLoggingInChange,
   onLoginSuccess,
@@ -33,7 +37,7 @@ export const QQLogin: React.FC<QQLoginProps> = ({
   const [qqNum, setQqNum] = useState(defaultQQ);
   const [password, setPassword] = useState('20100808');
   const [rememberPwd, setRememberPwd] = useState(true);
-  const [autoLogin, setAutoLogin] = useState(false);
+  const [autoLogin, setAutoLogin] = useState(autoLoginEnabled);
   const [loginStatus, setLoginStatus] = useState<QQStatus>('online');
   const [showStatusDrop, setShowStatusDrop] = useState(false);
   const [showAcctDrop, setShowAcctDrop] = useState(false);
@@ -43,6 +47,30 @@ export const QQLogin: React.FC<QQLoginProps> = ({
   const [tip, setTip] = useState('');
 
   const loginTimerRef = useRef<number | null>(null);
+  const autoSubmittedRef = useRef(false);
+
+  useEffect(() => {
+    setQqNum(defaultQQ);
+  }, [defaultQQ]);
+
+  useEffect(() => {
+    setAutoLogin(autoLoginEnabled);
+  }, [autoLoginEnabled]);
+
+  useEffect(() => {
+    if (autoLoginEnabled && !autoSubmittedRef.current && qqNum.trim()) {
+      autoSubmittedRef.current = true;
+      const t = window.setTimeout(() => {
+        setLoggingIn(true);
+        onLoggingInChange?.(true);
+        loginTimerRef.current = window.setTimeout(() => {
+          soundEngine.playQQLogin();
+          onLoginSuccess(qqNum.trim(), loginStatus);
+        }, 1500);
+      }, 450);
+      return () => window.clearTimeout(t);
+    }
+  }, [autoLoginEnabled, qqNum, loginStatus, onLoggingInChange, onLoginSuccess]);
 
   useEffect(() => {
     return () => {
@@ -310,7 +338,14 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             <span>记住密码</span>
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#0A3B70', cursor: 'var(--w7-cur-default)' }}>
-            <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={autoLogin}
+              onChange={(e) => {
+                setAutoLogin(e.target.checked);
+                onAutoLoginChange?.(e.target.checked);
+              }}
+            />
             <span>自动登录</span>
           </label>
 
@@ -562,7 +597,14 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             <span>记住密码</span>
           </label>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 10, color: '#111111', fontSize: 12, cursor: 'var(--w7-cur-default)' }}>
-            <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={autoLogin}
+              onChange={(e) => {
+                setAutoLogin(e.target.checked);
+                onAutoLoginChange?.(e.target.checked);
+              }}
+            />
             <span>自动登录</span>
           </label>
         </div>

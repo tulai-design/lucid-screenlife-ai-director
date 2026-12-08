@@ -589,6 +589,11 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
           <textarea
             ref={inputRef}
             data-director-id="qq.chat.input"
+            data-director-subid={
+              (targetType === 'friend' ? friend?.id : group?.id)
+                ? `qq.chat.input:${targetType === 'friend' ? friend?.id : group?.id}`
+                : undefined
+            }
             className="qq-chat-input"
             style={{
               height: 92,

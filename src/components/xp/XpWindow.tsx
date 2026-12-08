@@ -342,6 +342,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   return (
     <div
       data-director-id={`window:${win.appId}`}
+      data-director-subid={win.payload?.targetId ? `window:${win.appId}:${win.payload.targetId}` : undefined}
       className={`${isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
       onMouseDown={() => onFocus(win.id)}

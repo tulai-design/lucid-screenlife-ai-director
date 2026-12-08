@@ -120,8 +120,15 @@ export const Desktop: React.FC<DesktopProps> = ({
     if (iconItem) {
       setSelectedIds([iconItem.id]);
     }
-    const x = Math.min(e.clientX, window.innerWidth - 185);
-    const y = Math.min(e.clientY, window.innerHeight - 240);
+    const rect = areaRef.current?.getBoundingClientRect();
+    const scaleX = rect && areaRef.current?.offsetWidth ? rect.width / areaRef.current.offsetWidth : 1;
+    const scaleY = rect && areaRef.current?.offsetHeight ? rect.height / areaRef.current.offsetHeight : 1;
+    const localX = rect ? (e.clientX - rect.left) / scaleX : e.clientX;
+    const localY = rect ? (e.clientY - rect.top) / scaleY : e.clientY;
+    const maxW = areaRef.current?.offsetWidth || window.innerWidth;
+    const maxH = areaRef.current?.offsetHeight || window.innerHeight;
+    const x = Math.max(4, Math.min(localX, maxW - 185));
+    const y = Math.max(4, Math.min(localY, maxH - 220));
     setCtxMenu({ x, y, iconItem });
   };
 
@@ -305,21 +312,21 @@ export const Desktop: React.FC<DesktopProps> = ({
             </>
           ) : (
             <>
-              <div className="xp-context-item" onClick={() => { onArrangeIcons(); setCtxMenu(null); }}>
+              <div data-director-id="desktop.ctx.arrange" className="xp-context-item" onClick={() => { onArrangeIcons(); setCtxMenu(null); }}>
                 <span>排序方式(O)</span>
                 <span>▸</span>
               </div>
-              <div className="xp-context-item" onClick={triggerRefresh}>
+              <div data-director-id="desktop.ctx.refresh" className="xp-context-item" onClick={triggerRefresh}>
                 <span>刷新(E)</span>
               </div>
               <div className="xp-context-sep" />
               <div className="xp-context-item disabled"><span>粘贴(P)</span></div>
               <div className="xp-context-sep" />
-              <div className="xp-context-item" onClick={() => { onCreateTextFile(); setCtxMenu(null); }}>
+              <div data-director-id="desktop.ctx.new-txt" className="xp-context-item" onClick={() => { onCreateTextFile(); setCtxMenu(null); }}>
                 <span>新建 文本文档(W)</span>
               </div>
               <div className="xp-context-sep" />
-              <div className="xp-context-item" onClick={() => { onOpenApp('display-props'); setCtxMenu(null); }}>
+              <div data-director-id="desktop.ctx.personalize" className="xp-context-item" onClick={() => { onOpenApp('display-props'); setCtxMenu(null); }}>
                 <span>个性化(R)</span>
               </div>
             </>

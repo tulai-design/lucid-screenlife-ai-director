@@ -896,21 +896,29 @@ export const QQProfileDialog: React.FC<QQProfileDialogProps> = ({
 interface QQSettingsDialogProps {
   skinId: QQ2010SkinId;
   status: QQStatus;
+  autoStart: boolean;
+  autoLogin: boolean;
   onChangeSkin: (skinId: QQ2010SkinId) => void;
   onChangeStatus: (status: QQStatus) => void;
+  onChangeAutoStart: (val: boolean) => void;
+  onChangeAutoLogin: (val: boolean) => void;
   onClose: () => void;
 }
 
 export const QQSettingsDialog: React.FC<QQSettingsDialogProps> = ({
   skinId,
   status,
+  autoStart: initialAutoStart,
+  autoLogin: initialAutoLogin,
   onChangeSkin,
   onChangeStatus,
+  onChangeAutoStart,
+  onChangeAutoLogin,
   onClose,
 }) => {
   const [section, setSection] = useState<'general' | 'sound' | 'chat' | 'skin' | 'security'>('general');
-  const [autoStart, setAutoStart] = useState(true);
-  const [autoLogin, setAutoLogin] = useState(false);
+  const [autoStart, setAutoStart] = useState(initialAutoStart);
+  const [autoLogin, setAutoLogin] = useState(initialAutoLogin);
   const [soundEnabled, setSoundEnabled] = useState(!soundEngine.muted);
   const [autoPopup, setAutoPopup] = useState(true);
   const [allowNudge, setAllowNudge] = useState(true);
@@ -921,6 +929,8 @@ export const QQSettingsDialog: React.FC<QQSettingsDialogProps> = ({
 
   const applySettings = () => {
     soundEngine.muted = !soundEnabled;
+    onChangeAutoStart(autoStart);
+    onChangeAutoLogin(autoLogin);
     if (soundEnabled) soundEngine.playXpDing();
   };
 

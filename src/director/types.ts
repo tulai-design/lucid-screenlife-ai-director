@@ -55,6 +55,8 @@ export interface DirectorOsConfig {
   userAvatarUrl?: string | null; // Custom Win7 logon & Start Menu avatar (null resets to default)
   clockTime?: string | null; // e.g. "21:30" (null resets to real clock)
   clockDate?: string | null; // e.g. "2010/08/14"
+  autoStartQQ?: boolean; // Whether entering desktop auto-launches QQ2010 (default false)
+  autoLoginQQ?: boolean; // Whether opening QQ2010 auto-submits login (default false)
 }
 
 export type DirectorStep =
@@ -116,6 +118,8 @@ export type DirectorStep =
       userAvatarUrl?: string | null;
       clockTime?: string | null;
       clockDate?: string | null;
+      autoStartQQ?: boolean;
+      autoLoginQQ?: boolean;
     }
   | {
       op: 'os.boot';

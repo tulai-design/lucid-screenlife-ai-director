@@ -178,7 +178,23 @@ export class DirectorEngine {
       const all = Array.from(document.querySelectorAll<HTMLElement>('button, a, span, div, td'));
       return all.find((el) => el.childElementCount === 0 && el.textContent?.trim() === needle) || null;
     }
-    return document.querySelector<HTMLElement>(`[data-director-id="${CSS.escape(target)}"]`);
+    const esc = CSS.escape(target);
+    const exactSub = document.querySelector<HTMLElement>(`[data-director-subid="${esc}"]`);
+    if (exactSub) return exactSub;
+    const matches = Array.from(document.querySelectorAll<HTMLElement>(`[data-director-id="${esc}"]`));
+    if (matches.length <= 1) return matches[0] || null;
+    // If multiple windows share the same anchor (e.g. multiple qq-chat windows), prefer the frontmost window
+    let best = matches[0];
+    let bestZ = -1;
+    for (const el of matches) {
+      const win = el.closest<HTMLElement>('.w7-window, .qq-window');
+      const z = win ? parseInt(win.style.zIndex || '0', 10) || 0 : 0;
+      if (z >= bestZ) {
+        bestZ = z;
+        best = el;
+      }
+    }
+    return best;
   }
 
   private async resolveTarget(target: string, myRun: number, timeoutMs = 3500): Promise<HTMLElement | null> {
@@ -303,10 +319,29 @@ export class DirectorEngine {
     });
   }
 
-  private dispatchMouseOn(el: HTMLElement, type: string, button = 0) {
-    const rect = el.getBoundingClientRect();
-    const clientX = rect.left + rect.width / 2;
-    const clientY = rect.top + rect.height / 2;
+  private stageToClient(sx: number, sy: number): { clientX: number; clientY: number } {
+    const stageEl = this.cb.getStageEl();
+    if (!stageEl) return { clientX: sx, clientY: sy };
+    const sRect = stageEl.getBoundingClientRect();
+    const curScale = sRect.width / (stageEl.offsetWidth || window.innerWidth || 1);
+    return {
+      clientX: sRect.left + sx * curScale,
+      clientY: sRect.top + sy * curScale,
+    };
+  }
+
+  private dispatchMouseOn(el: HTMLElement, type: string, button = 0, pt?: { sx: number; sy: number }) {
+    let clientX: number;
+    let clientY: number;
+    if (pt) {
+      const c = this.stageToClient(pt.sx, pt.sy);
+      clientX = c.clientX;
+      clientY = c.clientY;
+    } else {
+      const rect = el.getBoundingClientRect();
+      clientX = rect.left + rect.width / 2;
+      clientY = rect.top + rect.height / 2;
+    }
     const ev = new MouseEvent(type, {
       bubbles: true,
       cancelable: true,
@@ -444,6 +479,8 @@ export class DirectorEngine {
                 : (this.resolveAsset(step.userAvatarUrl) ?? null),
           clockTime: step.clockTime,
           clockDate: step.clockDate,
+          autoStartQQ: step.autoStartQQ,
+          autoLoginQQ: step.autoLoginQQ,
         });
         return;
       }
@@ -609,14 +646,20 @@ export class DirectorEngine {
         }));
         soundEngine.playMouseClick();
         const btn = step.button === 'right' ? 2 : 0;
-        if (pt.el) {
-          this.dispatchMouseOn(pt.el, 'mousedown', btn);
+        const clickCoords = { sx: pt.x, sy: pt.y };
+        let clickEl = pt.el;
+        if (!clickEl) {
+          const c = this.stageToClient(pt.x, pt.y);
+          clickEl = document.elementFromPoint(c.clientX, c.clientY) as HTMLElement | null;
+        }
+        if (clickEl) {
+          this.dispatchMouseOn(clickEl, 'mousedown', btn, clickCoords);
           await this.sleep(75, myRun);
-          this.dispatchMouseOn(pt.el, 'mouseup', btn);
+          this.dispatchMouseOn(clickEl, 'mouseup', btn, clickCoords);
           if (btn === 2) {
-            this.dispatchMouseOn(pt.el, 'contextmenu', 2);
+            this.dispatchMouseOn(clickEl, 'contextmenu', 2, clickCoords);
           } else {
-            pt.el.click();
+            clickEl.click();
           }
         } else {
           await this.sleep(75, myRun);

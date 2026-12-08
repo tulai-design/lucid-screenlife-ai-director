@@ -1,0 +1,18 @@
+{
+  "id": "midnight-refresh-2010",
+  "title": "凌晨 01:47 · 刷了两下桌面之后（微恐怪谈）",
+  "description": "2010年11月4日深夜，Win7登录进桌面后习惯性地右键刷新了两下，双击打开QQ2010。满屏2010年恶搞签名里，列表最底部那个已经黑了三个月的头像，突然亮了……",
+  "script": "story.jsonl",
+  "author": "sim-qq",
+  "tags": ["2010", "微恐", "都市怪谈", "QQ2010", "Win7"],
+  "assets": [
+    "./assets/avatar-os.png",
+    "./assets/avatar-me.png",
+    "./assets/avatar-akai.png",
+    "./assets/avatar-xili.png",
+    "./assets/avatar-fengjie.png",
+    "./assets/avatar-fuyun.png",
+    "./assets/avatar-suqing.png",
+    "./assets/avatar-linan.png"
+  ]
+}
