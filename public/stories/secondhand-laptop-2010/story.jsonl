@@ -90,14 +90,14 @@
 {"op":"type","target":"qq.chat.input:zhao","text":"也对，我就登上去看一眼马上退","cps":5.6,"submit":true}
 {"op":"wait","ms":950}
 
-// ==================== 第三幕：托盘右键「更改用户」，下拉选中原机主旧号自动带出密码 ====================
+// ==================== 第三幕：托盘右键「退出登录」，下拉选中原机主旧号自动带出密码 ====================
 {"op":"os.config","clockTime":"23:49"}
 {"op":"camera.reset","duration":600}
 {"op":"os.close","target":"notepad"}
 {"op":"parallel","steps":[{"op":"camera.focus","target":"taskbar.tray.qq","zoom":1.55,"duration":720},{"op":"cursor.move","target":"taskbar.tray.qq","duration":660}]}
 {"op":"cursor.click","target":"taskbar.tray.qq","button":"right","duration":180}
 {"op":"wait","ms":420}
-{"op":"cursor.click","target":"taskbar.tray.qq.switch","duration":360}
+{"op":"cursor.click","target":"taskbar.tray.qq.logout","duration":360}
 {"op":"wait","ms":520}
 
 // 预载原机主小陈的账号资料、好友与历史记录（已通过同步 ref 保证昵称完全一致）

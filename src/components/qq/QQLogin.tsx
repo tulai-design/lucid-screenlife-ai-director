@@ -114,8 +114,8 @@ export const QQLogin: React.FC<QQLoginProps> = ({
     };
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!qqNum.trim()) {
       setTip('请输入QQ帐号');
       soundEngine.playXpError();
@@ -218,8 +218,7 @@ export const QQLogin: React.FC<QQLoginProps> = ({
   // ==================== OFFICIAL StdLoginPanel (250x561 vertical login using unpacked assets) ====================
   if (mode === 'std') {
     return (
-      <form
-        onSubmit={handleSubmit}
+      <div
         onClick={() => {
           setShowStatusDrop(false);
           setShowAcctDrop(false);
@@ -254,12 +253,26 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             <div style={{ paddingLeft: 4, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
               <QQPenguinIcon size={17} />
             </div>
-            <input
+            <textarea
               data-director-id="qq.login.account"
+              rows={1}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
               className="qq-login-input-field"
               value={qqNum}
-              onChange={(e) => setQqNum(e.target.value)}
+              onChange={(e) => setQqNum(e.target.value.replace(/[\r\n]/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSubmit();
+                }
+              }}
               placeholder="<请输入帐号>"
+              style={{ resize: 'none', overflow: 'hidden', whiteSpace: 'nowrap', lineHeight: '22px' }}
             />
             <button
               data-director-id="qq.login.acct-drop"
@@ -333,12 +346,33 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             >
               <img src="/qq2010/ui/login/keyboard.png" alt="软键盘" style={{ width: 17, height: 17 }} />
             </button>
-            <input
+            <textarea
               data-director-id="qq.login.password"
-              type="password"
+              rows={1}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
               className="qq-login-input-field"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => setPassword(e.target.value.replace(/[\r\n]/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSubmit();
+                }
+              }}
+              style={
+                {
+                  resize: 'none',
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                  lineHeight: '22px',
+                  WebkitTextSecurity: 'disc',
+                } as React.CSSProperties
+              }
             />
           </div>
 
@@ -394,7 +428,12 @@ export const QQLogin: React.FC<QQLoginProps> = ({
 
           {/* Official login_btn_normal/focus + LoginBtn_Sip.png */}
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 22 }}>
-            <button data-director-id="qq.login.submit" type="submit" className="qq2010-login-big-btn">
+            <button
+              data-director-id="qq.login.submit"
+              type="button"
+              className="qq2010-login-big-btn"
+              onClick={() => handleSubmit()}
+            >
               登 录
             </button>
             <img src="/qq2010/ui/login/LoginBtn_Sip.png" alt="" draggable={false} style={{ width: 94, height: 12, marginTop: -2 }} />
@@ -432,14 +471,13 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             <span>切换迷你登录框</span>
           </div>
         </div>
-      </form>
+      </div>
     );
   }
 
   // ==================== OFFICIAL MiniLoginPanel (Image 3 inside REAL Windows 7 Aero Glass window!) ====================
   return (
-    <form
-      onSubmit={handleSubmit}
+    <div
       onClick={() => {
         setShowStatusDrop(false);
         setShowAcctDrop(false);
@@ -486,12 +524,26 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             <div style={{ paddingLeft: 3, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
               <QQPenguinIcon size={17} />
             </div>
-            <input
+            <textarea
               data-director-id="qq.login.account"
+              rows={1}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
               className="qq-login-input-field"
               value={qqNum}
-              onChange={(e) => setQqNum(e.target.value)}
+              onChange={(e) => setQqNum(e.target.value.replace(/[\r\n]/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSubmit();
+                }
+              }}
               placeholder="<请输入帐号>"
+              style={{ resize: 'none', overflow: 'hidden', whiteSpace: 'nowrap', lineHeight: '22px' }}
             />
             <button
               data-director-id="qq.login.acct-drop"
@@ -574,12 +626,33 @@ export const QQLogin: React.FC<QQLoginProps> = ({
             >
               <img src="/qq2010/ui/login/keyboard.png" alt="软键盘" style={{ width: 16, height: 16 }} />
             </button>
-            <input
+            <textarea
               data-director-id="qq.login.password"
-              type="password"
+              rows={1}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
               className="qq-login-input-field"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => setPassword(e.target.value.replace(/[\r\n]/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSubmit();
+                }
+              }}
+              style={
+                {
+                  resize: 'none',
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                  lineHeight: '22px',
+                  WebkitTextSecurity: 'disc',
+                } as React.CSSProperties
+              }
             />
           </div>
           <span
@@ -700,9 +773,10 @@ export const QQLogin: React.FC<QQLoginProps> = ({
 
           <button
             data-director-id="qq.login.submit"
-            type="submit"
+            type="button"
             className="qq2010-aio-btn is-default-focus"
             style={{ width: 68, height: 23, minWidth: 68, padding: 0 }}
+            onClick={() => handleSubmit()}
           >
             登录
           </button>
@@ -793,6 +867,6 @@ export const QQLogin: React.FC<QQLoginProps> = ({
           )}
         </div>
       </div>
-    </form>
+    </div>
   );
 };

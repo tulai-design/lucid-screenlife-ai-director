@@ -335,14 +335,14 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           {qqLoggedIn && (
             <>
               <div
-                data-director-id="taskbar.tray.qq.switch"
+                data-director-id="taskbar.tray.qq.logout"
                 className="qq-status-menu-item"
                 onClick={() => {
                   onQQSwitchAccount();
                   setShowQQTrayMenu(null);
                 }}
               >
-                <span>更改用户</span>
+                <span>退出登录</span>
               </div>
               <div
                 data-director-id="taskbar.tray.qq.exit"

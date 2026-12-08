@@ -1032,12 +1032,41 @@ export const App: React.FC = () => {
     ambientSentRef.current = false;
     setQqLoginInitialAcct('');
     setQqLoginInitialPwd('');
-    setWindows((prev) =>
-      prev.filter((w) => !['qq-main', 'qq-chat', 'qq-find', 'qq-login'].includes(w.appId))
-    );
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight - 40;
+    const isStd = qqLoginMode === 'std';
+    const w = isStd ? 250 : 358;
+    const h = isStd ? Math.min(561, vh - 36) : 318;
+    const loginWinId = `win-qq-login-${Date.now()}`;
+    const loginWin: WindowInstance = {
+      id: loginWinId,
+      appId: 'qq-login',
+      title: 'QQ2010',
+      icon: 'qq',
+      x: isStd ? Math.max(20, vw - 274) : Math.max(40, Math.round((vw - w) / 2)),
+      y: isStd ? 16 : Math.max(30, Math.round((vh - h) / 2) - 10),
+      width: w,
+      height: h,
+      zIndex: nextZ(),
+      minimized: false,
+      maximized: false,
+      animState: 'opening',
+      resizable: false,
+      customChrome: isStd,
+      hideMaximizer: false,
+    };
+
+    setWindows((prev) => [
+      ...prev.filter((win) => !['qq-main', 'qq-chat', 'qq-find', 'qq-login'].includes(win.appId)),
+      loginWin,
+    ]);
+    setActiveWinId(loginWinId);
     window.setTimeout(() => {
-      openApp('qq-login', { instant: true });
-    }, 120);
+      setWindows((prev) =>
+        prev.map((win) => (win.id === loginWinId && win.animState === 'opening' ? { ...win, animState: 'idle' } : win))
+      );
+    }, 235);
   };
 
   const openFriendChat = useCallback(

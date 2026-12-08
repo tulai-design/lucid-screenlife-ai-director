@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SystemPhase } from '../../types/os';
 import { MyComputerIcon, WindowsFlagIcon, XpUserAvatar } from '../icons/XpIcons';
 import { soundEngine } from '../../utils/sound';
@@ -49,14 +49,25 @@ export const BootScreen: React.FC<BootScreenProps> = ({
   const [password, setPassword] = useState('');
   const [switchMode, setSwitchMode] = useState(false);
   const [showPowerMenu, setShowPowerMenu] = useState(false);
+  const onEnterWelcomeRef = useRef(onEnterWelcome);
+  onEnterWelcomeRef.current = onEnterWelcome;
+  const onLoginDesktopRef = useRef(onLoginDesktop);
+  onLoginDesktopRef.current = onLoginDesktop;
+  const loginTimersRef = useRef<number[]>([]);
+
+  const clearLoginTimers = () => {
+    loginTimersRef.current.forEach((t) => window.clearTimeout(t));
+    loginTimersRef.current = [];
+  };
 
   useEffect(() => {
+    clearLoginTimers();
     if (phase === 'boot') {
       setBootSubPhase(initialBootSubPhase);
       setBiosLineCount(1);
       if (initialBootSubPhase === 'video') {
         const fallbackTimer = window.setTimeout(() => {
-          onEnterWelcome();
+          onEnterWelcomeRef.current();
         }, 7200);
         return () => window.clearTimeout(fallbackTimer);
       }
@@ -73,7 +84,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
         setBootSubPhase('video');
       }, 2400);
       const fallbackTimer = window.setTimeout(() => {
-        onEnterWelcome();
+        onEnterWelcomeRef.current();
       }, 9500);
       return () => {
         window.clearInterval(lineInterval);
@@ -88,22 +99,26 @@ export const BootScreen: React.FC<BootScreenProps> = ({
       setSwitchMode(false);
       setShowPowerMenu(false);
     }
-  }, [phase, initialBootSubPhase, bootNonce, onEnterWelcome]);
+    return () => {
+      clearLoginTimers();
+    };
+  }, [phase, initialBootSubPhase, bootNonce]);
 
   const handleLoginSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (loggingIn) return;
     setLoggingIn(true);
     // Authentic 2010 Windows 7 login pacing: spinner rotates ~2.3s, startup chord swells near handoff, brief DWM fade
-    window.setTimeout(() => {
+    const t1 = window.setTimeout(() => {
       soundEngine.playXpStartup();
     }, 1250);
-    window.setTimeout(() => {
+    const t2 = window.setTimeout(() => {
       setWelcomeFadingOut(true);
     }, 2250);
-    window.setTimeout(() => {
-      onLoginDesktop();
+    const t3 = window.setTimeout(() => {
+      onLoginDesktopRef.current();
     }, 2520);
+    loginTimersRef.current = [t1, t2, t3];
   };
 
   // Stage 1: BIOS POST Loading -> Stage 2: Exact 640x480 Centered Windows 7 Boot Video
@@ -235,21 +250,45 @@ export const BootScreen: React.FC<BootScreenProps> = ({
                 </div>
               ) : (
                 <>
-                  <form className="w7-logon-pwd-row" onSubmit={handleLoginSubmit}>
-                    <input
+                  <div className="w7-logon-pwd-row">
+                    <textarea
                       data-director-id="win7.welcome.password"
-                      type="password"
+                      rows={1}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       className="w7-logon-pwd-input"
                       placeholder="密码"
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(e) => setPassword(e.target.value.replace(/[\r\n]/g, ''))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleLoginSubmit();
+                        }
+                      }}
+                      style={
+                        {
+                          resize: 'none',
+                          overflow: 'hidden',
+                          whiteSpace: 'nowrap',
+                          lineHeight: '22px',
+                          paddingTop: 1,
+                          paddingBottom: 1,
+                          WebkitTextSecurity: 'disc',
+                        } as React.CSSProperties
+                      }
                       autoFocus
                     />
                     <button
                       data-director-id="win7.welcome.submit"
-                      type="submit"
+                      type="button"
                       className="w7-logon-go-btn"
                       title="登录 Windows 7"
+                      onClick={() => handleLoginSubmit()}
                     >
                       <svg width="14" height="14" viewBox="0 0 14 14" style={{ display: 'block' }}>
                         <path
@@ -262,7 +301,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
                         />
                       </svg>
                     </button>
-                  </form>
+                  </div>
 
                   <button
                     type="button"
