@@ -70,7 +70,7 @@
 {"op":"qq.incoming","from":"wanglei","text":"一千四？你丫别是买着泡水机或者偷来的赃物了吧？三楼那帮孙子最黑，过两天显卡花屏你哭都来不及","cps":5.8}
 {"op":"wait","ms":950}
 {"op":"type","target":"qq.chat.input:wanglei","text":"少酸了你，人家老板老实着呢，还手写了一张保修单，七天包换，写得清清楚楚","cps":6.0,"submit":true}
-{"op":"qq.incoming","from":"wanglei","text":"[抠鼻]行吧，回头记得拿GHOST盘重装一下系统，谁知道前任主人在里头留了什么木马和毛片","cps":5.8}
+{"op":"qq.incoming","from":"wanglei","text":"[抠鼻]行吧，回头记得拿GHOST盘重装一下系统，谁知道前任主人在里头留了什么木马和流氓软件","cps":5.8}
 {"op":"wait","ms":850}
 
 // ==================== 第二幕：20:22 点开桌面《备忘.txt》，王磊下线 ====================
