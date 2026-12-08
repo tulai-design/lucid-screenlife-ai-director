@@ -581,8 +581,39 @@ export class DirectorEngine {
         return;
       }
 
+      case 'qq.logout': {
+        this.bridge.qqLogout();
+        await this.sleep(150, myRun);
+        return;
+      }
+
       case 'qq.incoming': {
+        if (!step.instant) {
+          const readDelay = step.readMs ?? Math.min(1100, Math.max(420, 350 + Math.round(step.text.length * 18)));
+          if (readDelay > 0) {
+            await this.sleep(readDelay, myRun);
+          }
+          // Realistic human typing duration proportional to message length (default ~5.2 chars/sec)
+          const cleanLen = step.text.replace(/\[[^\]]+\]/g, 'X').length;
+          const friendCps = Math.max(2, step.cps ?? 5.2);
+          const computedTypingMs = Math.min(
+            9500,
+            Math.max(1100, Math.round(650 + (cleanLen / friendCps) * 1000))
+          );
+          const typingDuration = step.typingMs ?? computedTypingMs;
+          this.bridge.setQQTyping(step.from, true);
+          try {
+            await this.sleep(typingDuration, myRun);
+          } finally {
+            this.bridge.setQQTyping(step.from, false);
+          }
+        }
         this.bridge.qqIncomingMessage(step.from, step.text, step.nudge);
+        return;
+      }
+
+      case 'qq.typing': {
+        this.bridge.setQQTyping(step.friendId, step.active);
         return;
       }
 
@@ -793,7 +824,7 @@ export class DirectorEngine {
           else el.textContent = '';
         }
 
-        const cps = Math.max(2, step.cps ?? 9);
+        const cps = Math.max(2, step.cps ?? 5.8);
         const baseDelay = 1000 / cps;
         const chars = Array.from(step.text);
         const typo = step.typo;
@@ -807,8 +838,8 @@ export class DirectorEngine {
             el!.dispatchEvent(new Event('input', { bubbles: true }));
           }
           if (playSound) soundEngine.playKeystroke(ch === ' ' ? 'space' : 'key');
-          const jitter = baseDelay * (0.68 + Math.random() * 0.65);
-          const punctExtra = /[，。！？,.!?~]/.test(ch) ? baseDelay * 0.9 : 0;
+          const jitter = baseDelay * (0.72 + Math.random() * 0.62);
+          const punctExtra = /[，。！？、,.!?~…—]/.test(ch) ? baseDelay * 1.15 : 0;
           await this.sleep(jitter + punctExtra, myRun);
         };
 

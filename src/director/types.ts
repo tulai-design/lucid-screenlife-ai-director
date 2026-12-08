@@ -188,10 +188,22 @@ export type DirectorStep =
       account?: string;
     }
   | {
+      op: 'qq.logout';
+    }
+  | {
       op: 'qq.incoming';
       from: string; // friendId e.g. 'f-2'
       text: string;
       nudge?: boolean;
+      instant?: boolean; // Set true to skip realistic "对方正在输入..." delay
+      readMs?: number; // Pause before friend starts typing
+      typingMs?: number; // Explicit typing duration override (ms)
+      cps?: number; // Friend's typing speed in chars/sec (default ~5.2)
+    }
+  | {
+      op: 'qq.typing';
+      friendId: string;
+      active: boolean;
     }
   | {
       op: 'qq.online';
@@ -431,6 +443,7 @@ export interface DirectorBridge {
   qqLogin: (account?: string) => void;
   qqLogout: () => void;
   qqIncomingMessage: (friendId: string, text: string, nudge?: boolean) => void;
+  setQQTyping: (friendId: string, active: boolean) => void;
   qqFriendOnline: (friendId: string) => void;
   qqFriendNudge: (friendId: string) => void;
 }

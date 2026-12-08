@@ -170,8 +170,8 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                 : `${group?.name} (${group?.groupNumber})`}
             </span>
             {isTyping && (
-              <span style={{ fontSize: 11, color: '#1E5A99', fontStyle: 'italic' }}>
-                正在输入...
+              <span style={{ fontSize: 11, color: '#0F4F8F', fontStyle: 'italic', textShadow: '0 1px 1px rgba(255,255,255,0.85)' }}>
+                对方正在输入...
               </span>
             )}
           </div>
@@ -348,6 +348,14 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                   </div>
                 );
               })}
+              {isTyping && targetType === 'friend' && (
+                <div
+                  className="qq-msg-system"
+                  style={{ textAlign: 'left', color: '#5A7694', fontStyle: 'italic', paddingLeft: 2 }}
+                >
+                  {friend?.nickname || '对方'} 正在输入...
+                </div>
+              )}
               <div ref={msgEndRef} />
             </div>
 

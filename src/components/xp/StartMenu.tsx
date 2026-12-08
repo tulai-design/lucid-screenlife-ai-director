@@ -129,6 +129,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         {/* Glossy Split Shut Down Button */}
         <div className="w7-shutdown-split" style={{ position: 'relative' }}>
           <button
+            data-director-id="startmenu.shutdown"
             className="w7-glass-btn"
             style={{ flex: 1, borderRadius: '3px 0 0 3px' }}
             onClick={() => {
@@ -139,6 +140,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
             关机
           </button>
           <button
+            data-director-id="startmenu.shutdown"
             className="w7-glass-btn"
             style={{ width: 22, padding: 0, borderRadius: '0 3px 3px 0' }}
             onClick={() => setShowPowerFlyout((v) => !v)}

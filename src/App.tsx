@@ -1711,6 +1711,9 @@ export const App: React.FC = () => {
         soundEngine.playQQMessage();
       }
     },
+    setQQTyping: (friendId, active) => {
+      setTypingMap((prev) => ({ ...prev, [friendId]: active }));
+    },
     qqFriendOnline: (friendId) => {
       const friend = friends.find((f) => f.id === friendId);
       soundEngine.playQQOnlineKnock();
@@ -1778,6 +1781,7 @@ export const App: React.FC = () => {
       qqLogin: (...a) => directorBridgeRef.current?.qqLogin(...a),
       qqLogout: () => directorBridgeRef.current?.qqLogout(),
       qqIncomingMessage: (...a) => directorBridgeRef.current?.qqIncomingMessage(...a),
+      setQQTyping: (...a) => directorBridgeRef.current?.setQQTyping(...a),
       qqFriendOnline: (...a) => directorBridgeRef.current?.qqFriendOnline(...a),
       qqFriendNudge: (...a) => directorBridgeRef.current?.qqFriendNudge(...a),
     };

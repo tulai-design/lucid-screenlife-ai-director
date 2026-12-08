@@ -512,7 +512,7 @@ export const TurnOffDialog: React.FC<TurnOffDialogProps> = ({
 
           {/* Bottom-Right Official 3-Button Row: 确定 / 取消 / 帮助(H) */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
-            <button className="xp-btn primary" style={{ minWidth: 76 }} onClick={handleConfirm}>
+            <button data-director-id="turnoff.confirm" className="xp-btn primary" style={{ minWidth: 76 }} onClick={handleConfirm}>
               确定
             </button>
             <button className="xp-btn" style={{ minWidth: 76 }} onClick={onCancel}>
