@@ -1,9 +1,15 @@
 // QQ音乐 2010/2011 Real Audio Playback & Synced Karaoke Lyrics Engine
-// Supports both real MP3/WAV audio (via URL or user-imported local file) and
-// warm WebAudio electric-piano + guitar arpeggio + pad accompaniment routed
-// through soundEngine's master bus (so Director video recording captures music too!).
+// Supports Meting-API online streaming (with multi-mirror failover & real LRC sync),
+// local imported MP3/WAV files, and automatic fallback to warm WebAudio accompaniment
+// routed through soundEngine's master bus (so Director video recording captures music too!).
 
 import { soundEngine } from './sound';
+import {
+  fetchMetingExtras,
+  getMetingAudioCandidates,
+  MetingServer,
+  MetingSongMeta,
+} from './metingApi';
 
 export interface LyricLine {
   time: number; // seconds
@@ -31,6 +37,13 @@ export interface MusicTrack {
   melody: number[];
   lyrics: LyricLine[];
   audioUrl?: string;
+  /** Optional Meting-API online source (NetEase / Tencent) for real audio + cover + LRC */
+  meting?: {
+    server: MetingServer;
+    id: string;
+    directUrl?: string;
+    lrcUrl?: string;
+  };
 }
 
 export interface MusicPlayerSnapshot {
@@ -39,6 +52,8 @@ export interface MusicPlayerSnapshot {
   favoriteIds: string[];
   currentTrackId: string;
   isPlaying: boolean;
+  isBuffering: boolean;
+  audioSourceMode: 'meting' | 'local' | 'synth';
   currentTime: number;
   duration: number;
   volume: number;
@@ -66,6 +81,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hotArtist: true,
     coverGradient: 'linear-gradient(135deg, #d7ecf7 0%, #86b5d8 52%, #507ea8 100%)',
     coverAccent: '#2b5f8c',
+    meting: { server: 'netease', id: '2092217640' },
     bpm: 72,
     // C - G/B - Am7 - Em7 - Fmaj7 - C/E - Dm7 - G7sus4
     chords: [
@@ -124,6 +140,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hotArtist: true,
     coverGradient: 'linear-gradient(135deg, #273766 0%, #4b5d9a 55%, #f0b86e 100%)',
     coverAccent: '#2e3e72',
+    meting: { server: 'netease', id: '5257138' },
     bpm: 68,
     // G - D/F# - Em7 - Bm7 - Cmaj7 - G/B - Am7 - D7
     chords: [
@@ -167,6 +184,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hasMv: true,
     coverGradient: 'linear-gradient(135deg, #63829e 0%, #9ab4c9 55%, #dde9f2 100%)',
     coverAccent: '#4b6c88',
+    meting: { server: 'netease', id: '113342' },
     bpm: 74,
     chords: [
       [45, 52, 57, 60],
@@ -199,6 +217,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hasMv: true,
     coverGradient: 'linear-gradient(135deg, #ff99b6 0%, #ffcf96 55%, #fff0c2 100%)',
     coverAccent: '#d95884',
+    meting: { server: 'netease', id: '150422' },
     bpm: 96,
     chords: [
       [41, 48, 53, 57],
@@ -234,6 +253,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hasMv: true,
     coverGradient: 'linear-gradient(135deg, #f8b3c7 0%, #c6a5e8 55%, #9ec8f5 100%)',
     coverAccent: '#8e62bf',
+    meting: { server: 'netease', id: '1295930074' },
     bpm: 86,
     chords: [
       [48, 55, 60, 64],
@@ -266,6 +286,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hotArtist: true,
     coverGradient: 'linear-gradient(135deg, #86c7a8 0%, #589f82 55%, #2f6c56 100%)',
     coverAccent: '#2f6c56',
+    meting: { server: 'netease', id: '5235683' },
     bpm: 80,
     chords: [
       [43, 50, 55, 59],
@@ -330,6 +351,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hotArtist: true,
     coverGradient: 'linear-gradient(135deg, #ffd4a3 0%, #f59c9c 55%, #b587d1 100%)',
     coverAccent: '#c45e78',
+    meting: { server: 'netease', id: '108468' },
     bpm: 84,
     chords: [
       [46, 53, 58, 62],
@@ -364,6 +386,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hasMv: false,
     coverGradient: 'linear-gradient(135deg, #cde5d2 0%, #7eb894 55%, #477d5f 100%)',
     coverAccent: '#3d7053',
+    meting: { server: 'netease', id: '167827' },
     bpm: 90,
     chords: [
       [48, 55, 60, 64],
@@ -400,6 +423,7 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
     hotArtist: true,
     coverGradient: 'linear-gradient(135deg, #43495c 0%, #6f778f 55%, #b8becf 100%)',
     coverAccent: '#4b5369',
+    meting: { server: 'netease', id: '3353999011' },
     bpm: 74,
     // Minor pentatonic nostalgic Chinese ballad: Am - F - C - G
     chords: [
@@ -425,6 +449,35 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
       { time: 45.5, text: '石板上回荡的是 再等' },
     ],
   },
+  {
+    id: 'tr-yibuxiaoxin',
+    title: '一不小心爱上你',
+    artist: '张翰 / 江映蓉',
+    album: '一不小心爱上你 OST',
+    duration: 248,
+    hq: true,
+    hasMv: true,
+    coverGradient: 'linear-gradient(135deg, #a6d5fa 0%, #f7b7d2 55%, #ffe6c7 100%)',
+    coverAccent: '#d66e98',
+    meting: { server: 'netease', id: '29544504' },
+    bpm: 84,
+    chords: [
+      [48, 55, 60, 64],
+      [43, 50, 55, 59],
+      [45, 52, 57, 60],
+      [41, 48, 53, 57],
+    ],
+    melody: [
+      67, 72, 71, 69, 67, 64, 67, 0,
+      65, 69, 67, 65, 64, 60, 62, 0,
+      64, 67, 72, 71, 69, 67, 64, 0,
+      62, 64, 67, 69, 67, 0, 64, 0,
+    ],
+    lyrics: [
+      { time: 0, text: '一不小心爱上你 - 张翰 / 江映蓉' },
+      { time: 6, text: '正在加载同步歌词...' },
+    ],
+  },
 ];
 
 function midiToFreq(midi: number): number {
@@ -444,7 +497,8 @@ class QQMusicPlayerEngine {
   private favoriteIds = new Set<string>(['tr-shanhuhai', 'tr-suyan']);
   private currentTrackId = 'tr-shanhuhai';
   private isPlaying = false;
-  private currentTime = 10; // Starts at 00:10 ("男：海平面远方开始阴霾") just like screenshot!
+  private isBuffering = false;
+  private currentTime = 0;
   private volume = 0.72;
   private muted = false;
   private playMode: MusicPlayMode = 'list';
@@ -458,10 +512,18 @@ class QQMusicPlayerEngine {
   private lastTickPerf = 0;
   private lastStepIdx = -1;
 
-  // Optional real HTMLAudioElement for custom MP3 URLs / local imported files
+  // Real HTMLAudioElement for Meting-API streams & local imported MP3/WAV files
   private htmlAudio: HTMLAudioElement | null = null;
+  private plainAudio: HTMLAudioElement | null = null; // non-CORS fallback if a custom mirror lacks ACAO
+  private activeAudioEl: HTMLAudioElement | null = null;
   private mediaSourceNode: MediaElementAudioSourceNode | null = null;
   private mediaGainNode: GainNode | null = null;
+  private candidateUrls: string[] = [];
+  private candidateIdx = 0;
+  private activeStreamTrackId: string | null = null;
+  private activeStreamToken = 0;
+  private failedMetingTrackIds = new Set<string>();
+  private usingSynthFallback = false;
   private cachedSnapshot: MusicPlayerSnapshot | null = null;
 
   public subscribe(fn: () => void): () => void {
@@ -517,12 +579,19 @@ class QQMusicPlayerEngine {
     if (this.cachedSnapshot) return this.cachedSnapshot;
     const track = this.getCurrentTrack();
     const lyr = this.computeLyrics(track, this.currentTime);
+    const audioSourceMode: MusicPlayerSnapshot['audioSourceMode'] = track.audioUrl
+      ? 'local'
+      : track.meting && !this.usingSynthFallback && !this.failedMetingTrackIds.has(track.id)
+        ? 'meting'
+        : 'synth';
     this.cachedSnapshot = {
       playlist: this.playlist,
       library: this.library,
       favoriteIds: Array.from(this.favoriteIds),
       currentTrackId: track.id,
       isPlaying: this.isPlaying,
+      isBuffering: this.isBuffering,
+      audioSourceMode,
       currentTime: this.currentTime,
       duration: track.duration,
       volume: this.volume,
@@ -541,23 +610,87 @@ class QQMusicPlayerEngine {
   }
 
   private stopHtmlAudio() {
-    if (this.htmlAudio) {
-      try {
-        this.htmlAudio.pause();
-      } catch {
-        // ignore
+    for (const el of [this.htmlAudio, this.plainAudio]) {
+      if (el) {
+        try {
+          el.pause();
+        } catch {
+          // ignore
+        }
       }
     }
+    this.isBuffering = false;
   }
 
-  private ensureHtmlAudio(track: MusicTrack) {
-    if (!track.audioUrl || typeof window === 'undefined') return;
+  private attachAudioListeners(el: HTMLAudioElement, isCorsEl: boolean) {
+    el.addEventListener('loadedmetadata', () => {
+      if (this.activeAudioEl !== el) return;
+      const track = this.getCurrentTrack();
+      if (Number.isFinite(el.duration) && el.duration > 1) {
+        track.duration = Math.round(el.duration);
+        if (this.currentTime > track.duration - 0.5) {
+          this.currentTime = 0;
+          try {
+            el.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+        this.emit();
+      }
+    });
+
+    el.addEventListener('playing', () => {
+      if (this.activeAudioEl !== el) return;
+      this.isBuffering = false;
+      this.usingSynthFallback = false;
+      this.emit();
+    });
+
+    el.addEventListener('waiting', () => {
+      if (this.activeAudioEl !== el || !this.isPlaying) return;
+      this.isBuffering = true;
+      this.emit();
+    });
+
+    el.addEventListener('ended', () => {
+      if (this.activeAudioEl !== el || !this.isPlaying) return;
+      this.handleTrackEnded();
+    });
+
+    el.addEventListener('error', () => {
+      if (this.activeAudioEl !== el || !this.isPlaying) return;
+      const track = this.getCurrentTrack();
+      // 1. Try next Meting mirror if available
+      if (this.candidateIdx + 1 < this.candidateUrls.length) {
+        this.candidateIdx += 1;
+        el.src = this.candidateUrls[this.candidateIdx];
+        el.play().catch(() => {});
+        return;
+      }
+      // 2. If CORS element failed (e.g., custom Meting mirror without ACAO header), retry once on plain <audio>
+      if (isCorsEl && this.candidateUrls.length > 0) {
+        this.startPlainAudioStream(this.candidateUrls[0], this.currentTime);
+        return;
+      }
+      // 3. All online mirrors failed: transparently fall back to built-in WebAudio synth so audio never breaks!
+      if (track.meting) {
+        this.failedMetingTrackIds.add(track.id);
+      }
+      this.usingSynthFallback = true;
+      this.isBuffering = false;
+      this.activeAudioEl = null;
+      this.stopHtmlAudio();
+      this.emit();
+    });
+  }
+
+  private getCorsAudioEl(): HTMLAudioElement {
     if (!this.htmlAudio) {
       this.htmlAudio = new Audio();
       this.htmlAudio.crossOrigin = 'anonymous';
-    }
-    if (this.htmlAudio.src !== track.audioUrl) {
-      this.htmlAudio.src = track.audioUrl;
+      this.htmlAudio.preload = 'auto';
+      this.attachAudioListeners(this.htmlAudio, true);
     }
     const routing = soundEngine.getAudioRouting();
     if (routing && !this.mediaSourceNode) {
@@ -570,11 +703,135 @@ class QQMusicPlayerEngine {
         // Fallback: direct element output
       }
     }
+    return this.htmlAudio;
+  }
+
+  private startPlainAudioStream(url: string, startSec: number) {
+    if (this.htmlAudio) {
+      try {
+        this.htmlAudio.pause();
+      } catch {
+        // ignore
+      }
+    }
+    if (!this.plainAudio) {
+      this.plainAudio = new Audio();
+      this.plainAudio.preload = 'auto';
+      this.attachAudioListeners(this.plainAudio, false);
+    }
+    this.activeAudioEl = this.plainAudio;
+    this.plainAudio.src = url;
     this.syncAudioGain();
+    if (startSec > 0.2) {
+      try {
+        this.plainAudio.currentTime = startSec;
+      } catch {
+        // ignore
+      }
+    }
+    this.plainAudio.play().catch(() => {});
+  }
+
+  private startRealAudioForTrack(track: MusicTrack) {
+    if (typeof window === 'undefined') return;
+    const isSameTrack = this.activeStreamTrackId === track.id && this.activeAudioEl;
+
+    if (track.audioUrl) {
+      this.candidateUrls = [track.audioUrl];
+      this.candidateIdx = 0;
+      this.usingSynthFallback = false;
+      const el = this.getCorsAudioEl();
+      this.activeAudioEl = el;
+      this.activeStreamTrackId = track.id;
+      if (el.src !== track.audioUrl) {
+        el.src = track.audioUrl;
+      }
+      this.syncAudioGain();
+      if (Number.isFinite(this.currentTime)) {
+        try {
+          el.currentTime = this.currentTime;
+        } catch {
+          // ignore
+        }
+      }
+      el.play().catch(() => {});
+      return;
+    }
+
+    if (track.meting && !this.failedMetingTrackIds.has(track.id)) {
+      this.usingSynthFallback = false;
+      const token = ++this.activeStreamToken;
+      const candidates = getMetingAudioCandidates(
+        track.meting.server,
+        track.meting.id,
+        track.meting.directUrl
+      );
+
+      // Asynchronously load real album cover + synced LRC lyrics without blocking audio start
+      fetchMetingExtras(
+        track.meting.server,
+        track.meting.id,
+        track.coverImage,
+        track.meting.lrcUrl
+      )
+        .then((extras) => {
+          if (extras.pic && !track.coverImage) {
+            track.coverImage = extras.pic;
+          }
+          if (extras.lyrics && extras.lyrics.length >= 2) {
+            track.lyrics = extras.lyrics;
+          }
+          if (token === this.activeStreamToken || this.currentTrackId === track.id) {
+            this.emit();
+          }
+        })
+        .catch(() => {});
+
+      if (isSameTrack && this.activeAudioEl && this.activeAudioEl.src) {
+        this.syncAudioGain();
+        this.activeAudioEl.play().catch(() => {});
+        return;
+      }
+
+      if (this.plainAudio) {
+        try {
+          this.plainAudio.pause();
+        } catch {
+          // ignore
+        }
+      }
+      this.candidateUrls = candidates;
+      this.candidateIdx = 0;
+      this.activeStreamTrackId = track.id;
+      this.isBuffering = true;
+
+      const el = this.getCorsAudioEl();
+      this.activeAudioEl = el;
+      el.src = candidates[0];
+      this.syncAudioGain();
+      if (this.currentTime > 0.2 && this.currentTime < track.duration - 2) {
+        try {
+          el.currentTime = this.currentTime;
+        } catch {
+          // ignore
+        }
+      }
+      el.play().catch(() => {});
+      return;
+    }
+
+    // No online/local stream or already failed -> clean WebAudio synth fallback
+    this.usingSynthFallback = true;
+    this.activeAudioEl = null;
+    this.stopHtmlAudio();
   }
 
   private syncAudioGain() {
     const effective = this.muted || soundEngine.muted ? 0 : this.volume * soundEngine.volume;
+    if (this.activeAudioEl === this.plainAudio && this.plainAudio) {
+      this.plainAudio.volume = Math.max(0, Math.min(1, effective));
+      return;
+    }
     if (this.mediaGainNode) {
       this.mediaGainNode.gain.value = effective;
     } else if (this.htmlAudio) {
@@ -698,10 +955,17 @@ class QQMusicPlayerEngine {
       this.lastTickPerf = now;
 
       const track = this.getCurrentTrack();
-      if (track.audioUrl && this.htmlAudio) {
+      const usingRealAudio =
+        !this.usingSynthFallback &&
+        Boolean(this.activeAudioEl) &&
+        Boolean(track.audioUrl || (track.meting && !this.failedMetingTrackIds.has(track.id)));
+
+      if (usingRealAudio && this.activeAudioEl) {
         this.syncAudioGain();
-        this.currentTime = this.htmlAudio.currentTime || this.currentTime + dt;
-        if (this.htmlAudio.ended || this.currentTime >= track.duration) {
+        if (!this.activeAudioEl.paused && Number.isFinite(this.activeAudioEl.currentTime)) {
+          this.currentTime = this.activeAudioEl.currentTime;
+        }
+        if (this.activeAudioEl.ended) {
           this.handleTrackEnded();
         }
       } else {
@@ -743,15 +1007,7 @@ class QQMusicPlayerEngine {
     const track = this.getCurrentTrack();
     this.isPlaying = true;
     this.lastStepIdx = -1;
-    if (track.audioUrl) {
-      this.ensureHtmlAudio(track);
-      if (this.htmlAudio) {
-        this.htmlAudio.currentTime = this.currentTime;
-        this.htmlAudio.play().catch(() => {});
-      }
-    } else {
-      this.stopHtmlAudio();
-    }
+    this.startRealAudioForTrack(track);
     this.startLoop();
     this.emit();
   }
@@ -831,6 +1087,60 @@ class QQMusicPlayerEngine {
     this.playTrack(id, false);
   }
 
+  /** Play or enqueue a live Meting-API online search result with real audio + cover + LRC */
+  public playOnlineTrack(meta: MetingSongMeta, addToPlaylist = true) {
+    const id = `meting-${meta.server}-${meta.id}`;
+    let existing =
+      this.playlist.find((t) => t.id === id) || this.library.find((t) => t.id === id);
+
+    if (!existing) {
+      existing = {
+        id,
+        title: meta.title,
+        artist: meta.artist,
+        album: meta.server === 'tencent' ? 'QQ音乐在线' : '在线乐库',
+        duration: 240,
+        hq: true,
+        coverGradient: 'linear-gradient(135deg, #4b9ce2 0%, #2a6db5 55%, #1c4982 100%)',
+        coverAccent: '#2560a3',
+        coverImage: meta.pic,
+        bpm: 80,
+        chords: QQMUSIC_LIBRARY[0].chords,
+        melody: QQMUSIC_LIBRARY[0].melody,
+        lyrics: [
+          { time: 0, text: `${meta.title} - ${meta.artist}` },
+          { time: 5, text: '正在加载在线同步歌词...' },
+        ],
+        meting: {
+          server: meta.server,
+          id: meta.id,
+          directUrl: meta.directUrl,
+          lrcUrl: meta.lrcUrl,
+        },
+      };
+      this.library = [existing, ...this.library];
+    }
+
+    if (addToPlaylist && !this.playlist.some((t) => t.id === id)) {
+      this.playlist = [existing, ...this.playlist];
+    }
+
+    this.failedMetingTrackIds.delete(id);
+    this.playTrack(id, false);
+  }
+
+  /** Clear failed Meting cache (e.g. after switching to a custom Meting API endpoint) */
+  public resetMetingFailures() {
+    this.failedMetingTrackIds.clear();
+    this.usingSynthFallback = false;
+    this.activeStreamTrackId = null;
+    if (this.isPlaying) {
+      this.play();
+    } else {
+      this.emit();
+    }
+  }
+
   public removeFromPlaylist(trackId: string) {
     if (this.playlist.length <= 1) return;
     const wasCurrent = this.currentTrackId === trackId;
@@ -866,8 +1176,12 @@ class QQMusicPlayerEngine {
     const track = this.getCurrentTrack();
     this.currentTime = Math.max(0, Math.min(track.duration, sec));
     this.lastStepIdx = -1;
-    if (track.audioUrl && this.htmlAudio) {
-      this.htmlAudio.currentTime = this.currentTime;
+    if (this.activeAudioEl && !this.usingSynthFallback) {
+      try {
+        this.activeAudioEl.currentTime = this.currentTime;
+      } catch {
+        // ignore
+      }
     }
     this.emit();
   }

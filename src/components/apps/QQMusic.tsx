@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { formatMusicTime, musicPlayer, MusicPlayerSnapshot } from '../../utils/musicPlayer';
+import {
+  getCustomMetingApiUrl,
+  MetingSongMeta,
+  searchMetingSongs,
+  setCustomMetingApiUrl,
+} from '../../utils/metingApi';
 
 interface QQMusicProps {
   username?: string;
@@ -114,7 +120,35 @@ export const QQMusic: React.FC<QQMusicProps> = ({
   const [activeChart, setActiveChart] = useState('热门对唱');
   const [dontShowNext, setDontShowNext] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [onlineQuery, setOnlineQuery] = useState('');
+  const [onlineResults, setOnlineResults] = useState<MetingSongMeta[]>([]);
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineSearchedOnce, setOnlineSearchedOnce] = useState(false);
+  const [customApiInput, setCustomApiInput] = useState(() => getCustomMetingApiUrl());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const runOnlineSearch = async (rawKw?: string) => {
+    const kw = (rawKw ?? onlineQuery ?? topSearch).trim();
+    if (!kw) return;
+    setOnlineQuery(kw);
+    setPortalMainTab('library');
+    setPortalSubTab('搜索');
+    if (!libraryOpen) onToggleLibrary(true);
+    setOnlineLoading(true);
+    setOnlineSearchedOnce(true);
+    try {
+      const items = await searchMetingSongs(kw, 'netease');
+      setOnlineResults(items);
+      if (items.length === 0) {
+        flashToast('未搜索到在线结果，可稍后重试或更换 Meting 接口');
+      }
+    } catch {
+      setOnlineResults([]);
+      flashToast('在线搜索暂时不可用');
+    } finally {
+      setOnlineLoading(false);
+    }
+  };
 
   useEffect(() => {
     return musicPlayer.subscribe(() => {
@@ -405,14 +439,36 @@ export const QQMusic: React.FC<QQMusicProps> = ({
           <div className="qqm2010-album-wrap" onClick={() => musicPlayer.togglePlay()} title="点击播放/暂停">
             <div className="qqm2010-album-border" />
             <div className="qqm2010-album-art" style={{ background: currentTrack.coverGradient }}>
-              <span style={{ fontSize: 10, fontWeight: 700, color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,0.75)', padding: '0 2px' }}>
-                {currentTrack.title}
-              </span>
-              <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.9)', marginTop: 2, textShadow: '0 1px 2px rgba(0,0,0,0.75)' }}>
-                {currentTrack.artist.split('/')[0].trim()}
-              </span>
+              {currentTrack.coverImage ? (
+                <img
+                  src={currentTrack.coverImage}
+                  alt={currentTrack.title}
+                  draggable={false}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              ) : (
+                <>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,0.75)', padding: '0 2px' }}>
+                    {currentTrack.title}
+                  </span>
+                  <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.9)', marginTop: 2, textShadow: '0 1px 2px rgba(0,0,0,0.75)' }}>
+                    {currentTrack.artist.split('/')[0].trim()}
+                  </span>
+                </>
+              )}
             </div>
-            <div className="qqm2010-album-reflection" style={{ background: currentTrack.coverGradient }} />
+            <div
+              className="qqm2010-album-reflection"
+              style={
+                currentTrack.coverImage
+                  ? {
+                      backgroundImage: `url(${currentTrack.coverImage})`,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                    }
+                  : { background: currentTrack.coverGradient }
+              }
+            />
           </div>
 
           {/* Official Search Bar (Search_BG.png + Search_Btn.png) */}
@@ -426,20 +482,31 @@ export const QQMusic: React.FC<QQMusicProps> = ({
             value={topSearch}
             onChange={(e) => setTopSearch(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !libraryOpen) onToggleLibrary(true);
+              if (e.key === 'Enter') {
+                if (topSearch.trim()) {
+                  void runOnlineSearch(topSearch);
+                } else if (!libraryOpen) {
+                  onToggleLibrary(true);
+                }
+              }
             }}
           />
           <button
             type="button"
             className="qqm2010-search-btn"
-            title="搜索"
+            title="在线搜索歌曲"
             onClick={() => {
-              if (!libraryOpen) onToggleLibrary(true);
+              if (topSearch.trim()) {
+                void runOnlineSearch(topSearch);
+              } else if (!libraryOpen) {
+                onToggleLibrary(true);
+              }
             }}
           />
 
           {/* Song Title + Official Pixel Timer.png */}
           <div className="qqm2010-scroll-title" title={`${currentTrack.title} - ${currentTrack.artist}`}>
+            {snap.isBuffering ? '缓冲中... ' : ''}
             {currentTrack.title} - {currentTrack.artist.split('/')[0].trim()}
           </div>
           <OfficialSpriteTimer seconds={snap.currentTime} />
@@ -901,11 +968,11 @@ export const QQMusic: React.FC<QQMusicProps> = ({
           {/* DlgItem_HtmlView (left=3, top=35, width=509, height=462) */}
           <div className="qqm2010-portal-view">
             {portalMainTab === 'local' ? (
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, color: '#2b4766' }}>
-                <img src="/qqmusic/skin2010/Common/QQmusic.png" alt="" style={{ width: 40, height: 40 }} />
-                <div style={{ fontSize: 14, fontWeight: 700 }}>本地歌曲管理</div>
-                <div style={{ fontSize: 12, color: '#5c7694', textAlign: 'center', maxWidth: 320 }}>
-                  可将电脑上的 MP3 / WAV / M4A 本地音频添加到 QQ音乐 2010 播放列表直接播放。
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, padding: 20, color: '#2b4766' }}>
+                <img src="/qqmusic/skin2010/Common/QQmusic.png" alt="" style={{ width: 38, height: 38 }} />
+                <div style={{ fontSize: 14, fontWeight: 700 }}>本地歌曲与在线音源管理</div>
+                <div style={{ fontSize: 11.5, color: '#5c7694', textAlign: 'center', maxWidth: 360 }}>
+                  当前音源：{snap.audioSourceMode === 'meting' ? 'Meting 在线音源（真实人声 + 同步歌词）' : snap.audioSourceMode === 'local' ? '本地音频文件' : '内置电钢伴奏（离线回退）'}
                 </div>
                 <button
                   type="button"
@@ -922,7 +989,214 @@ export const QQMusic: React.FC<QQMusicProps> = ({
                 >
                   添加本地音乐文件...
                 </button>
+
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: 420,
+                    marginTop: 6,
+                    padding: '10px 12px',
+                    borderRadius: 3,
+                    border: '1px solid #d1e2f2',
+                    background: '#f5fafe',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#1e4e7e' }}>
+                    自定义 Meting-API 接口（留空使用内置多节点容灾）
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      type="text"
+                      value={customApiInput}
+                      onChange={(e) => setCustomApiInput(e.target.value)}
+                      placeholder="https://api.injahow.cn/meting/"
+                      style={{
+                        flex: 1,
+                        height: 24,
+                        padding: '0 7px',
+                        border: '1px solid #a6c4e0',
+                        borderRadius: 2,
+                        fontSize: 11,
+                        color: '#223',
+                        background: '#fff',
+                        outline: 'none',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomMetingApiUrl(customApiInput);
+                        musicPlayer.resetMetingFailures();
+                        flashToast(customApiInput.trim() ? '已保存自定义 Meting-API 地址' : '已恢复默认 Meting-API 节点');
+                      }}
+                      style={{
+                        height: 24,
+                        padding: '0 10px',
+                        border: '1px solid #7ca8d4',
+                        borderRadius: 2,
+                        background: 'linear-gradient(180deg, #ffffff 0%, #dcecfb 100%)',
+                        color: '#1b4d82',
+                        fontSize: 11,
+                        cursor: 'var(--w7-cur-pointer)',
+                      }}
+                    >
+                      保存
+                    </button>
+                  </div>
+                </div>
               </div>
+            ) : portalSubTab === '搜索' ? (
+              <>
+                <div className="qqm2010-portal-subtabs">
+                  {(['推荐', '排行榜', '歌手', '分类', '淘歌', '绿钻', '搜索'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`qqm2010-portal-subtab ${portalSubTab === t ? 'active' : ''}`}
+                      onClick={() => setPortalSubTab(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: '10px 12px 0' }}>
+                  <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                    <input
+                      type="text"
+                      value={onlineQuery}
+                      onChange={(e) => setOnlineQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void runOnlineSearch(onlineQuery);
+                      }}
+                      placeholder="输入歌名或歌手在线搜歌（Meting-API）..."
+                      style={{
+                        flex: 1,
+                        height: 26,
+                        padding: '0 9px',
+                        border: '1px solid #8eb5da',
+                        borderRadius: 2,
+                        fontSize: 12,
+                        color: '#22364d',
+                        outline: 'none',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void runOnlineSearch(onlineQuery)}
+                      disabled={onlineLoading}
+                      style={{
+                        height: 26,
+                        padding: '0 14px',
+                        border: '1px solid #4c95db',
+                        borderRadius: 2,
+                        background: 'linear-gradient(180deg, #68b4f6 0%, #3788d8 100%)',
+                        color: '#fff',
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: 'var(--w7-cur-pointer)',
+                      }}
+                    >
+                      {onlineLoading ? '搜索中...' : '搜索'}
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 8, fontSize: 11, color: '#58718c' }}>
+                    <span>热搜：</span>
+                    {['屋顶 周杰伦', '素颜 许嵩', '小酒窝 林俊杰', '断桥残雪', '今天你要嫁给我', '晴天'].map((kw) => (
+                      <button
+                        key={kw}
+                        type="button"
+                        onClick={() => void runOnlineSearch(kw)}
+                        style={{
+                          border: '1px solid #cfe0f0',
+                          background: '#f2f8fe',
+                          color: '#235c96',
+                          borderRadius: 2,
+                          padding: '1px 7px',
+                          fontSize: 11,
+                          cursor: 'var(--w7-cur-pointer)',
+                        }}
+                      >
+                        {kw}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid #dbe6f0' }}>
+                    {onlineLoading ? (
+                      <div style={{ padding: 28, textAlign: 'center', color: '#5d7894', fontSize: 12 }}>
+                        正在通过 Meting-API 搜索曲库...
+                      </div>
+                    ) : onlineResults.length === 0 ? (
+                      <div style={{ padding: 28, textAlign: 'center', color: '#7890a8', fontSize: 12 }}>
+                        {onlineSearchedOnce ? '暂无匹配结果，换个关键词试试' : '输入歌名或点击上方热搜即可在线试听真实歌曲'}
+                      </div>
+                    ) : (
+                      onlineResults.map((item, idx) => {
+                        const trackId = `meting-${item.server}-${item.id}`;
+                        const isCur = snap.currentTrackId === trackId;
+                        return (
+                          <div
+                            key={`${item.server}-${item.id}-${idx}`}
+                            onDoubleClick={() => {
+                              musicPlayer.playOnlineTrack(item, true);
+                              flashToast(`正在缓冲播放《${item.title}》`);
+                            }}
+                            style={{
+                              height: 30,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '0 6px',
+                              borderBottom: '1px dotted #e3ecf4',
+                              background: isCur ? '#f0f9e8' : idx % 2 === 1 ? '#f8fbfe' : '#fff',
+                              color: isCur ? '#43960d' : '#2e3f52',
+                              fontWeight: isCur ? 700 : 400,
+                            }}
+                          >
+                            <span style={{ width: 18, textAlign: 'right', fontSize: 11, color: '#7a8ea3' }}>{idx + 1}</span>
+                            <span
+                              onClick={() => {
+                                musicPlayer.playOnlineTrack(item, true);
+                                flashToast(`正在缓冲播放《${item.title}》`);
+                              }}
+                              style={{ flex: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'var(--w7-cur-pointer)' }}
+                            >
+                              {item.title}
+                            </span>
+                            <span style={{ width: 110, fontSize: 11, color: '#6b7e91', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {item.artist}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                musicPlayer.playOnlineTrack(item, true);
+                                flashToast(`正在缓冲播放《${item.title}》`);
+                              }}
+                              style={{
+                                height: 20,
+                                padding: '0 8px',
+                                border: '1px solid #9dbce0',
+                                borderRadius: 2,
+                                background: 'linear-gradient(180deg, #ffffff 0%, #dfeefb 100%)',
+                                color: '#1b4b7a',
+                                fontSize: 11,
+                                cursor: 'var(--w7-cur-pointer)',
+                              }}
+                            >
+                              试听
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </>
             ) : (
               <>
                 {/* 2010 Portal Top Sub-Tabs matching Preview_Large.bmp */}

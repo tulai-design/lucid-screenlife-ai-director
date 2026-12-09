@@ -10,6 +10,7 @@ services:
       UMAMI_WEBSITE_ID: "${UMAMI_WEBSITE_ID:-}"
       UMAMI_DOMAINS: "${UMAMI_DOMAINS:-}"
       UMAMI_HOST_URL: "${UMAMI_HOST_URL:-}"
+      METING_API_URL: "${METING_API_URL:-}"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz || exit 1"]
       interval: 30s
