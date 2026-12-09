@@ -76,19 +76,38 @@ export async function createStudioAuth(password: string, publicOrigin?: URL) {
     await syncOwner();
 
     async function syncOwner() {
-      const owner = database.prepare('SELECT id FROM user WHERE email = ?').get(OWNER_EMAIL);
+      const owner = database.prepare('SELECT id, username FROM user WHERE email = ?').get(OWNER_EMAIL);
       if (!owner) {
-        await auth.api.createUser({ body: { name: 'Studio', email: OWNER_EMAIL, password, data: { username: STUDIO_USERNAME, displayUsername: STUDIO_USERNAME } } });
+        await auth.api.createUser({ body: {
+          name: 'Studio', email: OWNER_EMAIL, password,
+          data: { username: STUDIO_USERNAME, displayUsername: STUDIO_USERNAME },
+        } });
         return;
       }
-      const credential = database.prepare("SELECT password FROM account WHERE \"userId\" = ? AND \"providerId\" = 'credential'").get(owner.id);
-      if (typeof credential?.password !== 'string') throw new Error('Studio owner credential is missing');
-      if (await verifyPassword({ hash: credential.password, password })) return;
+      const credential = database.prepare(`
+        SELECT id, "accountId", password FROM account WHERE "userId" = ? AND "providerId" = 'credential'
+        ORDER BY ("accountId" = "userId") DESC, id LIMIT 1
+      `).get(owner.id);
+      const storedHash = typeof credential?.password === 'string' ? credential.password : undefined;
+      const verifiedHash = storedHash && await verifyPassword({ hash: storedHash, password }).catch(() => false) ? storedHash : undefined;
+      const usernameChanged = owner.username !== STUDIO_USERNAME;
+      if (verifiedHash && !usernameChanged && credential?.accountId === owner.id) return;
 
-      const hashed = await hashPassword(password);
+      const hashed = verifiedHash ?? await hashPassword(password);
       database.exec('BEGIN IMMEDIATE');
       try {
-        database.prepare("UPDATE account SET password = ?, \"updatedAt\" = CURRENT_TIMESTAMP WHERE \"userId\" = ? AND \"providerId\" = 'credential'").run(hashed, owner.id);
+        // The environment controls the single owner. Repair its binding and revoke its old sessions together.
+        if (usernameChanged) {
+          database.prepare('UPDATE user SET username = ?, "displayUsername" = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE id = ?').run(STUDIO_USERNAME, STUDIO_USERNAME, owner.id);
+        }
+        if (credential) {
+          database.prepare('UPDATE account SET "accountId" = ?, password = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE id = ?').run(owner.id, hashed, credential.id);
+        } else {
+          database.prepare(`
+            INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt")
+            VALUES (?, ?, 'credential', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          `).run(randomBytes(16).toString('hex'), owner.id, owner.id, hashed);
+        }
         database.prepare('DELETE FROM session WHERE \"userId\" = ?').run(owner.id);
         database.exec('COMMIT');
       } catch (failure) {
@@ -135,7 +154,7 @@ export async function createStudioAuth(password: string, publicOrigin?: URL) {
           return;
         }
         const message = result.status === 429 ? '登录尝试太频繁，请一分钟后再试。'
-          : result.status === 401 ? '访问密码不正确。'
+          : result.status === 401 ? '访问密码未通过校验。若已更新部署密码，请确认新版容器已重新部署。'
           : result.status === 403 ? '登录请求来源与站点地址不一致。'
           : result.status < 500 ? '登录请求无效。' : '登录服务暂时不可用。';
         json(response, result.status, { code: data?.code, message });
