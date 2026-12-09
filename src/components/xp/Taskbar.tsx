@@ -222,11 +222,11 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             <button
               data-director-id="taskbar.tray.qqmusic"
               className="w7-tray-icon-btn"
-              title="QQ音乐 2011"
+              title="QQ音乐 2010"
               onClick={() => onTaskbarWindowClick(qqMusicWin.id)}
             >
               <img
-                src="/qqmusic/QQmusic.png"
+                src="/qqmusic/skin2010/Common/QQmusic.png"
                 alt="QQ音乐"
                 draggable={false}
                 style={{ width: 17, height: 17, objectFit: 'contain', display: 'block' }}

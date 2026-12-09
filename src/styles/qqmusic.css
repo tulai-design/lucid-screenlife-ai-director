@@ -1,963 +1,917 @@
 /* ==========================================================================
-   QQMusic 2010/2011 Official 1:1 Skin & Karaoke Desktop Lyrics Stylesheet
-   Leaf-Green Default (QQMusic 2011 正式版) + Classic 2010 Sky-Blue Skin
+   QQMusic 2010 SP1 (7.74.1770) — 1:1 Official XML & Sprite-Driven Skin
+   Exact coordinates from QQMusicSkin/Default/*.xml
+   MainContainer: 300x519 | Portal (乐库): 515x519 | DesktopLyric Bar: 425x29
    ========================================================================== */
 
 .qqmusic-window-host {
   position: absolute;
   display: flex;
-  flex-direction: column;
-  border-radius: 5px;
+  flex-direction: row;
   overflow: visible;
-  box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.44),
-    0 2px 6px rgba(0, 0, 0, 0.28);
   user-select: none;
-  font-family: 'Microsoft YaHei', 'SimSun', Tahoma, sans-serif;
+  font-family: 'SimSun', 'Microsoft YaHei', Tahoma, sans-serif;
   font-size: 12px;
+  line-height: 1.25;
 }
 
-.qqmusic-shell {
-  width: 100%;
-  height: 100%;
+.qqm2010-root {
   display: flex;
   flex-direction: row;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: 519px;
+  position: relative;
+}
+
+/* Skin Tint Modes matching Player/config.xml CustomProfile Shading1..6 */
+.qqm2010-root.tint-default { --qqm-chrome-filter: none; --qqm-list-bg: #7eb2ec; }
+.qqm2010-root.tint-green   { --qqm-chrome-filter: hue-rotate(-106deg) saturate(1.08); --qqm-list-bg: #81c662; }
+.qqm2010-root.tint-gold    { --qqm-chrome-filter: hue-rotate(-165deg) saturate(0.95); --qqm-list-bg: #d9b86c; }
+.qqm2010-root.tint-pink    { --qqm-chrome-filter: hue-rotate(128deg) saturate(1.12); --qqm-list-bg: #e292b7; }
+
+/* ==================== 9-SLICE OFFICIAL WINDOW.PNG FRAME ==================== */
+.qqm2010-win-frame {
+  position: relative;
   border-radius: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38), 0 1px 4px rgba(0, 0, 0, 0.28);
   overflow: hidden;
-  border: 1px solid #3c7316;
   background: #ffffff;
-  position: relative;
-
-  /* Leaf-Green Theme Tokens (Default, matching QQMusic 2011 screenshot) */
-  --qqm-top-grad: linear-gradient(180deg, #86c542 0%, #6cb12e 48%, #5ca122 100%);
-  --qqm-hero-grad: linear-gradient(180deg, #77b935 0%, #66a929 58%, #589920 100%);
-  --qqm-bar-grad: linear-gradient(180deg, #64a727 0%, #508f1c 100%);
-  --qqm-footer-bg: linear-gradient(180deg, #569521 0%, #437916 100%);
-  --qqm-border: #3d7515;
-  --qqm-btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.1) 50%, rgba(0, 0, 0, 0.08) 100%);
-  --qqm-btn-active: linear-gradient(180deg, #e7f8cf 0%, #b5e07e 100%);
-  --qqm-btn-active-text: #275209;
-  --qqm-accent: #53971e;
 }
 
-.qqmusic-shell.skin-blue {
-  border-color: #166ea6;
-  --qqm-top-grad: linear-gradient(180deg, #55c0f2 0%, #2aa1dd 48%, #1a8bc7 100%);
-  --qqm-hero-grad: linear-gradient(180deg, #3fb1e8 0%, #2495d1 58%, #1882bd 100%);
-  --qqm-bar-grad: linear-gradient(180deg, #2595d0 0%, #177db5 100%);
-  --qqm-footer-bg: linear-gradient(180deg, #1d86c2 0%, #13689c 100%);
-  --qqm-border: #146a9e;
-  --qqm-btn-active: linear-gradient(180deg, #dff5ff 0%, #9fdbf8 100%);
-  --qqm-btn-active-text: #0a4973;
-  --qqm-accent: #1b89c7;
+.qqm2010-main {
+  width: 300px;
+  height: 519px;
+  flex-shrink: 0;
 }
 
-/* ==================== LEFT PLAYER DOCK (282px) ==================== */
-.qqm-left-dock {
-  width: 282px;
-  min-width: 282px;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: #ffffff;
-  border-right: 1px solid var(--qqm-border);
-  position: relative;
-  z-index: 2;
+.qqm2010-portal {
+  width: 515px;
+  height: 519px;
+  flex-shrink: 0;
 }
 
-.qqm-top-chrome {
-  background: var(--qqm-hero-grad);
-  position: relative;
-  overflow: hidden;
-  color: #ffffff;
+/* Chrome pieces tinted cleanly while keeping non-tinted content crisp */
+.qqm2010-chrome-layer {
+  filter: var(--qqm-chrome-filter);
 }
 
-/* Glossy curved wave highlight matching 2010/2011 QQMusic skin */
-.qqm-top-chrome::before {
-  content: '';
+.qqm2010-bg-tl {
+  position: absolute; left: 0; top: 0; width: 5px; height: 25px;
+  background: url('/qqmusic/skin2010/Common/Window.png') 0 0 no-repeat;
+}
+.qqm2010-bg-tm {
+  position: absolute; left: 5px; right: 5px; top: 0; height: 25px;
+  background: url('/qqmusic/skin2010/Common/Window.png') -5px 0 repeat-x;
+  background-size: auto 47px;
+}
+.qqm2010-bg-tr {
+  position: absolute; right: 0; top: 0; width: 5px; height: 25px;
+  background: url('/qqmusic/skin2010/Common/Window.png') -15px 0 no-repeat;
+}
+.qqm2010-bg-l {
+  position: absolute; left: 0; top: 25px; bottom: 5px; width: 2px;
+  background: url('/qqmusic/skin2010/Common/Window.png') 0 -26px repeat-y;
+}
+.qqm2010-bg-r {
+  position: absolute; right: 0; top: 25px; bottom: 5px; width: 2px;
+  background: url('/qqmusic/skin2010/Common/Window.png') -18px -26px repeat-y;
+}
+.qqm2010-bg-bl {
+  position: absolute; left: 0; bottom: 0; width: 5px; height: 5px;
+  background: url('/qqmusic/skin2010/Common/Window.png') 0 -42px no-repeat;
+}
+.qqm2010-bg-bm {
+  position: absolute; left: 5px; right: 5px; bottom: 0; height: 5px;
+  background: url('/qqmusic/skin2010/Common/Window.png') -5px -42px repeat-x;
+}
+.qqm2010-bg-br {
+  position: absolute; right: 0; bottom: 0; width: 5px; height: 5px;
+  background: url('/qqmusic/skin2010/Common/Window.png') -15px -42px no-repeat;
+}
+
+/* ==================== TITLEBAR & OFFICIAL COMMON.PNG SYS BUTTONS ==================== */
+.qqm2010-title-drag {
   position: absolute;
-  top: -36px;
-  left: -30px;
-  right: -30px;
-  height: 92px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.06) 100%);
+  left: 0;
+  top: 0;
+  right: 0;
+  height: 25px;
+  z-index: 4;
+}
+
+.qqm2010-maintitle {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 180px;
+  height: 18px;
+  z-index: 5;
   pointer-events: none;
 }
 
-.qqm-titlebar {
-  height: 26px;
-  padding: 0 6px 0 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  position: relative;
-  z-index: 2;
-}
-
-.qqm-title-left {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
-}
-
-.qqm-title-left img.qqm-logo-ico {
-  width: 16px;
-  height: 16px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-.qqm-title-user {
-  font-weight: 400;
-  font-size: 11px;
-  opacity: 0.92;
-  max-width: 72px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.qqm-lv-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 3px;
-  padding: 0 4px;
-  font-size: 9px;
-  line-height: 14px;
-  color: #e9f7d6;
-  font-weight: 700;
-}
-
-.qqm-sysbtns {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.qqm-sysbtn {
-  width: 22px;
+.qqm2010-sysbtn {
+  position: absolute;
+  top: 0;
   height: 19px;
   border: none;
-  border-radius: 3px;
-  background: transparent;
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/Common/Common.png');
+  background-repeat: no-repeat;
   cursor: var(--w7-cur-pointer);
-  font-size: 12px;
-  line-height: 1;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  z-index: 6;
+  filter: var(--qqm-chrome-filter);
 }
 
-.qqm-sysbtn:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
+/* MainMenu: left=188, w=24, x=0/24/48 */
+.qqm2010-btn-menu { left: 188px; width: 24px; background-position: 0 0; }
+.qqm2010-btn-menu:hover { background-position: -24px 0; }
+.qqm2010-btn-menu:active { background-position: -48px 0; }
 
-.qqm-sysbtn.close:hover {
-  background: #d94336;
-}
+/* Minimize: left=212, w=24, x=72/96/120 */
+.qqm2010-btn-min { left: 212px; width: 24px; background-position: -72px 0; }
+.qqm2010-btn-min:hover { background-position: -96px 0; }
+.qqm2010-btn-min:active { background-position: -120px 0; }
 
-/* Now Playing Hero */
-.qqm-hero {
-  padding: 7px 10px 9px;
-  display: flex;
-  gap: 10px;
-  position: relative;
+/* MiniMode: left=236, w=24, x=144/168/192 */
+.qqm2010-btn-mini { left: 236px; width: 24px; background-position: -144px 0; }
+.qqm2010-btn-mini:hover { background-position: -168px 0; }
+.qqm2010-btn-mini:active { background-position: -192px 0; }
+
+/* Close: left=260, w=34, x=216/250/284 (no hue-rotate on red hover!) */
+.qqm2010-btn-close { left: 260px; width: 34px; background-position: -216px 0; }
+.qqm2010-btn-close:hover { background-position: -250px 0; filter: none; }
+.qqm2010-btn-close:active { background-position: -284px 0; filter: none; }
+
+/* ==================== PLAYER REGION (left=2, top=25, 296x103) ==================== */
+.qqm2010-player {
+  position: absolute;
+  left: 2px;
+  top: 25px;
+  width: 296px;
+  height: 103px;
+  overflow: hidden;
   z-index: 2;
 }
 
-.qqm-album-box {
-  width: 66px;
-  height: 66px;
-  flex-shrink: 0;
-  border-radius: 3px;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34);
-  position: relative;
+.qqm2010-player-bg {
+  position: absolute;
+  inset: 0;
+  background: url('/qqmusic/skin2010/Player/Player_BG.png') 0 0 no-repeat;
+  filter: var(--qqm-chrome-filter);
+}
+
+.qqm2010-player-shading {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  filter: var(--qqm-chrome-filter);
+}
+
+/* Album Cover + Official Alpha-Masked Mirror Reflection (left=9, top=0, 65x130) */
+.qqm2010-album-wrap {
+  position: absolute;
+  left: 9px;
+  top: 0;
+  width: 65px;
+  height: 103px;
+  z-index: 2;
+}
+
+.qqm2010-album-border {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 65px;
+  height: 65px;
+  background: url('/qqmusic/skin2010/Player/AlbumBorder.png') 0 0 no-repeat;
+  filter: var(--qqm-chrome-filter);
+}
+
+.qqm2010-album-art {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  width: 55px;
+  height: 55px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 4px;
+  cursor: var(--w7-cur-pointer);
 }
 
-.qqm-album-art-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: #ffffff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
-  line-height: 1.15;
-}
-
-.qqm-album-art-sub {
-  font-size: 9px;
-  color: rgba(255, 255, 255, 0.9);
-  margin-top: 2px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-}
-
-.qqm-album-hq-ribbon {
+.qqm2010-album-reflection {
   position: absolute;
-  right: -13px;
-  bottom: 4px;
-  width: 44px;
-  background: #51a81e;
-  color: #ffffff;
-  font-size: 8px;
-  font-weight: 800;
-  text-align: center;
-  transform: rotate(-38deg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  line-height: 12px;
-}
-
-.qqm-hero-right {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.qqm-song-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.qqm-song-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42);
+  left: 5px;
+  top: 66px;
+  width: 55px;
+  height: 36px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  transform: scaleY(-1);
+  opacity: 0.45;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0) 92%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0) 92%);
+  pointer-events: none;
 }
 
-.qqm-mini-tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+/* Official Search Bar (left=87, top=0, width=204, height=23) */
+.qqm2010-search-left {
+  position: absolute; left: 87px; top: 0; width: 15px; height: 23px; z-index: 3;
+  background: url('/qqmusic/skin2010/Player/Search_BG.png') 0 0 no-repeat;
 }
-
-.qqm-icon-tiny {
-  width: 18px;
-  height: 18px;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.92);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 3px;
-  cursor: var(--w7-cur-pointer);
-  padding: 0;
+.qqm2010-search-mid {
+  position: absolute; left: 102px; top: 0; width: 174px; height: 23px; z-index: 3;
+  background: url('/qqmusic/skin2010/Player/Search_BG.png') -15px 0 repeat-x;
 }
-
-.qqm-icon-tiny:hover {
-  background: rgba(255, 255, 255, 0.22);
+.qqm2010-search-right {
+  position: absolute; left: 276px; top: 0; width: 15px; height: 23px; z-index: 3;
+  background: url('/qqmusic/skin2010/Player/Search_BG.png') -25px 0 no-repeat;
 }
-
-/* Progress Bar + Time */
-.qqm-progress-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 2px;
-}
-
-.qqm-progress-track {
-  flex: 1;
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.28);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.25);
-  position: relative;
-  cursor: var(--w7-cur-pointer);
-}
-
-.qqm-progress-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: linear-gradient(180deg, #fff5a8 0%, #d2f879 100%);
-  box-shadow: 0 0 4px rgba(255, 255, 255, 0.6);
-  position: relative;
-}
-
-.qqm-progress-thumb {
+.qqm2010-search-input {
   position: absolute;
-  right: -6px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #eaf9c8 55%, #8ec742 100%);
-  border: 1px solid rgba(0, 0, 0, 0.35);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-}
-
-.qqm-time-text {
-  font-family: Tahoma, Arial, sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  color: #ffffff;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
-  flex-shrink: 0;
-}
-
-/* Transport Controls */
-.qqm-controls-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 3px;
-}
-
-.qqm-transport {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.qqm-ctrl-btn {
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: var(--w7-cur-pointer);
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
-  transition: transform 0.1s ease, background 0.12s ease;
-}
-
-.qqm-ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.qqm-ctrl-btn:active {
-  transform: scale(0.93);
-}
-
-.qqm-ctrl-btn.play-main {
-  width: 28px;
-  height: 28px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.12) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.45);
-}
-
-.qqm-ctrl-btn.play-main:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.2) 100%);
-}
-
-.qqm-right-ctrls {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.qqm-vol-wrap {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.qqm-vol-slider {
-  width: 38px;
-  height: 4px;
-  accent-color: #f3ffbe;
-  cursor: var(--w7-cur-pointer);
-}
-
-.qqm-skin-swatch {
-  width: 15px;
+  left: 93px;
+  top: 4px;
+  width: 171px;
   height: 15px;
-  border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  background: linear-gradient(135deg, #ff5e5e 0%, #ffd84a 35%, #55d44a 68%, #3fa8ff 100%);
-  cursor: var(--w7-cur-pointer);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  padding: 0;
-}
-
-/* Search + 歌词 / 乐库 Action Row */
-.qqm-search-bar-row {
-  padding: 6px 8px;
-  background: var(--qqm-bar-grad);
-  border-top: 1px solid rgba(255, 255, 255, 0.25);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.qqm-search-box {
-  flex: 1;
-  min-width: 0;
-  height: 22px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(0, 0, 0, 0.28);
-  border-radius: 11px;
-  display: flex;
-  align-items: center;
-  padding: 0 7px;
-  gap: 4px;
-}
-
-.qqm-search-box input {
-  flex: 1;
-  min-width: 0;
+  z-index: 4;
   border: none;
   outline: none;
   background: transparent;
-  font-size: 11px;
-  color: #333333;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  color: #334b66;
 }
-
-.qqm-pill-btn {
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 3px;
-  border: 1px solid rgba(0, 0, 0, 0.28);
-  background: var(--qqm-btn-bg);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
+.qqm2010-search-input::placeholder {
+  color: #7c96b2;
+}
+.qqm2010-search-btn {
+  position: absolute;
+  left: 266px;
+  top: 0;
+  width: 26px;
+  height: 23px;
+  z-index: 4;
+  border: none;
+  padding: 0;
+  background: url('/qqmusic/skin2010/Player/Search_Btn.png') 0 0 no-repeat;
   cursor: var(--w7-cur-pointer);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-search-btn:hover { background-position: -26px 0; }
+.qqm2010-search-btn:active { background-position: -52px 0; }
+
+/* Scrolling Song Title (left=90, top=31, width=133, height=14) */
+.qqm2010-scroll-title {
+  position: absolute;
+  left: 90px;
+  top: 30px;
+  width: 132px;
+  height: 15px;
+  z-index: 3;
+  color: #ffffff;
+  font-size: 12px;
+  text-shadow: 0 1px 2px rgba(10, 48, 95, 0.55);
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.qqm-pill-btn:hover {
-  filter: brightness(1.1);
-}
-
-.qqm-pill-btn.active {
-  background: var(--qqm-btn-active);
-  color: var(--qqm-btn-active-text);
-  text-shadow: none;
-  border-color: rgba(255, 255, 255, 0.7);
-}
-
-/* Playlist Tabs */
-.qqm-list-tabs {
+/* Official Pixel Sprite Timer (left=224, top=31, 66x11) */
+.qqm2010-timer {
+  position: absolute;
+  left: 224px;
+  top: 31px;
+  width: 66px;
+  height: 11px;
+  z-index: 3;
   display: flex;
-  background: var(--qqm-bar-grad);
-  padding: 2px 6px 0;
-  gap: 2px;
-  border-bottom: 1px solid #d5dfe8;
+  align-items: center;
+  justify-content: center;
+}
+.qqm2010-timer-glyph {
+  width: 11px;
+  height: 11px;
+  background-image: url('/qqmusic/skin2010/Player/Timer.png');
+  background-repeat: no-repeat;
+  flex-shrink: 0;
 }
 
-.qqm-list-tab {
-  flex: 1;
+/* Official Progress Slider + 18-Frame Thumb + 8-Frame Floating Music Notes (left=82, top=54, 214x16) */
+@keyframes qqmThumbSpin {
+  from { background-position: 0 0; }
+  to   { background-position: -288px 0; }
+}
+@keyframes qqmNotesFloat {
+  from { background-position: 0 0; }
+  to   { background-position: -368px 0; }
+}
+
+.qqm2010-progress-slider {
+  position: absolute;
+  left: 82px;
+  top: 54px;
+  width: 214px;
+  height: 16px;
+  z-index: 3;
+  cursor: var(--w7-cur-pointer);
+}
+.qqm2010-progress-back {
+  position: absolute;
+  inset: 0;
+  background: url('/qqmusic/skin2010/Player/Progress_BG.png') 0 -32px no-repeat;
+}
+.qqm2010-progress-buf {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 16px;
+  width: 100%;
+  background: url('/qqmusic/skin2010/Player/Progress_BG.png') 0 -16px no-repeat;
+  opacity: 0.7;
+}
+.qqm2010-progress-fore {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 16px;
+  background: url('/qqmusic/skin2010/Player/Progress_BG.png') 0 0 no-repeat;
+}
+.qqm2010-progress-thumb {
+  position: absolute;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  background: url('/qqmusic/skin2010/Player/Progress_Thumb.png') 0 0 no-repeat;
+  pointer-events: none;
+}
+.qqm2010-progress-thumb.playing {
+  animation: qqmThumbSpin 1.26s steps(18) infinite;
+}
+.qqm2010-progress-notes {
+  position: absolute;
+  top: 39px;
+  width: 46px;
+  height: 26px;
+  z-index: 2;
+  background: url('/qqmusic/skin2010/Player/AnimateProgress.png') 0 0 no-repeat;
+  animation: qqmNotesFloat 1.6s steps(8) infinite;
+  pointer-events: none;
+}
+
+/* Official ControlBar Background (left=0, top=72, 296x31) */
+.qqm2010-controlbar-bg {
+  position: absolute;
+  left: 0;
+  top: 72px;
+  width: 296px;
+  height: 31px;
+  z-index: 2;
+  background: url('/qqmusic/skin2010/Player/ControlBar.png') 0 0 no-repeat;
+  filter: var(--qqm-chrome-filter);
+}
+
+/* Prev / Play / Pause / Next from Player/Buttons.png (90x88) */
+.qqm2010-ctrl {
+  position: absolute;
+  top: 78px;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/Player/Buttons.png');
+  background-repeat: no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 4;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-ctrl-prev { left: 8px; width: 25px; background-position: 0 0; }
+.qqm2010-ctrl-prev:hover { background-position: -30px 0; }
+.qqm2010-ctrl-prev:active { background-position: -60px 0; }
+
+.qqm2010-ctrl-play { left: 33px; width: 30px; background-position: 0 -22px; }
+.qqm2010-ctrl-play:hover { background-position: -30px -22px; }
+.qqm2010-ctrl-play:active { background-position: -60px -22px; }
+
+.qqm2010-ctrl-pause { left: 33px; width: 30px; background-position: 0 -44px; }
+.qqm2010-ctrl-pause:hover { background-position: -30px -44px; }
+.qqm2010-ctrl-pause:active { background-position: -60px -44px; }
+
+.qqm2010-ctrl-next { left: 63px; width: 25px; background-position: 0 -66px; }
+.qqm2010-ctrl-next:hover { background-position: -30px -66px; }
+.qqm2010-ctrl-next:active { background-position: -60px -66px; }
+
+/* Mute Button (left=90, top=78, 22x22) using VolumeIcon_normal/over/down.png */
+.qqm2010-ctrl-mute {
+  position: absolute;
+  left: 90px;
+  top: 78px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/Player/VolumeIcon_normal.png');
+  background-repeat: no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 4;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-ctrl-mute:hover { background-image: url('/qqmusic/skin2010/Player/VolumeIcon_over.png'); }
+.qqm2010-ctrl-mute:active { background-image: url('/qqmusic/skin2010/Player/VolumeIcon_down.png'); }
+
+/* Official Volume Slider (left=112, top=84, 60x10) using Volume.png */
+.qqm2010-vol-slider {
+  position: absolute;
+  left: 112px;
+  top: 84px;
+  width: 60px;
+  height: 10px;
+  z-index: 4;
+  cursor: var(--w7-cur-pointer);
+}
+.qqm2010-vol-back {
+  position: absolute;
+  inset: 0;
+  background: url('/qqmusic/skin2010/Player/Volume.png') -73px 0 no-repeat;
+}
+.qqm2010-vol-fore {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 10px;
+  background: url('/qqmusic/skin2010/Player/Volume.png') -7px 0 no-repeat;
+}
+.qqm2010-vol-thumb {
+  position: absolute;
+  top: 0;
+  width: 12px;
+  height: 10px;
+  background: url('/qqmusic/skin2010/Player/Volume.png') -136px 0 no-repeat;
+  pointer-events: none;
+}
+.qqm2010-vol-slider:hover .qqm2010-vol-thumb {
+  background-position: -148px 0;
+}
+
+/* Official Skin / Face Button (left=180, top=77, 24x22) */
+.qqm2010-ctrl-face {
+  position: absolute;
+  left: 180px;
+  top: 77px;
+  width: 24px;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background: url('/qqmusic/skin2010/Player/Face.png') 0 0 no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 4;
+}
+.qqm2010-ctrl-face:hover { background-position: -24px 0; }
+.qqm2010-ctrl-face:active { background-position: -48px 0; }
+.qqm2010-ctrl-face img {
+  position: absolute;
+  left: 5px;
+  top: 4px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+/* Official Button40.png: 歌词 (left=210, 35x21), 乐库 (left=245, 34x21), » (left=279, 13x21) */
+.qqm2010-btn40 {
+  position: absolute;
+  top: 78px;
+  height: 21px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/Player/Button40.png');
+  background-repeat: no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 4;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-btn-lyric { left: 210px; width: 35px; background-position: 0 0; }
+.qqm2010-btn-lyric:hover { background-position: -35px 0; }
+.qqm2010-btn-lyric:active { background-position: -70px 0; }
+.qqm2010-btn-lyric.checked { background-position: -105px 0; }
+
+.qqm2010-btn-portal { left: 245px; width: 34px; background-position: 0 -21px; }
+.qqm2010-btn-portal:hover { background-position: -34px -21px; }
+.qqm2010-btn-portal:active { background-position: -68px -21px; }
+.qqm2010-btn-portal.checked { background-position: -102px -21px; }
+
+.qqm2010-btn-drop { left: 279px; width: 13px; background-position: 0 -42px; }
+.qqm2010-btn-drop:hover { background-position: -13px -42px; }
+.qqm2010-btn-drop:active { background-position: -26px -42px; }
+
+/* ==================== LIST REGION (left=2, top=128, 296x386) ==================== */
+.qqm2010-list-region {
+  position: absolute;
+  left: 2px;
+  top: 128px;
+  width: 296px;
+  height: 386px;
+  background: var(--qqm-list-bg);
+  z-index: 2;
+}
+
+.qqm2010-playlist-panel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 296px;
+  height: 306px;
+  background: #ffffff;
+}
+
+/* Official PlayList.png top/bottom bars */
+.qqm2010-pl-top {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 296px;
+  height: 29px;
+  background: url('/qqmusic/skin2010/List/PlayList.png') -2px 0 repeat-x;
+}
+.qqm2010-pl-bottom {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 296px;
+  height: 24px;
+  background: url('/qqmusic/skin2010/List/PlayList.png') -2px -42px repeat-x;
+}
+
+/* Official List/TabButton.png (122x208) exact XML coords */
+.qqm2010-pl-tab {
+  position: absolute;
+  height: 28px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/List/TabButton.png');
+  background-repeat: no-repeat;
+  cursor: var(--w7-cur-pointer);
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  color: #444b50;
+  z-index: 3;
+}
+.qqm2010-pl-tab-main { left: 1px; top: 2px; width: 121px; background-position: -1px -30px; }
+.qqm2010-pl-tab-main:hover { background-position: -1px -60px; }
+.qqm2010-pl-tab-main.active { background-position: -1px 0; font-weight: 700; color: #222; }
+
+.qqm2010-pl-tab-fav { left: 121px; top: 1px; width: 87px; background-position: 0 -30px; }
+.qqm2010-pl-tab-fav:hover { background-position: 0 -60px; }
+.qqm2010-pl-tab-fav.active { background-position: 0 0; font-weight: 700; color: #222; }
+
+.qqm2010-pl-tab-radio { left: 208px; top: 1px; width: 87px; background-position: 0 -120px; }
+.qqm2010-pl-tab-radio:hover { background-position: 0 -150px; }
+.qqm2010-pl-tab-radio.active { background-position: 0 0; font-weight: 700; color: #222; }
+
+.qqm2010-sort-btn {
+  position: absolute;
+  left: 82px;
+  top: 6px;
+  width: 30px;
+  height: 19px;
+  border: none;
+  padding: 0;
+  background: url('/qqmusic/skin2010/List/Sort.png') 0 0 no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 5;
+}
+.qqm2010-sort-btn:hover { background-position: 0 -19px; }
+.qqm2010-sort-btn:active { background-position: 0 -38px; }
+
+/* Playlist Rows matching ListCtrlProfile in List/PlayList/config.xml */
+.qqm2010-pl-scroll {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 30px;
+  bottom: 24px;
+  overflow-y: auto;
+  background: #f8f9fa;
+}
+
+.qqm2010-pl-row {
+  height: 21px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #444b50;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer);
+}
+.qqm2010-pl-row:nth-child(odd) { background: #f8f9fa; }
+.qqm2010-pl-row:nth-child(even) { background: #eaeef3; }
+.qqm2010-pl-row:hover { background: #e1eef9; }
+.qqm2010-pl-row.selected {
+  background: url('/qqmusic/skin2010/List/listselect.png') 0 0 repeat-x;
+}
+.qqm2010-pl-row.playing {
+  color: #53b712;
+  font-weight: 700;
+}
+
+/* Official List/Buttons.png bottom 4 sprite buttons (53x18 each) */
+.qqm2010-list-btn {
+  position: absolute;
+  top: 3px;
+  width: 53px;
+  height: 18px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/List/Buttons.png');
+  background-repeat: no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 4;
+}
+.qqm2010-lbtn-add { left: 15px; background-position: 0 0; }
+.qqm2010-lbtn-add:hover { background-position: 0 -18px; }
+.qqm2010-lbtn-add:active { background-position: 0 -36px; }
+
+.qqm2010-lbtn-del { left: 86px; background-position: 0 -54px; }
+.qqm2010-lbtn-del:hover { background-position: 0 -72px; }
+.qqm2010-lbtn-del:active { background-position: 0 -90px; }
+
+.qqm2010-lbtn-find { left: 157px; background-position: 0 -108px; }
+.qqm2010-lbtn-find:hover { background-position: 0 -126px; }
+.qqm2010-lbtn-find:active, .qqm2010-lbtn-find.active { background-position: 0 -144px; }
+
+.qqm2010-lbtn-mode { left: 228px; }
+
+/* Official Inline List/SearchBar (288x26) */
+.qqm2010-list-searchbar {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 26px;
+  height: 26px;
+  z-index: 6;
+  background: url('/qqmusic/skin2010/List/SearchBar/bg.png') 0 0 no-repeat;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 34px;
+}
+
+/* Official Banner Ad Slot (top=307, 294x62) + Online Footer (top=369, h=17) */
+.qqm2010-ad-box {
+  position: absolute;
+  left: 0;
+  top: 306px;
+  width: 296px;
+  height: 63px;
+  background: #2f688f;
+  padding: 1px;
+  box-sizing: border-box;
+}
+.qqm2010-ad-box img {
+  width: 294px;
+  height: 61px;
+  object-fit: cover;
+  display: block;
+}
+
+.qqm2010-online-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 17px;
+  padding: 0 14px 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #163a5f;
+}
+
+.qqm2010-size-grip {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 8px;
+  height: 8px;
+  background: url('/qqmusic/skin2010/Common/Size.png') 0 0 no-repeat;
+  pointer-events: none;
+}
+
+/* ==================== RIGHT PORTAL (515x519, Portal/MiniPortal/config.xml) ==================== */
+.qqm2010-portal-top2 {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 25px;
+  height: 8px;
+  background: url('/qqmusic/skin2010/Common/Window.png') -5px -18px repeat-x;
+  filter: var(--qqm-chrome-filter);
+}
+
+.qqm2010-portal-frame-line {
+  position: absolute;
+  left: 3px;
+  top: 33px;
+  width: 509px;
+  height: 2px;
+  background: url('/qqmusic/skin2010/Portal/Frame.png') 0 0 repeat-x;
+  z-index: 2;
+}
+
+.qqm2010-portal-close {
+  position: absolute;
+  left: 475px;
+  top: 0;
+  width: 34px;
+  height: 19px;
+  border: none;
+  padding: 0;
+  background: url('/qqmusic/skin2010/Common/Common_close.png') 0 0 no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 6;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-portal-close:hover { background-position: -34px 0; filter: none; }
+.qqm2010-portal-close:active { background-position: -68px 0; filter: none; }
+
+/* Official Portal/Browser_Btn.png (300x38) exact coords */
+.qqm2010-pbtn {
+  position: absolute;
+  top: 8px;
+  height: 19px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/Portal/Browser_Btn.png');
+  background-repeat: no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 5;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-pbtn-back { left: 8px; width: 50px; background-position: 0 0; }
+.qqm2010-pbtn-back:hover { background-position: -50px 0; }
+.qqm2010-pbtn-back:active { background-position: -100px 0; }
+
+.qqm2010-pbtn-fwd { left: 58px; width: 25px; background-position: -200px 0; }
+.qqm2010-pbtn-fwd:hover { background-position: -225px 0; }
+.qqm2010-pbtn-fwd:active { background-position: -250px 0; }
+
+.qqm2010-pbtn-ref { left: 88px; width: 24px; background-position: 0 -19px; }
+.qqm2010-pbtn-ref:hover { background-position: -24px -19px; }
+.qqm2010-pbtn-ref:active { background-position: -48px -19px; }
+
+/* Official Portal/TabButton.png (102x103) */
+.qqm2010-ptab {
+  position: absolute;
+  top: 7px;
+  width: 102px;
   height: 25px;
   border: none;
-  border-radius: 4px 4px 0 0;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 12px;
-  cursor: var(--w7-cur-pointer);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-}
-
-.qqm-list-tab:hover {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.qqm-list-tab.active {
-  background: #ffffff;
-  color: #333333;
-  font-weight: 700;
-  box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.12);
-}
-
-/* Playlist Body */
-.qqm-playlist-body {
-  flex: 1;
-  overflow-y: auto;
-  background: #ffffff;
-}
-
-.qqm-track-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-bottom: 1px solid #f0f2f4;
-  cursor: var(--w7-cur-pointer);
-  color: #333333;
-}
-
-.qqm-track-row:hover {
-  background: #f2f9ea;
-}
-
-.qqmusic-shell.skin-blue .qqm-track-row:hover {
-  background: #eef7fd;
-}
-
-.qqm-track-row.active {
-  background: linear-gradient(180deg, #fffbe0 0%, #f9efc0 100%);
-  border-top: 1px solid #eadc92;
-  border-bottom: 1px solid #e5d27b;
-  padding: 8px 8px;
-}
-
-.qqm-heart-btn {
-  border: none;
-  background: transparent;
   padding: 0;
-  cursor: var(--w7-cur-pointer);
-  display: inline-flex;
-  align-items: center;
-  color: #b5b5b5;
-}
-
-.qqm-heart-btn.liked {
-  color: #e84b56;
-}
-
-.qqm-track-idx {
-  width: 18px;
-  text-align: center;
-  font-family: Tahoma, sans-serif;
-  font-size: 13px;
-  color: #777777;
-  flex-shrink: 0;
-}
-
-.qqm-track-row.active .qqm-track-idx {
-  font-size: 16px;
-  font-weight: 700;
-  color: #5b7a2c;
-}
-
-.qqm-track-meta {
-  flex: 1;
-  min-width: 0;
-}
-
-.qqm-track-name {
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/Portal/TabButton.png');
+  background-repeat: no-repeat;
+  background-position: 0 -26px;
+  color: #264a7b;
+  font-family: 'SimSun', Tahoma, sans-serif;
   font-size: 12px;
-  color: #222222;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  cursor: var(--w7-cur-pointer);
+  z-index: 5;
 }
-
-.qqm-track-row.active .qqm-track-name {
-  font-weight: 700;
-  color: #365611;
-}
-
-.qqm-track-artist {
-  font-size: 11px;
-  color: #777777;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-top: 1px;
-}
-
-.qqm-hq-tag {
-  font-size: 9px;
-  font-weight: 800;
+.qqm2010-ptab:hover { background-position: 0 -52px; }
+.qqm2010-ptab.active {
+  background-position: 0 0;
   color: #ffffff;
-  background: #6ab52b;
-  border-radius: 2px;
-  padding: 0 3px;
-  line-height: 13px;
-  flex-shrink: 0;
+  font-weight: 700;
 }
 
-.qqm-track-dur {
-  font-family: Tahoma, sans-serif;
-  font-size: 11px;
-  color: #7b7b7b;
-  flex-shrink: 0;
-}
-
-/* Radio & My Music subviews inside left dock */
-.qqm-radio-grid {
-  padding: 10px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.qqm-radio-card {
-  border: 1px solid #d9e6ce;
-  border-radius: 4px;
-  padding: 10px 8px;
-  background: linear-gradient(180deg, #fafdf7 0%, #edf6e4 100%);
-  cursor: var(--w7-cur-pointer);
-  text-align: center;
-}
-
-.qqm-radio-card:hover {
-  border-color: var(--qqm-accent);
-  box-shadow: 0 2px 6px rgba(90, 150, 30, 0.18);
-}
-
-.qqm-left-footer {
-  height: 24px;
-  background: var(--qqm-footer-bg);
-  color: #eef9df;
-  font-size: 11px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.qqm-footer-link {
-  background: transparent;
-  border: none;
-  color: #fff6b0;
-  font-size: 11px;
-  cursor: var(--w7-cur-pointer);
-  padding: 0;
-  text-decoration: underline;
-}
-
-/* ==================== RIGHT COLLAPSIBLE 乐库 PANEL (564px) ==================== */
-.qqm-right-panel {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
+/* Portal HTML View (left=3, top=35, width=509, height=462) */
+.qqm2010-portal-view {
+  position: absolute;
+  left: 3px;
+  top: 35px;
+  width: 509px;
+  height: 462px;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  overflow: hidden;
+  z-index: 3;
 }
 
-.qqm-lib-topbar {
-  height: 36px;
-  background: var(--qqm-top-grad);
-  padding: 0 10px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--qqm-border);
-}
-
-.qqm-lib-nav-group {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 100%;
-}
-
-.qqm-lib-arrow-btn {
-  width: 24px;
-  height: 24px;
-  margin-bottom: 5px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: var(--w7-cur-pointer);
-}
-
-.qqm-lib-arrow-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-.qqm-lib-main-tab {
+.qqm2010-portal-subtabs {
   height: 28px;
-  padding: 0 18px;
-  border: none;
-  border-radius: 4px 4px 0 0;
-  background: rgba(0, 0, 0, 0.08);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: var(--w7-cur-pointer);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.qqm-lib-main-tab.active {
-  background: #f7f9fa;
-  color: #2b2b2b;
-  font-weight: 700;
-}
-
-.qqm-lib-subnav {
-  height: 30px;
-  background: linear-gradient(180deg, #525559 0%, #383b3f 50%, #2c2e32 100%);
   display: flex;
-  align-items: center;
-  padding: 0 12px;
-  gap: 2px;
+  background: linear-gradient(180deg, #f3f8fd 0%, #dceaf8 100%);
+  border-bottom: 1px solid #b8d3ee;
 }
-
-.qqm-lib-subtab {
-  height: 26px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 3px;
-  background: transparent;
-  color: #e4e7eb;
-  font-size: 12px;
-  cursor: var(--w7-cur-pointer);
-}
-
-.qqm-lib-subtab:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.qqm-lib-subtab.active {
-  background: linear-gradient(180deg, #1b1d20 0%, #2c3035 100%);
-  color: #ffffff;
-  font-weight: 700;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
-}
-
-.qqm-lib-body {
+.qqm2010-portal-subtab {
   flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-}
-
-/* Left Category Sidebar in 乐库 */
-.qqm-chart-sidebar {
-  width: 118px;
-  flex-shrink: 0;
-  background: #f5f7f9;
-  border-right: 1px solid #dfe5ec;
-  padding: 10px 8px;
-  overflow-y: auto;
-}
-
-.qqm-chart-cat-title {
+  border: none;
+  border-right: 1px solid #c9dff2;
+  background: transparent;
+  color: #2c5a8a;
   font-size: 12px;
   font-weight: 700;
-  color: #2b3440;
-  padding: 4px 2px 5px;
-  border-bottom: 1px solid #e1e6ec;
-  margin-bottom: 6px;
+  cursor: var(--w7-cur-pointer);
+}
+.qqm2010-portal-subtab:last-child { border-right: none; }
+.qqm2010-portal-subtab.active {
+  background: #ffffff;
+  color: #0e4a85;
+  border-bottom: 1px solid #ffffff;
+  margin-bottom: -1px;
 }
 
-.qqm-chart-cat-grid {
+.qqm2010-portal-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 497px;
+  bottom: 0;
+  background: url('/qqmusic/skin2010/Common/Window.png') -5px -36px repeat-x;
+  background-size: auto 47px;
+  z-index: 4;
+  filter: var(--qqm-chrome-filter);
+}
+
+.qqm2010-portal-footer-ui {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 497px;
+  bottom: 0;
+  z-index: 5;
+}
+
+.qqm2010-chk-icon {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  background-image: url('/qqmusic/skin2010/Common/CheckBox.png');
+  background-repeat: no-repeat;
+  vertical-align: middle;
+}
+
+.qqm2010-feedback-btn {
+  position: absolute;
+  left: 450px;
+  top: 2px;
+  width: 24px;
+  height: 17px;
+  border: none;
+  padding: 0;
+  background: url('/qqmusic/skin2010/Portal/feedback_normal.png') 0 0 no-repeat;
+  cursor: var(--w7-cur-pointer);
+}
+.qqm2010-feedback-btn:hover { background-image: url('/qqmusic/skin2010/Portal/feedback_hover.png'); }
+.qqm2010-feedback-btn:active { background-image: url('/qqmusic/skin2010/Portal/feedback_press.png'); }
+
+/* Skin Switcher Popup Menu */
+.qqm2010-skin-popover {
+  position: absolute;
+  left: 118px;
+  top: 126px;
+  width: 174px;
+  background: #f8fbff;
+  border: 1px solid #598ec4;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  padding: 6px;
+  z-index: 30;
+}
+.qqm2010-skin-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px 4px;
-  margin-bottom: 12px;
+  gap: 5px;
 }
-
-.qqm-chart-link {
-  border: none;
-  background: transparent;
-  color: #4a5562;
-  font-size: 11px;
-  text-align: left;
-  padding: 3px 5px;
+.qqm2010-skin-chip {
+  height: 24px;
+  border: 1px solid #bdd4eb;
   border-radius: 2px;
-  cursor: var(--w7-cur-pointer);
-}
-
-.qqm-chart-link:hover {
-  color: #1973c5;
-  background: #e9f2fa;
-}
-
-.qqm-chart-link.active {
-  background: #2b86d6;
-  color: #ffffff;
-  font-weight: 700;
-}
-
-/* Right Ranking Table */
-.qqm-chart-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 10px 12px 0;
-  overflow: hidden;
-}
-
-.qqm-banner {
-  height: 58px;
-  border-radius: 4px;
-  background: linear-gradient(100deg, #1b2848 0%, #374b8c 42%, #7d58b8 78%, #9b7fd2 100%);
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  padding: 0 14px;
-  gap: 12px;
-  flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-
-.qqm-banner-title {
-  font-size: 20px;
-  font-weight: 800;
-  font-style: italic;
-  color: #ffffff;
-  letter-spacing: 1px;
-  text-shadow: 0 2px 6px rgba(13, 18, 45, 0.65);
-}
-
-.qqm-banner-sub {
-  font-size: 11px;
-  color: #dce4ff;
-  margin-top: 2px;
-}
-
-.qqm-table-toolbar {
-  padding: 8px 2px 7px;
-  border-bottom: 1px solid #e4e9ee;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-}
-
-.qqm-silver-btn {
-  height: 23px;
-  padding: 0 11px;
-  border: 1px solid #c5cdd6;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #ffffff 0%, #f1f4f7 55%, #e5eaef 100%);
-  color: #333333;
+  background: #ffffff;
+  color: #2b4563;
   font-size: 11px;
   cursor: var(--w7-cur-pointer);
-}
-
-.qqm-silver-btn:hover {
-  border-color: #82b3de;
-  background: linear-gradient(180deg, #f8fcff 0%, #e5f2fc 100%);
-}
-
-.qqm-rank-list {
-  flex: 1;
-  overflow-y: auto;
-  padding-bottom: 10px;
-}
-
-.qqm-rank-row {
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 4px;
-  border-bottom: 1px dotted #e8edf2;
-  color: #2e3740;
-}
-
-.qqm-rank-row:hover {
-  background: #f2f8ee;
-}
-
-.qqm-rank-row.playing {
-  background: #fdf9dd;
-  color: #3a6814;
-  font-weight: 700;
-}
-
-.qqm-rank-num {
-  width: 20px;
-  text-align: right;
-  font-family: Tahoma, sans-serif;
-  font-size: 11px;
-  color: #666666;
-  flex-shrink: 0;
-}
-
-.qqm-rank-song {
-  flex: 1.3;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: var(--w7-cur-pointer);
-}
-
-.qqm-rank-song:hover {
-  color: #2c7a0c;
-  text-decoration: underline;
-}
-
-.qqm-mv-badge {
-  font-size: 9px;
-  font-weight: 700;
-  color: #d67e00;
-  border: 1px solid #f0b64d;
-  background: #fff8dc;
-  border-radius: 2px;
-  padding: 0 3px;
-  line-height: 12px;
-  flex-shrink: 0;
-}
-
-.qqm-rank-artist {
-  width: 110px;
-  font-size: 11px;
-  color: #666666;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.qqm-rank-actions {
   display: flex;
   align-items: center;
   gap: 5px;
-  flex-shrink: 0;
+  padding: 0 6px;
 }
+.qqm2010-skin-chip:hover { border-color: #3688d6; background: #edf6ff; }
+.qqm2010-skin-chip.active { border-color: #1c6ec2; background: #dcedff; font-weight: 700; }
 
-.qqm-row-act-btn {
-  width: 20px;
-  height: 20px;
-  border: none;
-  border-radius: 3px;
-  background: transparent;
-  color: #6c8bb0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: var(--w7-cur-pointer);
-}
-
-.qqm-row-act-btn:hover {
-  background: #e1f0d4;
-  color: #3f8413;
-}
-
-/* ==================== ABOUT QQMUSIC MODAL (matching screenshot!) ==================== */
-.qqm-about-backdrop {
+/* About Dialog (Window2.png official frame!) */
+.qqm2010-about-mask {
   position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.22);
@@ -966,64 +920,34 @@
   justify-content: center;
   z-index: 40;
 }
-
-.qqm-about-dialog {
-  width: 344px;
+.qqm2010-about-win {
+  width: 340px;
+  background: #f4f9ff;
+  border: 1px solid #3c7ec2;
   border-radius: 4px;
   overflow: hidden;
-  border: 1px solid #417a18;
-  background: linear-gradient(180deg, #f8fcf4 0%, #e4f1d8 100%);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
 }
 
-.qqm-about-head {
-  height: 26px;
-  background: var(--qqm-top-grad);
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #ffffff;
-  font-weight: 700;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
-}
-
-.qqm-about-banner {
-  height: 62px;
-  background: linear-gradient(180deg, #1b95d6 0%, #1076b4 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: #ffffff;
-}
-
-.qqm-about-body {
-  padding: 14px 18px 12px;
-  color: #222222;
-  font-size: 12px;
-  line-height: 1.75;
-}
-
-/* ==================== FLOATING KARAOKE DESKTOP LYRICS ==================== */
+/* ==================== OFFICIAL DESKTOP LYRICS (Lyric/DesktopLyric/config.xml) ==================== */
 .qqm-desktop-lyrics {
   position: fixed;
   z-index: 8800;
-  min-width: 460px;
-  max-width: 82vw;
-  padding: 28px 22px 12px;
-  border-radius: 8px;
+  min-width: 440px;
+  max-width: 86vw;
+  padding: 36px 18px 10px;
+  border-radius: 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  transition: background 0.16s ease, box-shadow 0.16s ease;
   user-select: none;
+  transition: background 0.14s ease;
 }
 
 .qqm-desktop-lyrics.hovered:not(.locked) {
-  background: rgba(15, 22, 32, 0.46);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  background: rgba(20, 42, 68, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(180, 222, 255, 0.35);
   cursor: move;
 }
 
@@ -1031,60 +955,87 @@
   pointer-events: none;
 }
 
-.qqm-lyrics-toolbar {
+/* Official 425x29 Toolbar_BG.png + Toolbar_Ctrl.png + Toolbar_Btn.png */
+.qqm2010-dl-bar {
   position: absolute;
-  top: 4px;
+  top: 2px;
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 12px;
-  background: rgba(18, 26, 36, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  width: 425px;
+  height: 29px;
   opacity: 0;
   transition: opacity 0.15s ease;
   pointer-events: auto;
 }
-
-.qqm-desktop-lyrics.hovered .qqm-lyrics-toolbar {
+.qqm-desktop-lyrics.hovered .qqm2010-dl-bar {
   opacity: 1;
 }
 
-.qqm-lyrics-tbtn {
-  height: 20px;
-  min-width: 22px;
-  padding: 0 5px;
+.qqm2010-dl-bg-l {
+  position: absolute; left: 0; top: 0; width: 5px; height: 29px;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG.png') 0 0 no-repeat;
+}
+.qqm2010-dl-bg-m {
+  position: absolute; left: 5px; top: 0; width: 415px; height: 29px;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG.png') -5px 0 repeat-x;
+}
+.qqm2010-dl-bg-r {
+  position: absolute; left: 420px; top: 0; width: 5px; height: 29px;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG.png') -384px 0 no-repeat;
+}
+
+.qqm2010-dl-btn {
+  position: absolute;
+  top: 4px;
+  height: 22px;
   border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: #eaf4ff;
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_Ctrl.png');
+  background-repeat: no-repeat;
   cursor: var(--w7-cur-pointer);
+  z-index: 2;
+}
+.qqm2010-dl-btn:hover { background-position-y: -22px; }
+.qqm2010-dl-btn:active { background-position-y: -44px; }
+
+.qqm2010-dl-search {
+  position: absolute;
+  left: 279px;
+  top: 4px;
+  width: 65px;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_Btn.png') -60px -3px no-repeat;
+  cursor: var(--w7-cur-pointer);
+  z-index: 2;
+}
+.qqm2010-dl-search:hover { background-position: -60px -25px; }
+.qqm2010-dl-search:active { background-position: -60px -48px; }
+
+.qqm2010-dl-sep {
+  position: absolute;
+  top: 2px;
+  width: 2px;
+  height: 24px;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Sep.png') 0 0 no-repeat;
+  z-index: 1;
 }
 
-.qqm-lyrics-tbtn:hover {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff278;
-}
-
-/* Iconic Dual-Layer Karaoke Sweep: Yellow-Gold Sung over Glossy Blue Unsung */
+/* Iconic Dual-Layer Karaoke Sweep */
 .qqm-karaoke-line {
   position: relative;
   display: inline-block;
   font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
   font-weight: 900;
   letter-spacing: 1px;
-  line-height: 1.25;
+  line-height: 1.22;
   white-space: nowrap;
 }
 
 .qqm-karaoke-base {
-  background: linear-gradient(180deg, #cdeeff 0%, #66c1fa 48%, #1e6fd6 100%);
+  background: var(--qqm-lyr-unsung, linear-gradient(180deg, #cdeeff 0%, #66c1fa 48%, #1e6fd6 100%));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1098,7 +1049,7 @@
   top: 0;
   overflow: hidden;
   white-space: nowrap;
-  background: linear-gradient(180deg, #fffcb3 0%, #ffdf30 50%, #f09c00 100%);
+  background: var(--qqm-lyr-sung, linear-gradient(180deg, #fffcb3 0%, #ffdf30 50%, #f09c00 100%));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1111,7 +1062,7 @@
   font-family: 'Microsoft YaHei', sans-serif;
   font-size: 14px;
   font-weight: 700;
-  color: rgba(226, 244, 255, 0.9);
+  color: rgba(226, 244, 255, 0.92);
   text-shadow:
     -1px -1px 0 rgba(0, 0, 0, 0.78),
     1px -1px 0 rgba(0, 0, 0, 0.78),

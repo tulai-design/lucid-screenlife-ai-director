@@ -877,18 +877,18 @@ export const App: React.FC = () => {
           break;
         case 'qq-music': {
           const libOpen = payload?.libraryOpen !== false;
-          const w = libOpen ? Math.min(846, vw - 24) : 282;
-          const h = Math.min(588, vh - 32);
+          const w = libOpen ? 819 : 300;
+          const h = 519;
           spec = {
             appId,
             title: 'QQ音乐',
             icon: 'qq-music',
-            x: Math.max(16, Math.round((vw - w) / 2)),
-            y: Math.max(16, Math.round((vh - h) / 2) - 10),
+            x: Math.max(12, Math.round((vw - w) / 2)),
+            y: Math.max(12, Math.round((vh - h) / 2) - 8),
             width: w,
             height: h,
-            minWidth: 282,
-            minHeight: 480,
+            minWidth: 300,
+            minHeight: 519,
             resizable: false,
             customChrome: true,
             hideMaximizer: true,
@@ -2370,7 +2370,7 @@ export const App: React.FC = () => {
               libraryOpen={win.payload?.libraryOpen !== false}
               onToggleLibrary={(nextOpen) => {
                 const vw = window.innerWidth;
-                const nextW = nextOpen ? Math.min(846, vw - 24) : 282;
+                const nextW = nextOpen ? 819 : 300;
                 setWindows((prev) =>
                   prev.map((item) => {
                     if (item.id !== win.id) return item;

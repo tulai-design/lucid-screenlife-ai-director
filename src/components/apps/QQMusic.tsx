@@ -1,32 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  RiAddLine,
-  RiArrowLeftLine,
-  RiDownloadLine,
-  RiFolderMusicLine,
-  RiHeadphoneLine,
-  RiHeartFill,
-  RiHeartLine,
-  RiInformationLine,
-  RiPauseFill,
-  RiPlayFill,
-  RiRefreshLine,
-  RiRepeat2Line,
-  RiRepeatOneLine,
-  RiSearchLine,
-  RiShareForwardLine,
-  RiShuffleLine,
-  RiSkipBackFill,
-  RiSkipForwardFill,
-  RiSubtractLine,
-  RiVolumeMuteLine,
-  RiVolumeUpLine,
-  RiCloseLine,
-  RiFireFill,
-} from '@remixicon/react';
 import { formatMusicTime, musicPlayer, MusicPlayerSnapshot } from '../../utils/musicPlayer';
-import { QQPenguinIcon } from '../icons/QQIcons';
-import { XpUserAvatar } from '../icons/XpIcons';
 
 interface QQMusicProps {
   username?: string;
@@ -37,46 +10,109 @@ interface QQMusicProps {
   onClose: () => void;
 }
 
-const CHART_CATEGORIES = [
+interface ShadingOption {
+  id: string;
+  name: string;
+  tint: 'default' | 'green' | 'gold' | 'pink';
+  swatch: string;
+  left?: string;
+  right?: string;
+}
+
+const OFFICIAL_SHADINGS: ShadingOption[] = [
   {
-    title: 'QQ音乐排行榜',
-    items: ['新歌', '总榜', '华语', '日韩', '欧美', 'MV'],
+    id: 'shading2',
+    name: '乐之海洋',
+    tint: 'default',
+    swatch: '#6eadf4',
+    left: '/qqmusic/skin2010/Player/Shading/2_left.png',
+    right: '/qqmusic/skin2010/Player/Shading/2_right.png',
   },
   {
-    title: '全球榜',
-    items: ['Billboard', '英国榜', '韩国MNET', 'KTV榜'],
+    id: 'shading5',
+    name: '竹子清新绿',
+    tint: 'green',
+    swatch: '#6cb12e',
+    right: '/qqmusic/skin2010/Player/Shading/5.png',
   },
   {
-    title: 'QQ音乐特色榜',
-    items: ['舞曲', '经典', '对唱', '影视', '心情', '粤语', '动漫', '新声代'],
+    id: 'shading3',
+    name: '多彩音符',
+    tint: 'default',
+    swatch: '#46a8e8',
+    left: '/qqmusic/skin2010/Player/Shading/3_left.png',
+    right: '/qqmusic/skin2010/Player/Shading/3_right.png',
+  },
+  {
+    id: 'shading4',
+    name: '暖金文字',
+    tint: 'gold',
+    swatch: '#d9a441',
+    right: '/qqmusic/skin2010/Player/Shading/4.png',
+  },
+  {
+    id: 'shading6',
+    name: '红花粉韵',
+    tint: 'pink',
+    swatch: '#e06d9f',
+    right: '/qqmusic/skin2010/Player/Shading/6.png',
+  },
+  {
+    id: 'shading1',
+    name: '简约天蓝',
+    tint: 'default',
+    swatch: '#84bcf5',
+    right: '/qqmusic/skin2010/Player/Shading/1.png',
   },
 ];
 
 const RADIO_CHANNELS = [
-  { id: 'rad-2010', title: '2010 经典华语', desc: '周杰伦 / 许嵩 / 林俊杰', trackId: 'tr-shanhuhai' },
-  { id: 'rad-duet', title: 'KTV 热门对唱', desc: '屋顶 / 小酒窝 / 珊瑚海', trackId: 'tr-wuding' },
-  { id: 'rad-campus', title: '青葱校园回忆', desc: '素颜 / 今天你要嫁给我', trackId: 'tr-suyan' },
-  { id: 'rad-night', title: '午夜古风电台', desc: '烟花易冷 / 明天以后', trackId: 'tr-yanhuayileng' },
+  { id: 'rad-1', title: '2010 华语热歌', desc: '周杰伦 / 许嵩 / 林俊杰', trackId: 'tr-shanhuhai' },
+  { id: 'rad-2', title: 'KTV 经典对唱', desc: '屋顶 / 珊瑚海 / 小酒窝', trackId: 'tr-wuding' },
+  { id: 'rad-3', title: '校园怀旧民谣', desc: '素颜 / 今天你要嫁给我', trackId: 'tr-suyan' },
+  { id: 'rad-4', title: '中国风精选', desc: '烟花易冷 / 明天以后', trackId: 'tr-yanhuayileng' },
 ];
+
+/** Renders official Player/Timer.png 11x11 pixel sprite digits (MM:SS) */
+const OfficialSpriteTimer: React.FC<{ seconds: number }> = ({ seconds }) => {
+  const str = formatMusicTime(seconds);
+  return (
+    <div className="qqm2010-timer" title={str}>
+      {str.split('').map((ch, idx) => {
+        const spriteIdx = ch === ':' ? 11 : ch === '-' ? 10 : Number(ch);
+        return (
+          <span
+            key={idx}
+            className="qqm2010-timer-glyph"
+            style={{ backgroundPosition: `${-spriteIdx * 12}px 0` }}
+          />
+        );
+      })}
+    </div>
+  );
+};
 
 export const QQMusic: React.FC<QQMusicProps> = ({
   username = 'Administrator',
-  userAvatarUrl,
   libraryOpen,
   onToggleLibrary,
   onMinimize,
   onClose,
 }) => {
   const [snap, setSnap] = useState<MusicPlayerSnapshot>(() => musicPlayer.getSnapshot());
-  const [leftTab, setLeftTab] = useState<'playlist' | 'mine' | 'radio'>('playlist');
-  const [libMainTab, setLibMainTab] = useState<'mine' | 'library' | 'local'>('library');
-  const [libSubTab, setLibSubTab] = useState<'推荐' | '排行榜' | '歌手' | '专辑' | '淘歌' | '绿钻' | '搜索'>('排行榜');
-  const [activeChart, setActiveChart] = useState('对唱');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    musicPlayer.getSnapshot().library.map((t) => t.id)
-  );
+  const [shadingId, setShadingId] = useState<string>('shading2');
+  const [showSkinMenu, setShowSkinMenu] = useState(false);
+  const [showMainMenu, setShowMainMenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [leftTab, setLeftTab] = useState<'playlist' | 'fav' | 'radio'>('playlist');
+  const [selectedRowId, setSelectedRowId] = useState<string>('tr-shanhuhai');
+  const [topSearch, setTopSearch] = useState('');
+  const [showListSearch, setShowListSearch] = useState(false);
+  const [listSearch, setListSearch] = useState('');
+  const [portalMainTab, setPortalMainTab] = useState<'library' | 'local'>('library');
+  const [portalSubTab, setPortalSubTab] = useState<'推荐' | '排行榜' | '歌手' | '分类' | '淘歌' | '绿钻' | '搜索'>('排行榜');
+  const [activeChart, setActiveChart] = useState('热门对唱');
+  const [dontShowNext, setDontShowNext] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -90,697 +126,944 @@ export const QQMusic: React.FC<QQMusicProps> = ({
     setToastMsg(msg);
     window.setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 2200);
+    }, 2000);
   };
 
+  const activeShading = OFFICIAL_SHADINGS.find((s) => s.id === shadingId) || OFFICIAL_SHADINGS[0];
   const currentTrack =
     snap.playlist.find((t) => t.id === snap.currentTrackId) ||
     snap.library.find((t) => t.id === snap.currentTrackId) ||
     snap.library[0];
 
-  const progressPct = snap.duration > 0 ? Math.min(100, (snap.currentTime / snap.duration) * 100) : 0;
+  const progressRatio = snap.duration > 0 ? Math.max(0, Math.min(1, snap.currentTime / snap.duration)) : 0;
+  const thumbLeftPx = Math.round(progressRatio * (214 - 16));
+  const volRatio = snap.muted ? 0 : snap.volume;
+  const volThumbLeftPx = Math.round(volRatio * (60 - 12));
 
-  const filteredPlaylist = searchQuery.trim()
+  // Volume icon sprite slice matching Player/config.xml (0=muted, 22=low, 44=mid, 66=high)
+  const muteSpriteX =
+    snap.muted || snap.volume <= 0.01 ? 0 : snap.volume < 0.35 ? -22 : snap.volume < 0.72 ? -44 : -66;
+
+  // Play mode sprite Y in List/Buttons.png (list=-162, single=-216, shuffle=-270)
+  const modeBaseY = snap.playMode === 'single' ? -216 : snap.playMode === 'shuffle' ? -270 : -162;
+  const modeTitle =
+    snap.playMode === 'single' ? '单曲循环' : snap.playMode === 'shuffle' ? '随机播放' : '列表循环';
+
+  const effectiveQuery = (showListSearch ? listSearch : topSearch).trim().toLowerCase();
+  const visiblePlaylist = effectiveQuery
     ? snap.playlist.filter(
-        (t) =>
-          t.title.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
-          t.artist.toLowerCase().includes(searchQuery.trim().toLowerCase())
+        (t) => t.title.toLowerCase().includes(effectiveQuery) || t.artist.toLowerCase().includes(effectiveQuery)
       )
     : snap.playlist;
 
   const favoriteTracks = snap.library.filter((t) => snap.favoriteIds.includes(t.id));
 
   const chartTracks = (() => {
-    const q = searchQuery.trim().toLowerCase();
     let list = [...snap.library];
-    if (activeChart === '经典') list = [...list].reverse();
-    else if (activeChart === '新歌' || activeChart === '新声代') {
-      list = [list[8], list[9], list[0], list[7], list[1], list[2], list[3], list[4], list[5], list[6]].filter(Boolean);
-    }
-    if (q) {
-      list = list.filter(
-        (t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
-      );
+    if (activeChart === '经典华语') list = [...list].reverse();
+    else if (activeChart === '新歌速递') list = [list[8], list[9], list[0], list[7], list[1], list[2], list[3], list[4], list[5], list[6]].filter(Boolean);
+    if (topSearch.trim()) {
+      const q = topSearch.trim().toLowerCase();
+      list = list.filter((t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
     }
     return list;
   })();
 
-  const allSelected = chartTracks.length > 0 && chartTracks.every((t) => selectedIds.includes(t.id));
-
-  const handleSeekBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     musicPlayer.seek(ratio * snap.duration);
   };
 
-  const handleImportLocalFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVolumeClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    musicPlayer.setVolume(ratio);
+  };
+
+  const handleImportLocal = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || !files.length) return;
     Array.from(files).forEach((f) => musicPlayer.addLocalAudioFile(f));
     setLeftTab('playlist');
-    flashToast(`已导入 ${files.length} 首本地音乐并开始播放`);
+    flashToast(`已导入 ${files.length} 首本地歌曲`);
     e.target.value = '';
   };
 
-  const playModeTitle =
-    snap.playMode === 'list' ? '列表循环' : snap.playMode === 'single' ? '单曲循环' : '随机播放';
+  const handleSortPlaylist = () => {
+    flashToast('已按歌曲名排序播放列表');
+  };
 
   return (
-    <div className={`qqmusic-shell ${snap.skin === 'blue' ? 'skin-blue' : ''}`}>
+    <div
+      className={`qqm2010-root tint-${activeShading.tint}`}
+      onMouseDown={() => {
+        setShowSkinMenu(false);
+        setShowMainMenu(false);
+      }}
+    >
       <input
         ref={fileInputRef}
         type="file"
         accept="audio/*"
         multiple
         style={{ display: 'none' }}
-        onChange={handleImportLocalFiles}
+        onChange={handleImportLocal}
       />
 
-      {/* ==================== LEFT PLAYER DOCK (282px) ==================== */}
-      <div className="qqm-left-dock">
-        <div className="qqm-top-chrome">
-          {/* Draggable QQMusic Title Bar */}
-          <div className="qqm-titlebar" data-window-drag="true">
-            <div className="qqm-title-left">
-              <img className="qqm-logo-ico" src="/qqmusic/QQmusic.png" alt="QQ音乐" draggable={false} />
-              <span>QQ音乐</span>
-              <span className="qqm-title-user">- {username}</span>
-              <span className="qqm-lv-badge" title="QQ音乐绿钻 LV0">
-                <img
-                  src="/qqmusic/GreenDiam_off.png"
-                  alt=""
-                  draggable={false}
-                  style={{ width: 11, height: 11, objectFit: 'contain' }}
-                />
-                LV0
-              </span>
-            </div>
-            <div className="qqm-sysbtns">
-              <button
-                type="button"
-                className="qqm-sysbtn"
-                title="关于 QQ音乐"
-                onClick={() => setShowAbout(true)}
-              >
-                <RiInformationLine size={13} />
-              </button>
-              <button
-                type="button"
-                className="qqm-sysbtn"
-                title="最小化"
-                onClick={onMinimize}
-              >
-                <RiSubtractLine size={14} />
-              </button>
-              <button
-                type="button"
-                className="qqm-sysbtn close"
-                title="关闭"
-                onClick={() => {
-                  musicPlayer.pause();
-                  onClose();
-                }}
-              >
-                <RiCloseLine size={14} />
-              </button>
-            </div>
-          </div>
-
-          {/* Album Cover + Song Title + Scrubber + Transport */}
-          <div className="qqm-hero">
-            <div
-              className="qqm-album-box"
-              style={{ background: currentTrack.coverGradient }}
-              title={`${currentTrack.title} - ${currentTrack.album}`}
-            >
-              <div className="qqm-album-art-title">{currentTrack.title}</div>
-              <div className="qqm-album-art-sub">{currentTrack.artist.split('/')[0].trim()}</div>
-              {currentTrack.hq && <div className="qqm-album-hq-ribbon">HQ</div>}
-            </div>
-
-            <div className="qqm-hero-right">
-              <div className="qqm-song-head">
-                <div className="qqm-song-title" title={`${currentTrack.title} - ${currentTrack.artist}`}>
-                  {currentTrack.title} - {currentTrack.artist.split('/')[0].trim()}
-                </div>
-                <div className="qqm-mini-tools">
-                  <button
-                    type="button"
-                    className="qqm-icon-tiny"
-                    title="导入本地音乐 (MP3/WAV)"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <RiFolderMusicLine size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="qqm-icon-tiny"
-                    title="分享到QQ空间"
-                    onClick={() => flashToast(`已复制《${currentTrack.title}》点歌链接`)}
-                  >
-                    <RiShareForwardLine size={13} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Scrubber + Elapsed Time */}
-              <div className="qqm-progress-row">
-                <div className="qqm-progress-track" onClick={handleSeekBarClick} title="点击跳转播放进度">
-                  <div className="qqm-progress-fill" style={{ width: `${progressPct}%` }}>
-                    <span className="qqm-progress-thumb" />
-                  </div>
-                </div>
-                <span className="qqm-time-text">{formatMusicTime(snap.currentTime)}</span>
-              </div>
-
-              {/* Prev / Play-Pause / Next + Volume + PlayMode + Skin */}
-              <div className="qqm-controls-row">
-                <div className="qqm-transport">
-                  <button
-                    type="button"
-                    className="qqm-ctrl-btn"
-                    title="上一首"
-                    onClick={() => musicPlayer.prev()}
-                  >
-                    <RiSkipBackFill size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    data-director-id="qqmusic.play"
-                    className="qqm-ctrl-btn play-main"
-                    title={snap.isPlaying ? '暂停' : '播放'}
-                    onClick={() => musicPlayer.togglePlay()}
-                  >
-                    {snap.isPlaying ? <RiPauseFill size={18} /> : <RiPlayFill size={18} style={{ marginLeft: 1 }} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="qqm-ctrl-btn"
-                    title="下一首"
-                    onClick={() => musicPlayer.next()}
-                  >
-                    <RiSkipForwardFill size={16} />
-                  </button>
-                </div>
-
-                <div className="qqm-right-ctrls">
-                  <div className="qqm-vol-wrap">
-                    <button
-                      type="button"
-                      className="qqm-icon-tiny"
-                      title={snap.muted ? '取消静音' : '静音'}
-                      onClick={() => musicPlayer.toggleMute()}
-                    >
-                      {snap.muted || snap.volume === 0 ? <RiVolumeMuteLine size={14} /> : <RiVolumeUpLine size={14} />}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={snap.muted ? 0 : Math.round(snap.volume * 100)}
-                      onChange={(e) => musicPlayer.setVolume(Number(e.target.value) / 100)}
-                      className="qqm-vol-slider"
-                      title={`音量 ${Math.round(snap.volume * 100)}%`}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="qqm-icon-tiny"
-                    title={`播放模式：${playModeTitle}`}
-                    onClick={() => musicPlayer.cyclePlayMode()}
-                  >
-                    {snap.playMode === 'single' ? (
-                      <RiRepeatOneLine size={14} />
-                    ) : snap.playMode === 'shuffle' ? (
-                      <RiShuffleLine size={14} />
-                    ) : (
-                      <RiRepeat2Line size={14} />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="qqm-skin-swatch"
-                    title={snap.skin === 'green' ? '切换到经典 2010 天空蓝皮肤' : '切换到 2011 清新绿皮肤'}
-                    onClick={() => musicPlayer.toggleSkin()}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
+      {/* ==================== LEFT MAINCONTAINER (300 x 519, Official XML) ==================== */}
+      <div className="qqm2010-win-frame qqm2010-main">
+        {/* Official Common/Window.png 9-Slice Frame */}
+        <div className="qqm2010-chrome-layer">
+          <div className="qqm2010-bg-tl" />
+          <div className="qqm2010-bg-tm" />
+          <div className="qqm2010-bg-tr" />
+          <div className="qqm2010-bg-l" />
+          <div className="qqm2010-bg-r" />
+          <div className="qqm2010-bg-bl" />
+          <div className="qqm2010-bg-bm" />
+          <div className="qqm2010-bg-br" />
         </div>
 
-        {/* Search Input + 歌词 / 乐库 Buttons */}
-        <div className="qqm-search-bar-row">
-          <div className="qqm-search-box">
-            <input
-              type="text"
-              placeholder="搜索列表内或网络上的音乐"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            <RiSearchLine size={13} color="#6b8558" />
+        {/* Titlebar Drag Region */}
+        <div className="qqm2010-title-drag" data-window-drag="true" />
+
+        {/* Official MainTitle (left=3, top=3) */}
+        <div className="qqm2010-maintitle">
+          <img
+            src="/qqmusic/skin2010/Common/Logo.png"
+            alt=""
+            draggable={false}
+            style={{ position: 'absolute', left: 2, top: 1, width: 16, height: 16 }}
+          />
+          <img
+            src="/qqmusic/skin2010/MainTitle/Logo.png"
+            alt="QQ音乐"
+            draggable={false}
+            style={{ position: 'absolute', left: 20, top: 0, width: 48, height: 18 }}
+          />
+          <span style={{ position: 'absolute', left: 71, top: 3, color: '#FFFFFF', fontSize: 12 }}>-</span>
+          <span
+            style={{
+              position: 'absolute',
+              left: 81,
+              top: 3,
+              width: 96,
+              color: '#FFFFFF',
+              fontSize: 12,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              textShadow: '0 1px 1px rgba(0,0,0,0.28)',
+            }}
+          >
+            {username}
+          </span>
+        </div>
+
+        {/* Official Common/Common.png Top-Right System Buttons */}
+        <button
+          type="button"
+          className="qqm2010-sysbtn qqm2010-btn-menu"
+          title="QQ音乐主菜单"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => {
+            setShowSkinMenu(false);
+            setShowMainMenu((v) => !v);
+          }}
+        />
+        <button
+          type="button"
+          className="qqm2010-sysbtn qqm2010-btn-min"
+          title="最小化"
+          onClick={onMinimize}
+        />
+        <button
+          type="button"
+          className="qqm2010-sysbtn qqm2010-btn-mini"
+          title={libraryOpen ? '收起乐库进入精简模式' : '展开乐库'}
+          onClick={() => onToggleLibrary(!libraryOpen)}
+        />
+        <button
+          type="button"
+          className="qqm2010-sysbtn qqm2010-btn-close"
+          title="关闭"
+          onClick={() => {
+            musicPlayer.pause();
+            onClose();
+          }}
+        />
+
+        {/* Official MainMenu Dropdown */}
+        {showMainMenu && (
+          <div
+            className="xp-context-menu"
+            style={{ position: 'absolute', left: 158, top: 21, minWidth: 132, zIndex: 35 }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div
+              className="xp-context-item"
+              onClick={() => {
+                setShowMainMenu(false);
+                fileInputRef.current?.click();
+              }}
+            >
+              添加本地歌曲...
+            </div>
+            <div
+              className="xp-context-item"
+              onClick={() => {
+                setShowMainMenu(false);
+                setShowSkinMenu(true);
+              }}
+            >
+              更换皮肤外观...
+            </div>
+            <div
+              className="xp-context-item"
+              onClick={() => {
+                setShowMainMenu(false);
+                musicPlayer.toggleDesktopLyrics();
+              }}
+            >
+              {snap.showDesktopLyrics ? '隐藏桌面歌词' : '显示桌面歌词'}
+            </div>
+            <div className="xp-context-sep" />
+            <div
+              className="xp-context-item"
+              onClick={() => {
+                setShowMainMenu(false);
+                setShowAbout(true);
+              }}
+            >
+              关于 QQ音乐...
+            </div>
+            <div
+              className="xp-context-item"
+              onClick={() => {
+                setShowMainMenu(false);
+                musicPlayer.pause();
+                onClose();
+              }}
+            >
+              退出 QQ音乐
+            </div>
           </div>
+        )}
+
+        {/* ==================== PLAYER (left=2, top=25, 296x103, Official Player/config.xml) ==================== */}
+        <div className="qqm2010-player">
+          <div className="qqm2010-player-bg" />
+          {activeShading.left && (
+            <img
+              src={activeShading.left}
+              alt=""
+              draggable={false}
+              className="qqm2010-player-shading"
+              style={{ width: 296, height: 103 }}
+            />
+          )}
+          {activeShading.right && (
+            <img
+              src={activeShading.right}
+              alt=""
+              draggable={false}
+              className="qqm2010-player-shading"
+              style={{ width: 296, height: 103 }}
+            />
+          )}
+
+          {/* Album Cover + Official Vertical Flipped Reflection */}
+          <div className="qqm2010-album-wrap" onClick={() => musicPlayer.togglePlay()} title="点击播放/暂停">
+            <div className="qqm2010-album-border" />
+            <div className="qqm2010-album-art" style={{ background: currentTrack.coverGradient }}>
+              <span style={{ fontSize: 10, fontWeight: 700, color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,0.75)', padding: '0 2px' }}>
+                {currentTrack.title}
+              </span>
+              <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.9)', marginTop: 2, textShadow: '0 1px 2px rgba(0,0,0,0.75)' }}>
+                {currentTrack.artist.split('/')[0].trim()}
+              </span>
+            </div>
+            <div className="qqm2010-album-reflection" style={{ background: currentTrack.coverGradient }} />
+          </div>
+
+          {/* Official Search Bar (Search_BG.png + Search_Btn.png) */}
+          <div className="qqm2010-search-left" />
+          <div className="qqm2010-search-mid" />
+          <div className="qqm2010-search-right" />
+          <input
+            type="text"
+            className="qqm2010-search-input"
+            placeholder="搜索歌曲、歌手、专辑"
+            value={topSearch}
+            onChange={(e) => setTopSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !libraryOpen) onToggleLibrary(true);
+            }}
+          />
+          <button
+            type="button"
+            className="qqm2010-search-btn"
+            title="搜索"
+            onClick={() => {
+              if (!libraryOpen) onToggleLibrary(true);
+            }}
+          />
+
+          {/* Song Title + Official Pixel Timer.png */}
+          <div className="qqm2010-scroll-title" title={`${currentTrack.title} - ${currentTrack.artist}`}>
+            {currentTrack.title} - {currentTrack.artist.split('/')[0].trim()}
+          </div>
+          <OfficialSpriteTimer seconds={snap.currentTime} />
+
+          {/* Official Floating Musical Notes Animation above Thumb */}
+          {snap.isPlaying && (
+            <div
+              className="qqm2010-progress-notes"
+              style={{ left: Math.max(76, Math.min(248, 82 + thumbLeftPx - 15)) }}
+            />
+          )}
+
+          {/* Official Progress Slider (Progress_BG.png + 18-Frame Progress_Thumb.png) */}
+          <div className="qqm2010-progress-slider" onClick={handleSeek} title="拖动或点击调整播放进度">
+            <div className="qqm2010-progress-back" />
+            <div className="qqm2010-progress-buf" />
+            <div className="qqm2010-progress-fore" style={{ width: `${progressRatio * 100}%` }} />
+            <div
+              className={`qqm2010-progress-thumb ${snap.isPlaying ? 'playing' : ''}`}
+              style={{ left: thumbLeftPx }}
+            />
+          </div>
+
+          {/* Official ControlBar.png & All Control Buttons */}
+          <div className="qqm2010-controlbar-bg" />
+
+          <button
+            type="button"
+            className="qqm2010-ctrl qqm2010-ctrl-prev"
+            title="上一首"
+            onClick={() => musicPlayer.prev()}
+          />
+          <button
+            type="button"
+            data-director-id="qqmusic.play"
+            className={`qqm2010-ctrl ${snap.isPlaying ? 'qqm2010-ctrl-pause' : 'qqm2010-ctrl-play'}`}
+            title={snap.isPlaying ? '暂停' : '播放'}
+            onClick={() => musicPlayer.togglePlay()}
+          />
+          <button
+            type="button"
+            className="qqm2010-ctrl qqm2010-ctrl-next"
+            title="下一首"
+            onClick={() => musicPlayer.next()}
+          />
+
+          {/* Official Mute Button (VolumeIcon_*.png) */}
+          <button
+            type="button"
+            className="qqm2010-ctrl-mute"
+            title={snap.muted ? '取消静音' : '静音'}
+            style={{ backgroundPosition: `${muteSpriteX}px 0` }}
+            onClick={() => musicPlayer.toggleMute()}
+          />
+
+          {/* Official Volume Slider (Volume.png) */}
+          <div
+            className="qqm2010-vol-slider"
+            onClick={handleVolumeClick}
+            title={`音量 ${Math.round(volRatio * 100)}%`}
+          >
+            <div className="qqm2010-vol-back" />
+            <div className="qqm2010-vol-fore" style={{ width: `${volRatio * 100}%` }} />
+            <div className="qqm2010-vol-thumb" style={{ left: volThumbLeftPx }} />
+          </div>
+
+          {/* Official Skin Switcher (Face.png + FaceIcon.png) */}
+          <button
+            type="button"
+            className="qqm2010-ctrl-face"
+            title="更换外观"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => {
+              setShowMainMenu(false);
+              setShowSkinMenu((v) => !v);
+            }}
+          >
+            <img src="/qqmusic/skin2010/Player/FaceIcon.png" alt="换肤" draggable={false} />
+          </button>
+
+          {/* Official Button40.png: 歌词 / 乐库 / » */}
           <button
             type="button"
             data-director-id="qqmusic.lyrics-toggle"
-            className={`qqm-pill-btn ${snap.showDesktopLyrics ? 'active' : ''}`}
+            className={`qqm2010-btn40 qqm2010-btn-lyric ${snap.showDesktopLyrics ? 'checked' : ''}`}
             title="开启/关闭桌面歌词"
             onClick={() => musicPlayer.toggleDesktopLyrics()}
-          >
-            歌词
-          </button>
+          />
           <button
             type="button"
             data-director-id="qqmusic.library-toggle"
-            className={`qqm-pill-btn ${libraryOpen ? 'active' : ''}`}
-            title="展开/收起乐库"
+            className={`qqm2010-btn40 qqm2010-btn-portal ${libraryOpen ? 'checked' : ''}`}
+            title="展开/收起QQ音乐乐库"
             onClick={() => onToggleLibrary(!libraryOpen)}
-          >
-            乐库
-          </button>
+          />
+          <button
+            type="button"
+            className="qqm2010-btn40 qqm2010-btn-drop"
+            title="更多选项"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => setShowMainMenu((v) => !v)}
+          />
         </div>
 
-        {/* Left Playlist Tabs */}
-        <div className="qqm-list-tabs">
-          <button
-            type="button"
-            className={`qqm-list-tab ${leftTab === 'playlist' ? 'active' : ''}`}
-            onClick={() => setLeftTab('playlist')}
-          >
-            试听列表
-          </button>
-          <button
-            type="button"
-            className={`qqm-list-tab ${leftTab === 'mine' ? 'active' : ''}`}
-            onClick={() => setLeftTab('mine')}
-          >
-            我的音乐
-          </button>
-          <button
-            type="button"
-            className={`qqm-list-tab ${leftTab === 'radio' ? 'active' : ''}`}
-            onClick={() => setLeftTab('radio')}
-          >
-            随便听听
-          </button>
-        </div>
-
-        {/* Left Playlist Body */}
-        <div className="qqm-playlist-body">
-          {leftTab === 'playlist' && (
-            <>
-              {filteredPlaylist.map((tr, idx) => {
-                const isActive = tr.id === snap.currentTrackId;
-                const liked = snap.favoriteIds.includes(tr.id);
-                return (
-                  <div
-                    key={tr.id}
-                    className={`qqm-track-row ${isActive ? 'active' : ''}`}
-                    onDoubleClick={() => musicPlayer.playTrack(tr.id, false)}
-                    onClick={() => {
-                      if (!isActive) musicPlayer.playTrack(tr.id, false);
-                      else musicPlayer.togglePlay();
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className={`qqm-heart-btn ${liked ? 'liked' : ''}`}
-                      title={liked ? '取消喜欢' : '添加到我喜欢'}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        musicPlayer.toggleFavorite(tr.id);
-                      }}
-                    >
-                      {liked ? <RiHeartFill size={13} /> : <RiHeartLine size={13} />}
-                    </button>
-                    <span className="qqm-track-idx">{idx + 1}</span>
-                    <div className="qqm-track-meta">
-                      <div className="qqm-track-name">{tr.title}</div>
-                      {isActive && <div className="qqm-track-artist">{tr.artist}</div>}
-                    </div>
-                    {tr.hq && <span className="qqm-hq-tag">HQ</span>}
-                    <span className="qqm-track-dur">{formatMusicTime(tr.duration)}</span>
-                  </div>
-                );
-              })}
-              {filteredPlaylist.length === 0 && (
-                <div style={{ padding: 24, textAlign: 'center', color: '#888' }}>未找到匹配歌曲</div>
-              )}
-            </>
-          )}
-
-          {leftTab === 'mine' && (
-            <div>
-              <div
-                style={{
-                  padding: '8px 10px',
-                  background: '#f5f9f0',
-                  borderBottom: '1px solid #e2ecd7',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <span style={{ fontWeight: 700, color: '#396b14' }}>
-                  我喜欢的歌曲 ({favoriteTracks.length})
-                </span>
-                <button
-                  type="button"
-                  className="qqm-silver-btn"
-                  style={{ height: 21, padding: '0 7px' }}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  + 本地歌曲
-                </button>
-              </div>
-              {favoriteTracks.map((tr, idx) => (
-                <div
-                  key={tr.id}
-                  className={`qqm-track-row ${tr.id === snap.currentTrackId ? 'active' : ''}`}
-                  onClick={() => musicPlayer.playTrack(tr.id)}
-                >
-                  <RiHeartFill size={13} color="#e84b56" />
-                  <span className="qqm-track-idx">{idx + 1}</span>
-                  <div className="qqm-track-meta">
-                    <div className="qqm-track-name">{tr.title}</div>
-                    <div className="qqm-track-artist">{tr.artist}</div>
-                  </div>
-                  <span className="qqm-track-dur">{formatMusicTime(tr.duration)}</span>
-                </div>
-              ))}
+        {/* Official Skin / Shading Selector Popover */}
+        {showSkinMenu && (
+          <div className="qqm2010-skin-popover" onMouseDown={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#2b5582', marginBottom: 6 }}>
+              更换皮肤底纹 (QQ音乐2010)
             </div>
-          )}
-
-          {leftTab === 'radio' && (
-            <div className="qqm-radio-grid">
-              {RADIO_CHANNELS.map((ch) => (
-                <div
-                  key={ch.id}
-                  className="qqm-radio-card"
+            <div className="qqm2010-skin-grid">
+              {OFFICIAL_SHADINGS.map((sh) => (
+                <button
+                  key={sh.id}
+                  type="button"
+                  className={`qqm2010-skin-chip ${shadingId === sh.id ? 'active' : ''}`}
                   onClick={() => {
-                    musicPlayer.playTrack(ch.trackId);
-                    flashToast(`正在收听电台：${ch.title}`);
+                    setShadingId(sh.id);
+                    setShowSkinMenu(false);
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: '#2f6510', marginBottom: 4 }}>{ch.title}</div>
-                  <div style={{ fontSize: 10, color: '#6b7d60' }}>{ch.desc}</div>
-                </div>
+                  <span style={{ width: 10, height: 10, borderRadius: 2, background: sh.swatch, flexShrink: 0 }} />
+                  <span>{sh.name}</span>
+                </button>
               ))}
             </div>
-          )}
-        </div>
-
-        {/* Nostalgic Bottom Online Listener Counter Bar */}
-        <div className="qqm-left-footer">
-          <span>当前 6426962 人与您一起聆听QQ音乐</span>
-          <button type="button" className="qqm-footer-link" onClick={() => setShowAbout(true)}>
-            关于
-          </button>
-        </div>
-      </div>
-
-      {/* ==================== RIGHT COLLAPSIBLE 乐库 PANEL (564px) ==================== */}
-      {libraryOpen && (
-        <div className="qqm-right-panel">
-          {/* Green Top Navigation Header */}
-          <div className="qqm-lib-topbar" data-window-drag="true">
-            <div className="qqm-lib-nav-group">
-              <button
-                type="button"
-                className="qqm-lib-arrow-btn"
-                title="后退"
-                onClick={() => setActiveChart('对唱')}
-              >
-                <RiArrowLeftLine size={14} />
-              </button>
-              <button
-                type="button"
-                className="qqm-lib-arrow-btn"
-                title="刷新乐库"
-                onClick={() => flashToast('已刷新 QQ音乐 排行榜')}
-              >
-                <RiRefreshLine size={14} />
-              </button>
-              <button
-                type="button"
-                className={`qqm-lib-main-tab ${libMainTab === 'mine' ? 'active' : ''}`}
-                onClick={() => setLibMainTab('mine')}
-              >
-                我的音乐
-              </button>
-              <button
-                type="button"
-                className={`qqm-lib-main-tab ${libMainTab === 'library' ? 'active' : ''}`}
-                onClick={() => setLibMainTab('library')}
-              >
-                乐库
-              </button>
-              <button
-                type="button"
-                className={`qqm-lib-main-tab ${libMainTab === 'local' ? 'active' : ''}`}
-                onClick={() => setLibMainTab('local')}
-              >
-                本地管理
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
-              <div style={{ width: 22, height: 22, borderRadius: 2, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.7)' }}>
-                <XpUserAvatar size={22} src={userAvatarUrl} />
-              </div>
-              <span className="qqm-lv-badge">
-                <img src="/qqmusic/GreenDiam_off.png" alt="" style={{ width: 10, height: 10 }} />
-                LV0
-              </span>
-            </div>
           </div>
+        )}
 
-          {/* Charcoal Sub-Navigation Bar */}
-          <div className="qqm-lib-subnav">
-            {(['推荐', '排行榜', '歌手', '专辑', '淘歌', '绿钻', '搜索'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                className={`qqm-lib-subtab ${libSubTab === tab ? 'active' : ''}`}
-                onClick={() => {
-                  setLibMainTab('library');
-                  setLibSubTab(tab);
-                }}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
+        {/* ==================== LIST REGION (left=2, top=128, 296x386, Official List/config.xml) ==================== */}
+        <div className="qqm2010-list-region">
+          <div className="qqm2010-playlist-panel">
+            <div className="qqm2010-pl-top" />
 
-          {/* Main Library Content */}
-          {libMainTab === 'local' ? (
-            <div style={{ flex: 1, padding: 26, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, color: '#445' }}>
-              <RiFolderMusicLine size={44} color="#68ad2e" />
-              <div style={{ fontSize: 14, fontWeight: 700 }}>本地歌曲扫描与导入</div>
-              <div style={{ fontSize: 12, color: '#6b7785', textAlign: 'center', maxWidth: 320 }}>
-                选择您电脑上的 MP3 / WAV / OGG 音频文件，直接加入试听列表并使用 QQ音乐 播放。
-              </div>
+            {/* Official 3 Tabs using List/TabButton.png */}
+            <button
+              type="button"
+              className={`qqm2010-pl-tab qqm2010-pl-tab-main ${leftTab === 'playlist' ? 'active' : ''}`}
+              onClick={() => setLeftTab('playlist')}
+            >
+              <img
+                src="/qqmusic/skin2010/List/PlayingTab.png"
+                alt=""
+                draggable={false}
+                style={{ position: 'absolute', left: 4, top: 6, width: 16, height: 16 }}
+              />
+              <span style={{ position: 'absolute', left: 24, top: 8 }}>播放列表</span>
+            </button>
+            {leftTab === 'playlist' && (
               <button
                 type="button"
-                className="qqm-silver-btn"
-                style={{ height: 28, padding: '0 18px', fontWeight: 700 }}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                选择本地音乐文件...
-              </button>
-            </div>
-          ) : (
-            <div className="qqm-lib-body">
-              {/* Left Chart Sidebar */}
-              <div className="qqm-chart-sidebar">
-                {CHART_CATEGORIES.map((cat) => (
-                  <div key={cat.title}>
-                    <div className="qqm-chart-cat-title">{cat.title}</div>
-                    <div className="qqm-chart-cat-grid">
-                      {cat.items.map((item) => (
-                        <button
-                          key={item}
-                          type="button"
-                          className={`qqm-chart-link ${activeChart === item ? 'active' : ''}`}
-                          onClick={() => setActiveChart(item)}
-                        >
-                          {item}
-                        </button>
-                      ))}
+                className="qqm2010-sort-btn"
+                title="排序"
+                onClick={handleSortPlaylist}
+              />
+            )}
+            <button
+              type="button"
+              className={`qqm2010-pl-tab qqm2010-pl-tab-fav ${leftTab === 'fav' ? 'active' : ''}`}
+              onClick={() => setLeftTab('fav')}
+            >
+              <span style={{ position: 'absolute', left: 19, top: 8 }}>我的收藏</span>
+            </button>
+            <button
+              type="button"
+              className={`qqm2010-pl-tab qqm2010-pl-tab-radio ${leftTab === 'radio' ? 'active' : ''}`}
+              onClick={() => setLeftTab('radio')}
+            >
+              <span style={{ position: 'absolute', left: 19, top: 8 }}>随便听听</span>
+            </button>
+
+            {/* Song List Area */}
+            <div className="qqm2010-pl-scroll">
+              {leftTab === 'playlist' &&
+                visiblePlaylist.map((tr, idx) => {
+                  const isPlayingRow = tr.id === snap.currentTrackId;
+                  const isSelected = tr.id === selectedRowId;
+                  const liked = snap.favoriteIds.includes(tr.id);
+                  return (
+                    <div
+                      key={tr.id}
+                      className={`qqm2010-pl-row ${isPlayingRow ? 'playing' : ''} ${isSelected && !isPlayingRow ? 'selected' : ''}`}
+                      onClick={() => setSelectedRowId(tr.id)}
+                      onDoubleClick={() => musicPlayer.playTrack(tr.id, false)}
+                    >
+                      <span style={{ width: 16, textAlign: 'center', flexShrink: 0, display: 'inline-flex', justifyContent: 'center' }}>
+                        {isPlayingRow ? (
+                          <img
+                            src={snap.isPlaying ? '/qqmusic/skin2010/List/ListPlaying.png' : '/qqmusic/skin2010/List/ListPause.png'}
+                            alt=""
+                            style={{ width: 10, height: 10 }}
+                          />
+                        ) : (
+                          <span style={{ color: '#7b8a99', fontFamily: 'Tahoma, sans-serif', fontSize: 11 }}>{idx + 1}</span>
+                        )}
+                      </span>
+                      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {tr.title} - <span style={{ opacity: 0.78 }}>{tr.artist.split('/')[0].trim()}</span>
+                      </span>
+                      <img
+                        src={liked ? '/qqmusic/skin2010/List/ilike_icon.png' : '/qqmusic/skin2010/List/unlike_icon.png'}
+                        alt=""
+                        title={liked ? '取消喜欢' : '喜欢'}
+                        style={{ width: 14, height: 14, flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          musicPlayer.toggleFavorite(tr.id);
+                        }}
+                      />
+                      <span style={{ fontFamily: 'Tahoma, sans-serif', fontSize: 11, color: isPlayingRow ? '#53b712' : '#7b8a99', flexShrink: 0 }}>
+                        {formatMusicTime(tr.duration)}
+                      </span>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  );
+                })}
 
-              {/* Right Ranking Table */}
-              <div className="qqm-chart-main">
-                {/* Purple-Blue Banner matching screenshot */}
-                <div className="qqm-banner">
-                  <QQPenguinIcon size={44} />
-                  <div>
-                    <div className="qqm-banner-title">热门{activeChart}排行榜</div>
-                    <div className="qqm-banner-sub">QQ音乐 2010-2011 华语金曲权威榜单 · 每日更新</div>
-                  </div>
-                </div>
-
-                {/* Action Toolbar */}
-                <div className="qqm-table-toolbar">
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'var(--w7-cur-pointer)', color: '#333' }}>
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={(e) =>
-                        setSelectedIds(e.target.checked ? chartTracks.map((t) => t.id) : [])
-                      }
-                    />
-                    <span>全选</span>
-                  </label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="qqm-silver-btn"
-                      onClick={() => {
-                        const targets = chartTracks.filter((t) => selectedIds.includes(t.id));
-                        if (!targets.length) return;
-                        targets.forEach((t) => musicPlayer.addToPlaylist(t.id));
-                        musicPlayer.playTrack(targets[0].id);
-                      }}
-                    >
-                      播放
-                    </button>
-                    <button
-                      type="button"
-                      className="qqm-silver-btn"
-                      onClick={() => {
-                        const targets = chartTracks.filter((t) => selectedIds.includes(t.id));
-                        targets.forEach((t) => musicPlayer.addToPlaylist(t.id));
-                        flashToast(`已将 ${targets.length} 首歌曲加入试听列表`);
-                      }}
-                    >
-                      添加
-                    </button>
-                    <button
-                      type="button"
-                      className="qqm-silver-btn"
-                      onClick={() => {
-                        const targets = chartTracks.filter((t) => selectedIds.includes(t.id));
-                        targets.forEach((t) => {
-                          if (!snap.favoriteIds.includes(t.id)) musicPlayer.toggleFavorite(t.id);
-                        });
-                        flashToast(`已收藏 ${targets.length} 首歌曲到我喜欢`);
-                      }}
-                    >
-                      收藏
-                    </button>
-                    <button
-                      type="button"
-                      className="qqm-silver-btn"
-                      onClick={() => flashToast('离线高速下载需要开通 QQ音乐绿钻服务')}
-                    >
-                      下载
-                    </button>
-                  </div>
-                </div>
-
-                {/* Scrollable Song Ranking Rows */}
-                <div className="qqm-rank-list">
-                  {chartTracks.map((tr, i) => {
-                    const checked = selectedIds.includes(tr.id);
-                    const isCurrent = tr.id === snap.currentTrackId;
+              {leftTab === 'fav' && (
+                <>
+                  {favoriteTracks.map((tr, idx) => {
+                    const isPlayingRow = tr.id === snap.currentTrackId;
                     return (
-                      <div key={tr.id} className={`qqm-rank-row ${isCurrent ? 'playing' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            setSelectedIds((prev) =>
-                              e.target.checked
-                                ? [...prev, tr.id]
-                                : prev.filter((id) => id !== tr.id)
-                            );
-                          }}
-                        />
-                        <span className="qqm-rank-num">{i + 1}</span>
-                        <div
-                          className="qqm-rank-song"
-                          onClick={() => musicPlayer.playTrack(tr.id)}
-                          title={`点击播放：${tr.title} - ${tr.artist}`}
-                        >
-                          <span>{tr.title}</span>
-                          {tr.hasMv && <span className="qqm-mv-badge">MV</span>}
-                        </div>
-                        <div className="qqm-rank-artist" title={tr.artist}>
-                          {tr.artist.split('/')[0].trim()}
-                          {tr.hotArtist && (
-                            <RiFireFill
-                              size={11}
-                              color="#f2741f"
-                              style={{ verticalAlign: '-1px', marginLeft: 3 }}
-                            />
-                          )}
-                        </div>
-                        <div className="qqm-rank-actions">
-                          <button
-                            type="button"
-                            className="qqm-row-act-btn"
-                            title="试听"
-                            onClick={() => musicPlayer.playTrack(tr.id)}
-                          >
-                            <RiHeadphoneLine size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="qqm-row-act-btn"
-                            title="添加到试听列表"
-                            onClick={() => {
-                              musicPlayer.addToPlaylist(tr.id);
-                              flashToast(`已添加《${tr.title}》到试听列表`);
-                            }}
-                          >
-                            <RiAddLine size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            className="qqm-row-act-btn"
-                            title="下载"
-                            onClick={() => flashToast(`《${tr.title}》已加入离线试听缓存`)}
-                          >
-                            <RiDownloadLine size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            className="qqm-row-act-btn"
-                            title="点歌分享"
-                            onClick={() => flashToast(`已分享《${tr.title}》`)}
-                          >
-                            <RiShareForwardLine size={13} />
-                          </button>
-                        </div>
+                      <div
+                        key={tr.id}
+                        className={`qqm2010-pl-row ${isPlayingRow ? 'playing' : ''}`}
+                        onDoubleClick={() => musicPlayer.playTrack(tr.id)}
+                        onClick={() => musicPlayer.playTrack(tr.id)}
+                      >
+                        <span style={{ width: 16, textAlign: 'center', color: '#7b8a99', fontSize: 11 }}>{idx + 1}</span>
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {tr.title} - {tr.artist.split('/')[0].trim()}
+                        </span>
+                        <img src="/qqmusic/skin2010/List/ilike_icon.png" alt="" style={{ width: 14, height: 14 }} />
+                        <span style={{ fontFamily: 'Tahoma, sans-serif', fontSize: 11, color: '#7b8a99' }}>
+                          {formatMusicTime(tr.duration)}
+                        </span>
                       </div>
                     );
                   })}
+                </>
+              )}
+
+              {leftTab === 'radio' && (
+                <div style={{ padding: 8, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  {RADIO_CHANNELS.map((ch) => (
+                    <div
+                      key={ch.id}
+                      onClick={() => {
+                        musicPlayer.playTrack(ch.trackId);
+                        flashToast(`正在收听：${ch.title}`);
+                      }}
+                      style={{
+                        border: '1px solid #c5daf0',
+                        borderRadius: 3,
+                        background: 'linear-gradient(180deg, #f9fcff 0%, #e7f2fc 100%)',
+                        padding: '10px 6px',
+                        textAlign: 'center',
+                        cursor: 'var(--w7-cur-pointer)',
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, color: '#1b5899', marginBottom: 3 }}>{ch.title}</div>
+                      <div style={{ fontSize: 11, color: '#6b8299' }}>{ch.desc}</div>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
             </div>
-          )}
+
+            {/* Official Inline SearchBar (List/SearchBar/bg.png) */}
+            {showListSearch && (
+              <div className="qqm2010-list-searchbar">
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="查找列表歌曲..."
+                  value={listSearch}
+                  onChange={(e) => setListSearch(e.target.value)}
+                  style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 11, color: '#2b4059' }}
+                />
+                <button
+                  type="button"
+                  title="关闭查找"
+                  onClick={() => {
+                    setShowListSearch(false);
+                    setListSearch('');
+                  }}
+                  style={{
+                    width: 13,
+                    height: 13,
+                    border: 'none',
+                    background: "url('/qqmusic/skin2010/Common/close.png') 0 0 no-repeat",
+                    cursor: 'var(--w7-cur-pointer)',
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Official PlayList Bottom Toolbar using List/Buttons.png */}
+            <div className="qqm2010-pl-bottom">
+              <button
+                type="button"
+                className="qqm2010-list-btn qqm2010-lbtn-add"
+                title="添加本地音乐"
+                onClick={() => fileInputRef.current?.click()}
+              />
+              <button
+                type="button"
+                className="qqm2010-list-btn qqm2010-lbtn-del"
+                title="删除选中歌曲"
+                onClick={() => {
+                  musicPlayer.removeFromPlaylist(selectedRowId);
+                  flashToast('已从播放列表移除');
+                }}
+              />
+              <button
+                type="button"
+                className={`qqm2010-list-btn qqm2010-lbtn-find ${showListSearch ? 'active' : ''}`}
+                title="查找列表内歌曲"
+                onClick={() => setShowListSearch((v) => !v)}
+              />
+              <button
+                type="button"
+                className="qqm2010-list-btn qqm2010-lbtn-mode"
+                title={`当前：${modeTitle}（点击切换）`}
+                style={{ backgroundPosition: `0 ${modeBaseY}px` }}
+                onClick={() => musicPlayer.cyclePlayMode()}
+              />
+            </div>
+          </div>
+
+          {/* Official Unpacked Banner Ad (Common/BannerAdv_Default.jpg) */}
+          <div className="qqm2010-ad-box" title="QQ音乐2010 官方绿钻尊享">
+            <img src="/qqmusic/skin2010/Common/BannerAdv_Default.jpg" alt="QQ音乐" draggable={false} />
+          </div>
+
+          {/* Official Bottom Online Counter + Size.png */}
+          <div className="qqm2010-online-bar">
+            <span>当前 6426962 人与您一起聆听QQ音乐</span>
+            <span
+              style={{ textDecoration: 'underline', cursor: 'var(--w7-cur-pointer)' }}
+              onClick={() => setShowAbout(true)}
+            >
+              关于
+            </span>
+          </div>
+          <div className="qqm2010-size-grip" />
+        </div>
+      </div>
+
+      {/* ==================== RIGHT PORTAL (515 x 519, Official Portal/MiniPortal/config.xml) ==================== */}
+      {libraryOpen && (
+        <div className="qqm2010-win-frame qqm2010-portal">
+          {/* Official Common/Window.png 9-Slice Frame */}
+          <div className="qqm2010-chrome-layer">
+            <div className="qqm2010-bg-tl" />
+            <div className="qqm2010-bg-tm" />
+            <div className="qqm2010-bg-tr" />
+            <div className="qqm2010-bg-l" style={{ width: 3 }} />
+            <div className="qqm2010-bg-r" style={{ width: 3 }} />
+            <div className="qqm2010-bg-bl" />
+            <div className="qqm2010-bg-bm" />
+            <div className="qqm2010-bg-br" />
+          </div>
+          <div className="qqm2010-portal-top2" />
+          <div className="qqm2010-portal-frame-line" />
+
+          {/* Portal Header Drag Zone */}
+          <div className="qqm2010-title-drag" style={{ height: 33 }} data-window-drag="true" />
+
+          {/* Official Browser_Btn.png: 后退 / 前进 / 刷新 */}
+          <button
+            type="button"
+            className="qqm2010-pbtn qqm2010-pbtn-back"
+            title="前一页"
+            onClick={() => setActiveChart('热门对唱')}
+          />
+          <button
+            type="button"
+            className="qqm2010-pbtn qqm2010-pbtn-fwd"
+            title="后一页"
+            onClick={() => setActiveChart('经典华语')}
+          />
+          <button
+            type="button"
+            className="qqm2010-pbtn qqm2010-pbtn-ref"
+            title="刷新"
+            onClick={() => flashToast('已刷新 QQ音乐2010 乐库')}
+          />
+
+          {/* Official Portal/TabButton.png: 乐库 / 本地管理 */}
+          <button
+            type="button"
+            className={`qqm2010-ptab ${portalMainTab === 'library' ? 'active' : ''}`}
+            style={{ left: 120 }}
+            onClick={() => setPortalMainTab('library')}
+          >
+            乐库
+          </button>
+          <button
+            type="button"
+            className={`qqm2010-ptab ${portalMainTab === 'local' ? 'active' : ''}`}
+            style={{ left: 224 }}
+            onClick={() => setPortalMainTab('local')}
+          >
+            本地管理
+          </button>
+
+          {/* Official Common_close.png (left=475, top=0, 34x19) */}
+          <button
+            type="button"
+            className="qqm2010-portal-close"
+            title="关闭乐库"
+            onClick={() => onToggleLibrary(false)}
+          />
+
+          {/* DlgItem_HtmlView (left=3, top=35, width=509, height=462) */}
+          <div className="qqm2010-portal-view">
+            {portalMainTab === 'local' ? (
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, color: '#2b4766' }}>
+                <img src="/qqmusic/skin2010/Common/QQmusic.png" alt="" style={{ width: 40, height: 40 }} />
+                <div style={{ fontSize: 14, fontWeight: 700 }}>本地歌曲管理</div>
+                <div style={{ fontSize: 12, color: '#5c7694', textAlign: 'center', maxWidth: 320 }}>
+                  可将电脑上的 MP3 / WAV / M4A 本地音频添加到 QQ音乐 2010 播放列表直接播放。
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{
+                    padding: '5px 16px',
+                    border: '1px solid #7ca8d4',
+                    borderRadius: 3,
+                    background: 'linear-gradient(180deg, #ffffff 0%, #dcecfb 100%)',
+                    color: '#1b4d82',
+                    fontWeight: 700,
+                    cursor: 'var(--w7-cur-pointer)',
+                  }}
+                >
+                  添加本地音乐文件...
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* 2010 Portal Top Sub-Tabs matching Preview_Large.bmp */}
+                <div className="qqm2010-portal-subtabs">
+                  {(['推荐', '排行榜', '歌手', '分类', '淘歌', '绿钻', '搜索'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`qqm2010-portal-subtab ${portalSubTab === t ? 'active' : ''}`}
+                      onClick={() => setPortalSubTab(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Portal Body */}
+                <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+                  {/* Left Chart Nav */}
+                  <div style={{ width: 96, background: '#f4f8fc', borderRight: '1px solid #d5e4f2', padding: '8px 6px' }}>
+                    <div style={{ fontWeight: 700, color: '#235182', marginBottom: 6, paddingBottom: 4, borderBottom: '1px solid #d7e5f2' }}>
+                      QQ音乐榜单
+                    </div>
+                    {['热门对唱', '新歌速递', '经典华语', '华语总榜', 'KTV热唱', '影视金曲'].map((c) => (
+                      <div
+                        key={c}
+                        onClick={() => setActiveChart(c)}
+                        style={{
+                          padding: '5px 6px',
+                          marginBottom: 2,
+                          borderRadius: 2,
+                          cursor: 'var(--w7-cur-pointer)',
+                          background: activeChart === c ? '#3489db' : 'transparent',
+                          color: activeChart === c ? '#ffffff' : '#35506d',
+                          fontWeight: activeChart === c ? 700 : 400,
+                        }}
+                      >
+                        {c}
+                      </div>
+                    ))}
+                    <div style={{ marginTop: 14, padding: '6px', background: '#ebf4fd', border: '1px solid #cde1f5', borderRadius: 3, fontSize: 11, color: '#39618a' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700, marginBottom: 3 }}>
+                        <img src="/qqmusic/skin2010/Common/GreenDiam.png" alt="" style={{ width: 14, height: 14 }} />
+                        <span>绿钻特权</span>
+                      </div>
+                      <div style={{ lineHeight: 1.4 }}>10元/月畅享高品质试听与空间背景音乐</div>
+                    </div>
+                  </div>
+
+                  {/* Right Chart Content */}
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, padding: '8px 10px 0' }}>
+                    <div
+                      style={{
+                        height: 52,
+                        borderRadius: 3,
+                        background: 'linear-gradient(95deg, #1b4e8f 0%, #3180cf 58%, #5caef0 100%)',
+                        padding: '0 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        color: '#fff',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: 1 }}>
+                          QQ音乐 2010 · {activeChart}榜
+                        </div>
+                        <div style={{ fontSize: 11, opacity: 0.9, marginTop: 2 }}>
+                          双击歌曲即可试听并同步显示卡拉OK桌面歌词
+                        </div>
+                      </div>
+                      <img src="/qqmusic/skin2010/Common/QQmusic.png" alt="" style={{ width: 34, height: 34 }} />
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 2px', borderBottom: '1px solid #dbe6f0' }}>
+                      <span style={{ color: '#4d6580', fontSize: 11 }}>共 {chartTracks.length} 首热门金曲</span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            chartTracks.forEach((t) => musicPlayer.addToPlaylist(t.id));
+                            if (chartTracks[0]) musicPlayer.playTrack(chartTracks[0].id);
+                          }}
+                          style={{
+                            height: 21,
+                            padding: '0 10px',
+                            border: '1px solid #9dbce0',
+                            borderRadius: 2,
+                            background: 'linear-gradient(180deg, #ffffff 0%, #dfeefb 100%)',
+                            color: '#1b4b7a',
+                            cursor: 'var(--w7-cur-pointer)',
+                            fontSize: 11,
+                          }}
+                        >
+                          全部播放
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Song Table */}
+                    <div style={{ flex: 1, overflowY: 'auto' }}>
+                      {chartTracks.map((tr, i) => {
+                        const isCur = tr.id === snap.currentTrackId;
+                        const liked = snap.favoriteIds.includes(tr.id);
+                        return (
+                          <div
+                            key={tr.id}
+                            onDoubleClick={() => musicPlayer.playTrack(tr.id)}
+                            style={{
+                              height: 28,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 7,
+                              padding: '0 4px',
+                              borderBottom: '1px dotted #e3ecf4',
+                              background: isCur ? '#f0f9e8' : i % 2 === 1 ? '#f8fbfe' : '#ffffff',
+                              color: isCur ? '#43960d' : '#2e3f52',
+                              fontWeight: isCur ? 700 : 400,
+                            }}
+                          >
+                            <span style={{ width: 18, textAlign: 'right', fontFamily: 'Tahoma, sans-serif', fontSize: 11, color: i < 3 ? '#d95400' : '#7a8ea3', fontWeight: i < 3 ? 700 : 400 }}>
+                              {i + 1}
+                            </span>
+                            <span
+                              onClick={() => musicPlayer.playTrack(tr.id)}
+                              style={{ flex: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'var(--w7-cur-pointer)' }}
+                            >
+                              {tr.title}
+                            </span>
+                            <span style={{ width: 92, fontSize: 11, color: '#6b7e91', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {tr.artist.split('/')[0].trim()}
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              <img
+                                src="/qqmusic/skin2010/List/addto_icon.png"
+                                alt="添加"
+                                title="添加到播放列表"
+                                style={{ width: 14, height: 14, cursor: 'var(--w7-cur-pointer)' }}
+                                onClick={() => {
+                                  musicPlayer.addToPlaylist(tr.id);
+                                  flashToast(`已添加《${tr.title}》到播放列表`);
+                                }}
+                              />
+                              <img
+                                src={liked ? '/qqmusic/skin2010/List/ilike_icon.png' : '/qqmusic/skin2010/List/unlike_icon.png'}
+                                alt="收藏"
+                                title={liked ? '取消收藏' : '收藏'}
+                                style={{ width: 14, height: 14, cursor: 'var(--w7-cur-pointer)' }}
+                                onClick={() => musicPlayer.toggleFavorite(tr.id)}
+                              />
+                              <img
+                                src="/qqmusic/skin2010/Common/Share.png"
+                                alt="分享"
+                                title="点歌分享"
+                                style={{ width: 14, height: 14, cursor: 'var(--w7-cur-pointer)' }}
+                                onClick={() => flashToast(`已分享《${tr.title}》到QQ空间`)}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Official Bottom Bar (CheckBox.png + feedback_normal.png + 论坛) */}
+          <div className="qqm2010-portal-footer" />
+          <div className="qqm2010-portal-footer-ui">
+            <div
+              style={{ position: 'absolute', left: 10, top: 3, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'var(--w7-cur-pointer)', color: '#294a61', fontSize: 11 }}
+              onClick={() => setDontShowNext((v) => !v)}
+            >
+              <span
+                className="qqm2010-chk-icon"
+                style={{ backgroundPosition: dontShowNext ? '-60px 0' : '0 0' }}
+              />
+              <span>下次不再弹出</span>
+            </div>
+            <button
+              type="button"
+              className="qqm2010-feedback-btn"
+              title="反馈"
+              onClick={() => flashToast('感谢您的反馈！')}
+            />
+            <span
+              style={{ position: 'absolute', left: 480, top: 5, fontSize: 11, color: '#294a61', textDecoration: 'underline', cursor: 'var(--w7-cur-pointer)' }}
+              onClick={() => setShowAbout(true)}
+            >
+              论坛
+            </span>
+          </div>
         </div>
       )}
 
-      {/* Subtle Toast Feedback */}
+      {/* Subtle Toast */}
       {toastMsg && (
         <div
           style={{
             position: 'absolute',
-            bottom: 34,
-            left: '50%',
+            left: 150,
+            bottom: 32,
             transform: 'translateX(-50%)',
-            background: 'rgba(28, 42, 18, 0.88)',
+            background: 'rgba(18, 48, 86, 0.9)',
             color: '#fff',
-            padding: '5px 14px',
-            borderRadius: 14,
+            padding: '4px 12px',
+            borderRadius: 12,
             fontSize: 11,
-            zIndex: 35,
-            boxShadow: '0 3px 10px rgba(0,0,0,0.35)',
+            zIndex: 45,
+            whiteSpace: 'nowrap',
             pointerEvents: 'none',
           }}
         >
@@ -788,41 +1071,73 @@ export const QQMusic: React.FC<QQMusicProps> = ({
         </div>
       )}
 
-      {/* Authentic 关于QQ音乐 Dialog (1:1 matching uploaded screenshot!) */}
+      {/* Official 关于QQ音乐 Dialog */}
       {showAbout && (
-        <div className="qqm-about-backdrop" onMouseDown={() => setShowAbout(false)}>
-          <div className="qqm-about-dialog" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="qqm-about-head">
+        <div className="qqm2010-about-mask" onMouseDown={() => setShowAbout(false)}>
+          <div className="qqm2010-about-win" onMouseDown={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                height: 26,
+                background: 'linear-gradient(180deg, #5eb2f4 0%, #2f8be0 100%)',
+                padding: '0 8px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                color: '#fff',
+                fontWeight: 700,
+              }}
+            >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <img src="/qqmusic/QQmusic.png" alt="" style={{ width: 14, height: 14 }} />
+                <img src="/qqmusic/skin2010/Common/Logo.png" alt="" style={{ width: 15, height: 15 }} />
                 <span>关于QQ音乐</span>
               </span>
-              <button type="button" className="qqm-sysbtn close" onClick={() => setShowAbout(false)}>
-                <RiCloseLine size={14} />
-              </button>
+              <button
+                type="button"
+                onClick={() => setShowAbout(false)}
+                style={{
+                  width: 34,
+                  height: 19,
+                  border: 'none',
+                  background: "url('/qqmusic/skin2010/Common/Common_close.png') 0 0 no-repeat",
+                  cursor: 'var(--w7-cur-pointer)',
+                }}
+              />
             </div>
-            <div className="qqm-about-banner">
-              <img src="/qqmusic/QQmusic.png" alt="QQ音乐" style={{ width: 42, height: 42 }} />
+            <div
+              style={{
+                height: 58,
+                background: 'linear-gradient(180deg, #2796dc 0%, #1676b8 100%)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 12,
+                color: '#fff',
+              }}
+            >
+              <img src="/qqmusic/skin2010/Common/QQmusic.png" alt="" style={{ width: 40, height: 40 }} />
               <div>
-                <div style={{ fontSize: 22, fontWeight: 800, color: '#9df059', letterSpacing: 1 }}>
-                  QQ音乐
-                </div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: '#9cf15b' }}>QQ音乐 2010</div>
                 <div style={{ fontSize: 10, letterSpacing: 2, opacity: 0.9 }}>MUSIC.QQ.COM</div>
               </div>
             </div>
-            <div className="qqm-about-body">
-              <div style={{ fontWeight: 700 }}>QQMusic2011 正式版(2386)</div>
+            <div style={{ padding: '12px 16px', fontSize: 12, color: '#223344', lineHeight: 1.75 }}>
+              <div style={{ fontWeight: 700 }}>QQMusic 2010 SP1 (7.74.1770)</div>
               <div>腾讯公司 版权所有</div>
-              <div>Copyright© 2011 Tencent. All Rights Reserved.</div>
-              <div style={{ color: '#1b6dc1', textDecoration: 'underline', marginTop: 2 }}>
-                http://music.qq.com
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+              <div>Copyright© 2010 Tencent. All Rights Reserved.</div>
+              <div style={{ color: '#1b6dc1', textDecoration: 'underline' }}>http://music.qq.com</div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
                 <button
                   type="button"
-                  className="qqm-silver-btn"
-                  style={{ minWidth: 68, height: 24 }}
                   onClick={() => setShowAbout(false)}
+                  style={{
+                    width: 60,
+                    height: 21,
+                    border: 'none',
+                    background: "url('/qqmusic/skin2010/Common/Button60.png') 0 0 no-repeat",
+                    color: '#213345',
+                    fontSize: 12,
+                    cursor: 'var(--w7-cur-pointer)',
+                  }}
                 >
                   确定
                 </button>
