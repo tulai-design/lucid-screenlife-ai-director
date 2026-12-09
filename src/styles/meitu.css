@@ -1,481 +1,2223 @@
-/* ==========================================================================
-   美图秀秀 2010 & 美图看看 2.0 — Official Unpacked Resource Stylesheet
-   ========================================================================== */
+/* ============================================================================
+ *  美图看看 2.0 (Default2.0 skin.xml) & 美图秀秀 3.9.6 (Skins/blue & red + Web/Welcome)
+ *  100% driven by official unpacked sprites, pre-sliced 9/3-slice chrome & layout coords.
+ * ============================================================================ */
 
-.meitu-window-host {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  border-radius: 5px;
-  overflow: hidden;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
-  user-select: none;
-  font-family: 'Microsoft YaHei', 'SimSun', Tahoma, sans-serif;
-  font-size: 12px;
-}
+/* ==================== 美图看看 2.0 (kk2-*) ==================== */
 
-/* ==================== 美图秀秀 (860 x 580) ==================== */
-.mtxx-shell {
+.kk2-window {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #23272e;
-  border: 1px solid #1c4e7c;
-  border-radius: 5px;
-  overflow: hidden;
-  position: relative;
-  --mtxx-head-bg: linear-gradient(180deg, #3c98e2 0%, #1d73c4 52%, #145da8 100%);
-  --mtxx-tab-active: linear-gradient(180deg, #ffffff 0%, #eaf4fc 100%);
-  --mtxx-accent: #1d73c4;
-}
-
-.mtxx-shell.skin-red {
-  border-color: #9e2249;
-  --mtxx-head-bg: linear-gradient(180deg, #f05a84 0%, #d42b5b 52%, #b51b47 100%);
-  --mtxx-tab-active: linear-gradient(180deg, #ffffff 0%, #fdeef3 100%);
-  --mtxx-accent: #d42b5b;
-}
-
-.mtxx-header {
-  background: var(--mtxx-head-bg);
-  color: #ffffff;
-  flex-shrink: 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.35);
-}
-
-.mtxx-topbar {
-  height: 30px;
-  padding: 0 6px 0 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.mtxx-brand {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 800;
-  font-size: 13px;
-  letter-spacing: 0.5px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-}
-
-.mtxx-top-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mtxx-top-pill {
-  height: 21px;
-  padding: 0 9px;
-  border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: var(--w7-cur-pointer);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.mtxx-top-pill:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-.mtxx-top-pill.save {
-  background: linear-gradient(180deg, #8ee040 0%, #58b016 100%);
-  border-color: #3d820c;
-  text-shadow: 0 1px 1px rgba(0, 50, 0, 0.45);
-}
-
-/* Official 22x22 XiuXiu sys buttons */
-.mtxx-sysbtn {
-  width: 22px;
-  height: 22px;
-  border: none;
-  padding: 0;
-  background-color: transparent;
-  background-repeat: no-repeat;
-  background-position: center;
-  cursor: var(--w7-cur-pointer);
-}
-.mtxx-sys-min { background-image: url('/meitu/xiuxiu/ui/btn_general_minimize_a.png'); }
-.mtxx-sys-min:hover { background-image: url('/meitu/xiuxiu/ui/btn_general_minimize_b.png'); }
-.mtxx-sys-min:active { background-image: url('/meitu/xiuxiu/ui/btn_general_minimize_c.png'); }
-
-.mtxx-sys-close { background-image: url('/meitu/xiuxiu/ui/btn_general_close_a.png'); }
-.mtxx-sys-close:hover { background-image: url('/meitu/xiuxiu/ui/btn_general_close_b.png'); }
-.mtxx-sys-close:active { background-image: url('/meitu/xiuxiu/ui/btn_general_close_c.png'); }
-
-/* Channel Tab Strip */
-.mtxx-tabs {
-  height: 30px;
-  padding: 0 10px;
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-}
-
-.mtxx-tab {
-  height: 26px;
-  padding: 0 16px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: 4px 4px 0 0;
-  background: rgba(0, 0, 0, 0.14);
-  color: rgba(255, 255, 255, 0.92);
+  background: #5c8db0;
+  color: #32556b;
+  font-family: 'SimSun', 'Microsoft YaHei', Tahoma, sans-serif;
   font-size: 12px;
-  font-weight: 600;
-  cursor: var(--w7-cur-pointer);
-}
-.mtxx-tab:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-.mtxx-tab.active {
-  background: var(--mtxx-tab-active);
-  color: var(--mtxx-accent);
-  font-weight: 700;
-}
-
-/* Main 3-Column Workspace */
-.mtxx-workspace {
-  flex: 1;
-  min-height: 0;
-  display: flex;
+  user-select: none;
   overflow: hidden;
-}
-
-.mtxx-left-tools {
-  width: 152px;
-  flex-shrink: 0;
-  background: #f4f7fa;
-  border-right: 1px solid #cdd8e3;
-  padding: 10px 8px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: #2b3e52;
-}
-
-.mtxx-tool-group-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: #4a637d;
-  border-bottom: 1px solid #d9e4ee;
-  padding-bottom: 4px;
-  margin-top: 4px;
-}
-
-.mtxx-tool-btn {
-  width: 100%;
-  height: 28px;
-  border: 1px solid #c7d5e3;
   border-radius: 3px;
-  background: linear-gradient(180deg, #ffffff 0%, #edf3f8 100%);
-  color: #243b52;
-  font-size: 12px;
-  cursor: var(--w7-cur-pointer);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-}
-.mtxx-tool-btn:hover {
-  border-color: var(--mtxx-accent);
-  color: var(--mtxx-accent);
-  background: #ffffff;
-}
-.mtxx-tool-btn.active {
-  background: var(--mtxx-accent);
-  border-color: var(--mtxx-accent);
-  color: #ffffff;
-  font-weight: 700;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  padding: 0 4px 4px 4px;
+  box-sizing: border-box;
 }
 
-.mtxx-slider-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 11px;
-  color: #3a5066;
-}
-.mtxx-slider-row input[type='range'] {
-  width: 100%;
-  accent-color: var(--mtxx-accent);
-}
-
-/* Center Dark Canvas Stage */
-.mtxx-stage-wrap {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: #2c313a;
-  position: relative;
-}
-
-.mtxx-stage-canvas-area {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: 18px;
-  position: relative;
-  background-image:
-    linear-gradient(45deg, #272c34 25%, transparent 25%),
-    linear-gradient(-45deg, #272c34 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #272c34 75%),
-    linear-gradient(-45deg, transparent 75%, #272c34 75%);
-  background-size: 18px 18px;
-  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
-}
-
-.mtxx-photo-box {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.16s ease;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
-}
-
-/* Classic 2010 Photo Frames */
-.mtxx-frame-polaroid {
-  padding: 12px 12px 36px;
-  background: #ffffff;
-  border-radius: 2px;
-}
-.mtxx-frame-film {
-  padding: 14px 10px;
-  background: #141414;
-  border-top: 6px dashed #e6e6e6;
-  border-bottom: 6px dashed #e6e6e6;
-}
-.mtxx-frame-pink {
-  padding: 10px;
-  background: linear-gradient(135deg, #ffd1e6 0%, #ff8fc1 100%);
-  border: 3px solid #ffffff;
-  border-radius: 10px;
-}
-.mtxx-frame-vignette::after {
-  content: '';
+.kk2-frame-border {
   position: absolute;
-  inset: 0;
-  box-shadow: inset 0 0 65px 18px rgba(0, 0, 0, 0.78);
   pointer-events: none;
+  z-index: 4;
+}
+.kk2-frame-l {
+  left: 0;
+  top: 30px;
+  bottom: 4px;
+  width: 4px;
+  background: url('/meitu/kankan/slices/mainframe_l.png') repeat-y left top;
+}
+.kk2-frame-r {
+  right: 0;
+  top: 30px;
+  bottom: 4px;
+  width: 4px;
+  background: url('/meitu/kankan/slices/mainframe_r.png') repeat-y right top;
+}
+.kk2-frame-b {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: url('/meitu/kankan/slices/mainframe_b.png') repeat-x left bottom;
 }
 
-.mtxx-stage-bar {
-  height: 32px;
-  background: #1f232a;
-  border-top: 1px solid #39404c;
-  padding: 0 12px;
+/* Caption Bar: control/title_bg.png (30px height, CaptionText #FFFFFF) */
+.kk2-titlebar {
+  position: relative;
+  height: 30px;
+  margin: 0 -4px;
+  padding: 0 6px 0 8px;
+  background:
+    url('/meitu/kankan/slices/mainframe_tl.png') left top no-repeat,
+    url('/meitu/kankan/slices/mainframe_tr.png') right top no-repeat,
+    url('/meitu/kankan/control/title_bg.png') left top repeat-x;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #cbd4df;
-  font-size: 11px;
-}
-
-.mtxx-mini-btn {
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid #495262;
-  border-radius: 3px;
-  background: #303642;
-  color: #e6edf5;
-  font-size: 11px;
-  cursor: var(--w7-cur-pointer);
-}
-.mtxx-mini-btn:hover {
-  background: #424b5b;
-  color: #ffffff;
-}
-
-/* Right Classic Filter Preset Grid */
-.mtxx-right-filters {
-  width: 174px;
   flex-shrink: 0;
-  background: #f4f7fa;
-  border-left: 1px solid #cdd8e3;
-  padding: 8px;
-  overflow-y: auto;
+  z-index: 20;
+}
+
+.kk2-title-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kk2-title-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.kk2-title-text {
+  color: #ffffff;
+  font-size: 12px;
+  text-shadow: 0 1px 1px rgba(0, 35, 65, 0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kk2-menubar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+}
+
+.kk-sprite-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  line-height: 0;
+}
+.kk-sprite-btn img {
+  display: block;
+}
+
+/* Official Menu Popup (#eaf0f3, border #8fa4b1, text #32556b) */
+.kk2-popup-menu {
+  position: absolute;
+  top: 28px;
+  right: 98px;
+  width: 168px;
+  background: #eaf0f3;
+  border: 1px solid #8fa4b1;
+  box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.28);
+  padding: 3px;
+  z-index: 60;
+}
+
+.kk2-popup-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: #32556b;
+  font-size: 12px;
+  padding: 5px 10px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+.kk2-popup-menu button:hover {
+  background: url('/meitu/kankan/control/menuItem_bg_hover.png') center/100% 100% no-repeat;
+  color: #10334d;
+}
+
+.kk2-popup-sep {
+  height: 1px;
+  background: #8fa4b1;
+  border-bottom: 1px solid #ffffff;
+  margin: 3px 5px;
+}
+
+/* ---------- Mode 1: SeeView (SeeView Background="#E2E2E2") ---------- */
+.kk2-seeview {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  background: #e2e2e2;
+  overflow: hidden;
 }
 
-.mtxx-filter-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+.kk2-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #e2e2e2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
-.mtxx-filter-card {
-  border: 2px solid #d5dfe9;
-  border-radius: 3px;
-  background: #ffffff;
-  padding: 2px;
-  cursor: var(--w7-cur-pointer);
-  text-align: center;
-  font-size: 11px;
-  color: #33485e;
-}
-.mtxx-filter-card:hover {
-  border-color: var(--mtxx-accent);
-}
-.mtxx-filter-card.active {
-  border-color: var(--mtxx-accent);
-  background: #e3f1fc;
-  color: var(--mtxx-accent);
-  font-weight: 700;
-}
-.mtxx-filter-thumb {
+.kk2-img-wrap {
   width: 100%;
-  height: 52px;
-  object-fit: cover;
-  display: block;
-  border-radius: 2px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 24px 72px;
+  box-sizing: border-box;
+}
+
+.kk2-img {
+  box-shadow: 0 3px 16px rgba(0, 0, 0, 0.22);
+  background: #ffffff;
+  transition: transform 0.14s ease-out;
+}
+.kk2-img-fit {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.kk2-edge-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-60%);
+  z-index: 12;
+  opacity: 0.45;
+  transition: opacity 0.16s;
+}
+.kk2-stage:hover .kk2-edge-nav {
+  opacity: 0.92;
+}
+.kk2-edge-left {
+  left: 6px;
+}
+.kk2-edge-right {
+  right: 6px;
+}
+.kk2-edge-nav .kk-sprite-btn img {
+  width: 72px;
+  height: 72px;
+}
+
+/* Official 614px Floating InfoBar + 614x38 Seamless Pill Bar */
+.kk2-float-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 25;
+}
+
+.kk2-infobar {
+  width: 614px;
+  height: 24px;
+  background: url('/meitu/kankan/control/infobg.png') center/614px 24px no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 16px;
+  box-sizing: border-box;
   margin-bottom: 2px;
 }
 
-/* ==================== 美图看看 2.0 (800 x 550, Default2.0 skin.xml) ==================== */
-.mtkk-shell {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: #e2e2e2; /* Exact skin.xml SeeView Background="#E2E2E2" */
-  border: 1px solid #446680;
-  border-radius: 5px;
+.kk2-info-text {
+  color: #ffffff;
+  font-size: 11px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
   overflow: hidden;
-  position: relative;
+  text-overflow: ellipsis;
 }
 
-.mtkk-titlebar {
-  height: 28px;
-  padding: 0 6px 0 8px;
-  background: linear-gradient(180deg, #4b8dc2 0%, #3472a6 55%, #2a6394 100%);
-  color: #ffffff;
+.kk2-pill-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
+  width: 614px;
+  height: 38px;
+  font-size: 0;
 }
 
-.mtkk-stage {
-  flex: 1;
-  min-height: 0;
+/* Official AppendToolBar Popup (floatbarbg.png + floatbar_btnbg_left/mid/right.png) */
+.kk2-append-popup {
   position: relative;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  background: rgba(68, 68, 68, 0.94);
+  border: 1px solid #444;
+  border-radius: 5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.kk2-append-inner {
+  display: flex;
+  align-items: stretch;
+}
+
+.kk2-append-tile {
+  width: 73px;
+  height: 63px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 73px 63px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  color: #575757;
+  font-size: 11px;
+  padding: 0;
+}
+
+.kk2-append-left {
+  background-image: url('/meitu/kankan/control/floatbar_btnbg_left.png');
+}
+.kk2-append-left:hover {
+  background-image: url('/meitu/kankan/control/floatbar_btnbg_left_hover.png');
+}
+.kk2-append-mid {
+  background-image: url('/meitu/kankan/control/floatbar_btnbg_mid.png');
+}
+.kk2-append-mid:hover {
+  background-image: url('/meitu/kankan/control/floatbar_btnbg_mid_hover.png');
+}
+.kk2-append-right {
+  background-image: url('/meitu/kankan/control/floatbar_btnbg_right.png');
+}
+.kk2-append-right:hover {
+  background-image: url('/meitu/kankan/control/floatbar_btnbg_right_hover.png');
+}
+
+.kk2-append-tri {
+  position: absolute;
+  bottom: -7px;
+  right: 28px;
+  width: 13px;
+  height: 7px;
+}
+
+/* Slideshow Bar (<Filmstrip> sprites) */
+.kk2-film-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  background: rgba(34, 34, 34, 0.85);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  z-index: 30;
+}
+
+.kk2-spinner {
+  display: flex;
+  align-items: center;
+}
+.kk2-spinner-mid {
+  width: 44px;
+  height: 32px;
+  background: url('/meitu/kankan/toolbar/spinnerbg.png') center/100% 100% no-repeat;
+  color: #ffffff;
+  font-size: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  background: #e2e2e2;
-}
-.mtkk-stage.slideshow {
-  background: #14171c;
 }
 
-.mtkk-side-nav {
+/* Official EXIF Box */
+.kk2-exif-card {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
-  border: none;
-  background-color: transparent;
-  background-repeat: no-repeat;
-  background-position: center;
-  cursor: var(--w7-cur-pointer);
-  opacity: 0.72;
-  z-index: 6;
-}
-.mtkk-side-nav:hover { opacity: 1; }
-.mtkk-side-prev { left: 12px; background-image: url('/meitu/kankan/control/left.png'); }
-.mtkk-side-prev:hover { background-image: url('/meitu/kankan/control/left_hover.png'); }
-.mtkk-side-next { right: 12px; background-image: url('/meitu/kankan/control/right.png'); }
-.mtkk-side-next:hover { background-image: url('/meitu/kankan/control/right_hover.png'); }
-
-/* Official Floating Capsule Toolbar using KanKan/Skin/Default2.0/toolbar/*.png */
-.mtkk-float-toolbar {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  height: 38px;
-  display: flex;
-  align-items: center;
-  border-radius: 5px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.26);
-  overflow: hidden;
-  z-index: 8;
-  background: #f5f7f9;
-  border: 1px solid #b5c3cf;
-}
-
-.mtkk-tb-btn {
-  height: 38px;
-  border: none;
-  padding: 0;
-  background-color: transparent;
-  background-repeat: no-repeat;
-  background-position: center;
-  cursor: var(--w7-cur-pointer);
-}
-
-/* Bottom Thumbnail Filmstrip */
-.mtkk-filmstrip {
-  height: 74px;
+  top: 12px;
+  right: 12px;
+  width: 224px;
   background: #f6f8f9;
-  border-top: 1px solid #c5d2dd;
-  padding: 6px 10px;
+  border: 1px solid #8fa4b1;
+  border-radius: 3px;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.26);
+  z-index: 35;
+  overflow: hidden;
+}
+
+.kk2-exif-hdr {
+  height: 26px;
+  background: url('/meitu/kankan/control/title_bg.png') left top/auto 100% repeat-x;
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 12px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  padding: 0 6px 0 8px;
+}
+.kk2-exif-hdr span {
+  flex: 1;
+}
+
+.kk2-exif-body {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #32556b;
+  font-size: 11px;
+}
+
+/* Filmstrip (<ThumbImage Frame.Sel="#1C88CB" />) */
+.kk2-filmstrip {
+  height: 60px;
+  background: #d5d5d5;
+  border-top: 1px solid #bdbdbd;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
   overflow-x: auto;
   flex-shrink: 0;
 }
 
-.mtkk-thumb-item {
-  width: 66px;
-  height: 54px;
-  flex-shrink: 0;
+.kk2-thumb-item {
+  width: 56px;
+  height: 46px;
   padding: 2px;
   background: #ffffff;
-  border: 2px solid #dcdcdc;
-  border-radius: 2px;
-  cursor: var(--w7-cur-pointer);
+  border: 2px solid #eeeeee;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
 }
-.mtkk-thumb-item.active {
-  border-color: #1c88cb; /* Exact skin.xml ThumbImage Frame.Sel="#1C88CB" */
+.kk2-thumb-item.active {
+  border-color: #1c88cb;
   box-shadow: 0 0 0 1px #1c88cb;
 }
-.mtkk-thumb-item img {
+.kk2-thumb-item img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  display: block;
+}
+.kk2-thumb-add {
+  flex-direction: column;
+  gap: 2px;
+  color: #32556b;
+  font-size: 10px;
+  border: 1px dashed #8fa4b1;
+  background: #eef3f7;
+}
+.kk2-thumb-add img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
 }
 
-.mtkk-exif-card {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 210px;
-  background: rgba(24, 34, 46, 0.86);
-  color: #e8f2fc;
-  border: 1px solid rgba(155, 195, 232, 0.4);
-  border-radius: 4px;
-  padding: 10px 12px;
+/* ---------- Mode 2: Browse / Manage Mode (skin.xml Management View) ---------- */
+.kk2-manage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f6f8f9;
+  overflow: hidden;
+}
+
+.kk2-std-toolbar {
+  height: 36px;
+  background: url('/meitu/kankan/slices/viewdockbar_c.png') repeat;
+  border-bottom: 1px solid #c5d5e0;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.kk2-tbar-btn {
+  height: 28px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #32556b;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  cursor: pointer;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.kk2-tbar-btn:hover {
+  background: url('/meitu/kankan/slices/tbut_hover_m.png') repeat-x center/auto 100%;
+  border-color: #93b7ce;
+}
+.kk2-tbar-sep {
+  width: 5px;
+  height: 26px;
+  margin: 0 2px;
+}
+
+.kk2-addr-bar {
+  height: 36px;
+  background: #edf2f6;
+  border-bottom: 1px solid #c5d5e0;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.kk2-addr-combo {
+  flex: 1;
+  height: 24px;
+  background: #ffffff;
+  border: 1px solid #9db6c8;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 0 6px;
+  min-width: 140px;
+}
+
+.kk2-addr-path {
+  flex: 1;
+  color: #32556b;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kk2-search-box {
+  width: 146px;
+  height: 23px;
+  background: #ffffff;
+  border: 1px solid #9db6c8;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  padding: 0 2px 0 6px;
+}
+.kk2-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  font-size: 12px;
+  color: #32556b;
+  background: transparent;
+}
+
+.kk2-manage-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.kk2-tree-pane {
+  width: 192px;
+  background: #f6f8f9;
+  border-right: 1px solid #c5d5e0;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.kk2-tree-header {
+  height: 28px;
+  background: url('/meitu/kankan/control/pane_folder_bg.png') repeat-x left center/auto 100%;
+  border-bottom: 1px solid #d2dfe8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-weight: bold;
+  color: #32556b;
+}
+
+.kk2-tree-list {
+  flex: 1;
+  padding: 6px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.kk2-tree-node {
+  height: 24px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 8px;
+  cursor: pointer;
+  color: #32556b;
+  font-size: 12px;
+  text-align: left;
+  border-radius: 2px;
+}
+.kk2-tree-node:hover {
+  background: url('/meitu/kankan/control/treebtn_hover.png') center/100% 100% no-repeat;
+}
+.kk2-tree-node.selected {
+  background: url('/meitu/kankan/control/treebtn_selected.png') center/100% 100% no-repeat;
+  color: #ffffff;
+}
+.kk2-tree-lbl {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kk2-tree-cnt {
   font-size: 11px;
-  line-height: 1.8;
-  z-index: 10;
+  opacity: 0.78;
+}
+
+.kk2-grid-pane {
+  flex: 1;
+  background: #f7f7f7;
+  padding: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.kk2-grid-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.kk2-grid-card:hover {
+  background: #ebf3f7;
+}
+.kk2-grid-thumb {
+  position: relative;
+  background: #ffffff;
+  border: 2px solid #eeeeee;
+  padding: 3px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.kk2-grid-card.selected .kk2-grid-thumb {
+  border-color: #1c88cb;
+}
+.kk2-grid-thumb img:first-child {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.kk2-fmt-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  height: 13px;
+}
+.kk2-grid-name {
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 11px;
+  color: #333333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kk2-grid-card.selected .kk2-grid-name {
+  background: #316ac5;
+  color: #ffffff;
+}
+
+/* Official 23px 3-slice Status Bar (statusbar_l/m/r.png) */
+.kk2-statusbar {
+  height: 23px;
+  margin: 0 -4px -4px;
+  padding: 0 14px 0 10px;
+  background:
+    url('/meitu/kankan/slices/statusbar_l.png') left top no-repeat,
+    url('/meitu/kankan/slices/statusbar_r.png') right top no-repeat,
+    url('/meitu/kankan/slices/statusbar_m.png') left top repeat-x;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #ffffff;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.kk2-status-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.kk2-thumb-slider {
+  width: 78px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+/* Official About Dialog */
+.kk2-about-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 80;
+}
+.kk2-about-box {
+  width: 340px;
+  background: #f6f8f9;
+  border: 1px solid #5c8db0;
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.kk2-about-hdr {
+  height: 28px;
+  background: url('/meitu/kankan/control/title_bg.png') repeat-x;
+  color: #ffffff;
+  font-weight: bold;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.kk2-about-img {
+  display: block;
+  width: 100%;
+}
+.kk2-about-meta {
+  padding: 10px 14px;
+  font-size: 11px;
+  color: #32556b;
+  line-height: 1.7;
+}
+
+.kk2-toast {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(24, 48, 70, 0.9);
+  color: #ffffff;
+  padding: 5px 14px;
+  border-radius: 3px;
+  font-size: 12px;
+  z-index: 90;
+  pointer-events: none;
+}
+
+/* ============================================================================
+ *  美图秀秀 3.9.6 (xx3-*, Skins/blue & Skins/red + Web/Welcome)
+ * ============================================================================ */
+
+.xx3-window {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #eef2f7;
+  color: #333333;
+  font-family: 'SimSun', 'Microsoft YaHei', Tahoma, sans-serif;
+  font-size: 12px;
+  user-select: none;
+  overflow: hidden;
+  padding: 0 3px 3px 3px;
+  box-sizing: border-box;
+  border-radius: 3px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.xx3-border-l,
+.xx3-border-r,
+.xx3-border-b {
+  position: absolute;
+  pointer-events: none;
+  z-index: 5;
+}
+.xx3-border-l {
+  left: 0;
+  top: 59px;
+  bottom: 3px;
+  width: 3px;
+  background-repeat: repeat-y;
+}
+.xx3-border-r {
+  right: 0;
+  top: 59px;
+  bottom: 3px;
+  width: 3px;
+  background-repeat: repeat-y;
+}
+.xx3-border-b {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background-repeat: repeat-x;
+}
+
+/* ---------- TOPVIEW.dat (59px tall official 3-slice top bar) ---------- */
+.xx3-topview {
+  position: relative;
+  height: 59px;
+  margin: 0 -3px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.xx3-topbg-l,
+.xx3-topbg-m,
+.xx3-topbg-r {
+  position: absolute;
+  top: 0;
+  height: 59px;
+  pointer-events: none;
+}
+.xx3-topbg-l {
+  left: 0;
+  width: 420px;
+  background-repeat: no-repeat;
+  background-position: left top;
+}
+.xx3-topbg-m {
+  left: 420px;
+  right: 320px;
+  background-repeat: repeat-x;
+}
+.xx3-topbg-r {
+  right: 0;
+  width: 320px;
+  background-repeat: no-repeat;
+  background-position: right top;
+}
+
+.xx3-top-row1 {
+  position: relative;
+  z-index: 2;
+  height: 26px;
+  padding: 2px 6px 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.xx3-brand {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.xx3-top-utils {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.xx3-util-btn {
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  cursor: pointer;
+  border-radius: 2px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+.xx3-util-btn:hover,
+.xx3-util-icon:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.xx3-util-icon {
+  width: 24px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  border-radius: 2px;
+}
+
+/* Official 22x22 Window Control Buttons (btn_general_minimize/maximize/close_a/b/c.png) */
+.xx3-sys-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.xx3-skin-blue .xx3-sys-min { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_minimize_a.png'); }
+.xx3-skin-blue .xx3-sys-min:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_minimize_b.png'); }
+.xx3-skin-blue .xx3-sys-min:active { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_minimize_c.png'); }
+.xx3-skin-blue .xx3-sys-max { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_maximize_a.png'); }
+.xx3-skin-blue .xx3-sys-max:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_maximize_b.png'); }
+.xx3-skin-blue .xx3-sys-max:active { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_maximize_c.png'); }
+.xx3-skin-blue .xx3-sys-close { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_close_a.png'); }
+.xx3-skin-blue .xx3-sys-close:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_close_b.png'); }
+.xx3-skin-blue .xx3-sys-close:active { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_close_c.png'); }
+
+.xx3-skin-red .xx3-sys-min { background-image: url('/meitu/xiuxiu/skins/red/btn_general_minimize_a.png'); }
+.xx3-skin-red .xx3-sys-min:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_general_minimize_b.png'); }
+.xx3-skin-red .xx3-sys-min:active { background-image: url('/meitu/xiuxiu/skins/red/btn_general_minimize_c.png'); }
+.xx3-skin-red .xx3-sys-max { background-image: url('/meitu/xiuxiu/skins/red/btn_general_maximize_a.png'); }
+.xx3-skin-red .xx3-sys-max:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_general_maximize_b.png'); }
+.xx3-skin-red .xx3-sys-max:active { background-image: url('/meitu/xiuxiu/skins/red/btn_general_maximize_c.png'); }
+.xx3-skin-red .xx3-sys-close { background-image: url('/meitu/xiuxiu/skins/red/btn_general_close_a.png'); }
+.xx3-skin-red .xx3-sys-close:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_general_close_b.png'); }
+.xx3-skin-red .xx3-sys-close:active { background-image: url('/meitu/xiuxiu/skins/red/btn_general_close_c.png'); }
+
+/* Row 2: Main Channel Tabs (btn_general_tab_a/b/c.png, height 29px) + Top Actions */
+.xx3-top-row2 {
+  position: relative;
+  z-index: 2;
+  height: 29px;
+  padding: 0 8px 0 10px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.xx3-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.xx3-tab {
+  width: 58px;
+  height: 29px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 100% 29px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 13px;
+  font-family: 'Microsoft YaHei', 'SimSun', sans-serif;
+  cursor: pointer;
+  padding: 0;
+}
+.xx3-tab-home {
+  width: 38px;
+}
+.xx3-tab-more {
+  width: 86px;
+  font-size: 12px;
+}
+
+.xx3-skin-blue .xx3-tab {
+  color: #10497c;
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_general_tab_a.png');
+}
+.xx3-skin-blue .xx3-tab:hover {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_general_tab_b.png');
+}
+.xx3-skin-blue .xx3-tab.active {
+  color: #0b4a86;
+  font-weight: bold;
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_general_tab_c.png');
+}
+
+.xx3-skin-red .xx3-tab {
+  color: #7c1444;
+  background-image: url('/meitu/xiuxiu/skins/red/btn_general_tab_a.png');
+}
+.xx3-skin-red .xx3-tab:hover {
+  background-image: url('/meitu/xiuxiu/skins/red/btn_general_tab_b.png');
+}
+.xx3-skin-red .xx3-tab.active {
+  color: #b5195e;
+  font-weight: bold;
+  background-image: url('/meitu/xiuxiu/skins/red/btn_general_tab_c.png');
+}
+
+.xx3-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+
+.xx3-top-btn {
+  height: 26px;
+  min-width: 57px;
+  padding: 0 9px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: bold;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.xx3-top-save {
+  min-width: 95px;
+}
+
+.xx3-skin-blue .xx3-top-btn:hover {
+  background: url('/meitu/xiuxiu/skins/blue/btn_general_top_b.png') center/100% 100% no-repeat;
+}
+.xx3-skin-blue .xx3-top-btn:active {
+  background: url('/meitu/xiuxiu/skins/blue/btn_general_top_c.png') center/100% 100% no-repeat;
+}
+.xx3-skin-red .xx3-top-btn:hover {
+  background: url('/meitu/xiuxiu/skins/red/btn_general_top_b.png') center/100% 100% no-repeat;
+}
+.xx3-skin-red .xx3-top-btn:active {
+  background: url('/meitu/xiuxiu/skins/red/btn_general_top_c.png') center/100% 100% no-repeat;
+}
+
+/* ==================== OFFICIAL WELCOME PAGE (Web/Welcome/main_index.html) ==================== */
+.xx3-welcome-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.xx3-welcome-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 16px 14px;
+  overflow-y: auto;
+}
+
+.xx3-wel-home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 560px;
+}
+
+.xx3-wel-logo {
+  margin-bottom: 14px;
+  text-align: center;
+}
+.xx3-wel-logo img {
+  max-height: 82px;
+  object-fit: contain;
+}
+
+/* Exact 248x140 btn.png Sprite Sheet from Web/Welcome/main_index.html! */
+.xx3-wel-cards {
+  position: relative;
+  width: 516px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  justify-content: center;
+  padding-bottom: 24px;
+}
+
+.xx3-wel-btn {
+  width: 248px;
+  height: 140px;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  background-color: transparent;
+  background-image: url('/meitu/xiuxiu/welcome/images/btn.png');
+  background-repeat: no-repeat;
+}
+.xx3-wel-meihua { background-position: 0 0; }
+.xx3-wel-meihua:hover { background-position: -259px 0; }
+.xx3-wel-meirong { background-position: 0 -146px; }
+.xx3-wel-meirong:hover { background-position: -257px -146px; }
+.xx3-wel-pintu { background-position: 0 -292px; }
+.xx3-wel-pintu:hover { background-position: -258px -292px; }
+.xx3-wel-pichuli { background-position: 0 -441px; }
+.xx3-wel-pichuli:hover { background-position: -258px -441px; }
+
+.xx3-wel-tip {
+  position: absolute;
+  right: 8px;
+  bottom: -6px;
+  width: 246px;
+  height: 33px;
+  pointer-events: none;
+}
+
+.xx3-wel-help {
+  width: 100%;
+  max-width: 660px;
+  padding-top: 8px;
+}
+.xx3-wel-help-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.xx3-wel-help-card {
+  border: 1px solid #e3e8ee;
+  background: #ffffff;
+  padding: 2px;
+  cursor: pointer;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.xx3-wel-help-card:hover {
+  border-color: #4f8cd6;
+  box-shadow: 0 2px 8px rgba(79, 140, 214, 0.25);
+}
+.xx3-wel-help-card img {
+  display: block;
+  width: 100%;
+}
+
+.xx3-wel-follow {
+  padding-top: 16px;
+}
+.xx3-wel-follow img {
+  max-width: 100%;
+  max-height: 350px;
+  object-fit: contain;
+}
+
+/* Official bg_nav.png (283x52) + bg_nav_tag.png */
+.xx3-wel-nav {
+  width: 283px;
+  height: 52px;
+  background: url('/meitu/xiuxiu/welcome/images/bg_nav.png') no-repeat;
+  padding: 10px 0 0 13px;
+  box-sizing: border-box;
+  display: flex;
+  flex-shrink: 0;
+  margin-top: 8px;
+}
+
+.xx3-wel-nav button {
+  width: 91px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  font-family: 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  color: #727d85;
+  cursor: pointer;
+  line-height: 29px;
+}
+.xx3-wel-nav button.current {
+  color: #ffffff;
+  background: url('/meitu/xiuxiu/welcome/images/bg_nav_tag.png') -2px 0 no-repeat;
+  text-shadow: -1px 1px 1px rgba(0, 0, 0, 0.2);
+}
+
+.xx3-wel-slide-off,
+.xx3-wel-slide-on {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background-color: transparent;
+  background-image: url('/meitu/xiuxiu/welcome/images/sprite.png');
+  background-repeat: no-repeat;
+  cursor: pointer;
+  z-index: 6;
+}
+.xx3-wel-slide-off {
+  width: 14px;
+  height: 56px;
+  background-position: 0 -110px;
+}
+.xx3-wel-slide-on {
+  width: 28px;
+  height: 56px;
+  background-position: 0 -181px;
+}
+
+/* Official 250px Right Sidebar (right_index.html) */
+.xx3-welcome-side {
+  width: 248px;
+  background: url('/meitu/xiuxiu/welcome/images/bg_side.png') 0 0 repeat-y #f5f5f5;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.xx3-wside-tabs {
+  display: flex;
+  padding-left: 2px;
+  flex-shrink: 0;
+}
+.xx3-wside-tabs button {
+  flex: 1;
+  height: 37px;
+  border: none;
+  background: url('/meitu/xiuxiu/welcome/images/bg_nav_target.png') no-repeat;
+  background-size: 100% 37px;
+  color: #40628f;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+}
+.xx3-wside-tabs button.current {
+  background: transparent;
+  color: #447cc2;
+}
+
+.xx3-wside-funcs {
+  flex: 1;
+  padding: 8px 0 8px 30px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.xx3-wside-sec {
+  font-weight: bold;
+  color: #4c4c4c;
+  font-size: 12px;
+}
+.xx3-wside-funcs button {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.xx3-wside-funcs button img {
+  display: block;
+  border-radius: 2px;
+}
+
+.xx3-wside-apps {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 8px;
+  overflow-y: auto;
+}
+.xx3-wside-appgrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 6px;
+}
+.xx3-wside-app {
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: #626262;
+  font-size: 11px;
+  padding: 2px;
+}
+.xx3-wside-app:hover {
+  color: #1f5e9b;
+}
+.xx3-wside-app img {
+  border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+.xx3-wside-pages {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.xx3-wside-pages button {
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: transparent;
+  color: #4f84d4;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+.xx3-wside-pages button.current {
+  color: #ffffff;
+  background: url('/meitu/xiuxiu/welcome/images/frame_page.png') no-repeat;
+}
+
+/* ==================== 3-COLUMN EDITOR WORKSPACE ==================== */
+.xx3-editor-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #edf1f6;
+  overflow: hidden;
+}
+
+/* ---------- LEFT PANEL (156px, exact DLGLEFT*.dat) ---------- */
+.xx3-left-pane {
+  width: 156px;
+  background: #eef3f8;
+  border-right: 1px solid #c5d3e3;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.xx3-left-beautify {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+.xx3-left-subtabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.xx3-left-subtab {
+  width: 48px;
+  height: 31px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 48px 31px;
+  font-size: 12px;
+  color: #48627a;
+  cursor: pointer;
+  padding: 0;
+}
+.xx3-skin-blue .xx3-left-subtab { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_tab_a.png'); }
+.xx3-skin-blue .xx3-left-subtab:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_tab_b.png'); }
+.xx3-skin-blue .xx3-left-subtab.active {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_left_tab_c.png');
+  color: #16528e;
+  font-weight: bold;
+}
+.xx3-skin-red .xx3-left-subtab { background-image: url('/meitu/xiuxiu/skins/red/btn_left_tab_a.png'); }
+.xx3-skin-red .xx3-left-subtab:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_left_tab_b.png'); }
+.xx3-skin-red .xx3-left-subtab.active {
+  background-image: url('/meitu/xiuxiu/skins/red/btn_left_tab_c.png');
+  color: #a61e59;
+  font-weight: bold;
+}
+
+.xx3-left-sliders {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid #d5e0ec;
+  border-radius: 2px;
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.xx3-left-undo {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 13px;
+  height: 13px;
+  border: none;
+  background: url('/meitu/xiuxiu/skins/blue/btn_left_undo_a.png') no-repeat;
+  cursor: pointer;
+  padding: 0;
+}
+.xx3-left-undo:hover {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_left_undo_b.png');
+}
+
+.xx3-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.xx3-slider-row label {
+  font-size: 11px;
+  color: #3f556b;
+  display: flex;
+  justify-content: space-between;
+  padding-right: 16px;
+}
+.xx3-slider-row label.xx3-duo {
+  padding-right: 0;
+}
+.xx3-slider-row input[type='range'] {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  accent-color: #3d8de0;
+  cursor: pointer;
+}
+.xx3-skin-red .xx3-slider-row input[type='range'] {
+  accent-color: #df4e8f;
+}
+
+/* Official 124x33 一键美化 Button */
+.xx3-onekey-btn {
+  width: 124px;
+  height: 33px;
+  margin: 4px auto 0;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 124px 33px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #164f8a;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+}
+.xx3-skin-blue .xx3-onekey-btn { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_general_a.png'); }
+.xx3-skin-blue .xx3-onekey-btn:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_general_b.png'); }
+.xx3-skin-blue .xx3-onekey-btn:active { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_general_c.png'); }
+.xx3-skin-red .xx3-onekey-btn {
+  color: #9e1b55;
+  background-image: url('/meitu/xiuxiu/skins/red/btn_left_general_a.png');
+}
+.xx3-skin-red .xx3-onekey-btn:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_left_general_b.png'); }
+
+/* 各种画笔 2x4 71x71 White Square Cards (btn_left_newpen_a/b/c.png) */
+.xx3-pen-section {
+  margin-top: 6px;
+}
+.xx3-pen-title {
+  font-size: 12px;
+  font-weight: bold;
+  color: #2f547a;
+  padding: 2px 4px 4px;
+  background: url('/meitu/xiuxiu/skins/blue/bg_leftline.png') bottom left repeat-x;
+  margin-bottom: 5px;
+}
+.xx3-pen-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 71px);
+  gap: 4px;
+  justify-content: center;
+}
+
+.xx3-pen-card {
+  width: 71px;
+  height: 71px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 71px 71px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  color: #36506b;
+  font-size: 11px;
+  padding: 0;
+}
+.xx3-skin-blue .xx3-pen-card { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_newpen_a.png'); }
+.xx3-skin-blue .xx3-pen-card:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_newpen_b.png'); }
+.xx3-skin-blue .xx3-pen-card.active {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_left_newpen_c.png');
+  color: #0e4a87;
+  font-weight: bold;
+}
+.xx3-skin-red .xx3-pen-card { background-image: url('/meitu/xiuxiu/skins/red/btn_left_newpen_a.png'); }
+.xx3-skin-red .xx3-pen-card:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_left_newpen_b.png'); }
+.xx3-skin-red .xx3-pen-card.active { background-image: url('/meitu/xiuxiu/skins/red/btn_left_newpen_c.png'); }
+
+/* Meirong Photographic Stack (btn_meirong_*_a/b.png) */
+.xx3-left-meirong {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 3px;
+}
+.xx3-meirong-card {
+  width: 150px;
+  flex-shrink: 0;
+  border: none;
+  background-repeat: no-repeat;
+  background-size: 150px 100%;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Menu Lists (btn_menu_left_a/b/c.png, 150x28) */
+.xx3-left-menu-list,
+.xx3-left-word {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 3px;
+}
+
+.xx3-menu-row {
+  width: 150px;
+  height: 28px;
+  flex-shrink: 0;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 150px 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: #324f6c;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.xx3-skin-blue .xx3-menu-row:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_menu_left_b.png'); }
+.xx3-skin-blue .xx3-menu-row.active {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_menu_left_c.png');
+  color: #ffffff;
+  font-weight: bold;
+}
+.xx3-skin-red .xx3-menu-row:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_menu_left_b.png'); }
+.xx3-skin-red .xx3-menu-row.active {
+  background-image: url('/meitu/xiuxiu/skins/red/btn_menu_left_c.png');
+  color: #ffffff;
+  font-weight: bold;
+}
+
+.xx3-word-add-btn {
+  width: 150px;
+  height: 41px;
+  flex-shrink: 0;
+  border: none;
+  background: url('/meitu/xiuxiu/skins/blue/btn_word_add_a.png') no-repeat;
+  color: #164f8a;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+.xx3-word-add-btn:hover {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_word_add_b.png');
+}
+
+.xx3-word-box {
+  background: #ffffff;
+  border: 1px solid #d5e0ec;
+  border-radius: 2px;
+  padding: 6px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #3f556b;
+}
+.xx3-word-box input[type='text'] {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #aec2d6;
+  padding: 3px 5px;
+  font-size: 11px;
+}
+.xx3-color-dots {
+  display: flex;
+  gap: 4px;
+}
+.xx3-color-dots button {
+  width: 18px;
+  height: 18px;
+  border: 1px solid #999;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.xx3-color-dots button.active {
+  outline: 2px solid #2b7cd3;
+}
+
+/* Puzzle Illustrated Cards (btn_*_menu_a/c.png, 150x109) */
+.xx3-left-puzzle {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 3px;
+}
+.xx3-puzzle-card {
+  width: 150px;
+  height: 109px;
+  flex-shrink: 0;
+  border: 2px solid transparent;
+  background-repeat: no-repeat;
+  background-size: 150px 109px;
+  cursor: pointer;
+  padding: 0;
+  border-radius: 3px;
+}
+.xx3-puzzle-card.active {
+  border-color: #2f85e0;
+}
+
+/* Official Bottom Help Button (btn_left_help_a/b.png, 148x31) */
+.xx3-left-help {
+  width: 148px;
+  height: 31px;
+  margin: 4px auto;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 148px 31px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: #2b547d;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.xx3-skin-blue .xx3-left-help { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_help_a.png'); }
+.xx3-skin-blue .xx3-left-help:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_left_help_b.png'); }
+.xx3-skin-red .xx3-left-help { background-image: url('/meitu/xiuxiu/skins/red/btn_left_help_a.png'); }
+.xx3-skin-red .xx3-left-help:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_left_help_b.png'); }
+
+/* ---------- CENTER MAINVIEW (exact MAINVIEW.dat) ---------- */
+.xx3-mainview {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #dfe5ed;
+  overflow: hidden;
+}
+
+.xx3-mv-topbar {
+  height: 36px;
+  background: #edf2f7;
+  border-bottom: 1px solid #cad6e3;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.xx3-mv-zoom,
+.xx3-mv-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.xx3-zoomout-btn,
+.xx3-zoomin-btn {
+  width: 23px;
+  height: 23px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  padding: 0;
+}
+.xx3-zoomout-btn { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_zoomout_a.png'); }
+.xx3-zoomout-btn:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_zoomout_b.png'); }
+.xx3-zoomin-btn { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_zoomin_a.png'); }
+.xx3-zoomin-btn:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_general_zoomin_b.png'); }
+
+.xx3-zoom-slider {
+  width: 82px;
+  accent-color: #3d8de0;
+  cursor: pointer;
+}
+
+/* Official MAINVIEW 49x23 action buttons (btn_main_general_a/b/c.png) */
+.xx3-mv-btn {
+  height: 23px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: #344d66;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.xx3-mv-btn:hover:not(:disabled) {
+  background: url('/meitu/xiuxiu/skins/blue/btn_main_general_b.png') center/100% 100% no-repeat;
+}
+.xx3-mv-btn:active:not(:disabled) {
+  background: url('/meitu/xiuxiu/skins/blue/btn_main_general_c.png') center/100% 100% no-repeat;
+}
+.xx3-mv-btn:disabled {
+  color: #9baab8;
+  cursor: default;
+}
+
+/* Canvas Stage */
+.xx3-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #d8dfe8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 14px;
+}
+
+.xx3-photo-box {
+  position: relative;
+  max-width: 92%;
+  max-height: 92%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24);
+  transition: transform 0.14s ease-out;
+}
+.xx3-photo-img {
+  display: block;
+  max-width: 100%;
+  max-height: 410px;
+  object-fit: contain;
+}
+
+/* Frames & Scenes */
+.xx3-frame-polaroid {
+  padding: 10px 10px 30px 10px;
+  background: #ffffff;
+}
+.xx3-frame-blue {
+  padding: 8px;
+  background: #4e92d8;
+  border: 2px solid #ffffff;
+}
+.xx3-frame-film {
+  padding: 16px 8px;
+  background: #1b1b1b;
+  border-top: 5px dashed #f5f5f5;
+  border-bottom: 5px dashed #f5f5f5;
+}
+.xx3-frame-pink {
+  padding: 10px;
+  background: #ffd4e5;
+  border: 3px solid #ff6aa8;
+}
+.xx3-frame-vignette::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 65px rgba(0, 0, 0, 0.72);
+}
+
+.xx3-scene-magazine {
+  padding: 10px;
+  background: #1a1a1a;
+}
+.xx3-scene-mag-title {
+  position: absolute;
+  top: 16px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: Georgia, serif;
+  font-size: 26px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.xx3-scene-stamp {
+  padding: 12px;
+  background: #fffdf5;
+  border: 6px dotted #b7a27a;
+}
+.xx3-scene-stamp-mark {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  color: #b73228;
+  font-weight: bold;
+  background: rgba(255, 253, 245, 0.86);
+  padding: 2px 6px;
+  border: 1px solid #b73228;
+  font-size: 11px;
+}
+.xx3-scene-billboard {
+  padding: 12px 12px 20px;
+  background: linear-gradient(180deg, #2b3545, #141a24);
+  border: 2px solid #758aa5;
+}
+.xx3-scene-notebook {
+  padding: 14px 14px 20px 26px;
+  background: #fff9e6;
+  border-left: 6px double #d68c74;
+}
+
+.xx3-overlay-sticker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  cursor: move;
+  z-index: 6;
+}
+.xx3-overlay-sticker img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+.xx3-overlay-text {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  cursor: move;
+  font-weight: bold;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  z-index: 7;
+}
+
+.xx3-compare-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #ffffff;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 2px;
+}
+
+/* Collage Layouts */
+.xx3-collage {
+  background: #ffffff;
+  padding: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  display: grid;
+  gap: 8px;
+  width: 410px;
+  height: 360px;
+}
+.xx3-collage-zypt {
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  background: #fef6f9;
+}
+.xx3-collage-mbpt {
+  grid-template-columns: 1.35fr 1fr;
+  grid-template-rows: repeat(2, 1fr);
+}
+.xx3-collage-hbpt {
+  grid-template-columns: repeat(2, 1fr);
+  background: #232a36;
+  padding: 14px;
+}
+.xx3-collage-tppj {
+  grid-template-columns: repeat(4, 1fr);
+  height: 220px;
+  width: 480px;
+}
+.xx3-collage-slot {
+  overflow: hidden;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+.xx3-collage-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.xx3-exif-pop {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #9db6ce;
+  border-radius: 3px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #2f4b66;
+  line-height: 1.7;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.18);
+  z-index: 15;
+}
+
+/* Bottom MainView Bar (height 30px) */
+.xx3-mv-bottombar {
+  height: 30px;
+  background: #edf2f7;
+  border-top: 1px solid #cad6e3;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.xx3-mv-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: #536b82;
+}
+.xx3-mv-dim {
+  color: #2d6eb3;
+}
+.xx3-mv-bot-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.xx3-exif-btn {
+  width: 41px;
+  height: 13px;
+  border: none;
+  background: url('/meitu/xiuxiu/skins/blue/btn_exif_info_a.png') no-repeat;
+  cursor: pointer;
+  padding: 0;
+}
+.xx3-exif-btn:hover {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_exif_info_b.png');
+}
+
+/* ---------- RIGHT PANEL (215px, exact DLGRIGHTBEAUTIFICATION.dat) ---------- */
+.xx3-right-pane {
+  width: 215px;
+  background: #f4f7fb;
+  border-left: 1px solid #c5d3e3;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.xx3-right-header {
+  height: 30px;
+  background-repeat: no-repeat;
+  background-size: 100% 30px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #2c527a;
+  font-weight: bold;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.xx3-right-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* Exact 39x31 Vertical Category Tabs (btn_right_tab_a/b/c.png) */
+.xx3-right-vtabs {
+  width: 39px;
+  background: #e6eef6;
+  border-right: 1px solid #cfdbe8;
+  display: flex;
+  flex-direction: column;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.xx3-right-vtab {
+  width: 39px;
+  height: 31px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 39px 31px;
+  color: #36597c;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+.xx3-skin-blue .xx3-right-vtab { background-image: url('/meitu/xiuxiu/skins/blue/btn_right_tab_a.png'); }
+.xx3-skin-blue .xx3-right-vtab:hover { background-image: url('/meitu/xiuxiu/skins/blue/btn_right_tab_b.png'); }
+.xx3-skin-blue .xx3-right-vtab.active {
+  background-image: url('/meitu/xiuxiu/skins/blue/btn_right_tab_c.png');
+  color: #ffffff;
+  font-weight: bold;
+}
+.xx3-skin-red .xx3-right-vtab { background-image: url('/meitu/xiuxiu/skins/red/btn_right_tab_a.png'); }
+.xx3-skin-red .xx3-right-vtab:hover { background-image: url('/meitu/xiuxiu/skins/red/btn_right_tab_b.png'); }
+.xx3-skin-red .xx3-right-vtab.active {
+  background-image: url('/meitu/xiuxiu/skins/red/btn_right_tab_c.png');
+  color: #ffffff;
+  font-weight: bold;
+}
+
+/* 2-Column 72x72 Live Filtered Thumbnail Grid (bg_listitem_normal/hover.png) */
+.xx3-right-grid {
+  flex: 1;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, 74px);
+  gap: 8px 6px;
+  align-content: start;
+  justify-content: center;
+  overflow-y: auto;
+}
+.xx3-right-grid-wide {
+  grid-template-columns: repeat(2, 86px);
+}
+
+.xx3-right-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.xx3-sucai-tabs {
+  height: 26px;
+  background-size: 100% 26px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 12px;
+  font-size: 11px;
+  color: #536e8a;
+  flex-shrink: 0;
+}
+.xx3-sucai-tabs .active {
+  color: #1a5ca3;
+  font-weight: bold;
+}
+
+.xx3-effect-tile {
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.xx3-effect-thumb {
+  width: 72px;
+  height: 72px;
+  padding: 4px;
+  box-sizing: border-box;
+  background: url('/meitu/xiuxiu/skins/blue/bg_listitem1_normal.png') center/72px 72px no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.xx3-effect-tile:hover .xx3-effect-thumb {
+  background-image: url('/meitu/xiuxiu/skins/blue/bg_listitem_hover.png');
+}
+.xx3-effect-tile.active .xx3-effect-thumb {
+  background-image: url('/meitu/xiuxiu/skins/blue/bg_listitem_normal.png');
+  box-shadow: 0 0 0 2px #2f85e0;
+}
+.xx3-skin-red .xx3-effect-tile.active .xx3-effect-thumb {
+  box-shadow: 0 0 0 2px #dc4989;
+}
+
+.xx3-effect-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 2px;
+}
+.xx3-thumb-checker {
+  background-color: #ffffff;
+}
+.xx3-thumb-checker img {
+  object-fit: contain;
+}
+.xx3-effect-name {
+  font-size: 11px;
+  color: #3a526a;
+  max-width: 76px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xx3-effect-tile.active .xx3-effect-name {
+  color: #1659a3;
+  font-weight: bold;
+}
+
+/* ==================== BOTTOM BAR (34px, skin_frame_bottomview* + BottomButton.ini) ==================== */
+.xx3-bottomview {
+  position: relative;
+  height: 34px;
+  margin: 0 -3px -3px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.xx3-botbg-l,
+.xx3-botbg-m,
+.xx3-botbg-r {
+  position: absolute;
+  top: 0;
+  height: 34px;
+  pointer-events: none;
+}
+.xx3-botbg-l {
+  left: 0;
+  width: 4px;
+}
+.xx3-botbg-m {
+  left: 4px;
+  right: 4px;
+  background-repeat: repeat-x;
+}
+.xx3-botbg-r {
+  right: 0;
+  width: 4px;
+}
+
+.xx3-bot-left,
+.xx3-bot-right {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xx3-bot-link {
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: 3px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+.xx3-bot-link:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.xx3-bot-sep {
+  color: rgba(255, 255, 255, 0.45);
+}
+.xx3-bot-label {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+}
+.xx3-bot-sample {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.xx3-bot-sample.active,
+.xx3-bot-sample:hover {
+  background: rgba(255, 255, 255, 0.34);
+  font-weight: bold;
+}
+
+.xx3-toast {
+  position: absolute;
+  bottom: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(22, 46, 74, 0.92);
+  color: #ffffff;
+  padding: 5px 14px;
+  border-radius: 3px;
+  font-size: 12px;
+  z-index: 95;
+  pointer-events: none;
 }

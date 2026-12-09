@@ -949,18 +949,18 @@ export const App: React.FC = () => {
           break;
         }
         case 'meitu-xiuxiu': {
-          const w = Math.min(860, vw - 24);
-          const h = Math.min(580, vh - 24);
+          const w = Math.min(1024, vw - 24);
+          const h = Math.min(660, vh - 24);
           spec = {
             appId,
             title: '美图秀秀',
             icon: 'meitu-xiuxiu',
             x: Math.max(12, Math.round((vw - w) / 2)),
-            y: Math.max(10, Math.round((vh - h) / 2) - 6),
+            y: Math.max(8, Math.round((vh - h) / 2) - 4),
             width: w,
             height: h,
-            minWidth: 760,
-            minHeight: 500,
+            minWidth: 820,
+            minHeight: 540,
             resizable: false,
             customChrome: true,
             hideMaximizer: true,
@@ -969,18 +969,18 @@ export const App: React.FC = () => {
           break;
         }
         case 'meitu-kankan': {
-          const w = Math.min(800, vw - 24);
-          const h = Math.min(550, vh - 24);
+          const w = Math.min(860, vw - 24);
+          const h = Math.min(590, vh - 24);
           spec = {
             appId,
             title: '美图看看',
             icon: 'meitu-kankan',
-            x: Math.max(18, Math.round((vw - w) / 2) + 22),
-            y: Math.max(14, Math.round((vh - h) / 2) + 8),
+            x: Math.max(16, Math.round((vw - w) / 2) + 18),
+            y: Math.max(12, Math.round((vh - h) / 2) + 6),
             width: w,
             height: h,
-            minWidth: 640,
-            minHeight: 440,
+            minWidth: 660,
+            minHeight: 460,
             resizable: false,
             customChrome: true,
             hideMaximizer: true,
@@ -2503,6 +2503,8 @@ export const App: React.FC = () => {
             <MeituXiuXiu
               initialPhotoUrl={win.payload?.photoUrl}
               initialPhotoName={win.payload?.photoName}
+              initialTab={win.payload?.initialTab}
+              onOpenApp={openApp}
               onMinimize={() => minimizeWindow(win.id)}
               onClose={() => closeWindow(win.id)}
             />
