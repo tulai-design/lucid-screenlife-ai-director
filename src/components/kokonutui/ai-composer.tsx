@@ -92,6 +92,8 @@ interface AIComposerProps {
   defaultValue?: string;
   defaultFiles?: File[];
   onDraftChange?(draft: { text: string; files: File[] }): void;
+  suggestion?: string;
+  onSuggestionUsed?(): void;
   placeholder?: string;
   /**
    * Sends the message. Return a promise to keep the run going until it
@@ -1291,6 +1293,8 @@ export default function AIComposer({
   defaultValue = DEFAULT_VALUE,
   defaultFiles,
   onDraftChange,
+  suggestion,
+  onSuggestionUsed,
   placeholder = "Ask anything. Type @ to add context",
   onSubmit,
   status,
@@ -1358,6 +1362,15 @@ export default function AIComposer({
   useEffect(() => {
     draftListener.current?.({ text: value, files: uploads.map(upload => upload.file) });
   }, [uploads, value]);
+
+  useEffect(() => {
+    if (!suggestion) return;
+    const next = value.trim() && value.trim() !== suggestion ? `${value.trimEnd()}\n\n${suggestion}` : suggestion;
+    pendingCaretRef.current = next.length;
+    setValue(next);
+    textareaRef.current?.focus({ preventScroll: true });
+    onSuggestionUsed?.();
+  }, [suggestion]);
 
   const mentionIndex = useMemo(() => ({ pattern: mentionPattern(sources), byLabel: new Map(sources.map(source => [source.label, source])) }), [sources]);
   const tokens = findTokens(value, mentionIndex.pattern, mentionIndex.byLabel);

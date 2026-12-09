@@ -2,19 +2,20 @@ import { useState } from 'react';
 import { ChevronRight, Folder, FolderOpen, Pin, PinOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ProjectSummary, StudioChatSummary } from './projectStore';
+import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 
 interface Props {
   projectId: string;
   chatId?: string;
   projects: Pick<ProjectSummary, 'id' | 'title'>[];
   chats: StudioChatSummary[];
+  episodes: StudioEpisode[];
   loading: boolean;
   onOpen(projectId: string, chatId?: string): void;
   onPin(chat: StudioChatSummary): void;
 }
 
-export default function StudioProjectTree({ projectId, chatId, projects, chats, loading, onOpen, onPin }: Props) {
+export default function StudioProjectTree({ projectId, chatId, projects, chats, episodes, loading, onOpen, onPin }: Props) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const sorted = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
   const pinned = sorted.filter(chat => chat.pinned);
@@ -22,7 +23,11 @@ export default function StudioProjectTree({ projectId, chatId, projects, chats, 
   function renderChat(chat: StudioChatSummary, showProject = false) {
     const label = chat.pinned ? '取消置顶' : '置顶';
     const Icon = chat.pinned ? PinOff : Pin;
-    const title = showProject ? `${chat.title} · ${projects.find(project => project.id === chat.projectId)?.title ?? ''}` : chat.title;
+    const episode = episodes.find(item => item.id === chat.episodeId);
+    const title = [
+      chat.title, episode && `第 ${episode.number} 集`,
+      showProject && projects.find(project => project.id === chat.projectId)?.title,
+    ].filter(Boolean).join(' · ');
     return <li key={chat.id} className="studio-tree-chat" data-pinned={chat.pinned || undefined}>
       <Tooltip>
         <TooltipTrigger asChild>

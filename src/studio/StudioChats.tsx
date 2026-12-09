@@ -1,9 +1,9 @@
-import { Folder, FolderOpen, MessageCircle, MessageSquarePlus } from 'lucide-react';
+import { Clapperboard, Folder, FolderOpen, MessageCircle, MessageSquarePlus } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select';
-import type { ProjectSummary, StudioChat } from './projectStore';
+import type { ProjectSummary, StudioChat, StudioEpisode } from './projectStore';
 
 export function ProjectPicker({ project, projects, loading, onSelect }: {
   project: Pick<ProjectSummary, 'id' | 'title'>;
@@ -12,7 +12,7 @@ export function ProjectPicker({ project, projects, loading, onSelect }: {
   onSelect(id: string): void;
 }) {
   return <Select value={project.id} disabled={loading} onValueChange={onSelect}>
-    <SelectTrigger className="studio-project-picker" aria-label="选择对话的项目" title={project.title}>
+    <SelectTrigger className="studio-project-picker" aria-label="选择项目" title={project.title}>
       <FolderOpen size={15} aria-hidden="true" /> <span>{project.title.split('（')[0]}</span>
     </SelectTrigger>
     <SelectContent className="studio-project-options" position="popper" align="start" side="top" sideOffset={6}>
@@ -20,6 +20,27 @@ export function ProjectPicker({ project, projects, loading, onSelect }: {
         <SelectLabel>在项目中创作</SelectLabel>
         {projects.map(({ id, title }) => <SelectItem key={id} value={id} textValue={title}>
           <Folder size={16} aria-hidden="true" /> <span title={title}>{title.split('（')[0]}</span>
+        </SelectItem>)}
+      </SelectGroup>
+    </SelectContent>
+  </Select>;
+}
+
+export function EpisodePicker({ episode, episodes, loading, onSelect }: {
+  episode: StudioEpisode;
+  episodes: StudioEpisode[];
+  loading: boolean;
+  onSelect(id: string): void;
+}) {
+  return <Select value={episode.id} disabled={loading} onValueChange={onSelect}>
+    <SelectTrigger className="studio-project-picker studio-episode-picker" aria-label="选择当前剧集" title={episode.title}>
+      <Clapperboard size={15} aria-hidden="true" /> <span>第 {episode.number} 集</span>
+    </SelectTrigger>
+    <SelectContent className="studio-project-options" position="popper" align="start" side="top" sideOffset={6}>
+      <SelectGroup>
+        <SelectLabel>在剧集中创作</SelectLabel>
+        {episodes.map(({ id, title, number }) => <SelectItem key={id} value={id} textValue={title}>
+          <Clapperboard size={15} aria-hidden="true" /> <span title={title}>{title === `第 ${number} 集` ? title : `第 ${number} 集 · ${title}`}</span>
         </SelectItem>)}
       </SelectGroup>
     </SelectContent>
@@ -53,7 +74,7 @@ export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, on
       if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
     }}>
       <DialogHeader>
-        <DialogTitle>项目对话</DialogTitle>
+        <DialogTitle>本集对话</DialogTitle>
         <DialogDescription>{projectTitle}</DialogDescription>
       </DialogHeader>
       <Button disabled={loading} variant="outline" onClick={onCreate}><MessageSquarePlus size={16} /> 新建对话</Button>

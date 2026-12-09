@@ -3,8 +3,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import {
-  AGENT_ASSET_CATALOG_LIMIT, AGENT_PATH, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
-  type AgentEvent, type AgentInput, type ModelSettings, type RoleSettings,
+  AGENT_ASSET_CATALOG_LIMIT, AGENT_PATH, EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_TEXT_LIMIT,
+  RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
+  type AgentEpisode, type AgentEvent, type AgentInput, type ModelSettings, type RoleSettings,
   type ScriptEdit, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../src/director/agentProtocol';
 import {
@@ -186,6 +187,26 @@ function validAssetMetadata(asset: Omit<AgentInput['assets'][number], 'image'>) 
     (asset.ref.startsWith('asset:') ? ASSET_ID.test(asset.ref.slice(6)) && isSupportedAsset(asset.type) : bundledAssetType(asset.ref) === asset.type);
 }
 
+function validEpisode(episode: AgentEpisode) {
+  const manuscript = episode?.manuscript;
+  return episode && Number.isSafeInteger(episode.number) && episode.number > 0 &&
+    typeof episode.title === 'string' && episode.title.length <= EPISODE_TITLE_LIMIT &&
+    typeof episode.summary === 'string' && episode.summary.length <= EPISODE_SUMMARY_LIMIT &&
+    (episode.allowLegacyScriptEditing === undefined || typeof episode.allowLegacyScriptEditing === 'boolean') &&
+    (manuscript === undefined || (manuscript && typeof manuscript.title === 'string' && manuscript.title.length <= EPISODE_TITLE_LIMIT &&
+      typeof manuscript.text === 'string' && manuscript.text.trim() && manuscript.text.length <= MANUSCRIPT_TEXT_LIMIT));
+}
+
+function validResearch(source: SearchSource) {
+  if (!source || typeof source.url !== 'string' || source.url.length > RESOURCE_URL_LIMIT ||
+      typeof source.title !== 'string' || source.title.length > 255 ||
+      (source.snippet !== undefined && (typeof source.snippet !== 'string' || source.snippet.length > RESEARCH_TEXT_LIMIT))) return false;
+  try {
+    const url = new URL(source.url);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
+  } catch { return false; }
+}
+
 function parseInput(value: unknown): AgentInput {
   const input = value as Partial<AgentInput> | null;
   if (!input || typeof input.profileId !== 'string' || typeof input.title !== 'string' || typeof input.script !== 'string' || input.script.length > MAX_SCRIPT_LENGTH ||
@@ -203,8 +224,22 @@ function parseInput(value: unknown): AgentInput {
   if (catalog !== undefined && (!Array.isArray(catalog) || catalog.length > AGENT_ASSET_CATALOG_LIMIT || !catalog.every(validAssetMetadata))) {
     throw new BodyError('项目素材目录无效');
   }
+  const { projectDescription, episode, research } = input;
+  if (projectDescription !== undefined && (typeof projectDescription !== 'string' || projectDescription.length > EPISODE_SUMMARY_LIMIT)) {
+    throw new BodyError('项目简介无效');
+  }
+  if (episode !== undefined && !validEpisode(episode)) throw new BodyError('剧集或定稿数据无效');
+  if (research !== undefined && (!Array.isArray(research) || research.length > 6 || !research.every(validResearch))) {
+    throw new BodyError('引用的项目资料无效');
+  }
   return {
-    profileId: input.profileId, title: input.title.slice(0, 100), script: input.script, messages: input.messages, assets: input.assets,
+    profileId: input.profileId, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets,
+    episode: episode && {
+      number: episode.number, title: episode.title, summary: episode.summary,
+      allowLegacyScriptEditing: episode.allowLegacyScriptEditing,
+      manuscript: episode.manuscript && { title: episode.manuscript.title, text: episode.manuscript.text },
+    },
+    research: research?.map(({ title, url, snippet }) => ({ title, url, snippet })),
     assetCatalog: catalog?.map(({ ref, name, type }) => ({ ref, name, type })), stageCheck: input.stageCheck === true,
     team: parseTeam(input.team), skills: parseSkills(input.skills),
   };
@@ -366,10 +401,15 @@ function wantsScriptProposal(request: string) {
   });
 }
 
+function awaitingManuscript(input: AgentInput) {
+  return Boolean(input.episode && !input.episode.manuscript && !(input.episode.allowLegacyScriptEditing && input.script.trim()));
+}
+
 function capabilitiesFor(member: StudioRole, input: AgentInput, config: ToolConfig) {
   const role = input.team?.roles[member];
   const settings = publicTools(config);
-  const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !config.disabled.includes(id) && connectionReady(settings, id) && (id !== 'test_scene' || input.stageCheck));
+  const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !config.disabled.includes(id) && connectionReady(settings, id) &&
+    (id !== 'test_scene' || input.stageCheck) && (id !== 'propose_script_edits' || !awaitingManuscript(input)));
   const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS]
     .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name));
   const skills = [...BUILTIN_SKILLS, ...(input.skills ?? [])].filter(skill => role?.skillIds?.includes(skill.id));
@@ -389,6 +429,15 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
     mayRead && (input.assetCatalog === undefined ? '浏览器未提供完整项目素材目录。' : `项目素材目录已提供 ${catalog.size} 项元数据，可用 list_assets 查询。`),
     `本轮明确引用与生成的素材：${JSON.stringify(assets)}`,
   ].filter(Boolean).join('\n');
+  const projectContext = [`项目：${input.title}`, input.projectDescription && `项目简介：${input.projectDescription}`].filter(Boolean).join('\n');
+  const episode = input.episode;
+  const episodeContext = episode ? JSON.stringify({ number: episode.number, title: episode.title, summary: episode.summary, manuscript: episode.manuscript }) : '';
+  const researchContext = input.research?.length ? `群主本轮引用的项目资料（标题、链接、摘要）：${JSON.stringify(input.research)}` : '';
+  const episodeGuidance = awaitingManuscript(input)
+    ? '\n当前剧集尚未选择定稿。可讨论或写原稿、查资料，收到制作 JSONL 的要求时，请提示群主先在剧集页选定稿。'
+    : input.episode?.manuscript
+      ? '\n当前剧集已由群主选定原稿。编排或更新本集 JSONL 时，以该定稿为剧情依据。群主的新明确要求优先。'
+      : '';
   const ownerRequest = input.messages[input.messages.length - 1].text;
   const roles = input.team?.roles ?? {};
   const capability = (member: StudioRole) => capabilitiesFor(member, input, config);
@@ -405,7 +454,7 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
   let searchCount = 0;
   let imageRequested = false;
   const messages: ProviderMessage[] = [
-    { role: 'system', content: `${INSTRUCTIONS}${director.names.has('propose_script_edits') ? PROJECT_SYNTAX : ''}\n${TOOL_GUIDANCE}\n${roleBrief('director', roles)}${skillBrief(director.skills)}` },
+    { role: 'system', content: `${INSTRUCTIONS}${director.names.has('propose_script_edits') ? PROJECT_SYNTAX : ''}\n${TOOL_GUIDANCE}${episodeGuidance}\n${roleBrief('director', roles)}${skillBrief(director.skills)}` },
     ...input.messages.slice(0, -1).map(({ role, text, member }) => ({ role, content: member && member !== 'director' ? `【${STUDIO_ROLES[member].name}】${text}` : text })),
   ];
 
@@ -459,14 +508,15 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
         return `【${role}】${message.text.slice(0, message.member === member ? 4000 : 2400)}`;
       }).join('\n');
       const access = capability(member);
-      const request = [`项目：${input.title}`, `本次派工：${task}`, `群主要求：${ownerRequest}`, assetContext(access.names.has('list_assets')),
+      const request = [projectContext, episodeContext && `当前剧集及群主选定的原稿：${episodeContext}`, researchContext,
+        `本次派工：${task}`, `群主要求：${ownerRequest}`, assetContext(access.names.has('list_assets')),
         userContext && `群主近期要求和决定：\n${userContext}`,
         !drafts.has('writer') && latestWriterDraft && `上轮的编剧草案：\n${latestWriterDraft}`,
         recentContext && `近期群聊背景：\n${recentContext}`,
         priorDrafts && `本轮已交付的草案：\n${priorDrafts}`].filter(Boolean).join('\n\n');
       const images = member === 'visual' ? input.assets.flatMap(asset => asset.image ? [asset.image] : []) : [];
       const conversation: ProviderMessage[] = [
-        { role: 'system', content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}\n${roleBrief(member, roles)}${skillBrief(access.skills)}${access.names.has('test_scene') ? '\n编排草案时，可用 test_scene 提交原始行号和修改草案来试跑，按返回的候选行号修正后再次检查，最后把原始行号的修改建议交给导演。' : ''}` },
+        { role: 'system', content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}${episodeGuidance}\n${roleBrief(member, roles)}${skillBrief(access.skills)}${access.names.has('test_scene') ? '\n编排草案时，可用 test_scene 提交原始行号和修改草案来试跑，按返回的候选行号修正后再次检查，最后把原始行号的修改建议交给导演。' : ''}` },
         { role: 'user', content: messageContent(request, images) },
       ];
       const memberTimeout = access.names.has('generate_image') ? IMAGE_POLL_TIMEOUT + 120000 : access.names.has('test_scene') ? 320000 : 90000;
@@ -569,7 +619,8 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
         searchCount++;
         const result = await searchWeb(config, JSON.parse(args), toolSignal);
         output = result;
-        sources = result.results.map(({ title, url }) => ({ title, url }));
+        const searchedAt = Date.now();
+        sources = result.results.map(({ title, url, snippet }) => ({ title, url, snippet, provider: result.service, searchedAt }));
         detail = `${result.service} · ${sources.length} 个来源`;
       } else if (name === 'generate_image') {
         if (imageRequested) throw new Error('本轮最多提交一项生图任务');
@@ -603,7 +654,8 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
     }
   }));
   messages.push({ role: 'user', content: [
-    `项目：${input.title}`, `群成员：${[STUDIO_ROLES.director.name, ...[...members].map(member => STUDIO_ROLES[member].name)].join('、')}`,
+    projectContext, `群成员：${[STUDIO_ROLES.director.name, ...[...members].map(member => STUDIO_ROLES[member].name)].join('、')}`,
+    episodeContext && `当前剧集及群主选定的原稿：${episodeContext}`, researchContext,
     assetContext(director.names.has('list_assets')), `群主要求：${ownerRequest}`,
     directMentions.length > 0 && `群主点名的成员已回应：${JSON.stringify(directMentions)}`,
   ].filter(Boolean).join('\n') });

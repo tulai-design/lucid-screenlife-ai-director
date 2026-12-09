@@ -1,0 +1,178 @@
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowRight, Check, Clapperboard, CodeXml, FileText, MessageCircle, Pencil, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT } from '../director/agentProtocol';
+import MessageMarkdown from './MessageMarkdown';
+import type { ManuscriptResource, StudioEpisode, StudioProject } from './projectStore';
+
+export function episodeLabel({ number, title }: StudioEpisode) {
+  const sequence = `第 ${number} 集`;
+  return title === sequence ? sequence : `${sequence} · ${title}`;
+}
+
+export function DetailsDialog({ title, description, nameLabel, initialName, initialSummary, summaryLabel, submitLabel, onSave, onClose }: {
+  title: string;
+  description: string;
+  nameLabel: string;
+  initialName: string;
+  initialSummary: string;
+  summaryLabel: string;
+  submitLabel: string;
+  onSave(name: string, summary: string): Promise<unknown>;
+  onClose(): void;
+}) {
+  const [name, setName] = useState(initialName);
+  const [summary, setSummary] = useState(initialSummary);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || !name.trim()) return;
+    setSaving(true);
+    setError('');
+    try { await onSave(name.trim(), summary.trim()); onClose(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : '浏览器保存失败'); }
+    finally { setSaving(false); }
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+    <DialogContent className="studio-dialog studio-capability-dialog">
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
+      </DialogHeader>
+      <form className="studio-dialog-form" onSubmit={event => void save(event)}>
+        <Label htmlFor="studio-details-name">{nameLabel}</Label>
+        <Input id="studio-details-name" value={name} onChange={event => setName(event.target.value)} maxLength={EPISODE_TITLE_LIMIT} disabled={saving} autoFocus required />
+        <Label htmlFor="studio-details-summary">{summaryLabel}</Label>
+        <Textarea id="studio-details-summary" value={summary} onChange={event => setSummary(event.target.value)} rows={4} maxLength={EPISODE_SUMMARY_LIMIT} disabled={saving} />
+        {error && <p className="studio-dialog-error" role="alert">{error}</p>}
+        <DialogFooter>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving || !name.trim()}>{saving ? '正在保存…' : submitLabel}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
+
+interface EpisodeLibraryProps {
+  project: StudioProject;
+  episode?: StudioEpisode;
+  episodes: StudioEpisode[];
+  manuscripts: ManuscriptResource[];
+  projectPicker: ReactNode;
+  loading: boolean;
+  onSelect(id: string): void;
+  onOpenChat(): void;
+  onWriteScript(): void;
+  onOpenScript(): void;
+  onCreate(title: string, summary: string): Promise<unknown>;
+  onUpdate(id: string, title: string, summary: string): Promise<unknown>;
+  onChooseManuscript(id: string, resourceId?: string): Promise<unknown>;
+  onNotice(message: string): void;
+}
+
+export default function EpisodeLibrary({
+  project, episode, episodes, manuscripts, projectPicker, loading, onSelect, onOpenChat, onWriteScript, onOpenScript,
+  onCreate, onUpdate, onChooseManuscript, onNotice,
+}: EpisodeLibraryProps) {
+  const [editor, setEditor] = useState<'new' | 'edit'>();
+  const [candidateId, setCandidateId] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  const selected = manuscripts.find(item => item.id === episode?.selectedManuscriptId);
+  const candidate = manuscripts.find(item => item.id === candidateId);
+  const nextNumber = (episodes.at(-1)?.number ?? 0) + 1;
+
+  async function saveInfo(title: string, summary: string) {
+    if (editor === 'new') {
+      await onCreate(title, summary);
+      setCandidateId('');
+    } else if (episode) await onUpdate(episode.id, title, summary);
+  }
+
+  async function select(id: string, resourceId?: string) {
+    setChoosing(true);
+    try {
+      await onChooseManuscript(id, resourceId);
+      setCandidateId('');
+      onNotice(resourceId ? '已设为本集定稿' : '已取消本集定稿');
+    } catch (error) { onNotice(error instanceof Error ? error.message : '无法保存定稿'); }
+    finally { setChoosing(false); }
+  }
+
+  return <section className="studio-index" aria-label="剧集管理">
+    <header className="studio-index-heading">
+      <div><Clapperboard size={22} /><h1>剧集</h1>{projectPicker}</div>
+      <Button disabled={loading || !project.id} onClick={() => setEditor('new')}><Plus size={17} /> 新建剧集</Button>
+    </header>
+    {loading ? <p className="studio-index-empty">正在读取剧集…</p> : episode && <div className="studio-collection-layout">
+      <nav className="studio-index-section studio-collection-list" aria-label="剧集列表">
+        <h2>本项目 <small>{episodes.length} 集</small></h2>
+        <ul>{episodes.map(item => <li key={item.id}>
+          <Button variant="ghost" className="studio-collection-item" title={episodeLabel(item)} aria-current={item.id === episode.id ? 'true' : undefined} onClick={() => {
+            setCandidateId('');
+            onSelect(item.id);
+          }}>
+            <span className="studio-episode-number">{String(item.number).padStart(2, '0')}</span>
+            <span className="studio-collection-title">{item.title}</span>
+          </Button>
+        </li>)}</ul>
+      </nav>
+      <div className="studio-collection-detail">
+        <section className="studio-index-section studio-episode-main">
+          <header className="studio-detail-heading">
+            <div>
+              {episode.title !== `第 ${episode.number} 集` && <p className="studio-episode-kicker">第 {episode.number} 集</p>}
+              <h2>{episode.title}</h2>
+            </div>
+            <Button variant="ghost" size="icon-sm" title="编辑剧集信息" aria-label="编辑剧集信息" onClick={() => setEditor('edit')}><Pencil size={15} /></Button>
+          </header>
+          {episode.summary && <p className="studio-episode-summary">{episode.summary}</p>}
+          <div className="studio-detail-actions">
+            <Button size="sm" variant="outline" onClick={onOpenChat}><MessageCircle size={16} /> 打开本集群聊</Button>
+            {episode.script.trim() && <Button size="sm" variant="ghost" onClick={onOpenScript}><CodeXml size={17} /> 查看本集 JSONL</Button>}
+          </div>
+        </section>
+
+        <section className="studio-index-section studio-episode-manuscript">
+          <h2>本集定稿</h2>
+          {selected ? <>
+            <div className="studio-episode-selection">
+              <div className="studio-resource-icon"><FileText size={17} /></div>
+              <div><strong title={selected.title}>{selected.title}</strong>
+                <p>{!episode.script.trim() ? '等待编排 JSONL' : episode.scriptManuscriptId === selected.id ? '现有 JSONL 已基于这份定稿' : '现有 JSONL 可以依据这份定稿更新'}</p></div>
+              <Button size="xs" variant="ghost" disabled={choosing} onClick={() => void select(episode.id)}>取消定稿</Button>
+            </div>
+            <Button size="sm" disabled={choosing} onClick={onWriteScript}><CodeXml size={16} /> 编排本集 JSONL <ArrowRight size={14} /></Button>
+          </> : <p className="studio-index-empty">{manuscripts.length ? '选择一份原稿，再请导演编排本集 JSONL。' : '在本集群聊写故事，满意的回复可以保存为原稿。'}</p>}
+          {manuscripts.length > 0 && <div className="studio-manuscript-choices">
+            <h3>项目原稿</h3>
+            <ul>{manuscripts.map(item => <li key={item.id}>
+              <Button size="sm" variant="ghost" className="studio-collection-item" title={item.title} aria-expanded={candidate?.id === item.id} onClick={() => setCandidateId(candidate?.id === item.id ? '' : item.id)}>
+                <FileText size={15} /><span className="studio-collection-title">{item.title}</span>
+                {selected?.id === item.id && <Check size={14} aria-label="当前定稿" />}
+              </Button>
+            </li>)}</ul>
+            {candidate && <div className="studio-manuscript-preview">
+              <div className="studio-resource-text"><MessageMarkdown text={candidate.text} /></div>
+              {candidate.id !== selected?.id && <Button size="sm" disabled={choosing} onClick={() => void select(episode.id, candidate.id)}><Check size={16} /> 设为本集定稿</Button>}
+            </div>}
+          </div>}
+        </section>
+      </div>
+    </div>}
+    {(editor === 'new' || editor === 'edit' && episode) && <DetailsDialog
+      title={editor === 'new' ? '新建剧集' : '编辑剧集信息'}
+      description={editor === 'new' ? '新一集会创建一个创作群聊。整个项目共用一个资源库。' : '剧集名称和简介会用于本集创作。'}
+      nameLabel="剧集名称" initialName={editor === 'new' ? `第 ${nextNumber} 集` : episode?.title ?? ''}
+      summaryLabel="本集简介" initialSummary={editor === 'new' ? '' : episode?.summary ?? ''}
+      submitLabel={editor === 'new' ? '创建剧集' : '保存'}
+      onSave={saveInfo} onClose={() => setEditor(undefined)} />}
+  </section>;
+}

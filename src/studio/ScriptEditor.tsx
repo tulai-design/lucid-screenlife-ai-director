@@ -7,6 +7,7 @@ interface Props {
   activeLine: number;
   errors: ReadonlySet<number>;
   editorRef: RefObject<HTMLTextAreaElement | null>;
+  disabled: boolean;
   onChange(script: string): void;
   onSelectLine(line: number): void;
 }
@@ -28,7 +29,7 @@ function highlight(line: string) {
   return tokens;
 }
 
-export default function ScriptEditor({ script, selectedLine, activeLine, errors, editorRef, onChange, onSelectLine }: Props) {
+export default function ScriptEditor({ script, selectedLine, activeLine, errors, editorRef, disabled, onChange, onSelectLine }: Props) {
   const gutterRef = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLPreElement>(null);
   const lines = useMemo(() => script.split('\n'), [script]);
@@ -67,6 +68,7 @@ export default function ScriptEditor({ script, selectedLine, activeLine, errors,
           ref={editorRef}
           aria-label="JSONL 剧本编辑器"
           aria-invalid={errors.size > 0 || undefined}
+          disabled={disabled}
           value={script}
           wrap="off"
           spellCheck={false}

@@ -75,7 +75,7 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
 
   return <header className="studio-team-bar">
     <div className="studio-team-title"><h1 title={title}>{title}</h1>
-      <Button variant="ghost" size="icon-sm" className="studio-chat-switch" aria-label="查看项目对话" title="查看项目对话" onClick={event => onChatList(event.currentTarget)}><ChevronDown size={16} /></Button>
+      <Button variant="ghost" size="icon-sm" className="studio-chat-switch" aria-label="查看本集对话" title="查看本集对话" onClick={event => onChatList(event.currentTarget)}><ChevronDown size={16} /></Button>
     </div>
     <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) { setName(title); setError(''); } }}>
       <div className="studio-team-roster" aria-label="对话成员">

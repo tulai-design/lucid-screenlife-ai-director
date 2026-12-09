@@ -3,6 +3,11 @@ import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 
 export const AGENT_PATH = '/api/director/agent';
 export const AGENT_ASSET_CATALOG_LIMIT = 200;
+export const MANUSCRIPT_TEXT_LIMIT = 60_000;
+export const EPISODE_TITLE_LIMIT = 70;
+export const EPISODE_SUMMARY_LIMIT = 1_000;
+export const RESEARCH_TEXT_LIMIT = 2_000;
+export const RESOURCE_URL_LIMIT = 2_048;
 
 export const STUDIO_ROLES = {
   director: {
@@ -74,7 +79,21 @@ export interface AgentToolCall {
   stageCheck?: StageCheckReport;
 }
 
-export interface SearchSource { title: string; url: string }
+export interface SearchSource {
+  title: string;
+  url: string;
+  snippet?: string;
+  provider?: string;
+  searchedAt?: number;
+}
+
+export interface AgentEpisode {
+  number: number;
+  title: string;
+  summary: string;
+  allowLegacyScriptEditing?: boolean;
+  manuscript?: { title: string; text: string };
+}
 
 export interface GeneratedImage {
   id: string;
@@ -99,6 +118,9 @@ export interface AgentAsset {
 export interface AgentInput {
   profileId: string;
   title: string;
+  projectDescription?: string;
+  episode?: AgentEpisode;
+  research?: SearchSource[];
   script: string;
   team?: {
     members: SpecialistRole[];

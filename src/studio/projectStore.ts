@@ -1,4 +1,7 @@
-import type { AgentAsset, AgentMessage, AgentToolCall, GeneratedImage, ScriptProposal, SpecialistRole } from '../director/agentProtocol';
+import {
+  EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_TEXT_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT,
+  type AgentAsset, type AgentMessage, type AgentToolCall, type GeneratedImage, type ScriptProposal, type SearchSource, type SpecialistRole,
+} from '../director/agentProtocol';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets';
 
 export interface MessageThought {
@@ -18,23 +21,63 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   failure?: string;
   thoughts?: MessageThought[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
-  proposal?: ScriptProposal & { baseRevision: number; before: string; status: 'pending' | 'applied' | 'rejected' };
+  proposal?: ScriptProposal & {
+    baseRevision: number;
+    before: string;
+    episodeId?: string;
+    manuscriptId?: string | null;
+    status: 'pending' | 'applied' | 'rejected';
+  };
 }
 
 export interface StudioProject {
   id: string;
   title: string;
-  scriptFile: string;
-  script: string;
+  description: string;
   baseUrl: string | null;
   bundledAssets: string[];
-  revision: number;
   updatedAt: number;
 }
+
+export interface StudioEpisode {
+  id: string;
+  projectId: string;
+  number: number;
+  title: string;
+  summary: string;
+  scriptFile: string;
+  script: string;
+  revision: number;
+  allowLegacyScriptEditing?: boolean;
+  selectedManuscriptId?: string;
+  scriptManuscriptId?: string;
+  updatedAt: number;
+}
+
+interface ResourceBase {
+  id: string;
+  projectId: string;
+  title: string;
+  createdAt: number;
+}
+
+export interface ManuscriptResource extends ResourceBase {
+  kind: 'manuscript';
+  text: string;
+  chatId: string;
+  messageId: string;
+}
+
+export interface ResearchResource extends ResourceBase, SearchSource {
+  kind: 'research';
+}
+
+export type ProjectResource = ManuscriptResource | ResearchResource;
 
 export interface StudioChat {
   id: string;
   projectId: string;
+  episodeId: string;
   title: string;
   messages: ProjectMessage[];
   members: SpecialistRole[];
@@ -42,20 +85,31 @@ export interface StudioChat {
   pinned?: boolean;
 }
 
-export type StudioChatSummary = Pick<StudioChat, 'id' | 'projectId' | 'title' | 'updatedAt' | 'pinned'>;
+export type StudioChatSummary = Omit<StudioChat, 'messages' | 'members'>;
 
-export function summarizeChat({ id, projectId, title, updatedAt, pinned }: StudioChat): StudioChatSummary {
-  return { id, projectId, title, updatedAt, pinned };
+export function summarizeChat({ id, projectId, episodeId, title, updatedAt, pinned }: StudioChat): StudioChatSummary {
+  return { id, projectId, episodeId, title, updatedAt, pinned };
 }
 
-type LegacyStudioProject = StudioProject & { messages?: ProjectMessage[]; members?: SpecialistRole[] };
+type EpisodeScript = Pick<StudioEpisode, 'script' | 'scriptFile' | 'revision'>;
+type LegacyStudioProject = Omit<StudioProject, 'description'> & EpisodeScript & { messages?: ProjectMessage[]; members?: SpecialistRole[] };
 
 export const NEW_CHAT_TITLE = '新对话';
 export const MAX_CHAT_TITLE_LENGTH = 120;
 export const legacyChatId = (projectId: string) => `legacy:${projectId}`;
+export const defaultEpisodeId = (projectId: string) => `episode:${projectId}:1`;
+export const manuscriptResourceId = (chatId: string, messageId: string) => `manuscript:${chatId}:${messageId}`;
 
-function blankChat(projectId: string, id: string = crypto.randomUUID(), updatedAt = Date.now()): StudioChat {
-  return { projectId, id, title: NEW_CHAT_TITLE, messages: [], members: [], updatedAt };
+function blankChat(projectId: string, episodeId: string, id: string = crypto.randomUUID(), updatedAt = Date.now()): StudioChat {
+  return { projectId, episodeId, id, title: NEW_CHAT_TITLE, messages: [], members: [], updatedAt };
+}
+
+function defaultEpisode(projectId: string, updatedAt: number, initial?: Partial<EpisodeScript>): StudioEpisode {
+  return {
+    id: defaultEpisodeId(projectId), projectId, number: 1, title: '第 1 集', summary: '',
+    scriptFile: initial?.scriptFile || 'episode-01.jsonl', script: initial?.script ?? '', revision: initial?.revision ?? 0,
+    allowLegacyScriptEditing: Boolean(initial?.script?.trim()), updatedAt,
+  };
 }
 
 export interface ProjectAsset {
@@ -65,6 +119,7 @@ export interface ProjectAsset {
   type: string;
   file: Blob;
   addedAt: number;
+  source?: { kind: 'generated' } | { kind: 'web'; url: string };
 }
 
 export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'updatedAt'>;
@@ -73,33 +128,64 @@ let opening: Promise<IDBDatabase> | undefined;
 
 function database(): Promise<IDBDatabase> {
   if (!opening) opening = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
+    const request = indexedDB.open(DB_NAME, 3);
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      opening = undefined;
+      reject(new Error('请关闭其他导演台标签页，再刷新以升级本地项目库'));
+    };
     request.onupgradeneeded = event => {
       const db = request.result;
       if (event.oldVersion === 0) {
         db.createObjectStore('projects', { keyPath: 'id' });
         db.createObjectStore('assets', { keyPath: 'id' }).createIndex('project', 'projectId');
       }
-      const chats = db.createObjectStore('chats', { keyPath: 'id' });
-      chats.createIndex('project', 'projectId');
-      if (event.oldVersion !== 1) return;
-      const cursor = request.transaction!.objectStore('projects').openCursor();
+      const tx = request.transaction!;
+      const chats = event.oldVersion < 2 ? db.createObjectStore('chats', { keyPath: 'id' }) : tx.objectStore('chats');
+      if (event.oldVersion < 2) chats.createIndex('project', 'projectId');
+      const episodes = db.createObjectStore('episodes', { keyPath: 'id' });
+      episodes.createIndex('project', 'projectId');
+      db.createObjectStore('resources', { keyPath: 'id' }).createIndex('project', 'projectId');
+      if (!event.oldVersion) return;
+
+      const cursor = tx.objectStore('projects').openCursor();
       cursor.onsuccess = () => {
         const row = cursor.result;
         if (!row) return;
-        const { messages = [], members = [], ...project } = row.value as LegacyStudioProject;
-        const chat = blankChat(project.id, legacyChatId(project.id), project.updatedAt);
-        chats.add({ ...chat, messages, members, title: messages.length || members.length ? '项目对话' : NEW_CHAT_TITLE });
-        row.update(project);
+        const { messages = [], members = [], script, scriptFile, revision, ...project } = row.value as LegacyStudioProject;
+        const episode = defaultEpisode(project.id, project.updatedAt, { script, scriptFile, revision });
+        episodes.add(episode);
+        if (event.oldVersion === 1) {
+          const chat = blankChat(project.id, episode.id, legacyChatId(project.id), project.updatedAt);
+          chats.add({ ...chat, messages, members, title: messages.length || members.length ? '项目对话' : NEW_CHAT_TITLE });
+        } else {
+          let hadChats = false;
+          const threads = chats.index('project').openCursor(project.id);
+          threads.onsuccess = () => {
+            const entry = threads.result;
+            if (entry) {
+              hadChats = true;
+              entry.update({ ...entry.value, episodeId: episode.id });
+              entry.continue();
+            } else if (!hadChats) {
+              chats.add(blankChat(project.id, episode.id, legacyChatId(project.id), project.updatedAt));
+            }
+          };
+        }
+        row.update({ ...project, description: '' });
         row.continue();
       };
     };
     request.onsuccess = () => {
       const db = request.result;
+      if (blocked) { db.close(); return; }
       db.onversionchange = () => { db.close(); opening = undefined; };
       resolve(db);
     };
-    request.onerror = () => { opening = undefined; reject(request.error); };
+    request.onerror = () => {
+      if (!blocked) { opening = undefined; reject(request.error); }
+    };
   });
   return opening;
 }
@@ -138,14 +224,80 @@ export async function getProject(id: string): Promise<StudioProject | undefined>
   return result(db.transaction('projects').objectStore('projects').get(id));
 }
 
-export async function createProject(project: StudioProject): Promise<StudioProject> {
-  return write(['projects', 'chats'], async tx => {
+export async function createProject(project: StudioProject, script?: Partial<EpisodeScript>): Promise<StudioProject> {
+  return write(['projects', 'episodes', 'chats'], async tx => {
     const store = tx.objectStore('projects');
     const existing: StudioProject | undefined = await result(store.get(project.id));
     if (existing) return existing;
-    await result(store.add(project));
-    await result(tx.objectStore('chats').add(blankChat(project.id)));
+    const episode = defaultEpisode(project.id, project.updatedAt, script);
+    await Promise.all([
+      result(store.add(project)), result(tx.objectStore('episodes').add(episode)),
+      result(tx.objectStore('chats').add(blankChat(project.id, episode.id))),
+    ]);
     return project;
+  });
+}
+
+export async function listEpisodes(projectId: string): Promise<StudioEpisode[]> {
+  const db = await database();
+  const episodes: StudioEpisode[] = await result(db.transaction('episodes').objectStore('episodes').index('project').getAll(projectId));
+  return episodes.sort((a, b) => a.number - b.number);
+}
+
+function episodeFields(title: string, summary: string) {
+  if (!title.trim() || title.trim().length > EPISODE_TITLE_LIMIT || summary.trim().length > EPISODE_SUMMARY_LIMIT) {
+    throw new Error('请检查剧集名称和简介的长度');
+  }
+  return { title: title.trim(), summary: summary.trim() };
+}
+
+export async function createEpisode(projectId: string, title: string, summary: string) {
+  const fields = episodeFields(title, summary);
+  return write(['projects', 'episodes', 'chats'], async tx => {
+    if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
+    const store = tx.objectStore('episodes');
+    const others: StudioEpisode[] = await result(store.index('project').getAll(projectId));
+    const number = others.reduce((latest, episode) => Math.max(latest, episode.number), 0) + 1;
+    const episode: StudioEpisode = {
+      ...defaultEpisode(projectId, Date.now()), ...fields, id: crypto.randomUUID(), number,
+      scriptFile: `episode-${String(number).padStart(2, '0')}.jsonl`,
+    };
+    const chat = blankChat(projectId, episode.id);
+    await Promise.all([result(store.add(episode)), result(tx.objectStore('chats').add(chat))]);
+    return { episode, chat };
+  });
+}
+
+async function ownedEpisode(tx: IDBTransaction, projectId: string, id: string): Promise<StudioEpisode> {
+  const episode: StudioEpisode | undefined = await result(tx.objectStore('episodes').get(id));
+  if (!episode || episode.projectId !== projectId) throw new Error('找不到这个项目中的剧集');
+  return episode;
+}
+
+export async function updateEpisode(projectId: string, id: string, change: (episode: StudioEpisode) => StudioEpisode): Promise<StudioEpisode> {
+  return write('episodes', async tx => {
+    const episode = await ownedEpisode(tx, projectId, id);
+    const next = { ...change(episode), updatedAt: Date.now() };
+    await result(tx.objectStore('episodes').put(next));
+    return next;
+  });
+}
+
+export function updateEpisodeInfo(projectId: string, id: string, title: string, summary: string) {
+  const fields = episodeFields(title, summary);
+  return updateEpisode(projectId, id, episode => ({ ...episode, ...fields }));
+}
+
+export async function selectEpisodeManuscript(projectId: string, episodeId: string, resourceId: string | undefined) {
+  return write(['episodes', 'resources'], async tx => {
+    const episode = await ownedEpisode(tx, projectId, episodeId);
+    if (resourceId) {
+      const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(resourceId));
+      if (!resource || resource.kind !== 'manuscript' || resource.projectId !== projectId) throw new Error('请选用当前项目里的原稿');
+    }
+    const next = { ...episode, selectedManuscriptId: resourceId, updatedAt: Date.now() };
+    await result(tx.objectStore('episodes').put(next));
+    return next;
   });
 }
 
@@ -170,10 +322,10 @@ export async function listChatSummaries(): Promise<StudioChatSummary[]> {
   });
 }
 
-export async function createChat(projectId: string): Promise<StudioChat> {
-  const chat = blankChat(projectId);
-  return write(['projects', 'chats'], async tx => {
-    if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
+export async function createChat(projectId: string, episodeId: string): Promise<StudioChat> {
+  const chat = blankChat(projectId, episodeId);
+  return write(['episodes', 'chats'], async tx => {
+    await ownedEpisode(tx, projectId, episodeId);
     await result(tx.objectStore('chats').add(chat));
     return chat;
   });
@@ -191,35 +343,101 @@ export async function updateChat(projectId: string, id: string, change: (stored:
 }
 
 export async function applyChatProposal(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
-  return write(['projects', 'chats'], async tx => {
-    const projects = tx.objectStore('projects');
+  return write(['episodes', 'chats'], async tx => {
     const chats = tx.objectStore('chats');
-    const [project, chat]: [StudioProject | undefined, StudioChat | undefined] = await Promise.all([
-      result(projects.get(projectId)), result(chats.get(chatId)),
-    ]);
-    if (!project || !chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
+    const chat: StudioChat | undefined = await result(chats.get(chatId));
+    if (!chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
+    const episode = await ownedEpisode(tx, projectId, chat.episodeId);
     const proposal = chat.messages.find(message => message.id === messageId)?.proposal;
-    if (!proposal || proposal.status !== 'pending') return { project, chat };
+    if (!proposal || proposal.status !== 'pending') return { episode, chat };
     const applied = status === 'applied';
-    if (applied && (project.revision !== proposal.baseRevision || project.script !== proposal.before)) {
-      throw new Error('剧本已更新，请让导演基于当前版本重新提出改动');
+    if (applied && isProposalStale(episode, proposal)) {
+      throw new Error('本集定稿或剧本已更新，请让导演重新提出改动');
     }
     const updatedAt = Date.now();
     const nextChat = { ...chat, updatedAt, messages: chat.messages.map(message => message.id === messageId ? { ...message, proposal: { ...proposal, status } } : message) };
-    const nextProject = applied ? { ...project, script: proposal.script, revision: project.revision + 1, updatedAt } : project;
-    await Promise.all([result(chats.put(nextChat)), applied && result(projects.put(nextProject))]);
-    return { project: nextProject, chat: nextChat };
+    const nextEpisode = applied ? {
+      ...episode, script: proposal.script, revision: episode.revision + 1,
+      scriptManuscriptId: episode.selectedManuscriptId, updatedAt,
+    } : episode;
+    await Promise.all([result(chats.put(nextChat)), applied && result(tx.objectStore('episodes').put(nextEpisode))]);
+    return { episode: nextEpisode, chat: nextChat };
   });
 }
 
-export async function updateProject(id: string, change: (project: StudioProject) => StudioProject): Promise<StudioProject> {
+export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
+  return (proposal.episodeId !== undefined && (proposal.episodeId !== episode.id ||
+      !episode.selectedManuscriptId && !(episode.allowLegacyScriptEditing && episode.script.trim()))) ||
+    (episode.selectedManuscriptId ?? null) !== (proposal.manuscriptId ?? null) ||
+    episode.revision !== proposal.baseRevision || episode.script !== proposal.before;
+}
+
+export async function updateProjectInfo(id: string, title: string, description: string): Promise<StudioProject> {
+  const fields = episodeFields(title, description);
   return write('projects', async tx => {
     const store = tx.objectStore('projects');
     const project: StudioProject | undefined = await result(store.get(id));
     if (!project) throw new Error('本地项目不存在');
-    const next = { ...change(project), updatedAt: Date.now() };
+    const next = { ...project, title: fields.title, description: fields.summary, updatedAt: Date.now() };
     await result(store.put(next));
     return next;
+  });
+}
+
+export async function listResources(projectId: string): Promise<ProjectResource[]> {
+  const db = await database();
+  const resources: ProjectResource[] = await result(db.transaction('resources').objectStore('resources').index('project').getAll(projectId));
+  return resources.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function saveChatManuscript(projectId: string, chatId: string, messageId: string, title: string): Promise<ManuscriptResource> {
+  const name = title.trim();
+  if (!name || name.length > EPISODE_TITLE_LIMIT) throw new Error('请填写原稿标题');
+  return write(['chats', 'resources'], async tx => {
+    const chat: StudioChat | undefined = await result(tx.objectStore('chats').get(chatId));
+    const message = chat?.messages.find(item => item.id === messageId);
+    if (!chat || chat.projectId !== projectId || message?.role !== 'assistant' || message.failure || message.replyStatus || !message.text.trim()) {
+      throw new Error('请等群成员回复完成后再保存原稿');
+    }
+    if (message.text.length > MANUSCRIPT_TEXT_LIMIT) throw new Error('单篇原稿最多 60,000 字符，请让群成员分篇提供原稿');
+    const id = manuscriptResourceId(chatId, messageId);
+    const store = tx.objectStore('resources');
+    const existing: ManuscriptResource | undefined = await result(store.get(id));
+    if (existing) return existing;
+    const resource: ManuscriptResource = {
+      id, projectId, title: name, kind: 'manuscript', text: message.text, chatId, messageId, createdAt: Date.now(),
+    };
+    await result(store.add(resource));
+    return resource;
+  });
+}
+
+export function sourceUrl(value: string): string {
+  let url: URL;
+  try { url = new URL(value.trim()); }
+  catch { throw new Error('请输入完整的网页链接'); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.length > RESOURCE_URL_LIMIT) {
+    throw new Error('请使用有效的 HTTP 或 HTTPS 链接');
+  }
+  return url.href;
+}
+
+export async function saveProjectResearch(projectId: string, source: SearchSource): Promise<ResearchResource> {
+  const url = sourceUrl(source.url);
+  const id = `research:${projectId}:${url}`;
+  return write(['projects', 'resources'], async tx => {
+    if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
+    const store = tx.objectStore('resources');
+    const previous: ResearchResource | undefined = await result(store.get(id));
+    const saved: ResearchResource = {
+      id, projectId, kind: 'research', url, title: previous?.title ?? (source.title.trim() || new URL(url).hostname).slice(0, 255),
+      snippet: previous?.snippet || source.snippet?.trim().slice(0, RESEARCH_TEXT_LIMIT),
+      provider: previous?.provider || source.provider?.slice(0, 100),
+      searchedAt: previous?.searchedAt ?? (source.searchedAt && source.searchedAt <= Date.now() && source.searchedAt > 0 ? source.searchedAt : undefined),
+      createdAt: previous?.createdAt ?? Date.now(),
+    };
+    await result(store.put(saved));
+    return saved;
   });
 }
 
@@ -228,13 +446,14 @@ export async function listAssets(projectId: string): Promise<ProjectAsset[]> {
   return result(db.transaction('assets').objectStore('assets').index('project').getAll(projectId));
 }
 
-export async function addProjectFiles(projectId: string, files: File[]): Promise<ProjectAsset[]> {
+export async function addProjectFiles(projectId: string, files: File[], source?: ProjectAsset['source']): Promise<ProjectAsset[]> {
   const assets = files.map(file => {
     if (!isSupportedAsset(file.type)) throw new Error(`暂不支持 ${file.name} 的文件格式`);
     if (!file.size || file.size > MAX_PROJECT_ASSET_BYTES) throw new Error(`${file.name} 须小于或等于 25 MB`);
-    return { id: crypto.randomUUID(), projectId, name: file.name, type: file.type, file, addedAt: Date.now() };
+    return { id: crypto.randomUUID(), projectId, name: file.name, type: file.type, file, addedAt: Date.now(), source };
   });
-  return write('assets', async tx => {
+  return write(['projects', 'assets'], async tx => {
+    if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
     const store = tx.objectStore('assets');
     await Promise.all(assets.map(item => result(store.add(item))));
     return assets;
@@ -248,7 +467,7 @@ export async function saveGeneratedImage(projectId: string, { id, name, type, ba
   const pixels = new Uint8Array(encoded.length);
   for (let index = 0; index < encoded.length; index++) pixels[index] = encoded.charCodeAt(index);
   if (!pixels.length || pixels.length > MAX_PROJECT_ASSET_BYTES) throw new Error('生成图片超出素材大小限制');
-  const asset = { id, name, type, projectId, file: new Blob([pixels], { type }), addedAt: Date.now() };
+  const asset: ProjectAsset = { id, name, type, projectId, file: new Blob([pixels], { type }), addedAt: Date.now(), source: { kind: 'generated' } };
   return write(['projects', 'assets'], async tx => {
     const project = await result(tx.objectStore('projects').getKey(projectId));
     if (!project) throw new Error('找不到生成图片所属的项目');

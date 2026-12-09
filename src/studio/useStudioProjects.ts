@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '../director/storyLoader';
 import {
-  addProjectFiles, applyChatProposal, createChat, createProject, getProject, listAssets, listChatSummaries, listChats, listProjects, saveGeneratedImage, summarizeChat, updateChat, updateProject,
-  type ProjectAsset, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioProject,
+  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, getProject, listAssets, listChatSummaries, listChats,
+  listEpisodes, listProjects, listResources, saveChatManuscript, saveGeneratedImage, saveProjectResearch, selectEpisodeManuscript,
+  summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
+  type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
 } from './projectStore';
-import type { GeneratedImage } from '../director/agentProtocol';
+import type { GeneratedImage, SearchSource } from '../director/agentProtocol';
 
 const BLANK: StudioProject = {
-  id: '', title: '导演台', scriptFile: 'story.jsonl', script: '', baseUrl: null, bundledAssets: [], revision: 0, updatedAt: 0,
+  id: '', title: '导演台', description: '', baseUrl: null, bundledAssets: [], updatedAt: 0,
 };
 
 function legacyDraft(id: string): string | null {
@@ -18,40 +20,69 @@ function legacyDraft(id: string): string | null {
 async function loadProject(id: string): Promise<StudioProject> {
   const saved = await getProject(id);
   if (saved) return saved;
-  if (id === 'draft') return createProject({ ...BLANK, id, title: '本地草稿', script: legacyDraft(id) ?? '', updatedAt: Date.now() });
+  if (id === 'draft') return createProject({ ...BLANK, id, title: '本地草稿', updatedAt: Date.now() }, { script: legacyDraft(id) ?? '' });
   if (id.startsWith('local-')) throw new Error('本地项目不存在');
   const builtIn = await loadStoryProject(id);
   if (!builtIn) throw new Error('无法读取内置剧本');
   return createProject({
-    ...BLANK, id, title: builtIn.title, scriptFile: builtIn.scriptFile, script: legacyDraft(id) ?? builtIn.script,
-    baseUrl: builtIn.baseUrl, bundledAssets: builtIn.assets ?? [], updatedAt: Date.now(),
-  });
+    ...BLANK, id, title: builtIn.title, baseUrl: builtIn.baseUrl, bundledAssets: builtIn.assets ?? [], updatedAt: Date.now(),
+  }, { scriptFile: builtIn.scriptFile, script: legacyDraft(id) ?? builtIn.script });
+}
+
+async function loadContents(id: string) {
+  const [assets, chats, episodes, resources] = await Promise.all([listAssets(id), listChats(id), listEpisodes(id), listResources(id)]);
+  return { assets, chats, episodes, resources };
 }
 
 export function useStudioProjects(report: (message: string) => void) {
   const [builtIns, setBuiltIns] = useState<StoryProjectManifest[]>([]);
   const [library, setLibrary] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState(BLANK);
+  const [episodes, setEpisodes] = useState<StudioEpisode[]>([]);
+  const [resources, setResources] = useState<ProjectResource[]>([]);
   const [assets, setAssets] = useState<ProjectAsset[]>([]);
   const [chats, setChats] = useState<StudioChat[]>([]);
   const [chatSummaries, setChatSummaries] = useState<StudioChatSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const current = useRef(project);
+  const current = useRef(project.id);
+  const episodeState = useRef(episodes);
   const writes = useRef(Promise.resolve());
   const pending = useRef(0);
   const switching = useRef(false);
 
-  function show(next: StudioProject) {
-    current.current = next;
+  function show(next: StudioProject, contents: Awaited<ReturnType<typeof loadContents>>) {
+    current.current = next.id;
+    episodeState.current = contents.episodes;
     setProject(next);
+    setEpisodes(contents.episodes);
+    setAssets(contents.assets);
+    setResources(contents.resources);
+    setChats(contents.chats);
+    setChatSummaries(items => [...contents.chats.map(summarizeChat), ...items.filter(item => item.projectId !== next.id)]);
+    setSaveError(false);
   }
 
   function showChat(chat: StudioChat) {
     setChatSummaries(items => [summarizeChat(chat), ...items.filter(item => item.id !== chat.id)]);
-    if (current.current.id !== chat.projectId) return;
+    if (current.current !== chat.projectId) return;
     setChats(items => [chat, ...items.filter(item => item.id !== chat.id)].sort((a, b) => b.updatedAt - a.updatedAt));
+  }
+
+  function showEpisode(next: StudioEpisode) {
+    if (current.current !== next.projectId) return;
+    const optimistic = episodeState.current.find(item => item.id === next.id);
+    const row = optimistic && optimistic.revision > next.revision
+      ? { ...next, script: optimistic.script, revision: optimistic.revision, scriptManuscriptId: optimistic.scriptManuscriptId }
+      : next;
+    episodeState.current = [...episodeState.current.filter(item => item.id !== next.id), row].sort((a, b) => a.number - b.number);
+    setEpisodes(episodeState.current);
+  }
+
+  function showResource(resource: ProjectResource) {
+    if (current.current !== resource.projectId) return;
+    setResources(items => [resource, ...items.filter(item => item.id !== resource.id)].sort((a, b) => b.createdAt - a.createdAt));
   }
 
   useEffect(() => {
@@ -64,17 +95,13 @@ export function useStudioProjects(report: (message: string) => void) {
         const preferred = shared && (shared === 'draft' || stored.some(item => item.id === shared) || built.some(item => item.id === shared)) ? shared : undefined;
         const id = preferred ?? stored.find(item => item.id.startsWith('local-'))?.id ?? built[0]?.id ?? 'draft';
         const opened = await loadProject(id);
-        const [media, threads] = await Promise.all([listAssets(id), listChats(id)]);
         if (legacy !== null && id !== 'draft' && !stored.some(item => item.id === 'draft')) await loadProject('draft');
+        const [contents, freshLibrary, summaries] = await Promise.all([loadContents(id), listProjects(), listChatSummaries()]);
         if (!live) return;
         setBuiltIns(built);
-        const [freshLibrary, summaries] = await Promise.all([listProjects(), listChatSummaries()]);
-        if (!live) return;
         setLibrary(freshLibrary);
         setChatSummaries(summaries);
-        setAssets(media);
-        setChats(threads);
-        show(opened);
+        show(opened, contents);
       } catch (failure) {
         if (live) report(failure instanceof Error ? failure.message : '无法打开浏览器项目库');
       } finally {
@@ -91,10 +118,10 @@ export function useStudioProjects(report: (message: string) => void) {
     writes.current = operation.then(() => {}, () => {});
     return operation.then(value => {
       receive(value);
-      if (current.current.id === id) setSaveError(false);
+      if (current.current === id) setSaveError(false);
       return value;
     }).catch((error: unknown) => {
-      if (current.current.id === id) setSaveError(true);
+      if (current.current === id) setSaveError(true);
       throw error;
     }).finally(() => {
       pending.current--;
@@ -102,15 +129,12 @@ export function useStudioProjects(report: (message: string) => void) {
     });
   }
 
-  function showSavedProject(next: StudioProject) {
-    setLibrary(items => {
-      const summary = { id: next.id, title: next.title, updatedAt: next.updatedAt };
-      return [summary, ...items.filter(item => item.id !== next.id)];
+  function updateProjectDetails(id: string, title: string, description: string) {
+    return save(id, () => updateProjectInfo(id, title, description), next => {
+      const { id, title, updatedAt } = next;
+      setLibrary(items => [{ id, title, updatedAt }, ...items.filter(item => item.id !== id)]);
+      if (current.current === id) setProject(next);
     });
-    if (current.current.id === next.id) {
-      const optimistic = current.current;
-      show(optimistic.revision > next.revision ? { ...next, script: optimistic.script, revision: optimistic.revision } : next);
-    }
   }
 
   function commitChat(projectId: string, id: string, change: (stored: StudioChat) => StudioChat) {
@@ -118,34 +142,33 @@ export function useStudioProjects(report: (message: string) => void) {
   }
 
   function decide(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
-    return save(projectId, () => applyChatProposal(projectId, chatId, messageId, status), ({ project: next, chat }) => {
-      if (status === 'applied') showSavedProject(next);
+    return save(projectId, () => applyChatProposal(projectId, chatId, messageId, status), ({ episode, chat }) => {
+      if (status === 'applied') showEpisode(episode);
       showChat(chat);
     });
   }
 
-  function editScript(script: string) {
-    const before = current.current;
-    if (!before.id || script === before.script) return;
-    show({ ...before, script, revision: before.revision + 1 });
-    void save(before.id, () => updateProject(before.id, stored => ({ ...stored, script, revision: Math.max(stored.revision + 1, before.revision + 1) })), showSavedProject)
-      .catch(() => report('浏览器保存失败，当前剧本仍可下载'));
+  function editScript(projectId: string, episodeId: string, script: string, fromImport = false) {
+    const before = episodeState.current.find(item => item.id === episodeId && item.projectId === projectId);
+    if (!before || script === before.script) return;
+    const retainManuscript = !fromImport && Boolean(script.trim());
+    showEpisode({ ...before, script, revision: before.revision + 1, scriptManuscriptId: retainManuscript ? before.scriptManuscriptId : undefined });
+    void save(projectId, () => updateEpisode(projectId, episodeId, stored => ({
+      ...stored, script, revision: Math.max(stored.revision + 1, before.revision + 1),
+      scriptManuscriptId: retainManuscript ? stored.scriptManuscriptId : undefined,
+    })), showEpisode).catch(() => report('浏览器保存失败，当前剧本仍可下载'));
   }
 
   async function open(id: string) {
-    if (id === current.current.id || loading || switching.current) return false;
+    if (id === current.current || loading || switching.current) return false;
     switching.current = true;
     setLoading(true);
     try {
       await writes.current;
       const opened = await loadProject(id);
-      const [media, threads, library] = await Promise.all([listAssets(id), listChats(id), listProjects()]);
+      const [contents, library] = await Promise.all([loadContents(id), listProjects()]);
       setLibrary(library);
-      setAssets(media);
-      setChats(threads);
-      setChatSummaries(items => [...threads.map(summarizeChat), ...items.filter(item => item.projectId !== id)]);
-      setSaveError(false);
-      show(opened);
+      show(opened, contents);
       return true;
     } catch (failure) {
       report(failure instanceof Error ? failure.message : '无法加载项目');
@@ -153,39 +176,63 @@ export function useStudioProjects(report: (message: string) => void) {
     } finally { switching.current = false; setLoading(false); }
   }
 
-  async function create(title: string) {
+  async function create(title: string, description: string) {
     if (loading || switching.current) throw new Error('正在打开项目，请稍候');
     switching.current = true;
     setLoading(true);
     try {
       await writes.current;
-      const created = await createProject({ ...BLANK, id: `local-${crypto.randomUUID()}`, title, updatedAt: Date.now() });
-      const [library, threads] = await Promise.all([listProjects(), listChats(created.id)]);
+      const created = await createProject({ ...BLANK, id: `local-${crypto.randomUUID()}`, title, description, updatedAt: Date.now() });
+      const [contents, library] = await Promise.all([loadContents(created.id), listProjects()]);
       setLibrary(library);
-      setAssets([]);
-      setChats(threads);
-      setSaveError(false);
-      show(created);
-      for (const chat of threads) showChat(chat);
+      show(created, contents);
       return created;
     } finally { switching.current = false; setLoading(false); }
   }
 
-  async function addFiles(id: string, files: File[]) {
-    const saved = await addProjectFiles(id, files);
-    if (current.current.id === id) setAssets(items => [...items, ...saved]);
-    return saved;
+  function addFiles(id: string, files: File[], source?: ProjectAsset['source']) {
+    if (!files.length) return Promise.resolve([]);
+    return save(id, () => addProjectFiles(id, files, source), saved => {
+      if (current.current === id) setAssets(items => [...items, ...saved]);
+    });
   }
 
-  async function addGeneratedImage(id: string, image: GeneratedImage) {
-    const saved = await saveGeneratedImage(id, image);
-    if (current.current.id === id) setAssets(items => items.some(asset => asset.id === saved.id) ? items : [...items, saved]);
-    return saved;
+  function addGeneratedImage(id: string, image: GeneratedImage) {
+    return save(id, () => saveGeneratedImage(id, image), saved => {
+      if (current.current === id) setAssets(items => items.some(asset => asset.id === saved.id) ? items : [...items, saved]);
+    });
   }
 
-  function newChat(projectId: string) {
-    return save(projectId, () => createChat(projectId), showChat);
+  function newChat(projectId: string, episodeId: string) {
+    return save(projectId, () => createChat(projectId, episodeId), showChat);
   }
 
-  return { project, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, newChat, commitChat, decide, addFiles, addGeneratedImage, editScript };
+  function newEpisode(projectId: string, title: string, summary: string) {
+    return save(projectId, () => createEpisode(projectId, title, summary), ({ episode, chat }) => {
+      showEpisode(episode);
+      showChat(chat);
+    });
+  }
+
+  function updateEpisodeDetails(projectId: string, id: string, title: string, summary: string) {
+    return save(projectId, () => updateEpisodeInfo(projectId, id, title, summary), showEpisode);
+  }
+
+  function selectManuscript(projectId: string, episodeId: string, resourceId: string | undefined) {
+    return save(projectId, () => selectEpisodeManuscript(projectId, episodeId, resourceId), showEpisode);
+  }
+
+  function saveManuscript(projectId: string, chatId: string, messageId: string, title: string) {
+    return save(projectId, () => saveChatManuscript(projectId, chatId, messageId, title), showResource);
+  }
+
+  function saveResearch(projectId: string, source: SearchSource) {
+    return save(projectId, () => saveProjectResearch(projectId, source), showResource);
+  }
+
+  return {
+    project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create,
+    newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails,
+    selectManuscript, saveManuscript, saveResearch,
+  };
 }

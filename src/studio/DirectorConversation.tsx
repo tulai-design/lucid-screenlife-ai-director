@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
+import { Bookmark, Check, ExternalLink, FileText, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
 import AIChat, { type ChatStatus } from '@/components/kokonutui/ai-chat';
 import AIComposer, { type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
@@ -7,9 +7,12 @@ import AIReasoning from '@/components/kokonutui/ai-reasoning';
 import AIToolCalls from '@/components/kokonutui/ai-tool-calls';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
-  AGENT_ASSET_CATALOG_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
-  type AgentMessage, type AgentToolCall, type GeneratedImage, type ModelProfile, type RoleSettings, type SpecialistRole,
+  AGENT_ASSET_CATALOG_LIMIT, EPISODE_TITLE_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
+  type AgentMessage, type AgentToolCall, type GeneratedImage, type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
 import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
@@ -18,7 +21,10 @@ import { loadBundledImage, prepareAgentAsset, requestDirector, submitStageCheck,
 import { checkStagePlayback } from './checkStagePlayback';
 import type { FramePreset } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
-import { MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type MessageThought, type ProjectAsset, type ProjectMessage, type StudioChat, type StudioProject } from './projectStore';
+import {
+  isProposalStale, manuscriptResourceId, MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, sourceUrl,
+  type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type StudioChat, type StudioEpisode, type StudioProject,
+} from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
 
 const STREAM_PAINT_INTERVAL = 32;
@@ -39,8 +45,12 @@ const TOOL_LABELS: Record<string, [string, string]> = {
 
 interface Props {
   project: StudioProject;
+  episode: StudioEpisode;
   chat: StudioChat;
+  resources: ProjectResource[];
   draft?: { text: string; files: File[] };
+  suggestion?: { text: string };
+  onSuggestionUsed(): void;
   onDraftChange(draft: { text: string; files: File[] }): void;
   assets: ProjectAsset[];
   framePreset: FramePreset;
@@ -51,6 +61,10 @@ interface Props {
   onDirectorModelChange(id: string): void;
   onSettings(): void;
   onAssets(): void;
+  onImportImage(url: string): void;
+  onManuscripts(): void;
+  onSaveManuscript(id: string, title: string): Promise<unknown>;
+  onSaveResearch(source: SearchSource): Promise<unknown>;
   onChatList(opener: HTMLButtonElement): void;
   onRename(title: string): Promise<unknown>;
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
@@ -109,19 +123,77 @@ function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[
   });
 }
 
-function ToolTrace({ tools }: { tools: AgentToolCall[] }) {
-  const sources = [...new Map(tools.flatMap(tool => tool.sources ?? []).map(source => [source.url, source])).values()];
+function ToolTrace({ tools, savedUrls, onSave }: { tools: AgentToolCall[]; savedUrls: ReadonlySet<string>; onSave(source: SearchSource): Promise<unknown> }) {
+  const [pending, setPending] = useState<string>();
+  const [error, setError] = useState('');
+  const unique = new Map<string, SearchSource>();
+  for (const source of tools.flatMap(tool => tool.sources ?? [])) {
+    try {
+      const url = sourceUrl(source.url);
+      unique.set(url, { ...source, url });
+    } catch { /* Only valid public links can be displayed or saved. */ }
+  }
+  const sources = [...unique.values()];
   const activeImage = tools.find(tool => tool.name === 'generate_image' && tool.state === 'running' && tool.detail);
+  async function save(source: SearchSource) {
+    setPending(source.url);
+    setError('');
+    try { await onSave(source); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : '资料保存失败'); }
+    finally { setPending(undefined); }
+  }
   return <><AIToolCalls className="studio-tool-trace" calls={tools.map(tool => {
     const [running, done] = TOOL_LABELS[tool.name] ?? [tool.name, tool.name];
     return { id: tool.id, tool: tool.name, running, done, result: tool.detail, error: tool.state === 'error' ? tool.detail : undefined,
       state: tool.state === 'running' ? 'input-available' : tool.state === 'done' ? 'output-available' : 'output-error' };
   })} />
     {activeImage && <p className="studio-tool-progress" role="status">{activeImage.detail}</p>}
-    {sources.length > 0 && <ul className="studio-search-sources" aria-label="搜索来源">{sources.map(({ url, title }) => <li key={url}>
-      <Button variant="ghost" size="xs" asChild><a href={url} target="_blank" rel="noreferrer" title={url}><ExternalLink size={13} aria-hidden="true" /><span>{title}</span></a></Button>
+    {sources.length > 0 && <ul className="studio-search-sources" aria-label="搜索来源">{sources.map(source => <li key={source.url}>
+      <Button variant="ghost" size="xs" asChild><a href={source.url} target="_blank" rel="noreferrer" title={source.snippet || source.url}><ExternalLink size={13} aria-hidden="true" /><span>{source.title}</span></a></Button>
+      <Button variant="ghost" size="icon-xs" aria-label={`${savedUrls.has(source.url) ? '已保存资料' : '保存资料'} ${source.title}`}
+        title={savedUrls.has(source.url) ? '已存入项目资源库' : '存入项目资源库'}
+        disabled={Boolean(pending) || savedUrls.has(source.url)} onClick={() => void save(source)}>
+        {savedUrls.has(source.url) ? <Check size={13} /> : <Bookmark size={13} />}
+      </Button>
     </li>)}</ul>}
+    {error && <p className="studio-member-error" role="status">{error}</p>}
   </>;
+}
+
+function SaveManuscriptDialog({ message, onSave, onClose }: {
+  message: ProjectMessage;
+  onSave(id: string, title: string): Promise<unknown>;
+  onClose(): void;
+}) {
+  const firstLine = message.text.trim().split(/\r?\n/, 1)[0];
+  const [title, setTitle] = useState(firstLine.replace(/^#{1,6}\s+/, '').slice(0, EPISODE_TITLE_LIMIT));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+    <DialogContent className="studio-dialog studio-capability-dialog">
+      <DialogHeader>
+        <DialogTitle>保存为项目原稿</DialogTitle>
+        <DialogDescription>将这条回复以 Markdown 原样保存。你可以在剧集页阅读后选作定稿。</DialogDescription>
+      </DialogHeader>
+      <form className="studio-dialog-form" onSubmit={async event => {
+        event.preventDefault();
+        if (!title.trim() || saving) return;
+        setSaving(true);
+        setError('');
+        try { await onSave(message.id, title.trim()); onClose(); }
+        catch (failure) { setError(failure instanceof Error ? failure.message : '原稿保存失败'); }
+        finally { setSaving(false); }
+      }}>
+        <Label htmlFor="studio-manuscript-title">原稿标题</Label>
+        <Input id="studio-manuscript-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={EPISODE_TITLE_LIMIT} autoFocus required disabled={saving} />
+        {error && <p className="studio-dialog-error" role="alert">{error}</p>}
+        <DialogFooter>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving || !title.trim()}>{saving ? '正在保存…' : '保存原稿'}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }
 
 function GeneratedPreview({ asset, onAssets }: { asset: ProjectAsset; onAssets(): void }) {
@@ -133,7 +205,7 @@ function GeneratedPreview({ asset, onAssets }: { asset: ProjectAsset; onAssets()
   }, [asset.file]);
   return <figure className="studio-generated-image">
     {src && <a href={src} target="_blank" rel="noreferrer" aria-label={`打开原图 ${asset.name}`}><img src={src} alt={asset.name} loading="lazy" /></a>}
-    <Button variant="ghost" size="xs" aria-label={`在素材库查看 ${asset.name}`} onClick={onAssets}><ImageIcon size={13} />{asset.name}</Button>
+    <Button variant="ghost" size="xs" aria-label={`在资源库查看 ${asset.name}`} onClick={onAssets}><ImageIcon size={13} />{asset.name}</Button>
   </figure>;
 }
 
@@ -145,11 +217,16 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
     renderThought={(step, live) => <MessageMarkdown text={step.text} streaming={live} />} />;
 }
 
-export default function DirectorConversation({ project, chat, draft, onDraftChange, assets, framePreset, models, roles, skills, disabledSkills, onDirectorModelChange, onSettings, onAssets, onChatList, onRename, onAddFiles, onGeneratedImage, onCommit, onDecision, onPreview, previewBusy, projectPicker, authoring }: Props) {
+export default function DirectorConversation({
+  project, episode, chat, resources, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, models, roles, skills,
+  disabledSkills, onDirectorModelChange, onSettings, onAssets, onImportImage, onManuscripts, onSaveManuscript, onSaveResearch, onChatList, onRename,
+  onAddFiles, onGeneratedImage, onCommit, onDecision, onPreview, previewBusy, projectPicker, authoring,
+}: Props) {
   const [status, setStatus] = useState<ChatStatus>('ready');
   const [error, setError] = useState('');
   const [liveMessages, setLiveMessages] = useState<ReadonlyMap<string, ProjectMessage> | null>(null);
   const [applying, setApplying] = useState(false);
+  const [savingManuscript, setSavingManuscript] = useState<ProjectMessage>();
   const controller = useRef<AbortController | null>(null);
   const directorProfile = roles.director?.profileId;
   const model = directorProfile ? models.find(profile => profile.id === directorProfile) : models.find(profile => profile.configured) ?? models[0];
@@ -165,17 +242,27 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
   const sources = useMemo<ComposerSource[]>(() => {
     const crew: ComposerSource[] = SPECIALIST_ROLES.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, kind: 'chat', detail: STUDIO_ROLES[member].description }));
     const labels = new Set(crew.map(source => source.label));
-    const source = (id: string, asset: { name: string; type: string; file?: Blob }, detail?: string): ComposerSource => {
-      const name = asset.name.replace(/[\s@]+/g, '·');
-      let label = name;
-      for (let suffix = 2; labels.has(label); suffix++) label = `${name}(${suffix})`;
+    const source = ({ label: name, ...metadata }: ComposerSource): ComposerSource => {
+      const plain = name.replace(/[\s@]+/g, '·');
+      let label = plain;
+      for (let suffix = 2; labels.has(label); suffix++) label = `${plain}(${suffix})`;
       labels.add(label);
-      const image = asset.type.startsWith('image/');
-      return { id, label, kind: 'file', detail: detail ?? (image ? '项目图片' : '项目音频'), searchText: asset.name, image: image ? asset.file : undefined };
+      return { ...metadata, label, searchText: name };
     };
-    const library = [...assets.map(asset => source(asset.id, asset)), ...Array.from(bundled, ([id, asset]) => source(id, asset, `剧本资源 · ${asset.ref}`))];
-    return [...library.slice(0, 3), ...crew, ...library.slice(3)];
-  }, [assets, bundled]);
+    const media = [...assets].sort((a, b) => a.addedAt - b.addedAt || a.id.localeCompare(b.id)).map(asset => {
+      const image = asset.type.startsWith('image/');
+      return source({ id: asset.id, label: asset.name, kind: 'file', detail: image ? '项目图片' : '项目音频', image: image ? asset.file : undefined });
+    });
+    const library = Array.from(bundled, ([id, asset]) => source({ id, label: asset.name, kind: 'file', detail: `内置素材 · ${asset.ref}` }));
+    const research = [...resources].reverse().flatMap(resource => resource.kind === 'research' ? [
+      source({ id: resource.id, label: resource.title, kind: 'web', detail: '项目参考资料', tokens: Math.ceil((resource.snippet?.length ?? 0) / 4) }),
+    ] : []);
+    const recentMedia = media.slice(-2);
+    const recentResearch = research.slice(-1);
+    return [...recentMedia, ...recentResearch, ...crew, ...media.slice(0, -2), ...research.slice(0, -1), ...library];
+  }, [assets, bundled, resources]);
+  const savedUrls = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'research' ? [resource.url] : [])), [resources]);
+  const manuscriptIds = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'manuscript' ? [resource.id] : [])), [resources]);
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
@@ -214,7 +301,7 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
     let saveTimer: number | undefined;
     let checkpointed = false;
     let finished = false;
-    const base = project;
+    const base = episode;
 
     function persist() {
       const snapshot = new Map(run);
@@ -255,7 +342,7 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
             void persist().catch(() => {});
           });
         case 'stage-check':
-          return checkStagePlayback(update.check, { baseUrl: base.baseUrl, library: stageLibrary, preset: framePreset }, signal)
+          return checkStagePlayback(update.check, { baseUrl: project.baseUrl, library: stageLibrary, preset: framePreset }, signal)
             .then(report => submitStageCheck(update.check.checkId, report, signal));
         case 'reasoning-delta':
         case 'reasoning-end': {
@@ -272,7 +359,10 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
         }
         case 'message-end':
           if (current) run.set(update.id, { ...current, replyStatus: undefined, text: update.text ?? current.text, failure: update.failure,
-            proposal: update.proposal && { ...update.proposal, before: base.script, baseRevision: base.revision, status: 'pending' } });
+            proposal: update.proposal && {
+              ...update.proposal, before: base.script, baseRevision: base.revision, episodeId: base.id,
+              manuscriptId: base.selectedManuscriptId ?? null, status: 'pending',
+            } });
           break;
       }
       if (paintTimer === undefined) paintTimer = window.setTimeout(() => {
@@ -304,7 +394,14 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
         return isSpecialistRole(member) ? [member] : [];
       });
       const selected = message.sources.filter(source => source.kind === 'file');
-      if (selected.length + message.files.length > 6) throw new Error('一条消息最多引用 6 个素材');
+      const selectedResearch = message.sources.filter(source => source.kind === 'web');
+      if (selected.length + selectedResearch.length + message.files.length > 6) throw new Error('一条消息最多引用 6 项项目资源');
+      const research = selectedResearch.map(source => {
+        const resource = resources.find(resource => resource.kind === 'research' && resource.id === source.id);
+        if (resource?.kind !== 'research') throw new Error(`找不到 ${source.label}，请重新选择资料。`);
+        return resource;
+      });
+      const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === base.selectedManuscriptId);
       const references = await Promise.all(selected.map(async source => {
         const builtin = bundled.get(source.id);
         if (builtin) {
@@ -326,8 +423,11 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
       for (const asset of added) stageLibrary.set(asset.id, asset);
       const preparedAssets = [...references, ...added.map((asset, index) => ({ ref: `asset:${asset.id}`, name: asset.name, type: asset.type, image: attachments[index] }))];
       const user: ProjectMessage = {
-        id: crypto.randomUUID(), role: 'user', text: message.text.trim() || '请查看我引用的素材。',
-        attachments: preparedAssets.map(({ ref, name, type }) => ({ ref, name, type })),
+        id: crypto.randomUUID(), role: 'user', text: message.text.trim() || '请查看我引用的资源。',
+        attachments: [
+          ...preparedAssets.map(({ ref, name, type }) => ({ ref, name, type })),
+          ...research.map(resource => ({ ref: resource.id, name: resource.title, type: 'text/uri-list' })),
+        ],
       };
       signal.throwIfAborted();
       const firstLine = user.text.trim().split(/\r?\n/, 1)[0];
@@ -347,7 +447,12 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
         ...assets.map(({ id, name, type }) => ({ ref: `asset:${id}`, name: name.slice(0, 255), type })),
       ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
       await requestDirector({
-        profileId: chosen.id, title: base.title, script: base.script, messages: history, assets: preparedAssets,
+        profileId: chosen.id, title: project.title, projectDescription: project.description, script: base.script, messages: history, assets: preparedAssets,
+        episode: {
+          number: base.number, title: base.title, summary: base.summary, allowLegacyScriptEditing: base.allowLegacyScriptEditing,
+          manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text } : undefined,
+        },
+        research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
         assetCatalog, stageCheck: true,
         team: { members: saved.members, mentions, roles: activeRoles },
         skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
@@ -422,12 +527,13 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
       }}
       renderSystem={message => <p className="studio-group-event"><UserRoundPlus size={14} aria-hidden="true" /> {message.text}</p>}
       renderUser={message => <MessageMarkdown text={message.text} />}
-      renderReply={(message, streaming) => <MessageMarkdown text={message.text} streaming={streaming} />}
+      renderReply={(message, streaming) => <MessageMarkdown text={message.text} streaming={streaming} onSaveImage={onImportImage} />}
       afterMessage={message => {
         const item = messages.get(message.id);
         if (!item) return null;
         const proposal = item.proposal;
-        const stale = proposal?.status === 'pending' && (project.revision !== proposal.baseRevision || project.script !== proposal.before);
+        const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
+        const savedAsManuscript = manuscriptIds.has(manuscriptResourceId(chat.id, item.id));
         const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
         const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
           ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool) : item.tools;
@@ -441,30 +547,37 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
             const asset = ref?.startsWith('asset:') ? assets.find(asset => ref === `asset:${asset.id}`) : undefined;
             if (asset) {
               if (item.role === 'assistant' && asset.type.startsWith('image/')) return <GeneratedPreview key={asset.id} asset={asset} onAssets={onAssets} />;
-              return <Button key={`${ref}-${index}`} variant="ghost" size="xs" aria-label={`在素材库查看 ${name}`} title={ref} onClick={onAssets}><Icon size={13} /> {name}</Button>;
+              return <Button key={`${ref}-${index}`} variant="ghost" size="xs" aria-label={`在资源库查看 ${name}`} title={ref} onClick={onAssets}><Icon size={13} /> {name}</Button>;
             }
+            const resource = ref?.startsWith('research:') && resources.find(item => item.id === ref);
+            if (resource && resource.kind === 'research') return <a key={`${ref}-${index}`} href={resource.url} target="_blank" rel="noreferrer" title={resource.url}><ExternalLink size={13} /> {name}</a>;
             return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
           })}</div>}
-          {tools && tools.length > 0 && <ToolTrace tools={tools} />}
+          {tools && tools.length > 0 && <ToolTrace tools={tools} savedUrls={savedUrls} onSave={onSaveResearch} />}
+          {item.role === 'assistant' && !item.replyStatus && !item.failure && !proposal && item.text.trim() && <div className="studio-manuscript-action">
+            {savedAsManuscript ? <Button variant="ghost" size="xs" onClick={onManuscripts}><Check size={14} /> 已存原稿 · 去剧集选稿</Button>
+              : <Button variant="ghost" size="xs" onClick={() => setSavingManuscript(item)}><FileText size={14} /> 保存为原稿</Button>}
+          </div>}
           {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
           {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
           {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
           {proposal && <div className="studio-proposal">
-            <AIDiffReview readOnly files={[{ path: project.scriptFile, hunks: diffHunks(proposal) }]} />
+            <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />
             {proposal.status === 'pending' ? <div className="studio-proposal-actions">
               <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={15} /> 预览改动</Button>
               <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
-              <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到剧本</Button>
-              {stale && <p>剧本已更新，可以请导演基于当前版本重新提议。</p>}
-            </div> : <p className="studio-review-state">{proposal.status === 'applied' ? '已应用到剧本' : '已舍弃'}</p>}
+              <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
+              {stale && <p>本集定稿或剧本已更新，可以请导演重新提议。</p>}
+            </div> : <p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>}
           </div>}
         </>;
       }}
       composer={<div className="studio-conversation-footer">
         {error && <Alert variant="destructive" className="studio-agent-error">{error}</Alert>}
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={onDraftChange}
-          inputLabel="群聊消息" mentionLabel="点名成员或引用素材" sources={sources} selectedModel={model?.id ?? '选择导演模型'}
-          contextHint="输入 @ 引用项目素材或点名成员" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
+          suggestion={suggestion?.text} onSuggestionUsed={onSuggestionUsed}
+          inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources} selectedModel={model?.id ?? '选择导演模型'}
+          contextHint="输入 @ 引用项目资源或点名成员" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
           footer={<div className="studio-composer-footer-actions">{projectPicker}{authoring}</div>}
           models={modelOptions.length ? modelOptions : [{ name: '未配置模型' }]}
           placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事…'}
@@ -473,9 +586,10 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
           onSubmit={(message, { signal }) => send(message, signal)} onStop={() => controller.current?.abort()} />
         <div className="studio-conversation-context">
           {!model?.configured && <Button variant="ghost" size="sm" className="studio-connect-model" onClick={onSettings}><Settings2 size={14} /> 连接导演模型</Button>}
-          <p className="studio-context-note" title="模型会收到完成任务所需的消息和剧本，引用的图片会交给视觉成员">对话保存在此浏览器</p>
+          <p className="studio-context-note" title="发送消息时，当前集定稿和引用的参考资料会发给执行任务的模型">对话保存在此浏览器</p>
         </div>
       </div>}
     />
+    {savingManuscript && <SaveManuscriptDialog message={savingManuscript} onSave={onSaveManuscript} onClose={() => setSavingManuscript(undefined)} />}
   </section>;
 }
