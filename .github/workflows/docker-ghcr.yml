@@ -59,7 +59,7 @@ jobs:
           IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           image="${IMAGE_TAGS%%$'\n'*}"
-          container=$(docker run -d --init -e DIRECTOR_STUDIO_PASSWORD=export-test-password "$image")
+          container=$(docker run -d --init -e DIRECTOR_STUDIO_PASSWORD=export-test-password -e DIRECTOR_RENDER_BROWSER_LOG=1 "$image")
           trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
           docker cp .github/scripts/smoke-mp4.mjs "$container:/tmp/smoke-mp4.mjs"
           docker exec "$container" node /tmp/smoke-mp4.mjs

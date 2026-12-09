@@ -171,7 +171,8 @@ async function renderVideo(
     headless: true,
     pipe: true,
     ignoreDefaultArgs: ['--mute-audio'],
-    args: ['--autoplay-policy=no-user-gesture-required', ...(inContainer ? ['--no-sandbox', '--disable-dev-shm-usage'] : [])],
+    dumpio: process.env.DIRECTOR_RENDER_BROWSER_LOG === '1',
+    args: ['--autoplay-policy=no-user-gesture-required', ...(inContainer ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : [])],
   });
   let closing: Promise<void> | undefined;
   const closeBrowser = () => closing ??= browser.close().catch(() => {});
