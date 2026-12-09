@@ -431,15 +431,23 @@
 .qqm2010-ctrl-mute:hover { background-image: url('/qqmusic/skin2010/Player/VolumeIcon_over.png'); }
 .qqm2010-ctrl-mute:active { background-image: url('/qqmusic/skin2010/Player/VolumeIcon_down.png'); }
 
-/* Official Volume Slider (left=112, top=84, 60x10) using Volume.png */
+/* Official Volume Slider (left=112, visual top=84, 60x10; generous 20px vertical grab hitbox) */
 .qqm2010-vol-slider {
   position: absolute;
   left: 112px;
-  top: 84px;
+  top: 79px;
   width: 60px;
-  height: 10px;
+  height: 20px;
   z-index: 4;
   cursor: var(--w7-cur-pointer);
+}
+.qqm2010-vol-inner {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  width: 60px;
+  height: 10px;
+  pointer-events: none;
 }
 .qqm2010-vol-back {
   position: absolute;
@@ -461,7 +469,8 @@
   background: url('/qqmusic/skin2010/Player/Volume.png') -136px 0 no-repeat;
   pointer-events: none;
 }
-.qqm2010-vol-slider:hover .qqm2010-vol-thumb {
+.qqm2010-vol-slider:hover .qqm2010-vol-thumb,
+.qqm2010-vol-slider:active .qqm2010-vol-thumb {
   background-position: -148px 0;
 }
 

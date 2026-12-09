@@ -169,16 +169,44 @@ export const QQMusic: React.FC<QQMusicProps> = ({
     return list;
   })();
 
-  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    musicPlayer.seek(ratio * snap.duration);
+  const startSliderDrag = (
+    e: React.MouseEvent<HTMLDivElement>,
+    onRatio: (ratio: number) => void
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget;
+    const updateFromClientX = (clientX: number) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      onRatio(ratio);
+    };
+    updateFromClientX(e.clientX);
+
+    const onMove = (ev: MouseEvent) => {
+      ev.preventDefault();
+      updateFromClientX(ev.clientX);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   };
 
-  const handleVolumeClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    musicPlayer.setVolume(ratio);
+  const handleSeekMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    startSliderDrag(e, (ratio) => {
+      musicPlayer.seek(ratio * snap.duration);
+    });
+  };
+
+  const handleVolumeMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    startSliderDrag(e, (ratio) => {
+      musicPlayer.setVolume(ratio);
+    });
   };
 
   const handleImportLocal = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -425,7 +453,7 @@ export const QQMusic: React.FC<QQMusicProps> = ({
           )}
 
           {/* Official Progress Slider (Progress_BG.png + 18-Frame Progress_Thumb.png) */}
-          <div className="qqm2010-progress-slider" onClick={handleSeek} title="拖动或点击调整播放进度">
+          <div className="qqm2010-progress-slider" onMouseDown={handleSeekMouseDown} title="拖动或点击调整播放进度">
             <div className="qqm2010-progress-back" />
             <div className="qqm2010-progress-buf" />
             <div className="qqm2010-progress-fore" style={{ width: `${progressRatio * 100}%` }} />
@@ -467,15 +495,17 @@ export const QQMusic: React.FC<QQMusicProps> = ({
             onClick={() => musicPlayer.toggleMute()}
           />
 
-          {/* Official Volume Slider (Volume.png) */}
+          {/* Official Volume Slider (Volume.png) — smooth continuous drag */}
           <div
             className="qqm2010-vol-slider"
-            onClick={handleVolumeClick}
-            title={`音量 ${Math.round(volRatio * 100)}%`}
+            onMouseDown={handleVolumeMouseDown}
+            title={`音量 ${Math.round(volRatio * 100)}%（可左右拖动）`}
           >
-            <div className="qqm2010-vol-back" />
-            <div className="qqm2010-vol-fore" style={{ width: `${volRatio * 100}%` }} />
-            <div className="qqm2010-vol-thumb" style={{ left: volThumbLeftPx }} />
+            <div className="qqm2010-vol-inner">
+              <div className="qqm2010-vol-back" />
+              <div className="qqm2010-vol-fore" style={{ width: `${volRatio * 100}%` }} />
+              <div className="qqm2010-vol-thumb" style={{ left: volThumbLeftPx }} />
+            </div>
           </div>
 
           {/* Official Skin Switcher (Face.png + FaceIcon.png) */}
