@@ -68,7 +68,6 @@
 {"op":"wait","ms":480}
 {"op":"camera.macro","target":"qq.chat.input:wanglei","zoom":4.2,"trackCaret":true,"anchorX":0.56,"anchorY":0.46,"fillBg":true,"duration":460}
 {"op":"type","target":"qq.chat.input:wanglei","text":"磊子，哥们下午发财了，电脑城三楼一千四收了台九成新联想Win7，跟新机一样","cps":6.2,"submit":true}
-{"op":"camera.spotlight","target":"qq.chat.left:wanglei","dim":0.62,"padding":4}
 {"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":480,"free":true}
 {"op":"qq.incoming","from":"wanglei","text":"一千四？你丫别是买着泡水机或者偷来的赃物了吧？三楼那帮孙子最黑，过两天显卡花屏你哭都来不及","cps":6.0}
 {"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
@@ -78,17 +77,14 @@
 {"op":"qq.incoming","from":"wanglei","text":"[抠鼻]行吧，回头记得拿GHOST盘重装一下系统，谁知道前任主人在里头留了什么木马和流氓软件","cps":6.0}
 {"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
 {"op":"wait","ms":1100}
-{"op":"camera.spotlight","enabled":false}
 
-// ==================== 第二幕：20:22 《备忘.txt》聚光 + 鼠标划选线索特写 ====================
+// ==================== 第二幕：20:22 《备忘.txt》鼠标划选线索特写 ====================
 {"op":"os.config","clockTime":"20:22"}
 {"op":"camera.reset","duration":580}
-{"op":"camera.spotlight","target":"desktop.file:memo-txt","dim":0.52,"padding":14}
 {"op":"parallel","steps":[{"op":"camera.fit","target":"desktop.file:memo-txt","fill":0.26,"maxZoom":2.4,"duration":680},{"op":"cursor.move","target":"desktop.file:memo-txt","duration":620}]}
 {"op":"cursor.dblclick","target":"desktop.file:memo-txt","duration":200}
 {"op":"wait","ms":480}
-{"op":"camera.spotlight","target":"window:notepad","dim":0.5,"padding":8}
-{"op":"camera.fit","target":"window:notepad","fill":0.82,"maxZoom":1.7,"duration":620}
+{"op":"camera.fit","target":"window:notepad","fill":0.92,"maxZoom":2.2,"duration":620,"free":true}
 {"op":"wait","ms":1500}
 
 // 《网络谜踪》标志性划词高亮特写：鼠标沿行拖选关键诡异句子，镜头紧贴文字横摇！
@@ -102,17 +98,14 @@
 {"op":"wait","ms":1800}
 
 // 切回王磊聊天窗当成鬼故事笑话（保留《备忘.txt》不关！）
-{"op":"camera.spotlight","enabled":false}
 {"op":"camera.reset","duration":520}
 {"op":"cursor.dblclick","target":"qq.friend:wanglei","duration":440}
 {"op":"wait","ms":340}
-{"op":"camera.spotlight","target":"qq.chat.left:wanglei","dim":0.62,"padding":4}
 {"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":500,"free":true}
 {"op":"type","target":"qq.chat.input:wanglei","text":"桌面上留了个备忘.txt，写什么拐角摊位空了大半年、黑头像拔网线还发抖动，你看这上家卖电脑还跟我玩聊斋呢","cps":6.0,"submit":true}
 {"op":"qq.incoming","from":"wanglei","text":"我操，写得还挺瘆人。大晚上的别发这些晦气玩意儿，我去洗澡了，明儿给你带系统盘重装，早点睡吧","cps":5.8}
 {"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
 {"op":"wait","ms":1300}
-{"op":"camera.spotlight","enabled":false}
 {"op":"qq.friends","mode":"merge","friends":[{"id":"wanglei","nickname":"王磊","status":"offline"}]}
 {"op":"subtitle","text":"王磊头像暗了下去。屋里一下子静了下来，窗外秋风吹得窗户哗啦响。","duration":3200}
 {"op":"wait","ms":1400}
@@ -145,9 +138,9 @@
 {"op":"camera.reset","duration":640}
 {"op":"wait","ms":650}
 
-// 聚光 + 自动特写 + 悬疑慢推：好友列表最底端纯黑头像「七天包换。」
-{"op":"camera.spotlight","target":"qq.friend:warranty","dim":0.64,"padding":10}
+// 浅景深镜头移焦 + 自动特写 + 悬疑慢推：好友列表最底端纯黑头像「七天包换。」
 {"op":"camera.fit","target":"qq.friend:warranty","fill":0.58,"maxZoom":3.1,"duration":720}
+{"op":"camera.spotlight","target":"qq.friend:warranty","dim":0.3,"blur":3.5,"padding":12}
 {"op":"camera.drift","enabled":true,"amplitude":2.2,"speed":0.4}
 {"op":"camera.creep","deltaZoom":0.42,"duration":3200}
 {"op":"subtitle","text":"好友几乎全灰着，唯独底端亮着个没有名字的纯黑头像，签名写着：七天包换。","duration":3400}
@@ -169,8 +162,8 @@
 {"op":"camera.reset","duration":480}
 {"op":"cursor.click","target":"qq.main.avatar","duration":480}
 {"op":"wait","ms":460}
-{"op":"camera.spotlight","target":"window:qq-profile","dim":0.62,"padding":8}
-{"op":"camera.fit","target":"window:qq-profile","fill":0.84,"maxZoom":2.2,"duration":620}
+{"op":"camera.fit","target":"window:qq-profile","fill":0.88,"maxZoom":2.4,"duration":620,"free":true}
+{"op":"camera.spotlight","target":"window:qq-profile","dim":0.28,"blur":3.5,"padding":14}
 {"op":"camera.creep","deltaZoom":0.28,"duration":3400}
 {"op":"subtitle","text":"我呼吸瞬间断在喉咙里——这号主人叫赵凯，照片里穿深灰连帽衫的脸，跟下午卖我电脑的瘦高个一模一样！","duration":4200}
 {"op":"wait","ms":3400}
@@ -180,8 +173,7 @@
 
 // ==================== 第四幕：22:28 大刘上线崩溃 -> 全屏聊天+打字区聚焦 -> 极特写犹豫删改心理戏 -> 弹窗冲击 -> 扯网线硬切 ====================
 {"op":"os.config","clockTime":"22:28"}
-{"op":"camera.vignette","strength":0.56}
-{"op":"camera.spotlight","target":"qq.chat.left:daliu","dim":0.66,"padding":4}
+{"op":"camera.vignette","strength":0.42}
 {"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":520,"free":true}
 {"op":"qq.online","friendId":"daliu"}
 {"op":"wait","ms":600}
@@ -210,8 +202,7 @@
 {"op":"wait","ms":700}
 
 {"op":"os.config","clockTime":"22:32"}
-{"op":"camera.vignette","strength":0.68}
-{"op":"camera.spotlight","target":"qq.chat.left:daliu","dim":0.68,"padding":4}
+{"op":"camera.vignette","strength":0.54}
 {"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":440,"free":true}
 {"op":"qq.incoming","from":"daliu","text":"你他妈有病吧？","cps":6.0,"readMs":380}
 {"op":"qq.incoming","from":"daliu","text":"拿死人号开这种玩笑你还是人吗？？","cps":5.6}
@@ -229,7 +220,6 @@
 {"op":"wait","ms":240}
 {"op":"qq.nudge","friendId":"warranty"}
 {"op":"camera.cut","target":"qq.chat.left:warranty","fill":0.98,"free":true}
-{"op":"camera.spotlight","target":"qq.chat.left:warranty","dim":0.7,"padding":4}
 {"op":"camera.shake","intensity":12,"duration":380}
 {"op":"wait","ms":1100}
 
@@ -283,7 +273,6 @@
 {"op":"os.config","clockTime":"22:35"}
 {"op":"os.focus","appId":"qq-chat","targetId":"warranty"}
 {"op":"camera.cut","target":"qq.chat.left:warranty","fill":0.98,"free":true}
-{"op":"camera.spotlight","target":"qq.chat.left:warranty","dim":0.72,"padding":4}
 {"op":"camera.creep","deltaZoom":0.25,"duration":7500}
 {"op":"qq.incoming","from":"warranty","text":"赵凯没来得及卖出去，他超时了。","cps":3.8}
 {"op":"qq.incoming","from":"warranty","text":"不过没关系，换完以后，他替我把机子交给你了。","cps":3.8}

@@ -221,25 +221,6 @@ export const CameraStage: React.FC<CameraStageProps> = ({
           >
             {children}
 
-            {/* Screenlife V2 Rack-Focus Spotlight Cutout (9999px spread box-shadow: never clips or half-masks at any zoom/pan!) */}
-            {sp && sp.dim > 0.01 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  left: sp.x,
-                  top: sp.y,
-                  width: sp.width,
-                  height: sp.height,
-                  borderRadius: sp.radius,
-                  boxShadow: `0 0 0 9999px rgba(4, 10, 22, ${sp.dim.toFixed(3)})`,
-                  border: '1.5px solid rgba(160, 215, 255, 0.32)',
-                  pointerEvents: 'none',
-                  zIndex: 99960,
-                  transition: `left ${sp.durationMs}ms ease, top ${sp.durationMs}ms ease, width ${sp.durationMs}ms ease, height ${sp.durationMs}ms ease, box-shadow ${sp.durationMs}ms ease`,
-                }}
-              />
-            )}
-
             {/* Classic 2010 Sogou Pinyin 5.0 Candidate Window (inside camera space so it scales with zoom!) */}
             <SogouCandidatePopup ime={ime} />
 
@@ -270,6 +251,33 @@ export const CameraStage: React.FC<CameraStageProps> = ({
             )}
           </div>
         </div>
+
+        {/* Optical Shallow-DOF Lens Rack-Focus Overlay (smooth feathered radial defocus — no hard rectangle hole!) */}
+        {sp && (sp.blur > 0.05 || sp.dim > 0.01) && (() => {
+          const cx = camera.tx + (sp.x + sp.width / 2) * camera.scale + microX;
+          const cy = camera.ty + (sp.y + sp.height / 2) * camera.scale + microY;
+          const rx = Math.max(110, sp.width * camera.scale * 0.72);
+          const ry = Math.max(85, sp.height * camera.scale * 0.72);
+          const blurPx = Math.max(0, Math.min(8, sp.blur || 3));
+          const subtleDim = Math.max(0, Math.min(0.42, sp.dim * 0.55));
+          const maskGrad = `radial-gradient(ellipse ${rx.toFixed(1)}px ${ry.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px, transparent 36%, rgba(0,0,0,0.45) 72%, black 100%)`;
+          return (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                zIndex: 99982,
+                backdropFilter: blurPx > 0 ? `blur(${blurPx.toFixed(1)}px)` : undefined,
+                WebkitBackdropFilter: blurPx > 0 ? `blur(${blurPx.toFixed(1)}px)` : undefined,
+                background: subtleDim > 0 ? `rgba(5, 10, 20, ${subtleDim.toFixed(3)})` : 'transparent',
+                maskImage: maskGrad,
+                WebkitMaskImage: maskGrad,
+                transition: `opacity ${sp.durationMs}ms ease`,
+              }}
+            />
+          );
+        })()}
 
         {/* Aspect-Ratio Badge Hint when recording/previewing in 9:16 or 16:9 */}
         {camera.aspectRatio !== 'full' && (

@@ -1681,10 +1681,10 @@ export class DirectorEngine {
             y: rect.y - pad,
             width: rect.width + pad * 2,
             height: rect.height + pad * 2,
-            dim: Math.max(0, Math.min(0.92, step.dim ?? 0.56)),
-            blur: step.blur ?? 1.5,
+            dim: Math.max(0, Math.min(0.75, step.dim ?? 0.32)),
+            blur: Math.max(0, Math.min(8, step.blur ?? 3.2)),
             radius: step.radius ?? 6,
-            durationMs: step.duration ?? 380,
+            durationMs: step.duration ?? 450,
           },
         }));
         return;
