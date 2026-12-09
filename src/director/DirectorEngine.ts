@@ -1022,7 +1022,7 @@ export class DirectorEngine {
           }
 
           await this.animateCursorTo(startPt.x, startPt.y, 400, undefined, myRun, el);
-          el.focus();
+          el.focus({ preventScroll: true });
           el.setSelectionRange(startIdx, startIdx);
           this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
           soundEngine.playMouseClick();
@@ -1199,12 +1199,12 @@ export class DirectorEngine {
           el = pt.el;
           if (el) {
             if (step.noCursor) {
-              el.focus();
+              el.focus({ preventScroll: true });
             } else {
               await this.animateCursorTo(pt.x, pt.y, 420, undefined, myRun, el);
               this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
               soundEngine.playMouseClick();
-              el.focus();
+              el.focus({ preventScroll: true });
               el.click();
               await this.sleep(60, myRun);
               this.cb.setCursor((p) => ({ ...p, clicking: false }));
@@ -1222,7 +1222,7 @@ export class DirectorEngine {
         if (step.clear) {
           if (existingVal.length > 0 && inputEl) {
             // Realistic human behavior: select existing text in blue, pause briefly, press Backspace!
-            inputEl.focus();
+            inputEl.focus({ preventScroll: true });
             inputEl.setSelectionRange(0, existingVal.length);
             await this.sleep(340, myRun);
             if (playSound) soundEngine.playKeystroke('backspace');

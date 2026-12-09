@@ -64,11 +64,22 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
     underline: false,
   });
 
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const msgEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const scrollMessagesToBottom = (smooth = true) => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    if (smooth && typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  };
+
   useEffect(() => {
-    msgEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    scrollMessagesToBottom(true);
   }, [messages.length, isTyping]);
 
   const doSend = () => {
@@ -77,13 +88,13 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
     onSendMessage(trimmed, fontStyle);
     setInputText('');
     setShowEmoticons(false);
-    inputRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
   };
 
   const insertEmoticon = (code: string) => {
     setInputText((prev) => prev + code);
     setShowEmoticons(false);
-    inputRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -319,6 +330,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
           {/* ShowMsgEditFrame + Docked FontSetFrame (height=32px) */}
           <div className="qq-chat-msg-wrap">
             <div
+              ref={messagesContainerRef}
               data-director-id="qq.chat.messages"
               data-director-subid={
                 (targetType === 'friend' ? friend?.id : group?.id)
@@ -386,7 +398,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                             alt=""
                             draggable={false}
                             className="qq-msg-image"
-                            onLoad={() => msgEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                            onLoad={() => scrollMessagesToBottom(true)}
                           />
                         </div>
                       )}

@@ -34,7 +34,7 @@ html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow: clip;
   font-family: var(--w7-font);
   font-size: 12px;
   color: #000;
@@ -458,7 +458,7 @@ body.w7-working, body.w7-working * {
   position: relative;
   width: 100vw;
   height: 100vh;
-  overflow: hidden;
+  overflow: clip;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -475,7 +475,7 @@ body.w7-working, body.w7-working * {
   left: 0;
   right: 0;
   bottom: var(--w7-taskbar-h);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .w7-desktop-icon {

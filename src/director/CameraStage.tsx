@@ -137,13 +137,16 @@ export const CameraStage: React.FC<CameraStageProps> = ({
         : CURSOR_IMG[cursor.variant] || CURSOR_IMG.default;
 
   // Active cinema viewport dimensions (16:9 widescreen, 9:16 vertical phone, or full viewport)
+  // NOTE: Use `overflow: 'clip'` (NOT 'hidden') so browser focus()/scrollIntoView() can NEVER
+  // silently scroll the stage container and shift overlays (vignette/spotlight/fade) halfway up!
   const frameStyle: React.CSSProperties =
     camera.aspectRatio === '9:16'
       ? {
           position: 'relative',
           width: 'min(100vw, calc(100vh * 9 / 16))',
           height: 'min(100vh, calc(100vw * 16 / 9))',
-          overflow: 'hidden',
+          overflow: 'clip',
+          isolation: 'isolate',
           background: camera.macroBgColor || '#000000',
           boxShadow: '0 0 0 1px rgba(255,255,255,0.12), 0 18px 60px rgba(0,0,0,0.85)',
           transition: 'background-color 260ms ease',
@@ -153,7 +156,8 @@ export const CameraStage: React.FC<CameraStageProps> = ({
             position: 'relative',
             width: 'min(100vw, calc(100vh * 16 / 9))',
             height: 'min(100vh, calc(100vw * 9 / 16))',
-            overflow: 'hidden',
+            overflow: 'clip',
+            isolation: 'isolate',
             background: camera.macroBgColor || '#000000',
             boxShadow: '0 0 0 1px rgba(255,255,255,0.1)',
             transition: 'background-color 260ms ease',
@@ -162,7 +166,8 @@ export const CameraStage: React.FC<CameraStageProps> = ({
             position: 'relative',
             width: '100vw',
             height: '100vh',
-            overflow: 'hidden',
+            overflow: 'clip',
+            isolation: 'isolate',
             background: camera.macroBgColor || '#000000',
             transition: 'background-color 260ms ease',
           };
@@ -181,10 +186,14 @@ export const CameraStage: React.FC<CameraStageProps> = ({
 
   return (
     <div
+      onScroll={(e) => {
+        if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
+        if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
+      }}
       style={{
         position: 'fixed',
         inset: 0,
-        overflow: 'hidden',
+        overflow: 'clip',
         background: '#05070B',
         display: 'flex',
         alignItems: 'center',
@@ -192,7 +201,14 @@ export const CameraStage: React.FC<CameraStageProps> = ({
       }}
     >
       {/* Active Cinema Viewport Frame (16:9 / 9:16 / Full) */}
-      <div data-director-frame="true" style={frameStyle}>
+      <div
+        data-director-frame="true"
+        onScroll={(e) => {
+          if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
+          if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
+        }}
+        style={frameStyle}
+      >
         {/* Micro-Motion Wrapper (Impact Shake + Handheld Breathing Drift — decoupled from main CSS transition) */}
         <div
           style={{

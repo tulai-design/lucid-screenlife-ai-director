@@ -17,10 +17,12 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, o
     '',
   ]);
   const [input, setInput] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+    const el = containerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
 
   const runCmd = (e: React.FormEvent) => {
@@ -114,6 +116,7 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, o
 
   return (
     <div
+      ref={containerRef}
       style={{
         flex: 1,
         background: '#000000',
@@ -126,7 +129,7 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, o
       }}
       onClick={(e) => {
         const inp = (e.currentTarget.querySelector('input') as HTMLInputElement | null);
-        inp?.focus();
+        inp?.focus({ preventScroll: true });
       }}
     >
       {lines.map((line, i) => (
