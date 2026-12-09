@@ -21,7 +21,7 @@ const password = process.env.DIRECTOR_STUDIO_PASSWORD;
 const studioAuth = password ? await createStudioAuth(password, publicOrigin) : undefined;
 const handleAgent = createDirectorAgentHandler();
 const exportService = createDirectorExportService({ restricted: true, inContainer: process.env.DIRECTOR_CONTAINER_RENDER === '1' });
-const renderOrigin = `http://${host === '::' || host === '::1' ? '[::1]' : '127.0.0.1'}:${port}`;
+const renderOrigin = new URL(`http://${host === '::' || host === '::1' ? '[::1]' : '127.0.0.1'}:${port}`).origin;
 const clientDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const serve = sirv(clientDir, { single: true, etag: true, gzip: true, setHeaders(response, pathname) {
   if (response.hasHeader('Cache-Control')) return;
