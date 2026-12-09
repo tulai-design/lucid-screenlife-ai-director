@@ -69,6 +69,57 @@ export interface MusicPlayerSnapshot {
   karaokeProgress: number; // 0..1 sweep on active lyric line
 }
 
+const DEFAULT_CHORDS_MAJOR = [
+  [48, 55, 60, 64],
+  [43, 50, 55, 59],
+  [45, 52, 57, 60],
+  [41, 48, 53, 57],
+];
+
+const DEFAULT_MELODY_POP = [
+  67, 72, 71, 69, 67, 64, 67, 0,
+  65, 69, 67, 65, 64, 60, 62, 0,
+  64, 67, 72, 71, 69, 67, 64, 0,
+  62, 64, 67, 69, 67, 0, 64, 0,
+];
+
+function makeClassicTrack(cfg: {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  neteaseId: string;
+  coverGradient: string;
+  coverAccent: string;
+  bpm?: number;
+  hq?: boolean;
+  hasMv?: boolean;
+  hotArtist?: boolean;
+  firstLyric?: string;
+}): MusicTrack {
+  return {
+    id: cfg.id,
+    title: cfg.title,
+    artist: cfg.artist,
+    album: cfg.album,
+    duration: cfg.duration,
+    hq: cfg.hq ?? true,
+    hasMv: cfg.hasMv ?? true,
+    hotArtist: cfg.hotArtist ?? false,
+    coverGradient: cfg.coverGradient,
+    coverAccent: cfg.coverAccent,
+    meting: { server: 'netease', id: cfg.neteaseId },
+    bpm: cfg.bpm ?? 82,
+    chords: DEFAULT_CHORDS_MAJOR,
+    melody: DEFAULT_MELODY_POP,
+    lyrics: [
+      { time: 0, text: `${cfg.title} - ${cfg.artist}` },
+      { time: 5, text: cfg.firstLyric || '正在加载在线同步歌词...' },
+    ],
+  };
+}
+
 export const QQMUSIC_LIBRARY: MusicTrack[] = [
   {
     id: 'tr-shanhuhai',
@@ -478,6 +529,296 @@ export const QQMUSIC_LIBRARY: MusicTrack[] = [
       { time: 6, text: '正在加载同步歌词...' },
     ],
   },
+  // ==================== 2005-2010 华语黄金时代完整原声精选 ====================
+  makeClassicTrack({
+    id: 'tr-tonghua',
+    title: '童话',
+    artist: '光良',
+    album: '童话',
+    duration: 245,
+    neteaseId: '1954748375',
+    coverGradient: 'linear-gradient(135deg, #3c5d99 0%, #6d94d4 55%, #dbe9fa 100%)',
+    coverAccent: '#3c5d99',
+    bpm: 72,
+    hotArtist: true,
+    firstLyric: '忘了有多久 再没听到你 对我说的最爱的故事',
+  }),
+  makeClassicTrack({
+    id: 'tr-ningxia',
+    title: '宁夏',
+    artist: '梁静茹',
+    album: '燕尾蝶',
+    duration: 209,
+    neteaseId: '5237761',
+    coverGradient: 'linear-gradient(135deg, #6dc97c 0%, #a9e28c 55%, #f7f4b8 100%)',
+    coverAccent: '#4b9e59',
+    bpm: 86,
+    hotArtist: true,
+    firstLyric: '宁静的夏天 天空中繁星点点',
+  }),
+  makeClassicTrack({
+    id: 'tr-ouluola',
+    title: '欧若拉',
+    artist: '张韶涵',
+    album: '欧若拉',
+    duration: 260,
+    neteaseId: '5239884',
+    coverGradient: 'linear-gradient(135deg, #4b2d8a 0%, #9b4dca 55%, #f3a6d8 100%)',
+    coverAccent: '#7d3eb0',
+    bpm: 112,
+    hotArtist: true,
+    firstLyric: '神秘北极圈 阿拉斯加的山巅',
+  }),
+  makeClassicTrack({
+    id: 'tr-yinxingdechibang',
+    title: '隐形的翅膀 (Live)',
+    artist: '张韶涵',
+    album: '潘朵拉',
+    duration: 228,
+    neteaseId: '327064',
+    coverGradient: 'linear-gradient(135deg, #74b7f0 0%, #b7dcfa 55%, #f2f9ff 100%)',
+    coverAccent: '#488cc8',
+    bpm: 76,
+    firstLyric: '每一次都在徘徊孤单中坚强',
+  }),
+  makeClassicTrack({
+    id: 'tr-fushishanxia',
+    title: '富士山下',
+    artist: '陈奕迅',
+    album: 'What\'s Going On...?',
+    duration: 259,
+    neteaseId: '2724692015',
+    coverGradient: 'linear-gradient(135deg, #2b3c54 0%, #5b7291 55%, #cbd8e6 100%)',
+    coverAccent: '#364d6b',
+    bpm: 70,
+    hotArtist: true,
+    firstLyric: '拦路雨偏似雪花 饮泣的你冻吗',
+  }),
+  makeClassicTrack({
+    id: 'tr-danche',
+    title: '单车 (Live)',
+    artist: '陈奕迅',
+    album: 'Shall We Dance?',
+    duration: 215,
+    neteaseId: '64561',
+    coverGradient: 'linear-gradient(135deg, #5c5346 0%, #968773 55%, #dfd5c7 100%)',
+    coverAccent: '#736553',
+    bpm: 74,
+    firstLyric: '不要不要假设我知道 一切一切也都是为我而做',
+  }),
+  makeClassicTrack({
+    id: 'tr-yujian',
+    title: '遇见 (Live)',
+    artist: '孙燕姿',
+    album: 'The Moment',
+    duration: 210,
+    neteaseId: '34200629',
+    coverGradient: 'linear-gradient(135deg, #5d8a7e 0%, #95bfb3 55%, #e3f2ee 100%)',
+    coverAccent: '#4d7a6e',
+    bpm: 88,
+    hotArtist: true,
+    firstLyric: '听见冬天的离开 我在某年某月醒过来',
+  }),
+  makeClassicTrack({
+    id: 'tr-yongqi',
+    title: '勇气 (Live)',
+    artist: '梁静茹',
+    album: '勇气',
+    duration: 238,
+    neteaseId: '399353366',
+    coverGradient: 'linear-gradient(135deg, #e88ca5 0%, #f5b8c8 55%, #fff0f4 100%)',
+    coverAccent: '#c9627e',
+    bpm: 78,
+    firstLyric: '终于做了这个决定 别人怎么说我不理',
+  }),
+  makeClassicTrack({
+    id: 'tr-superstar',
+    title: 'Super Star (Live)',
+    artist: 'S.H.E',
+    album: 'Super Star',
+    duration: 196,
+    neteaseId: '2668298690',
+    coverGradient: 'linear-gradient(135deg, #c9264e 0%, #f05a5b 55%, #ffb870 100%)',
+    coverAccent: '#c9264e',
+    bpm: 118,
+    hotArtist: true,
+    firstLyric: '你是电 你是光 你是唯一的神话',
+  }),
+  makeClassicTrack({
+    id: 'tr-weiyi',
+    title: '唯一',
+    artist: '王力宏',
+    album: '唯一',
+    duration: 262,
+    neteaseId: '5268840',
+    coverGradient: 'linear-gradient(135deg, #2d3e50 0%, #4e6c88 55%, #9ec0db 100%)',
+    coverAccent: '#2d3e50',
+    bpm: 68,
+    hotArtist: true,
+    firstLyric: '我的天空多么的清晰 透明的承诺是过去的空气',
+  }),
+  makeClassicTrack({
+    id: 'tr-dachengxiaoai',
+    title: '大城小爱 (Live)',
+    artist: '王力宏',
+    album: '盖世英雄',
+    duration: 226,
+    neteaseId: '25642221',
+    coverGradient: 'linear-gradient(135deg, #c75b39 0%, #e89b6b 55%, #fae3c6 100%)',
+    coverAccent: '#b84b2a',
+    bpm: 84,
+    firstLyric: '乌黑的发尾盘成一个圈 缠绕所有对你的眷恋',
+  }),
+  makeClassicTrack({
+    id: 'tr-jiangnan',
+    title: '江南 (Live)',
+    artist: '林俊杰',
+    album: '第二天堂',
+    duration: 268,
+    neteaseId: '108779',
+    coverGradient: 'linear-gradient(135deg, #275966 0%, #4d91a1 55%, #b8dfe8 100%)',
+    coverAccent: '#275966',
+    bpm: 78,
+    hotArtist: true,
+    firstLyric: '风到这里就是粘 粘住过客的思念',
+  }),
+  makeClassicTrack({
+    id: 'tr-yiqiannianyihou',
+    title: '一千年以后 (Live)',
+    artist: '林俊杰',
+    album: '编号89757',
+    duration: 256,
+    neteaseId: '108685',
+    coverGradient: 'linear-gradient(135deg, #1d3257 0%, #3d629c 55%, #8cb0e6 100%)',
+    coverAccent: '#2b4d82',
+    bpm: 76,
+    firstLyric: '心跳乱了节奏 梦也不自由',
+  }),
+  makeClassicTrack({
+    id: 'tr-ribuluo',
+    title: '日不落',
+    artist: '蔡依林',
+    album: '特务J',
+    duration: 228,
+    neteaseId: '209643',
+    coverGradient: 'linear-gradient(135deg, #ff7b54 0%, #ffb26b 55%, #ffd56b 100%)',
+    coverAccent: '#e0633c',
+    bpm: 122,
+    hotArtist: true,
+    firstLyric: '天空的雾来得漫不经心 河水像油画一样安静',
+  }),
+  makeClassicTrack({
+    id: 'tr-daodai',
+    title: '倒带 (Live)',
+    artist: '蔡依林',
+    album: '城堡',
+    duration: 262,
+    neteaseId: '209795',
+    coverGradient: 'linear-gradient(135deg, #6b4978 0%, #a57bb5 55%, #e3cde8 100%)',
+    coverAccent: '#6b4978',
+    bpm: 74,
+    firstLyric: '我受够了等待 你所谓的安排',
+  }),
+  makeClassicTrack({
+    id: 'tr-tianxia',
+    title: '天下',
+    artist: '张杰',
+    album: '明天过后',
+    duration: 219,
+    neteaseId: '191254',
+    coverGradient: 'linear-gradient(135deg, #5e1d1d 0%, #a63a3a 55%, #e39d7b 100%)',
+    coverAccent: '#802828',
+    bpm: 96,
+    hotArtist: true,
+    firstLyric: '烽烟起寻爱似浪淘沙 遇见她如春水映梨花',
+  }),
+  makeClassicTrack({
+    id: 'tr-zhejiushiai',
+    title: '这，就是爱',
+    artist: '张杰',
+    album: '这，就是爱 (2010)',
+    duration: 288,
+    neteaseId: '191060',
+    coverGradient: 'linear-gradient(135deg, #1b437a 0%, #3d7bc2 55%, #a8d4fa 100%)',
+    coverAccent: '#255c9e',
+    bpm: 74,
+    firstLyric: '可能回忆掉进了大海 可能有些往事回不来',
+  }),
+  makeClassicTrack({
+    id: 'tr-ruguodangshi',
+    title: '如果当时',
+    artist: '许嵩 / 朱婷婷',
+    album: '自定义',
+    duration: 306,
+    neteaseId: '1488737309',
+    coverGradient: 'linear-gradient(135deg, #4b6154 0%, #83a390 55%, #d6e8dc 100%)',
+    coverAccent: '#4b6154',
+    bpm: 84,
+    hotArtist: true,
+    firstLyric: '为什么你当时对我好 又为什么现在变得冷淡了',
+  }),
+  makeClassicTrack({
+    id: 'tr-duanqiaocanxue',
+    title: '断桥残雪',
+    artist: '许嵩',
+    album: '2008 经典单曲',
+    duration: 229,
+    neteaseId: '27646693',
+    coverGradient: 'linear-gradient(135deg, #5c758a 0%, #99b5cc 55%, #e6f0f7 100%)',
+    coverAccent: '#526b80',
+    bpm: 82,
+    firstLyric: '寻不到花的折翼枯叶蝶 永远也看不见凋谢',
+  }),
+  makeClassicTrack({
+    id: 'tr-shinian',
+    title: '十年',
+    artist: '陈奕迅',
+    album: '黑白灰',
+    duration: 205,
+    neteaseId: '66842',
+    coverGradient: 'linear-gradient(135deg, #333840 0%, #636b78 55%, #bfc5cf 100%)',
+    coverAccent: '#3e444f',
+    bpm: 72,
+    hotArtist: true,
+    firstLyric: '如果那两个字没有颤抖 我不会发现我难受',
+  }),
+  makeClassicTrack({
+    id: 'tr-wenrou',
+    title: '温柔',
+    artist: '五月天',
+    album: '爱情万岁',
+    duration: 269,
+    neteaseId: '386538',
+    coverGradient: 'linear-gradient(135deg, #2c5b8c 0%, #5893cf 55%, #b8dcfa 100%)',
+    coverAccent: '#2c5b8c',
+    bpm: 80,
+    hotArtist: true,
+    firstLyric: '走在风中 今天阳光突然好温柔',
+  }),
+  makeClassicTrack({
+    id: 'tr-juejiang',
+    title: '倔强',
+    artist: '五月天',
+    album: '神的孩子都在跳舞',
+    duration: 261,
+    neteaseId: '386175',
+    coverGradient: 'linear-gradient(135deg, #b83b2c 0%, #e07153 55%, #fad19d 100%)',
+    coverAccent: '#b83b2c',
+    bpm: 112,
+    firstLyric: '当我和世界不一样 那就让我不一样',
+  }),
+  makeClassicTrack({
+    id: 'tr-bufenshou',
+    title: '不分手的恋爱',
+    artist: '汪苏泷',
+    album: '慢慢懂 (2010)',
+    duration: 206,
+    neteaseId: '165361',
+    coverGradient: 'linear-gradient(135deg, #e082a8 0%, #f2b3cb 55%, #fce6ee 100%)',
+    coverAccent: '#c9608c',
+    bpm: 92,
+    firstLyric: '不知不觉不问不痛不痒 多少的时光',
+  }),
 ];
 
 function midiToFreq(midi: number): number {
@@ -486,12 +827,26 @@ function midiToFreq(midi: number): number {
 
 class QQMusicPlayerEngine {
   private playlist: MusicTrack[] = [
-    QQMUSIC_LIBRARY[0], // 珊瑚海 - matches screenshot!
-    QQMUSIC_LIBRARY[1], // 屋顶
-    QQMUSIC_LIBRARY[3], // 今天你要嫁给我
+    QQMUSIC_LIBRARY[0], // 珊瑚海
+    QQMUSIC_LIBRARY[1], // 屋顶 (完整原声)
+    QQMUSIC_LIBRARY[11], // 童话 (完整原声)
+    QQMUSIC_LIBRARY[12], // 宁夏 (完整原声)
+    QQMUSIC_LIBRARY[13], // 欧若拉 (完整原声)
+    QQMUSIC_LIBRARY[15], // 富士山下 (完整原声)
+    QQMUSIC_LIBRARY[17], // 遇见 (完整原声)
+    QQMUSIC_LIBRARY[20], // 唯一 (完整原声)
+    QQMUSIC_LIBRARY[22], // 江南 (完整原声)
+    QQMUSIC_LIBRARY[24], // 日不落 (完整原声)
+    QQMUSIC_LIBRARY[26], // 天下 (完整原声)
+    QQMUSIC_LIBRARY[27], // 这，就是爱 (完整原声)
+    QQMUSIC_LIBRARY[28], // 如果当时 (完整原声)
+    QQMUSIC_LIBRARY[10], // 一不小心爱上你 (完整原声)
     QQMUSIC_LIBRARY[7], // 小酒窝(对唱)
     QQMUSIC_LIBRARY[8], // 素颜
+    QQMUSIC_LIBRARY[3], // 今天你要嫁给我
     QQMUSIC_LIBRARY[9], // 烟花易冷
+    QQMUSIC_LIBRARY[19], // Super Star (完整原声)
+    QQMUSIC_LIBRARY[23], // 一千年以后 (完整原声)
   ];
   private library: MusicTrack[] = [...QQMUSIC_LIBRARY];
   private favoriteIds = new Set<string>(['tr-shanhuhai', 'tr-suyan']);

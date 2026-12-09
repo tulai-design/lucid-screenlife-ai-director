@@ -193,9 +193,81 @@ export const QQMusic: React.FC<QQMusicProps> = ({
   const favoriteTracks = snap.library.filter((t) => snap.favoriteIds.includes(t.id));
 
   const chartTracks = (() => {
+    const byId = (ids: string[]) =>
+      ids.map((id) => snap.library.find((t) => t.id === id)).filter((t): t is NonNullable<typeof t> => Boolean(t));
+
     let list = [...snap.library];
-    if (activeChart === '经典华语') list = [...list].reverse();
-    else if (activeChart === '新歌速递') list = [list[8], list[9], list[0], list[7], list[1], list[2], list[3], list[4], list[5], list[6]].filter(Boolean);
+    if (activeChart === '热门对唱') {
+      list = byId([
+        'tr-wuding',
+        'tr-shanhuhai',
+        'tr-xiaojiuwo',
+        'tr-jintianniyaojiageiwo',
+        'tr-suyan',
+        'tr-ruguodangshi',
+        'tr-yibuxiaoxin',
+        'tr-mingtianyihou',
+        'tr-aihenmei',
+        'tr-xinneiyishouge',
+        'tr-lianai',
+      ]);
+    } else if (activeChart === '新歌速递') {
+      list = byId([
+        'tr-zhejiushiai',
+        'tr-yanhuayileng',
+        'tr-suyan',
+        'tr-bufenshou',
+        'tr-yibuxiaoxin',
+        'tr-ruguodangshi',
+        'tr-tianxia',
+        'tr-ribuluo',
+        'tr-xiaojiuwo',
+        'tr-duanqiaocanxue',
+      ]);
+    } else if (activeChart === '经典华语') {
+      list = byId([
+        'tr-tonghua',
+        'tr-fushishanxia',
+        'tr-ningxia',
+        'tr-weiyi',
+        'tr-jiangnan',
+        'tr-yujian',
+        'tr-ouluola',
+        'tr-shinian',
+        'tr-danche',
+        'tr-yongqi',
+        'tr-yiqiannianyihou',
+        'tr-dachengxiaoai',
+        'tr-wenrou',
+      ]);
+    } else if (activeChart === 'KTV热唱') {
+      list = byId([
+        'tr-wuding',
+        'tr-tonghua',
+        'tr-superstar',
+        'tr-ribuluo',
+        'tr-daodai',
+        'tr-juejiang',
+        'tr-yinxingdechibang',
+        'tr-tianxia',
+        'tr-yongqi',
+        'tr-shinian',
+        'tr-ouluola',
+        'tr-xiaojiuwo',
+      ]);
+    } else if (activeChart === '影视金曲') {
+      list = byId([
+        'tr-yibuxiaoxin',
+        'tr-mingtianyihou',
+        'tr-tianxia',
+        'tr-yujian',
+        'tr-tonghua',
+        'tr-yinxingdechibang',
+        'tr-daodai',
+        'tr-zhejiushiai',
+        'tr-wuding',
+      ]);
+    }
     if (topSearch.trim()) {
       const q = topSearch.trim().toLowerCase();
       list = list.filter((t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
