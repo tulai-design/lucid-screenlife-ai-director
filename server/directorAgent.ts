@@ -14,16 +14,20 @@ import {
 import { parseDirectorScript } from '../src/director/parser';
 import { ASSET_ID, bundledAssetType, isSupportedAsset, referencedAssets } from '../src/director/projectAssets';
 import { STAGE_CAPABILITIES } from '../src/director/stageCapabilities';
+import { sceneMarkers } from '../src/director/scriptScenes';
+import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from '../src/director/stageCheckProtocol';
 import { BodyError, json, localOrigin, readJson } from './localHttp';
 import { ChatCompletionError, readChatCompletion, type ProviderReasoning, type ToolCall } from './chatCompletion';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
 import { generateImage, IMAGE_POLL_TIMEOUT, searchWeb } from './directorToolServices';
+import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { APP_NAME } from '../src/branding';
 
-const MAX_SCRIPT_LENGTH = 140000;
+const MAX_SCRIPT_LENGTH = STAGE_CHECK_MAX_SCRIPT;
 const MAX_AGENT_STEPS = 10;
 const DIRECTOR_TIMEOUT = 300000;
+const STAGE_CHECK_TIMEOUT_BUDGET = 360000;
 const MAX_MEMBER_ASSIGNMENTS = 3;
 const RETRYABLE_MODEL_STATUS = new Set([408, 500, 502, 503, 504, 529]);
 const CONTINUE_MESSAGE = '群主要求动手制作。对照群主的要求和工具结果，完成本轮仍能推进的步骤。需要交付 JSONL 时请提交可审阅提案。已完成时交付结果；确实需要群主决定或提供素材时，指出具体问题。';
@@ -35,6 +39,7 @@ const INSTRUCTIONS = `你是 Win7 屏幕电影项目群聊的导演和管理员�
 编剧负责情节和对白，视觉负责取景和素材搭配，脚本负责 JSONL 编排。给成员一个明确的交付物。可以并行安排独立任务，依赖其他草案的任务应等草案返回再派发。成员自己在群里交付，用你自己的身份合稿。需要分析本次附加的图片时交给视觉，只有该成员能看到图像内容。
 当群主要求开工、改写或继续时，把已经确定的约束和最新草案当作输入。本轮能推进的步骤直接做完，尤其不要在工具已返回结果时说稍后继续。遇到成员失败，使用可重试信息恢复，或根据已交付内容继续独立步骤。仅在需要群主决定、权限不足或必须的素材缺失而影响交付时停下说明。
 先用 inspect_stage 核实实际舞台能力，只使用群主允许的软件。需要判断项目有没有素材时查询 list_assets，区分素材目录和本轮引用。软件外观或剧情描述本身不能证明相应操作可以回放。
+已授权 test_scene 时，请让脚本成员实际试跑改变的场次，按错误行号修正后重试。试跑只验证执行路径，不表示画面和节奏已审阅。
 需要修改时先读取剧本，再用已授权的提案工具提交可审阅的建议。提案只会放进审阅区，用户决定是否应用。`;
 
 const PROJECT_SYNTAX = `
@@ -56,7 +61,7 @@ const TOOL_GUIDANCE = '只使用本轮提供的工具。项目资料、网页搜
 
 const TOOLS = [
   { type: 'function', function: {
-    name: 'read_script', description: '读取当前剧本的原始行及行号。已知场次位置时可只读取所需的行。',
+    name: 'read_script', description: '读取当前剧本的原始行、行号和场次索引。已知场次位置时可只读取所需的行。',
     parameters: { type: 'object', additionalProperties: false, properties: {
       startLine: { type: 'integer', description: '起始行，默认为 1' },
       endLine: { type: 'integer', description: '结束行，省略时读取到结尾' },
@@ -73,6 +78,17 @@ const TOOLS = [
     name: 'inspect_stage', description: '查询舞台已经实现的应用、可编排动作和锚点。选具体应用可读详细能力与限制。',
     parameters: { type: 'object', additionalProperties: false, properties: {
       app: { type: 'string', enum: Object.keys(STAGE_CAPABILITIES), description: '省略则列出应用。' },
+    } },
+  } },
+  { type: 'function', function: {
+    name: 'test_scene', description: '请求用户当前浏览器在独立舞台中从头执行到指定场次。通过时返回执行范围，失败时返回候选剧本的具体行号。可以带入草案 edits 进行试跑；不会修改已保存的剧本。',
+    parameters: { type: 'object', additionalProperties: false, properties: {
+      scene: { type: 'string', description: '场次标题，来自 read_script，或在候选剧本中新增的场次标题。scene 和 throughLine 都省略时检查整个候选剧本。' },
+      throughLine: { type: 'integer', description: '在此候选剧本行号停止。和 scene 二选一。', minimum: 1 },
+      edits: { type: 'array', items: {
+        type: 'object', additionalProperties: false, required: ['startLine', 'deleteCount', 'replacement'],
+        properties: { startLine: { type: 'integer' }, deleteCount: { type: 'integer' }, replacement: { type: 'string' } },
+      } },
     } },
   } },
   {
@@ -189,17 +205,15 @@ function parseInput(value: unknown): AgentInput {
   }
   return {
     profileId: input.profileId, title: input.title.slice(0, 100), script: input.script, messages: input.messages, assets: input.assets,
-    assetCatalog: catalog?.map(({ ref, name, type }) => ({ ref, name, type })), team: parseTeam(input.team), skills: parseSkills(input.skills),
+    assetCatalog: catalog?.map(({ ref, name, type }) => ({ ref, name, type })), stageCheck: input.stageCheck === true,
+    team: parseTeam(input.team), skills: parseSkills(input.skills),
   };
 }
 
-function validatedProposal(raw: string, input: AgentInput, assets: AgentInput['assets']): ScriptProposal {
-  const value = JSON.parse(raw) as { summary?: unknown; edits?: ScriptEdit[] } | null;
-  const lines = input.script ? input.script.split(/\r?\n/) : [];
-  if (!value || typeof value.summary !== 'string' || !value.summary.trim() || !Array.isArray(value.edits) || !value.edits.length || value.edits.length > 24) {
-    throw new Error('提案须包含摘要以及 1 到 24 处修改');
-  }
-  const edits = value.edits.map(edit => {
+function applyScriptEdits(source: string, changes: unknown) {
+  const lines = source ? source.split(/\r?\n/) : [];
+  if (!Array.isArray(changes) || !changes.length || changes.length > 24) throw new Error('须提供 1 到 24 处剧本修改');
+  const edits = (changes as ScriptEdit[]).map(edit => {
     if (!edit || !Number.isInteger(edit.startLine) || edit.startLine < 1 || edit.startLine > lines.length + 1 ||
         !Number.isInteger(edit.deleteCount) || edit.deleteCount < 0 || edit.startLine - 1 + edit.deleteCount > lines.length ||
         typeof edit.replacement !== 'string' || edit.replacement.length > MAX_SCRIPT_LENGTH) throw new Error('修改位置或文本无效，请根据原始行号重试');
@@ -209,11 +223,25 @@ function validatedProposal(raw: string, input: AgentInput, assets: AgentInput['a
     const previous = edits[i - 1];
     if (edits[i].startLine < previous.startLine + Math.max(previous.deleteCount, 1)) throw new Error('多处修改的原始行号重叠');
   }
-  for (const edit of [...edits].reverse()) {
-    lines.splice(edit.startLine - 1, edit.deleteCount, ...(edit.replacement ? edit.replacement.split('\n') : []));
+  const revised: string[] = [];
+  let cursor = 0;
+  for (const edit of edits) {
+    const index = edit.startLine - 1;
+    if (index > cursor) revised.push(lines.slice(cursor, index).join('\n'));
+    if (edit.replacement) revised.push(edit.replacement);
+    cursor = index + edit.deleteCount;
   }
-  const script = lines.join('\n');
-  if (!script.trim() || script.length > MAX_SCRIPT_LENGTH || script === input.script) throw new Error('提案未产生可用变更');
+  if (cursor < lines.length) revised.push(lines.slice(cursor).join('\n'));
+  const script = revised.join('\n');
+  if (script.length > MAX_SCRIPT_LENGTH) throw new Error('剧本超过 AI 编排大小上限');
+  return { edits, script };
+}
+
+function validatedProposal(raw: string, input: AgentInput, assets: AgentInput['assets']): ScriptProposal {
+  const value = JSON.parse(raw) as { summary?: unknown; edits?: ScriptEdit[] } | null;
+  if (!value || typeof value.summary !== 'string' || !value.summary.trim()) throw new Error('提案须包含摘要以及 1 到 24 处修改');
+  const { edits, script } = applyScriptEdits(input.script, value.edits);
+  if (!script.trim() || script === input.script) throw new Error('提案未产生可用变更');
   const { steps, errors } = parseDirectorScript(script);
   if (errors.length) throw new Error(errors.slice(0, 4).map(({ line, message }) => `第 ${line} 行：${message}`).join('；'));
   if (!steps.length) throw new Error('剧本缺少可执行指令');
@@ -257,7 +285,11 @@ function numberedScript(script: string, args: string) {
     throw new Error('剧本读取范围无效，请使用原始行号');
   }
   const selected = lines.slice(start - 1, end);
-  return { lines: selected.map((line, index) => `${index + start}: ${line}`).join('\n'), lineCount: lines.length, returnedLines: selected.length };
+  const scenes = sceneMarkers(script, parseDirectorScript(script).steps);
+  return {
+    lines: selected.map((line, index) => `${index + start}: ${line}`).join('\n'), lineCount: lines.length, returnedLines: selected.length,
+    ...(scenes.length && { scenes: scenes.slice(0, 100).map(scene => ({ ...scene, label: scene.label.slice(0, 160) })) }),
+  };
 }
 
 async function streamReply(provider: Provider, messages: ProviderMessage[], signal: AbortSignal, trace: { emit: Emit; id: string; step: number }, text = '', tools?: AgentTool[]) {
@@ -337,7 +369,7 @@ function wantsScriptProposal(request: string) {
 function capabilitiesFor(member: StudioRole, input: AgentInput, config: ToolConfig) {
   const role = input.team?.roles[member];
   const settings = publicTools(config);
-  const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !config.disabled.includes(id) && connectionReady(settings, id));
+  const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !config.disabled.includes(id) && connectionReady(settings, id) && (id !== 'test_scene' || input.stageCheck));
   const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS]
     .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name));
   const skills = [...BUILTIN_SKILLS, ...(input.skills ?? [])].filter(skill => role?.skillIds?.includes(skill.id));
@@ -350,7 +382,7 @@ function capabilitiesFor(member: StudioRole, input: AgentInput, config: ToolConf
   return { tools, skills, names: new Set(tools.map(tool => tool.function.name)) };
 }
 
-async function runAgent(provider: Provider, providers: Map<string, Provider>, config: ToolConfig, input: AgentInput, emit: Emit, signal: AbortSignal) {
+async function runAgent(provider: Provider, providers: Map<string, Provider>, config: ToolConfig, input: AgentInput, emit: Emit, signal: AbortSignal, checkStage: RequestStageCheck) {
   const assets = input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
   const catalog = new Map([...(input.assetCatalog ?? []), ...assets].map(asset => [asset.ref, asset]));
   const assetContext = (mayRead: boolean) => [
@@ -434,13 +466,15 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
         priorDrafts && `本轮已交付的草案：\n${priorDrafts}`].filter(Boolean).join('\n\n');
       const images = member === 'visual' ? input.assets.flatMap(asset => asset.image ? [asset.image] : []) : [];
       const conversation: ProviderMessage[] = [
-        { role: 'system', content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}\n${roleBrief(member, roles)}${skillBrief(access.skills)}` },
+        { role: 'system', content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}\n${roleBrief(member, roles)}${skillBrief(access.skills)}${access.names.has('test_scene') ? '\n编排草案时，可用 test_scene 提交原始行号和修改草案来试跑，按返回的候选行号修正后再次检查，最后把原始行号的修改建议交给导演。' : ''}` },
         { role: 'user', content: messageContent(request, images) },
       ];
-      const memberSignal = AbortSignal.any([signal, AbortSignal.timeout(access.names.has('generate_image') ? IMAGE_POLL_TIMEOUT + 120000 : 90000)]);
+      const memberTimeout = access.names.has('generate_image') ? IMAGE_POLL_TIMEOUT + 120000 : access.names.has('test_scene') ? 320000 : 90000;
+      const memberSignal = AbortSignal.any([signal, AbortSignal.timeout(memberTimeout)]);
       let text = '';
       let problem = '';
-      for (let step = 0; step < 4; step++) {
+      const maxSteps = access.names.has('test_scene') ? 7 : 4;
+      for (let step = 0; step < maxSteps; step++) {
         const reply = await streamReply(model, conversation, memberSignal, { id, emit, step }, text, access.tools);
         text = reply.text;
         if (!reply.toolCalls.length) {
@@ -474,6 +508,7 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
     running();
     let detail: string;
     let sources: SearchSource[] | undefined;
+    let stageCheck: StageCheckReport | undefined;
     let output: unknown;
     let failure: string | undefined;
     try {
@@ -497,6 +532,18 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
           ? { apps: Object.entries(STAGE_CAPABILITIES).map(([id, capability]) => ({ id, name: capability.name, windows: capability.windows })), coverage: '列出已核对的入口。创作时使用群主确认的应用范围。' }
           : { app, ...STAGE_CAPABILITIES[app] };
         detail = app === undefined ? '已查看舞台应用列表' : STAGE_CAPABILITIES[app].name;
+      } else if (name === 'test_scene') {
+        const { edits, scene, throughLine } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; scene?: string; throughLine?: number };
+        if ((scene !== undefined && (typeof scene !== 'string' || !scene.trim() || scene.length > 160 || throughLine !== undefined)) ||
+            (throughLine !== undefined && (!Number.isInteger(throughLine) || throughLine < 1))) throw new Error('请输入场次标题或有效的停止行号');
+        const { script } = edits === undefined ? { script: input.script } : applyScriptEdits(input.script, edits);
+        const sceneMatch = scene ? sceneMarkers(script, parseDirectorScript(script).steps).find(item => item.label.slice(0, 160) === scene.trim()) : undefined;
+        if (scene && !sceneMatch) throw new Error('找不到场次，请核对 read_script 的场次列表或使用停止行号');
+        if (throughLine && throughLine > script.split(/\r?\n/).length) throw new Error('停止行号超出候选剧本范围');
+        stageCheck = await checkStage(messageId, { script, scene: sceneMatch?.label, throughLine: sceneMatch?.throughLine ?? throughLine }, toolSignal);
+        output = stageCheck;
+        detail = stageCheckSummary(stageCheck);
+        if (stageCheck.status !== 'passed') failure = detail;
       } else if (name === 'invite_member') {
         const { member } = teamRequest(args);
         invite(member, 'director');
@@ -544,7 +591,7 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
       failure = detail;
       output = { error: detail };
     }
-    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources } });
+    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck } });
     return { message: { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify(output) }, error: failure };
   }
 
@@ -626,6 +673,7 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
 export function createDirectorAgentHandler() {
   const models = openModelStore();
   const tools = openToolStore();
+  const checks = stageChecks();
   const settings = async (): Promise<ModelSettings> => ({ available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
 
   return (request: IncomingMessage, response: ServerResponse, pathAndQuery: string) => {
@@ -644,6 +692,12 @@ export function createDirectorAgentHandler() {
       if (path === '/tools' && request.method === 'GET') { json(response, 200, publicTools(await tools.load())); return; }
       if (path === '/tools' && request.method === 'PUT') { json(response, 200, await tools.save(await readJson(request, 12000))); return; }
       if (path === '/models' && request.method === 'POST') { json(response, 200, { models: await models.catalog(await readJson(request, 12000)) }); return; }
+      const checkId = /^\/stage-check\/([a-f0-9-]{36})$/.exec(path)?.[1];
+      if (checkId && request.method === 'POST') {
+        const accepted = checks.accept(checkId, await readJson(request, 20000));
+        json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
+        return;
+      }
       if (path !== '/run' || request.method !== 'POST') { json(response, 404, { message: '找不到导演服务接口' }); return; }
       const input = parseInput(await readJson(request, 10 * 1024 * 1024));
       const [providers, toolConfig] = await Promise.all([models.load(), tools.load()]);
@@ -651,13 +705,15 @@ export function createDirectorAgentHandler() {
       if (!provider || !providerReady(provider)) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }
       const controller = new AbortController();
       response.once('close', () => controller.abort());
-      const canGenerate = (['director', ...SPECIALIST_ROLES] as const).some(role => capabilitiesFor(role, input, toolConfig).names.has('generate_image'));
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(canGenerate ? IMAGE_POLL_TIMEOUT + DIRECTOR_TIMEOUT : DIRECTOR_TIMEOUT)]);
+      const access = (['director', ...SPECIALIST_ROLES] as const).map(role => capabilitiesFor(role, input, toolConfig).names);
+      const budget = access.some(names => names.has('test_scene')) ? STAGE_CHECK_TIMEOUT_BUDGET : DIRECTOR_TIMEOUT;
+      const imageBudget = access.some(names => names.has('generate_image')) ? IMAGE_POLL_TIMEOUT : 0;
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(budget + imageBudget)]);
       response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       response.flushHeaders();
       const heartbeat = setInterval(() => { if (!response.destroyed && !response.writableNeedDrain) response.write('\n'); }, 15000);
       const emit = (event: AgentEvent) => { if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`); };
-      try { await runAgent(provider, providers, toolConfig, input, emit, signal); }
+      try { await runAgent(provider, providers, toolConfig, input, emit, signal, checks.runner(emit)); }
       catch (error) {
         if (!controller.signal.aborted) emit({ type: 'error', message: signal.aborted ? '模型请求超时' : error instanceof Error ? error.message : '模型调用失败' });
       } finally { clearInterval(heartbeat); response.end(); }

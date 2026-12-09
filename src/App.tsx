@@ -71,6 +71,7 @@ import { DirectorEngine } from './director/DirectorEngine';
 import { parseDirectorScript } from './director/parser';
 import { SAMPLE_STORIES } from './director/sampleStories';
 import { loadStoryProject } from './director/storyLoader';
+import { startStageCheckFrame } from './director/stageCheckFrame';
 import {
   INITIAL_STAGE_PROGRESS,
   STAGE_PATH,
@@ -166,6 +167,7 @@ const OUTFITS = [
 
 export const App: React.FC = () => {
   const stageMode = window.location.pathname.replace(/\/$/, '') === STAGE_PATH;
+  const checkMode = stageMode && window.parent !== window && new URLSearchParams(window.location.search).get('mode') === 'check';
   const [phase, setPhase] = useState<SystemPhase>(stageMode ? 'desktop' : 'boot');
   const [wallpaper, setWallpaper] = useState<WallpaperId>('win7-default');
   const [aeroColor, setAeroColor] = useState<AeroColorId>('sky');
@@ -2074,7 +2076,7 @@ export const App: React.FC = () => {
         if (runSteps.length === 0) return { status: 'failed', line: 0, message: '剧本没有可运行的步骤' };
         engine.setStoryBaseUrl(options?.baseUrl ?? null);
         publish({ ...INITIAL_STAGE_PROGRESS, totalSteps: runSteps.length });
-        return engine.play(runSteps);
+        return engine.play(runSteps, checkMode && options?.validate === true);
       },
       playJsonl: async (script, baseUrl) => {
         const result = await api.run(script, { baseUrl });
@@ -2100,14 +2102,16 @@ export const App: React.FC = () => {
       },
     };
     window.__SIM_DIRECTOR__ = api;
-    if (stageMode && window.parent !== window) window.parent.postMessage(STAGE_READY, window.location.origin);
+    const detachCheck = checkMode ? startStageCheckFrame(api) : undefined;
+    if (stageMode && !checkMode && window.parent !== window) window.parent.postMessage(STAGE_READY, window.location.origin);
+    if (checkMode) soundEngine.muted = true;
 
     // Optional URL autoplay support: ?story=demo-2010-summer&autoplay=1&hud=0
     const params = new URLSearchParams(window.location.search);
     const storyParam = params.get('story');
     let disposed = false;
     let autoplayTimer: number | undefined;
-    if (storyParam && params.get('autoplay') === '1') {
+    if (!checkMode && storyParam && params.get('autoplay') === '1') {
       void (async () => {
         const project = await loadStoryProject(storyParam);
         const script = project?.script ?? SAMPLE_STORIES.find((s) => s.id === storyParam)?.script;
@@ -2120,12 +2124,13 @@ export const App: React.FC = () => {
 
     return () => {
       disposed = true;
+      detachCheck?.();
       if (autoplayTimer !== undefined) window.clearTimeout(autoplayTimer);
       listeners.clear();
       engine.stop();
       if (window.__SIM_DIRECTOR__ === api) delete window.__SIM_DIRECTOR__;
     };
-  }, [stageMode]);
+  }, [stageMode, checkMode]);
 
   useEffect(() => {
     if (stageMode) return;

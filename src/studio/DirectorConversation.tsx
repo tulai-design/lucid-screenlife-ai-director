@@ -14,7 +14,9 @@ import {
 import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
-import { loadBundledImage, prepareAgentAsset, requestDirector, type DirectorUpdate } from './agentClient';
+import { loadBundledImage, prepareAgentAsset, requestDirector, submitStageCheck, type DirectorUpdate } from './agentClient';
+import { checkStagePlayback } from './checkStagePlayback';
+import type { FramePreset } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import { MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type MessageThought, type ProjectAsset, type ProjectMessage, type StudioChat, type StudioProject } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
@@ -26,6 +28,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
   list_assets: ['正在查询项目素材', '已查询项目素材'],
   inspect_stage: ['正在查询舞台能力', '已查询舞台能力'],
+  test_scene: ['正在试跑场次', '场次试跑通过'],
   propose_script_edits: ['正在校验改动', '已校验剧本改动'],
   invite_member: ['正在邀请成员', '已邀请成员'],
   delegate_to_member: ['成员正在处理任务', '成员已交付'],
@@ -40,6 +43,7 @@ interface Props {
   draft?: { text: string; files: File[] };
   onDraftChange(draft: { text: string; files: File[] }): void;
   assets: ProjectAsset[];
+  framePreset: FramePreset;
   models: ModelProfile[];
   roles: RoleSettings;
   skills: DirectorSkill[];
@@ -141,7 +145,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
     renderThought={(step, live) => <MessageMarkdown text={step.text} streaming={live} />} />;
 }
 
-export default function DirectorConversation({ project, chat, draft, onDraftChange, assets, models, roles, skills, disabledSkills, onDirectorModelChange, onSettings, onAssets, onChatList, onRename, onAddFiles, onGeneratedImage, onCommit, onDecision, onPreview, previewBusy, projectPicker, authoring }: Props) {
+export default function DirectorConversation({ project, chat, draft, onDraftChange, assets, framePreset, models, roles, skills, disabledSkills, onDirectorModelChange, onSettings, onAssets, onChatList, onRename, onAddFiles, onGeneratedImage, onCommit, onDecision, onPreview, previewBusy, projectPicker, authoring }: Props) {
   const [status, setStatus] = useState<ChatStatus>('ready');
   const [error, setError] = useState('');
   const [liveMessages, setLiveMessages] = useState<ReadonlyMap<string, ProjectMessage> | null>(null);
@@ -205,6 +209,7 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
     controller.current = attempt;
     const signal = AbortSignal.any([attempt.signal, composerSignal]);
     const run = new Map<string, ProjectMessage>();
+    const stageLibrary = new Map(assets.map(asset => [asset.id, asset]));
     let paintTimer: number | undefined;
     let saveTimer: number | undefined;
     let checkpointed = false;
@@ -241,6 +246,7 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
         }
         case 'generated-image':
           return onGeneratedImage(update.image).then(asset => {
+            stageLibrary.set(asset.id, asset);
             const reply = run.get(update.id);
             if (!reply) return;
             const { ref, name, type } = localReference(asset);
@@ -248,6 +254,9 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
             setLiveMessages(new Map(run));
             void persist().catch(() => {});
           });
+        case 'stage-check':
+          return checkStagePlayback(update.check, { baseUrl: base.baseUrl, library: stageLibrary, preset: framePreset }, signal)
+            .then(report => submitStageCheck(update.check.checkId, report, signal));
         case 'reasoning-delta':
         case 'reasoning-end': {
           if (!current) break;
@@ -314,6 +323,7 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
       }));
       signal.throwIfAborted();
       const added = await onAddFiles(message.files);
+      for (const asset of added) stageLibrary.set(asset.id, asset);
       const preparedAssets = [...references, ...added.map((asset, index) => ({ ref: `asset:${asset.id}`, name: asset.name, type: asset.type, image: attachments[index] }))];
       const user: ProjectMessage = {
         id: crypto.randomUUID(), role: 'user', text: message.text.trim() || '请查看我引用的素材。',
@@ -338,7 +348,7 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
       ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
       await requestDirector({
         profileId: chosen.id, title: base.title, script: base.script, messages: history, assets: preparedAssets,
-        assetCatalog,
+        assetCatalog, stageCheck: true,
         team: { members: saved.members, mentions, roles: activeRoles },
         skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
       }, signal, receive);

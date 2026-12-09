@@ -17,9 +17,9 @@ export const STAGE_CAPABILITIES = {
   },
   qq: {
     name: 'QQ2010', windows: ['qq-login', 'qq-main', 'qq-chat', 'qq-msgmgr'],
-    actions: '可设置好友、头像、在线状态和历史消息。先 qq.history 填入指定好友记录，再 os.open 打开 qq-msgmgr，payload.initialTargetId 指向该好友。支持收发消息、对方正在输入和窗口抖动。',
-    anchors: ['qq.friend:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.chat.typing', 'window:qq-msgmgr'],
-    limits: '聊天窗口也有可展开的消息记录侧栏。它暂时没有单独的稳定锚点，现阶段需要预览核对点击和镜头位置。',
+    actions: '可设置好友、头像、在线状态和历史消息。先 qq.history 填入指定好友记录，再打开聊天窗口，点击消息记录或打开独立消息管理器 qq-msgmgr。支持收发消息、对方正在输入和窗口抖动。',
+    anchors: ['qq.friend:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.chat.typing', 'qq.chat.history-toggle:<好友ID>', 'qq.chat.history-panel:<好友ID>', 'window:qq-msgmgr'],
+    limits: '消息记录侧栏仅在聊天窗口打开且启用消息记录后可定位。独立消息管理器可通过 payload.initialTargetId 选择好友。',
   },
   'meitu-kankan': {
     name: '美图看看', windows: ['meitu-kankan'],

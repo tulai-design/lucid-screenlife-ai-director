@@ -1,4 +1,5 @@
 import type { DirectorSkill, DirectorToolId } from './capabilities';
+import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 
 export const AGENT_PATH = '/api/director/agent';
 export const AGENT_ASSET_CATALOG_LIMIT = 200;
@@ -70,6 +71,7 @@ export interface AgentToolCall {
   state: 'running' | 'done' | 'error';
   detail?: string;
   sources?: SearchSource[];
+  stageCheck?: StageCheckReport;
 }
 
 export interface SearchSource { title: string; url: string }
@@ -107,6 +109,7 @@ export interface AgentInput {
   messages: AgentMessage[];
   assets: AgentAsset[];
   assetCatalog?: Omit<AgentAsset, 'image'>[];
+  stageCheck?: boolean;
 }
 
 export type AgentEvent =
@@ -117,6 +120,7 @@ export type AgentEvent =
   | { id: string; type: 'reasoning-end'; step: number; durationMs: number }
   | { id: string; type: 'tool'; tool: AgentToolCall }
   | { id: string; type: 'generated-image'; image: GeneratedImage }
+  | { id: string; type: 'stage-check'; check: StageCheckRequest }
   | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal }
   | { type: 'done' }
   | { type: 'error'; message: string };

@@ -1,4 +1,5 @@
 import type { DirectorStatus } from './types';
+import type { StageCheckIssue } from './stageCheckProtocol';
 
 export const STAGE_PATH = '/stage';
 export const STUDIO_PATH = '/studio';
@@ -14,7 +15,7 @@ export type FramePreset = keyof typeof FRAME_PRESETS;
 
 export type DirectorRunResult =
   | { status: 'completed' | 'stopped' }
-  | { status: 'failed'; line: number; message: string };
+  | { status: 'failed'; line: number; message: string; diagnostic?: Pick<StageCheckIssue, 'code' | 'target'> };
 
 export interface StageProgress {
   status: DirectorStatus;
@@ -31,6 +32,7 @@ export const INITIAL_STAGE_PROGRESS: StageProgress = {
 export interface StageRunOptions {
   baseUrl?: string | null;
   throughLine?: number;
+  validate?: boolean;
 }
 
 export interface DirectorStageApi {

@@ -3,6 +3,7 @@ import { MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
 import type { ToolSettingChange, ToolSettings } from '../director/capabilities';
 import type { ListedModel, ModelCatalogRequest } from '../director/modelProviders';
 import { STUDIO_SESSION_EXPIRED, STUDIO_SESSION_REQUIRED } from '../director/studioAuth';
+import type { StageCheckReport } from '../director/stageCheckProtocol';
 
 export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
 
@@ -97,6 +98,14 @@ export async function prepareAgentAsset(metadata: Omit<AgentAsset, 'image'>, fil
 }
 
 export type DirectorUpdate = Exclude<AgentEvent, { type: 'done' | 'error' }>;
+
+export async function submitStageCheck(checkId: string, report: StageCheckReport, signal: AbortSignal) {
+  const response = await fetch(`${AGENT_PATH}/stage-check/${encodeURIComponent(checkId)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report), signal,
+  });
+  if (response.status === 410) return;
+  await readResponse(response);
+}
 
 export async function requestDirector(input: AgentInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {
   const response = await fetch(`${AGENT_PATH}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });

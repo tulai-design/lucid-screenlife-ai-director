@@ -34,6 +34,7 @@ export const DIRECTOR_TOOLS = {
   read_script: { name: '读取剧本', description: '按原始行号读取当前 JSONL。', group: 'project' },
   list_assets: { name: '查看素材引用', description: '列出本轮引用，或按名称查询项目素材库。', group: 'project' },
   inspect_stage: { name: '查询舞台能力', description: '查询已接入的软件、动作和 JSONL 锚点。', group: 'project' },
+  test_scene: { name: '试跑场次', description: '在独立浏览器舞台试跑当前剧本或修改草案，返回错误行号。', group: 'project' },
   propose_script_edits: { name: '提交剧本提案', description: '校验局部 JSONL 修改并交给群主审阅。', group: 'project', directorOnly: true },
   invite_member: { name: '邀请成员', description: '邀请编剧、视觉或脚本进入群聊。', group: 'team', directorOnly: true },
   delegate_to_member: { name: '成员派工', description: '让指定成员用自己的模型交付草案。', group: 'team', directorOnly: true },
@@ -93,10 +94,10 @@ export function toolsForRole(role: StudioRole) {
 }
 
 const ROLE_DEFAULT_TOOLS: Record<StudioRole, readonly DirectorToolId[]> = {
-  director: ['read_script', 'list_assets', 'inspect_stage', 'propose_script_edits', 'invite_member', 'delegate_to_member'],
+  director: ['read_script', 'list_assets', 'inspect_stage', 'test_scene', 'propose_script_edits', 'invite_member', 'delegate_to_member'],
   writer: ['read_script', 'list_assets', 'inspect_stage'],
   visual: ['read_script', 'list_assets', 'inspect_stage'],
-  script: ['read_script', 'list_assets', 'inspect_stage'],
+  script: ['read_script', 'list_assets', 'inspect_stage', 'test_scene'],
 };
 
 export function selectedRoleTools(role: StudioRole, selected?: readonly DirectorToolId[]) {

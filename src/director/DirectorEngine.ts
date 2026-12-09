@@ -18,6 +18,7 @@ import {
 } from './CameraStage';
 import { resolveStoryAssetUrl } from './storyLoader';
 import type { DirectorRunResult } from './stageApi';
+import type { StageCheckIssue } from './stageCheckProtocol';
 import {
   buildSogouFrames,
   hasChinese,
@@ -52,6 +53,10 @@ function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: 
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+class StageCheckFailure extends Error {
+  constructor(message: string, readonly diagnostic: Pick<StageCheckIssue, 'code' | 'target'>) { super(message); }
+}
+
 export class DirectorEngine {
   private bridge: DirectorBridge;
   private cb: DirectorEngineCallbacks;
@@ -62,6 +67,7 @@ export class DirectorEngine {
   private subtitleTimer: number | null = null;
   private lastHoveredEl: HTMLElement | null = null;
   private storyBaseUrl: string | null = null;
+  private validating = false;
   private creepRaf: number | null = null;
   private shakeRaf: number | null = null;
   private followFocalX = 0;
@@ -147,9 +153,10 @@ export class DirectorEngine {
     }
   }
 
-  public async play(steps: ParsedDirectorStep[]): Promise<DirectorRunResult> {
+  public async play(steps: ParsedDirectorStep[], validate = false): Promise<DirectorRunResult> {
     this.runId += 1;
     const myRun = this.runId;
+    this.validating = validate;
     this.status = 'playing';
     this.cb.onStatusChange('playing');
 
@@ -168,7 +175,7 @@ export class DirectorEngine {
       const message = err instanceof Error ? err.message : String(err);
       result = message === '__DIRECTOR_ABORT__'
         ? { status: 'stopped' }
-        : { status: 'failed', line, message };
+        : { status: 'failed', line, message, ...(err instanceof StageCheckFailure && { diagnostic: err.diagnostic }) };
     }
 
     if (this.runId === myRun) {
@@ -197,13 +204,17 @@ export class DirectorEngine {
   private async sleep(ms: number, myRun: number): Promise<void> {
     if (ms <= 0) return;
     const chunk = 50;
-    let remaining = ms;
+    let remaining = this.validating ? Math.min(ms, 300) : ms;
     while (remaining > 0) {
       await this.checkPauseAndAbort(myRun);
       const step = Math.min(chunk, remaining);
       await new Promise((r) => window.setTimeout(r, step));
       remaining -= step;
     }
+  }
+
+  private missingAnchor(target: string) {
+    if (this.validating) throw new StageCheckFailure(`未找到可见锚点：${target}`, { code: 'anchor', target });
   }
 
   private findElementNow(target: string): HTMLElement | null {
@@ -244,10 +255,11 @@ export class DirectorEngine {
       const el = this.findElementNow(target);
       if (el) {
         const rect = el.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) return el;
+        if (rect.width > 0 && rect.height > 0 && (!this.validating || getComputedStyle(el).visibility === 'visible')) return el;
       }
       await new Promise((r) => window.setTimeout(r, 60));
     }
+    this.missingAnchor(target);
     return this.findElementNow(target);
   }
 
@@ -309,6 +321,7 @@ export class DirectorEngine {
       const el = await this.resolveTarget('notepad.textarea', myRun);
       if (el instanceof HTMLTextAreaElement) {
         const lines = el.value.split('\n');
+        if (this.validating && lineNum > lines.length) this.missingAnchor(target);
         const idx = Math.min(lines.length - 1, lineNum - 1);
         let start = 0;
         for (let i = 0; i < idx; i++) start += lines[i].length + 1;
@@ -316,6 +329,7 @@ export class DirectorEngine {
         const r = measureInputRangeStageRect(el, this.cb.getStageEl(), start, end);
         return { rect: r, el };
       }
+      this.missingAnchor(target);
     }
 
     const el = await this.resolveTarget(target, myRun);
@@ -374,7 +388,7 @@ export class DirectorEngine {
     const dx = destX - startX;
     const dy = destY - startY;
     const dist = Math.hypot(dx, dy);
-    const dur = Math.max(80, durationMs ?? Math.min(950, Math.max(260, dist * 0.85)));
+    const dur = this.validating ? 80 : Math.max(80, durationMs ?? Math.min(950, Math.max(260, dist * 0.85)));
 
     // Subtle human curved arc perpendicular to travel vector
     const arc = arcBias !== undefined ? arcBias : Math.min(55, dist * 0.12) * (dx >= 0 ? -1 : 1);
@@ -581,6 +595,7 @@ export class DirectorEngine {
         }
         this.bridge.openApp(step.appId, payload);
         await this.sleep(120, myRun);
+        if (this.validating && step.appId !== 'run-dialog') await this.resolveTarget(`window:${step.appId}`, myRun, 1800);
         return;
       }
 
@@ -675,6 +690,7 @@ export class DirectorEngine {
             if (this.bridge.getPhase() === waitFor) break;
             await new Promise((r) => window.setTimeout(r, 80));
           }
+          if (this.validating && this.bridge.getPhase() !== waitFor) throw new StageCheckFailure(`未进入启动阶段 ${waitFor}`, { code: 'step' });
           await this.sleep(180, myRun);
         }
         return;
@@ -957,7 +973,7 @@ export class DirectorEngine {
           );
         }
 
-        const dur = step.duration ?? 720;
+        const dur = this.validating ? 100 : step.duration ?? 720;
         const t0 = performance.now();
         await new Promise<void>((resolve, reject) => {
           const tick = () => {
@@ -991,7 +1007,7 @@ export class DirectorEngine {
           this.cb.onLog?.(`cursor.select 未找到目标: ${step.target}`);
           return;
         }
-        const dur = Math.max(160, step.duration ?? 950);
+        const dur = this.validating ? 100 : Math.max(160, step.duration ?? 950);
         const holdMs = step.hold ?? 850;
         const trackCamera = step.trackCamera !== false;
         const camZoom = step.zoom ?? 3.6;
@@ -1223,6 +1239,9 @@ export class DirectorEngine {
         if (!el) return;
 
         const inputEl = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+        if (this.validating && ((!inputEl && !el.isContentEditable) || inputEl?.disabled || inputEl?.readOnly)) {
+          throw new StageCheckFailure('目标无法输入文本', { code: 'step', target: step.target });
+        }
         const existingVal = inputEl ? inputEl.value : el.textContent || '';
         const playSound = step.sound !== false;
         let currentVal = existingVal;
@@ -1343,7 +1362,10 @@ export class DirectorEngine {
 
         try {
           // Screenlife V2 Psychological Acting: type inner-thought `draft` -> hesitate -> backspace all -> type final `text`!
-          if (step.draft) {
+          if (this.validating) {
+            appendChunk(step.text);
+            await this.sleep(60, myRun);
+          } else if (step.draft) {
             await typeSegment(step.draft);
             await this.sleep(step.hesitateMs ?? 1200, myRun);
             const eraseDelay = Math.max(38, Math.round(1000 / Math.max(3, step.eraseCps ?? 13)));
@@ -1355,7 +1377,7 @@ export class DirectorEngine {
           }
 
           const useSogouIme = step.ime !== false && !isPasswordField && hasChinese(step.text);
-          if (step.text) {
+          if (!this.validating && step.text) {
             if (useSogouIme) {
               if (typo && typo.at >= 0 && typo.at <= chars.length) {
                 const before = chars.slice(0, typo.at).join('');
@@ -1843,6 +1865,7 @@ export class DirectorEngine {
       }
 
       case 'audio.play': {
+        if (this.validating) return;
         const url = this.resolveAsset(step.src);
         if (url) {
           await soundEngine.playCustomUrl(url, {

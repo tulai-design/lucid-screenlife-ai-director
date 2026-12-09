@@ -38,6 +38,17 @@
   --radius: 8px;
 }
 
+.studio-stage-check-frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  transform: scale(0.01);
+  transform-origin: top left;
+}
+
 .studio {
   display: grid;
   grid-template-columns: clamp(198px, 17vw, 240px) minmax(0, 1fr);

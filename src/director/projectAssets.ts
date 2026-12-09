@@ -7,7 +7,8 @@ export const MAX_PROJECT_ASSET_BYTES = 25 * 1024 * 1024;
 export const MAX_RENDER_ASSET_BYTES = 96 * 1024 * 1024;
 export const ASSET_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
-const reference = /("(?:url|src|wallpaperUrl|avatarUrl|photoUrl|imageUrl|userAvatarUrl)"\s*:\s*)"asset:([0-9a-f-]{36})"/g;
+export const SCRIPT_MEDIA_FIELDS = ['url', 'src', 'wallpaperUrl', 'avatarUrl', 'photoUrl', 'imageUrl', 'userAvatarUrl'] as const;
+const reference = new RegExp(`("(?:${SCRIPT_MEDIA_FIELDS.join('|')})"\\s*:\\s*)"asset:([0-9a-f-]{36})"`, 'g');
 const isComment = (line: string) => /^\s*(?:\/\/|#)/.test(line);
 
 export function referencedAssets(script: string): string[] {

@@ -67,6 +67,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const msgEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const activePeerId = targetType === 'friend' ? friend?.id : group?.id;
 
   const scrollMessagesToBottom = (smooth = true) => {
     const el = messagesContainerRef.current;
@@ -347,7 +348,6 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
               )}
               {messages.map((m, msgIndex) => {
                 const isLastMsg = msgIndex === messages.length - 1;
-                const activePeerId = targetType === 'friend' ? friend?.id : group?.id;
                 if (m.type === 'system' || m.type === 'nudge') {
                   return (
                     <div
@@ -607,6 +607,8 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
               <button
                 type="button"
                 className={`qq-tool-icon-btn ${showHistoryMode ? 'active' : ''}`}
+                data-director-id="qq.chat.history-toggle"
+                data-director-subid={activePeerId ? `qq.chat.history-toggle:${activePeerId}` : undefined}
                 onClick={() => {
                   setShowRightPane(true);
                   setShowHistoryMode((v) => !v);
@@ -753,7 +755,8 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
         {showRightPane && (
           <div className="qq-chat-right">
             {showHistoryMode ? (
-              <div className="qq-show-card" style={{ padding: 6 }}>
+              <div className="qq-show-card" data-director-id="qq.chat.history-panel"
+                data-director-subid={activePeerId ? `qq.chat.history-panel:${activePeerId}` : undefined} style={{ padding: 6 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700, color: '#1458A3', borderBottom: '1px solid #C6DEF5', paddingBottom: 4, marginBottom: 6 }}>
                   <span>记录 ({messages.length})</span>
                   <span

@@ -6,7 +6,7 @@ import {
   RiSidebarUnfoldLine, RiSpeakAiLine, RiStopFill, RiUpload2Line, RiEditBoxLine,
   RiFolderAddLine,
 } from '@remixicon/react';
-import { BookOpen, LogOut, Wrench } from 'lucide-react';
+import { BookOpen, ListChecks, LogOut, Wrench } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { parseDirectorScript, serializeJsonl } from '../director/parser';
 import { resolveProjectAssets } from '../director/projectAssets';
+import { sceneMarkers } from '../director/scriptScenes';
+import { stageCheckSummary } from '../director/stageCheckProtocol';
 import {
   FRAME_PRESETS, INITIAL_STAGE_PROGRESS, STUDIO_PATH, type DirectorStageApi, type FramePreset, type StageRunOptions,
 } from '../director/stageApi';
@@ -34,6 +36,7 @@ import { APP_NAME } from '../branding';
 import { ChatPicker, ProjectPicker } from './StudioChats';
 import StudioProjectTree from './StudioProjectTree';
 import { useCapabilities } from './useCapabilities';
+import { checkStagePlayback } from './checkStagePlayback';
 import { studioAuthenticationRequired } from './studioAuthClient';
 import './theme.css';
 import './studio.css';
@@ -80,21 +83,6 @@ const EXPORT_LABELS = {
   completed: 'MP4 已就绪', failed: '导出失败', cancelled: '已取消导出',
 };
 
-function sceneMarkers(script: string, steps: ParsedDirectorStep[]) {
-  const lines = script.split('\n');
-  const markers = lines.flatMap((text, index) => {
-    const match = /^\s*\/\/\s*(?:={3,}\s*(.+?)\s*={3,}|\d+\.\s*(.+?))\s*$/.exec(text);
-    return match ? [{ label: match[1] || match[2], line: index + 1 }] : [];
-  });
-  if (!markers.length || steps[0]?.line < markers[0].line) markers.unshift({ label: '场景初始化', line: 1 });
-  return markers.flatMap((marker, index) => {
-    const until = markers[index + 1]?.line ?? lines.length + 1;
-    const included = steps.filter(({ line }) => line >= marker.line && line < until);
-    if (!included.length) return [];
-    return [{ ...marker, count: included.length, throughLine: included[included.length - 1].line }];
-  });
-}
-
 function stepSummary(step: ParsedDirectorStep['step']) {
   if ('text' in step && typeof step.text === 'string') return step.text;
   if ('target' in step && typeof step.target === 'string') return step.target;
@@ -120,6 +108,8 @@ function NumberField({ label, value, min, step, onChange }: {
 export default function StudioPage() {
   const [notice, setNotice] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [checkingScene, setCheckingScene] = useState<number>();
+  const sceneCheck = useRef<AbortController | null>(null);
   const projects = useStudioProjects(setNotice);
   const { project: scriptDoc, loading: loadingProject, editScript: changeScript } = projects;
   const [chatId, setChatId] = useState(() => new URLSearchParams(location.search).get('chat'));
@@ -205,6 +195,7 @@ export default function StudioPage() {
   const frame = FRAME_PRESETS[preset];
 
   function resetStage(next?: { script: string; options: StageRunOptions }) {
+    sceneCheck.current?.abort();
     unsubscribeRef.current?.();
     unsubscribeRef.current = null;
     stageRef.current?.stop();
@@ -227,6 +218,7 @@ export default function StudioPage() {
     window.addEventListener('popstate', onBack);
     return () => {
       window.removeEventListener('popstate', onBack);
+      sceneCheck.current?.abort();
       unsubscribeRef.current?.();
       for (const url of previewUrls.current) URL.revokeObjectURL(url);
     };
@@ -395,6 +387,25 @@ export default function StudioPage() {
     }
   }
 
+  async function checkScene(scene: { label: string; throughLine: number }) {
+    if (!valid || previewBusy || sceneCheck.current) return;
+    const controller = new AbortController();
+    sceneCheck.current = controller;
+    setCheckingScene(scene.throughLine);
+    setNotice('');
+    try {
+      const report = await checkStagePlayback({
+        checkId: crypto.randomUUID(), script: scriptDoc.script, throughLine: scene.throughLine,
+      }, { baseUrl: scriptDoc.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), preset }, controller.signal);
+      setNotice(`${scene.label} · ${stageCheckSummary(report)}`);
+    } catch (error) {
+      if (!controller.signal.aborted) setNotice(error instanceof Error ? error.message : '无法试跑场次');
+    } finally {
+      sceneCheck.current = null;
+      setCheckingScene(undefined);
+    }
+  }
+
   function onStageReady(api: DirectorStageApi) {
     if (stageRef.current === api) return;
     unsubscribeRef.current?.();
@@ -536,7 +547,7 @@ export default function StudioPage() {
         {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
         {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
           <div className="studio-authoring" hidden={view !== 'conversation'}>
-            {chat && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id} project={scriptDoc} chat={chat} assets={projects.assets} models={models.profiles} roles={models.roles}
+            {chat && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id} project={scriptDoc} chat={chat} assets={projects.assets} framePreset={preset} models={models.profiles} roles={models.roles}
               skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(scriptDoc.id, image)}
               onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
               onAssets={() => navigate('assets')}
@@ -595,6 +606,7 @@ export default function StudioPage() {
               <TabsContent value="scenes" className="studio-outline-content">
                 {scenes.length ? scenes.map((scene) => <div className="studio-outline-row" key={scene.line}>
                   <Button variant="ghost" className="studio-row-button" title={scene.label} onClick={() => selectLine(scene.line)}><span className="studio-line-ref">L{scene.line}</span><span>{scene.label}</span><small>{scene.count} 步</small></Button>
+                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="检查本场运行路径" aria-label={`试跑${scene.label}`} aria-busy={checkingScene === scene.throughLine} disabled={previewBusy || !valid || checkingScene !== undefined} onClick={() => void checkScene(scene)}><ListChecks size={16} /></Button>
                   <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !valid} onClick={() => play(scene.throughLine)}><RiPlayFill size={17} /></Button>
                 </div>) : <p className="studio-empty">暂无可用场次</p>}
               </TabsContent>
