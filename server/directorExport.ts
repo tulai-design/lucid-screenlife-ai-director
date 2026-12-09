@@ -169,6 +169,7 @@ async function renderVideo(
   const browser = await puppeteer.launch({
     executablePath,
     headless: true,
+    pipe: true,
     ignoreDefaultArgs: ['--mute-audio'],
     args: ['--autoplay-policy=no-user-gesture-required', ...(inContainer ? ['--no-sandbox', '--disable-dev-shm-usage'] : [])],
   });
