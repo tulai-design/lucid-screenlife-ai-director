@@ -307,7 +307,15 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
       {/* ==================== ChatFrameDockPanel: Left Flush Chat Stack + 6px Split + 144px PluginFrame ==================== */}
       <div className="qq-chat-main">
         {/* Left Chat Stack (Zero left margin, borderless ShowMsg + Quickbar + EditMsg + Theme-gradient Footer!) */}
-        <div className="qq-chat-left">
+        <div
+          className="qq-chat-left"
+          data-director-id="qq.chat.left"
+          data-director-subid={
+            (targetType === 'friend' ? friend?.id : group?.id)
+              ? `qq.chat.left:${targetType === 'friend' ? friend?.id : group?.id}`
+              : undefined
+          }
+        >
           {/* ShowMsgEditFrame + Docked FontSetFrame (height=32px) */}
           <div className="qq-chat-msg-wrap">
             <div

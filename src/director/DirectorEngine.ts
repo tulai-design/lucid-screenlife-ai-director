@@ -1458,10 +1458,10 @@ export class DirectorEngine {
         }
         const { rect } = resolved;
         const { fw, fh } = this.getFrameViewport();
-        const fill = Math.max(0.2, Math.min(0.95, step.fill ?? 0.72));
+        const fill = Math.max(0.2, Math.min(1.15, step.fill ?? 0.82));
         const scaleW = (fw * fill) / Math.max(12, rect.width);
         const scaleH = (fh * fill) / Math.max(12, rect.height);
-        const rawScale = Math.min(scaleW, scaleH);
+        const rawScale = step.mode === 'cover' ? Math.max(scaleW, scaleH) : Math.min(scaleW, scaleH);
         const minZ = step.minZoom ?? 1.0;
         const maxZ = step.maxZoom ?? 6.2;
         const zoom = Math.max(minZ, Math.min(maxZ, rawScale));
@@ -1469,7 +1469,9 @@ export class DirectorEngine {
         const cy = rect.y + rect.height / 2 + (step.offsetY ?? 0);
         const durationMs = step.duration ?? 620;
         const easing: CameraEasing = step.easing ?? 'smooth';
-        const nextCam = this.computeClampedCamera(cx, cy, zoom, step.free ?? zoom > 2.6);
+        // Allow free centering whenever framing tightly (>=0.82 or zoom>1.55 or cover) so bottom taskbar doesn't hijack frame!
+        const allowFree = step.free ?? (step.mode === 'cover' || fill >= 0.82 || zoom > 1.55);
+        const nextCam = this.computeClampedCamera(cx, cy, zoom, allowFree);
         this.cb.setCamera((prev) => ({
           ...prev,
           tx: nextCam.tx,
@@ -1525,6 +1527,7 @@ export class DirectorEngine {
           macroAnchorY: anchorY,
           macroZoom: zoom,
           macroBgColor: bgColor,
+          spotlight: null,
         }));
         await this.sleep(durationMs, myRun);
         return;
@@ -1557,7 +1560,7 @@ export class DirectorEngine {
           cy += step.offsetY ?? 0;
         }
 
-        const nextCam = this.computeClampedCamera(cx, cy, zoom, step.free ?? zoom > 2.6);
+        const nextCam = this.computeClampedCamera(cx, cy, zoom, step.free ?? (zoom > 1.55 || Boolean(step.fill)));
         this.cb.setCamera((prev) => ({
           ...prev,
           tx: nextCam.tx,
@@ -1569,6 +1572,7 @@ export class DirectorEngine {
           macroTarget: null,
           macroTrackCaret: false,
           macroBgColor: null,
+          spotlight: null,
         }));
         await this.sleep(24, myRun);
         return;

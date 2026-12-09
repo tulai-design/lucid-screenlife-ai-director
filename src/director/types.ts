@@ -366,7 +366,8 @@ export type DirectorStep =
   | {
       op: 'camera.fit';
       target: string;
-      fill?: number; // Fraction of active frame (0.2..0.95, default 0.72)
+      fill?: number; // Fraction of active frame (0.2..1.15, default 0.82)
+      mode?: 'contain' | 'cover'; // 'contain' fits whole box inside fill; 'cover' fills 100% of frame edge-to-edge
       minZoom?: number;
       maxZoom?: number;
       duration?: number;

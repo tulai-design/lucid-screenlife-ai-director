@@ -68,15 +68,17 @@
 {"op":"wait","ms":480}
 {"op":"camera.macro","target":"qq.chat.input:wanglei","zoom":4.2,"trackCaret":true,"anchorX":0.56,"anchorY":0.46,"fillBg":true,"duration":460}
 {"op":"type","target":"qq.chat.input:wanglei","text":"磊子，哥们下午发财了，电脑城三楼一千四收了台九成新联想Win7，跟新机一样","cps":6.2,"submit":true}
-{"op":"camera.fit","target":"qq.chat.messages:wanglei","fill":0.82,"maxZoom":2.3,"duration":500}
+{"op":"camera.spotlight","target":"qq.chat.left:wanglei","dim":0.62,"padding":4}
+{"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":480,"free":true}
 {"op":"qq.incoming","from":"wanglei","text":"一千四？你丫别是买着泡水机或者偷来的赃物了吧？三楼那帮孙子最黑，过两天显卡花屏你哭都来不及","cps":6.0}
-{"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.74,"maxZoom":2.8,"duration":420}
+{"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
 {"op":"wait","ms":1300}
-{"op":"camera.fit","target":"window:qq-chat:wanglei","fill":0.84,"maxZoom":1.65,"duration":480}
+{"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":440,"free":true}
 {"op":"type","target":"qq.chat.input:wanglei","text":"少酸了你，人家老板老实着呢，还手写了一张保修单，七天包换，写得清清楚楚","cps":6.2,"submit":true}
 {"op":"qq.incoming","from":"wanglei","text":"[抠鼻]行吧，回头记得拿GHOST盘重装一下系统，谁知道前任主人在里头留了什么木马和流氓软件","cps":6.0}
-{"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.74,"maxZoom":2.7,"duration":420}
+{"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
 {"op":"wait","ms":1100}
+{"op":"camera.spotlight","enabled":false}
 
 // ==================== 第二幕：20:22 《备忘.txt》聚光 + 鼠标划选线索特写 ====================
 {"op":"os.config","clockTime":"20:22"}
@@ -104,11 +106,13 @@
 {"op":"camera.reset","duration":520}
 {"op":"cursor.dblclick","target":"qq.friend:wanglei","duration":440}
 {"op":"wait","ms":340}
-{"op":"camera.fit","target":"window:qq-chat:wanglei","fill":0.84,"maxZoom":1.6,"duration":540}
+{"op":"camera.spotlight","target":"qq.chat.left:wanglei","dim":0.62,"padding":4}
+{"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":500,"free":true}
 {"op":"type","target":"qq.chat.input:wanglei","text":"桌面上留了个备忘.txt，写什么拐角摊位空了大半年、黑头像拔网线还发抖动，你看这上家卖电脑还跟我玩聊斋呢","cps":6.0,"submit":true}
 {"op":"qq.incoming","from":"wanglei","text":"我操，写得还挺瘆人。大晚上的别发这些晦气玩意儿，我去洗澡了，明儿给你带系统盘重装，早点睡吧","cps":5.8}
-{"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.74,"maxZoom":2.6,"duration":420}
+{"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
 {"op":"wait","ms":1300}
+{"op":"camera.spotlight","enabled":false}
 {"op":"qq.friends","mode":"merge","friends":[{"id":"wanglei","nickname":"王磊","status":"offline"}]}
 {"op":"subtitle","text":"王磊头像暗了下去。屋里一下子静了下来，窗外秋风吹得窗户哗啦响。","duration":3200}
 {"op":"wait","ms":1400}
@@ -174,16 +178,17 @@
 {"op":"os.close","target":"qq-profile"}
 {"op":"wait","ms":500}
 
-// ==================== 第四幕：22:28 大刘上线崩溃 -> 极特写犹豫删改心理戏 -> 弹窗冲击 -> 扯网线硬切 ====================
+// ==================== 第四幕：22:28 大刘上线崩溃 -> 全屏聊天+打字区聚焦 -> 极特写犹豫删改心理戏 -> 弹窗冲击 -> 扯网线硬切 ====================
 {"op":"os.config","clockTime":"22:28"}
 {"op":"camera.vignette","strength":0.56}
-{"op":"camera.fit","target":"window:qq-chat:daliu","fill":0.86,"maxZoom":1.75,"duration":560}
+{"op":"camera.spotlight","target":"qq.chat.left:daliu","dim":0.66,"padding":4}
+{"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":520,"free":true}
 {"op":"qq.online","friendId":"daliu"}
 {"op":"wait","ms":600}
 {"op":"qq.incoming","from":"daliu","text":"凯子？？","cps":6.0,"readMs":420}
 {"op":"qq.incoming","from":"daliu","text":"操，你号怎么亮了？？","cps":6.0,"readMs":380}
 {"op":"qq.incoming","from":"daliu","text":"房东晚上八点敲不开你门报警了，我打你电话一直关机，你他妈现在到底在哪呢？","cps":5.4}
-{"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.76,"maxZoom":2.7,"duration":380}
+{"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.84,"maxZoom":3.2,"duration":360,"free":true}
 {"op":"wait","ms":1400}
 
 // 全屏纯白输入框极特写 + 犹豫删改心理戏！
@@ -191,7 +196,7 @@
 {"op":"type","target":"qq.chat.input:daliu","draft":"你们是不是在搞恶作剧？","hesitateMs":1300,"eraseCps":14,"afterErasePauseMs":460,"text":"大哥你先别急，我不是赵凯…下午三点我在电脑城三楼收了他的联想本，卖我电脑的人跟这号照片长一模一样","cps":5.0,"submit":true}
 
 // 切到聊天窗顶栏「对方正在输入…」反复出现又消失 + 后台悬疑慢推 + 呼吸漂移！
-{"op":"camera.fit","target":"qq.chat.header:daliu","fill":0.76,"maxZoom":3.1,"duration":460}
+{"op":"camera.fit","target":"qq.chat.header:daliu","fill":0.82,"maxZoom":3.4,"duration":440,"free":true}
 {"op":"camera.drift","enabled":true,"amplitude":2.4,"speed":0.45}
 {"op":"camera.creep","deltaZoom":0.45,"duration":5400}
 {"op":"wait","ms":800}
@@ -206,23 +211,25 @@
 
 {"op":"os.config","clockTime":"22:32"}
 {"op":"camera.vignette","strength":0.68}
-{"op":"camera.fit","target":"qq.chat.messages:daliu","fill":0.86,"maxZoom":2.2,"duration":480}
+{"op":"camera.spotlight","target":"qq.chat.left:daliu","dim":0.68,"padding":4}
+{"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":440,"free":true}
 {"op":"qq.incoming","from":"daliu","text":"你他妈有病吧？","cps":6.0,"readMs":380}
 {"op":"qq.incoming","from":"daliu","text":"拿死人号开这种玩笑你还是人吗？？","cps":5.6}
 {"op":"qq.incoming","from":"daliu","text":"我他妈刚从206楼下出来，人拉走了！","cps":5.2}
-{"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.76,"maxZoom":3.0,"duration":280,"easing":"snappy"}
+{"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.84,"maxZoom":3.4,"duration":260,"easing":"snappy","free":true}
 {"op":"camera.shake","intensity":7,"duration":260}
 {"op":"wait","ms":1100}
-{"op":"camera.fit","target":"qq.chat.messages:daliu","fill":0.86,"maxZoom":2.1,"duration":360}
+{"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":360,"free":true}
 {"op":"qq.incoming","from":"daliu","text":"警察说昨晚半夜人就没气了，电脑桌上是空的。你少在这装神弄鬼，机子是不是你偷的？我现在就把记录给民警看","cps":4.8}
-{"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.76,"maxZoom":2.6,"duration":420}
+{"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.84,"maxZoom":3.2,"duration":380,"free":true}
 {"op":"wait","ms":2200}
 
-// 「咚！」黑头像「七天包换」强行弹窗 -> 0ms 硬切 + 强烈冲击震动！
+// 「咚！」黑头像「七天包换」强行弹窗 -> 0ms 硬切纯聊天区 + 强烈冲击震动！
 {"op":"os.open","appId":"qq-chat","payload":{"targetType":"friend","targetId":"warranty","title":"与    聊天中","instant":true}}
-{"op":"wait","ms":180}
+{"op":"wait","ms":240}
 {"op":"qq.nudge","friendId":"warranty"}
-{"op":"camera.cut","target":"window:qq-chat:warranty","fill":0.84}
+{"op":"camera.cut","target":"qq.chat.left:warranty","fill":0.98,"free":true}
+{"op":"camera.spotlight","target":"qq.chat.left:warranty","dim":0.7,"padding":4}
 {"op":"camera.shake","intensity":12,"duration":380}
 {"op":"wait","ms":1100}
 
@@ -272,10 +279,11 @@
 {"op":"type","target":"notepad.textarea","clear":false,"ime":false,"noCursor":true,"text":"三楼拐角一千四收的联想，成色真不错，捡大漏了。老板让签了七天包换的单子。","cps":6.4}
 {"op":"wait","ms":1600}
 
-// 黑头像聊天窗再次硬切弹前，逐条发来最终通牒
+// 黑头像聊天窗再次硬切弹前，全屏纯聊天区发来最终通牒
 {"op":"os.config","clockTime":"22:35"}
 {"op":"os.focus","appId":"qq-chat","targetId":"warranty"}
-{"op":"camera.cut","target":"window:qq-chat:warranty","fill":0.86}
+{"op":"camera.cut","target":"qq.chat.left:warranty","fill":0.98,"free":true}
+{"op":"camera.spotlight","target":"qq.chat.left:warranty","dim":0.72,"padding":4}
 {"op":"camera.creep","deltaZoom":0.25,"duration":7500}
 {"op":"qq.incoming","from":"warranty","text":"赵凯没来得及卖出去，他超时了。","cps":3.8}
 {"op":"qq.incoming","from":"warranty","text":"不过没关系，换完以后，他替我把机子交给你了。","cps":3.8}

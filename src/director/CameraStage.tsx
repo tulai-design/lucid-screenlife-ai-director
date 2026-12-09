@@ -221,57 +221,23 @@ export const CameraStage: React.FC<CameraStageProps> = ({
           >
             {children}
 
-            {/* Screenlife V2 Rack-Focus Spotlight Cutout Mask (in stage coordinate space) */}
+            {/* Screenlife V2 Rack-Focus Spotlight Cutout (9999px spread box-shadow: never clips or half-masks at any zoom/pan!) */}
             {sp && sp.dim > 0.01 && (
               <div
                 style={{
                   position: 'absolute',
-                  inset: 0,
+                  left: sp.x,
+                  top: sp.y,
+                  width: sp.width,
+                  height: sp.height,
+                  borderRadius: sp.radius,
+                  boxShadow: `0 0 0 9999px rgba(4, 10, 22, ${sp.dim.toFixed(3)})`,
+                  border: '1.5px solid rgba(160, 215, 255, 0.32)',
                   pointerEvents: 'none',
                   zIndex: 99960,
+                  transition: `left ${sp.durationMs}ms ease, top ${sp.durationMs}ms ease, width ${sp.durationMs}ms ease, height ${sp.durationMs}ms ease, box-shadow ${sp.durationMs}ms ease`,
                 }}
-              >
-                <svg
-                  width="100%"
-                  height="100%"
-                  style={{ display: 'block', width: '100%', height: '100%' }}
-                >
-                  <defs>
-                    <mask id="win7-stage-spotlight-mask">
-                      <rect x="0" y="0" width="100%" height="100%" fill="white" />
-                      <rect
-                        x={sp.x}
-                        y={sp.y}
-                        width={sp.width}
-                        height={sp.height}
-                        rx={sp.radius}
-                        ry={sp.radius}
-                        fill="black"
-                      />
-                    </mask>
-                  </defs>
-                  <rect
-                    x="0"
-                    y="0"
-                    width="100%"
-                    height="100%"
-                    fill={`rgba(4, 10, 22, ${sp.dim.toFixed(3)})`}
-                    mask="url(#win7-stage-spotlight-mask)"
-                  />
-                  {/* Subtle crisp focus rim */}
-                  <rect
-                    x={sp.x}
-                    y={sp.y}
-                    width={sp.width}
-                    height={sp.height}
-                    rx={sp.radius}
-                    ry={sp.radius}
-                    fill="none"
-                    stroke="rgba(160, 215, 255, 0.35)"
-                    strokeWidth="1.5"
-                  />
-                </svg>
-              </div>
+              />
             )}
 
             {/* Classic 2010 Sogou Pinyin 5.0 Candidate Window (inside camera space so it scales with zoom!) */}

@@ -178,6 +178,16 @@ export const App: React.FC = () => {
   const [osUserAvatarUrl, setOsUserAvatarUrl] = useState<string | undefined>(undefined);
   const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
   const [clockTimeOverride, setClockTimeOverride] = useState<string | null>(null);
+  const clockTimeRef = useRef<string | null>(null);
+  clockTimeRef.current = clockTimeOverride;
+  const formatStoryTimeNow = () => {
+    const ov = clockTimeRef.current;
+    if (ov && /^\d{1,2}:\d{2}$/.test(ov.trim())) {
+      const sec = String(new Date().getSeconds()).padStart(2, '0');
+      return `${ov.trim()}:${sec}`;
+    }
+    return formatTimeNow();
+  };
   const [clockDateOverride, setClockDateOverride] = useState<string | null>(null);
   const [bootSubPhasePref, setBootSubPhasePref] = useState<'bios' | 'video'>('bios');
   const [bootNonce, setBootNonce] = useState(0);
@@ -1262,7 +1272,7 @@ export const App: React.FC = () => {
       senderId: 'me',
       senderName: qqProfile.nickname,
       content: text,
-      timestamp: formatTimeNow(),
+      timestamp: formatStoryTimeNow(),
       type: 'text',
       fontStyle,
     };
@@ -1920,7 +1930,7 @@ export const App: React.FC = () => {
         senderName: friend.nickname,
         content: text,
         imageUrl,
-        timestamp: formatTimeNow(),
+        timestamp: formatStoryTimeNow(),
         type: 'text',
       };
       setMessagesMap((prev) => ({
