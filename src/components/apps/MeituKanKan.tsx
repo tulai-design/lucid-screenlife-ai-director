@@ -272,7 +272,7 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
       <div className="kk2-frame-border kk2-frame-b" />
 
       {/* Caption Bar (30px, control/title_bg.png + MenuBar 24x24 sprites from skin.xml) */}
-      <div className="kk2-titlebar xp-titlebar-drag">
+      <div className="kk2-titlebar" data-window-drag="true">
         <div className="kk2-title-left">
           <img
             src="/icons/apps2010/meitukankan.png"

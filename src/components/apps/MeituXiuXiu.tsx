@@ -440,7 +440,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
       <div className="xx3-border-b" style={{ backgroundImage: `url(${S}/skin_frame_bottom.png)` }} />
 
       {/* ==================== TOPVIEW.dat (1024x59 Official Header Chrome) ==================== */}
-      <header className="xx3-topview xp-titlebar-drag">
+      <header className="xx3-topview" data-window-drag="true">
         <div
           className="xx3-topbg-l"
           style={{ backgroundImage: `url(${S}/skin_frame_topviewleft.png)` }}
@@ -531,8 +531,8 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
         </div>
 
         {/* Row 2 (y=30..59): Exact TOPVIEW.dat Tabs + 打开 / 新建 / 保存与分享 */}
-        <div className="xx3-top-row2" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="xx3-tabs">
+        <div className="xx3-top-row2">
+          <div className="xx3-tabs" onMouseDown={(e) => e.stopPropagation()}>
             <button
               type="button"
               className={`xx3-tab xx3-tab-home ${tab === '欢迎页' ? 'active' : ''}`}
@@ -564,7 +564,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
             </button>
           </div>
 
-          <div className="xx3-top-actions">
+          <div className="xx3-top-actions" onMouseDown={(e) => e.stopPropagation()}>
             <button
               type="button"
               className="xx3-top-btn"

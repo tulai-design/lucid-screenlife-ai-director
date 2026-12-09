@@ -3,6 +3,18 @@
  *  100% driven by official unpacked sprites, pre-sliced 9/3-slice chrome & layout coords.
  * ============================================================================ */
 
+.meitu-window-host {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  user-select: none;
+  font-family: 'SimSun', 'Microsoft YaHei', Tahoma, sans-serif;
+  font-size: 12px;
+}
+
 /* ==================== 美图看看 2.0 (kk2-*) ==================== */
 
 .kk2-window {
@@ -1099,8 +1111,8 @@
 
 .xx3-wel-tip {
   position: absolute;
-  right: 8px;
-  bottom: -6px;
+  right: 6px;
+  bottom: -12px;
   width: 246px;
   height: 33px;
   pointer-events: none;
