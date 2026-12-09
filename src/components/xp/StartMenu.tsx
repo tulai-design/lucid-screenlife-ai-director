@@ -11,7 +11,7 @@ import {
   XpUserAvatar,
 } from '../icons/XpIcons';
 import { QQPenguinIcon } from '../icons/QQIcons';
-import { QQMusicIcon } from '../icons/App2010Icons';
+import { QQMusicIcon, Safe360Icon, SoftMgr360Icon } from '../icons/App2010Icons';
 
 interface StartMenuProps {
   username?: string;
@@ -41,6 +41,8 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   const apps: Array<{ label: string; appId: AppId; icon: React.ReactNode; payload?: Record<string, any>; keywords: string }> = [
     { label: 'QQ2010', appId: 'qq-login', icon: <QQPenguinIcon size={26} />, keywords: 'qq 2010 腾讯 聊天' },
     { label: 'QQ音乐', appId: 'qq-music', icon: <QQMusicIcon size={26} />, keywords: 'qqmusic qq音乐 音乐 听歌 歌词' },
+    { label: '360安全卫士', appId: '360-safe', icon: <Safe360Icon size={26} />, keywords: '360 安全卫士 体检 查杀木马 杀毒' },
+    { label: '360软件管家', appId: '360-softmgr', icon: <SoftMgr360Icon size={26} />, keywords: '360 软件管家 装机 下载 卸载' },
     { label: 'Internet Explorer', appId: 'ie6', icon: <IE6Icon size={26} />, keywords: 'ie 浏览器 上网 空间' },
     { label: '记事本', appId: 'notepad', icon: <NotepadIcon size={24} />, keywords: 'notepad 记事本 文本' },
     { label: '计算器', appId: 'calculator', icon: <CalculatorIcon size={24} />, keywords: 'calc 计算器' },

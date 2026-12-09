@@ -52,12 +52,17 @@ export const XunleiIcon: React.FC<IconProps> = ({ size = 32 }) => (
   <RealAppPng src="/icons/apps2010/xunlei.png" alt="迅雷7" size={size} />
 );
 
-/** Real 360安全卫士 desktop icon */
+/** Official unpacked 360安全卫士 7.3 (2010) desktop icon from 360Safe.ico */
 export const Safe360Icon: React.FC<IconProps> = ({ size = 32 }) => (
   <RealAppPng src="/icons/apps2010/360safe.png" alt="360安全卫士" size={size} />
 );
 
-/** Official 360杀毒 green lightning shield icon (sd.360.cn) */
+/** Official unpacked 360软件管家 2.7 (2010) desktop icon from SoftManager.exe */
+export const SoftMgr360Icon: React.FC<IconProps> = ({ size = 32 }) => (
+  <RealAppPng src="/icons/apps2010/360softmgr.png" alt="360软件管家" size={size} />
+);
+
+/** Official unpacked 360杀毒 (2010) 3D green shield icon from 360Safe AdvTools */
 export const Antivirus360Icon: React.FC<IconProps> = ({ size = 32 }) => (
   <RealAppPng src="/icons/apps2010/360sd.png" alt="360杀毒" size={size} />
 );

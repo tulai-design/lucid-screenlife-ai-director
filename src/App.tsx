@@ -76,6 +76,8 @@ import {
 import { TaskManager } from './components/apps/TaskManager';
 import { QQMusic } from './components/apps/QQMusic';
 import { QQMusicLyrics } from './components/apps/QQMusicLyrics';
+import { Safe360 } from './components/apps/Safe360';
+import { SoftMgr360 } from './components/apps/SoftMgr360';
 import { musicPlayer } from './utils/musicPlayer';
 import { QQLogin, SavedQQAccount } from './components/qq/QQLogin';
 import { QQMainPanel } from './components/qq/QQMainPanel';
@@ -113,15 +115,17 @@ const INITIAL_DESKTOP_ICONS: DesktopIconItem[] = [
   { id: 'ic-notepad', label: '记事本', icon: 'notepad', appId: 'notepad', col: 0, row: 6 },
   { id: 'ic-calc', label: '计算器', icon: 'calculator', appId: 'calculator', col: 0, row: 7 },
   { id: 'ic-mine', label: '扫雷', icon: 'minesweeper', appId: 'minesweeper', col: 1, row: 0 },
+  // 360安全卫士 7.3 & 自动附带的 360软件管家 2.7 (clickable 1:1 recreations!)
+  { id: 'ic-360safe', label: '360安全卫士', icon: '360safe', appId: '360-safe', col: 1, row: 1 },
+  { id: 'ic-360softmgr', label: '360软件管家', icon: '360softmgr', appId: '360-softmgr', col: 1, row: 2 },
   // 2010 Popular Chinese PC Software Desktop Placeholders (non-clickable until implemented)
-  { id: 'ic-360safe', label: '360安全卫士', icon: '360safe', placeholder: true, col: 1, row: 1 },
-  { id: 'ic-360sd', label: '360杀毒', icon: '360sd', placeholder: true, col: 1, row: 2 },
-  { id: 'ic-xunlei', label: '迅雷7', icon: 'xunlei', placeholder: true, col: 1, row: 3 },
-  { id: 'ic-pptv', label: 'PPTV网络电视', icon: 'pptv', placeholder: true, col: 1, row: 4 },
-  { id: 'ic-baofeng', label: '暴风影音', icon: 'baofeng', placeholder: true, col: 1, row: 5 },
-  { id: 'ic-ps', label: 'Photoshop CS4', icon: 'ps', placeholder: true, col: 1, row: 6 },
-  { id: 'ic-sogou', label: '搜狗高速浏览器', icon: 'sogou-browser', placeholder: true, col: 1, row: 7 },
-  { id: 'ic-cf', label: '穿越火线', icon: 'cf', placeholder: true, col: 2, row: 0 },
+  { id: 'ic-360sd', label: '360杀毒', icon: '360sd', placeholder: true, col: 1, row: 3 },
+  { id: 'ic-xunlei', label: '迅雷7', icon: 'xunlei', placeholder: true, col: 1, row: 4 },
+  { id: 'ic-pptv', label: 'PPTV网络电视', icon: 'pptv', placeholder: true, col: 1, row: 5 },
+  { id: 'ic-baofeng', label: '暴风影音', icon: 'baofeng', placeholder: true, col: 1, row: 6 },
+  { id: 'ic-ps', label: 'Photoshop CS4', icon: 'ps', placeholder: true, col: 1, row: 7 },
+  { id: 'ic-sogou', label: '搜狗高速浏览器', icon: 'sogou-browser', placeholder: true, col: 2, row: 0 },
+  { id: 'ic-cf', label: '穿越火线', icon: 'cf', placeholder: true, col: 2, row: 1 },
 ];
 
 const INITIAL_DELETED: DeletedFile[] = [
@@ -501,6 +505,8 @@ export const App: React.FC = () => {
         'qq-settings',
         'qq-about',
         'qq-music',
+        '360-safe',
+        '360-softmgr',
         'task-manager',
         'display-props',
         'sound-props',
@@ -896,6 +902,46 @@ export const App: React.FC = () => {
           };
           break;
         }
+        case '360-safe': {
+          const w = 800;
+          const h = 572;
+          spec = {
+            appId,
+            title: '360安全卫士 7.3',
+            icon: '360safe',
+            x: Math.max(12, Math.round((vw - w) / 2)),
+            y: Math.max(10, Math.round((vh - h) / 2) - 8),
+            width: w,
+            height: h,
+            minWidth: 750,
+            minHeight: 520,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+            payload,
+          };
+          break;
+        }
+        case '360-softmgr': {
+          const w = 780;
+          const h = 540;
+          spec = {
+            appId,
+            title: '360软件管家',
+            icon: '360softmgr',
+            x: Math.max(20, Math.round((vw - w) / 2) + 26),
+            y: Math.max(16, Math.round((vh - h) / 2) + 12),
+            width: w,
+            height: h,
+            minWidth: 720,
+            minHeight: 480,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+            payload,
+          };
+          break;
+        }
         case 'run-dialog':
           spec = {
             appId,
@@ -936,6 +982,8 @@ export const App: React.FC = () => {
       const launchDelayMap: Partial<Record<AppId, number>> = {
         'qq-login': 780,
         'qq-music': 520,
+        '360-safe': 540,
+        '360-softmgr': 460,
         ie6: 720,
         'display-props': 520,
         'my-computer': 420,
@@ -2384,6 +2432,21 @@ export const App: React.FC = () => {
                   })
                 );
               }}
+              onMinimize={() => minimizeWindow(win.id)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === '360-safe' && (
+            <Safe360
+              onOpenApp={openApp}
+              onMinimize={() => minimizeWindow(win.id)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === '360-softmgr' && (
+            <SoftMgr360
+              initialTab={win.payload?.initialTab}
+              onOpenApp={openApp}
               onMinimize={() => minimizeWindow(win.id)}
               onClose={() => closeWindow(win.id)}
             />

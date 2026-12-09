@@ -90,6 +90,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   const qqRunning =
     qqLoggedIn || windows.some((w) => w.appId.startsWith('qq-') && w.appId !== 'qq-music');
   const qqMusicWin = windows.find((w) => w.appId === 'qq-music');
+  const safe360Win = windows.find((w) => w.appId === '360-safe');
 
   const openMsgListPopup = () => {
     if (!qqLoggedIn) return;
@@ -216,6 +217,23 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           <button className="w7-tray-icon-btn" title="显示隐藏的图标" style={{ width: 16, fontSize: 10, color: '#FFF' }}>
             ⌃
           </button>
+
+          {/* 360安全卫士 7.3 Tray Shield (shown when 360安全卫士 is running) */}
+          {safe360Win && (
+            <button
+              data-director-id="taskbar.tray.360safe"
+              className="w7-tray-icon-btn"
+              title="360安全卫士 7.3 - 实时保护中"
+              onClick={() => onTaskbarWindowClick(safe360Win.id)}
+            >
+              <img
+                src="/360safe/default/Common/360Safe-16new.png"
+                alt="360安全卫士"
+                draggable={false}
+                style={{ width: 16, height: 16, objectFit: 'contain', display: 'block' }}
+              />
+            </button>
+          )}
 
           {/* QQ音乐 Tray Icon (only shown while QQ音乐 is open/running) */}
           {qqMusicWin && (

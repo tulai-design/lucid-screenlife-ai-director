@@ -1,0 +1,617 @@
+/* ==========================================================================
+   360安全卫士 7.3 (四周年感谢有你 2010-09) & 360软件管家 2.7 (2010-08-17)
+   1:1 Official Unpacked Resource Stylesheet (public/360safe/)
+   ========================================================================== */
+
+.s360-window-host {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 5px;
+  overflow: hidden;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.25);
+  user-select: none;
+  font-family: 'SimSun', 'Microsoft YaHei', Tahoma, sans-serif;
+  font-size: 12px;
+}
+
+/* ==================== 360安全卫士 7.3 (800 x 572) ==================== */
+.s360-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #1b659e;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #ffffff;
+  position: relative;
+}
+
+/* Top Header using official Foreground.png (796 x 114) */
+.s360-header {
+  height: 118px;
+  flex-shrink: 0;
+  position: relative;
+  background-color: #0e7ac4;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.s360-titlebar {
+  height: 24px;
+  padding: 0 4px 0 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  z-index: 4;
+}
+
+.s360-title-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #094270;
+  font-weight: 700;
+  font-size: 12px;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.s360-title-right {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  height: 24px;
+}
+
+.s360-top-link {
+  background: transparent;
+  border: none;
+  color: #164f7a;
+  font-size: 12px;
+  padding: 3px 6px 0;
+  cursor: var(--w7-cur-pointer);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.s360-top-link:hover {
+  text-decoration: underline;
+  color: #002e54;
+}
+
+/* Official 4-state sys_button_*.png (26x17 & 45x17) */
+.s360-sysbtn {
+  height: 17px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  cursor: var(--w7-cur-pointer);
+}
+.s360-sys-menu { width: 26px; background-image: url('/360safe/4anniversary/Common/sys_button_menu.png'); }
+.s360-sys-min  { width: 26px; background-image: url('/360safe/4anniversary/Common/sys_button_min.png'); }
+.s360-sys-max  { width: 26px; background-image: url('/360safe/4anniversary/Common/sys_button_max.png'); }
+.s360-sys-close { width: 45px; background-image: url('/360safe/4anniversary/Common/sys_button_close.png'); }
+
+.s360-sys-menu:hover, .s360-sys-min:hover, .s360-sys-max:hover { background-position: -26px 0; }
+.s360-sys-menu:active, .s360-sys-min:active, .s360-sys-max:active { background-position: -52px 0; }
+.s360-sys-close:hover { background-position: -45px 0; }
+.s360-sys-close:active { background-position: -90px 0; }
+
+/* Main 6-Button Toolbar Row (67px tall) */
+.s360-toolbar-row {
+  height: 67px;
+  padding: 0 8px 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  z-index: 3;
+}
+
+.s360-main-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.s360-tool-btn {
+  width: 76px;
+  height: 67px;
+  border: none;
+  padding: 0;
+  background: url('/360safe/4anniversary/Common/toolbar_normal.png') 0 0 no-repeat;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 6px;
+  gap: 2px;
+  cursor: var(--w7-cur-pointer);
+  color: #ffffff;
+  font-size: 12px;
+  text-shadow: 0 1px 2px rgba(0, 35, 70, 0.72);
+}
+.s360-tool-btn:hover {
+  background-image: url('/360safe/4anniversary/Common/toolbar_hover.png');
+}
+.s360-tool-btn.active {
+  background-image: url('/360safe/4anniversary/Common/toolbar_pushed.png');
+  font-weight: 700;
+}
+.s360-tool-btn img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.s360-anniv-logo {
+  height: 67px;
+  width: 209px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* Sub-Tab Row (27px tall) using tab_normal/hover/pushed.png (80x27) + SkinButtom.png (50x19) */
+.s360-subtab-row {
+  height: 27px;
+  padding: 0 8px 0 6px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  position: relative;
+  z-index: 3;
+}
+
+.s360-subtabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.s360-subtab {
+  width: 80px;
+  height: 27px;
+  border: none;
+  padding: 0;
+  background: url('/360safe/4anniversary/Common/tab_normal.png') 0 0 no-repeat;
+  color: #eaf7ff;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer);
+  text-shadow: 0 1px 1px rgba(0, 30, 65, 0.65);
+}
+.s360-subtab:hover {
+  background-image: url('/360safe/4anniversary/Common/tab_hover.png');
+  color: #ffffff;
+}
+.s360-subtab.active {
+  background-image: url('/360safe/4anniversary/Common/tab_pushed.png');
+  color: #000000;
+  font-weight: 700;
+  text-shadow: none;
+}
+
+.s360-skin-btn {
+  width: 50px;
+  height: 19px;
+  margin-bottom: 4px;
+  border: none;
+  padding: 0;
+  background: url('/360safe/4anniversary/MainFrame/SkinButtom.png') 0 0 no-repeat;
+  cursor: var(--w7-cur-pointer);
+}
+.s360-skin-btn:hover { background-position: -50px 0; }
+.s360-skin-btn:active { background-position: -100px 0; }
+
+/* Body Content Area */
+.s360-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+/* 电脑体检 Two-Column Layout */
+.s360-exam-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #d4e3f0;
+}
+
+.s360-exam-banner {
+  height: 82px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, #fafdff 0%, #eaf4fc 100%);
+  border-bottom: 1px solid #d1e2f0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.s360-exam-progress-bg {
+  flex: 1;
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #d7dde3 0%, #edf1f5 100%);
+  border: 1px solid #b5c1cc;
+  overflow: hidden;
+  padding: 1px;
+}
+
+.s360-exam-progress-fill {
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #a7e455 0%, #6abf20 55%, #4d9e10 100%);
+  transition: width 0.2s linear;
+}
+
+.s360-win-btn {
+  min-width: 78px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid #8ea8c2;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ffffff 0%, #eaf3fb 55%, #d6e7f7 100%);
+  color: #1c3a57;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer);
+}
+.s360-win-btn:hover {
+  border-color: #4690d4;
+  background: linear-gradient(180deg, #ffffff 0%, #e1f1ff 100%);
+}
+.s360-win-btn.primary {
+  border-color: #4e9616;
+  background: linear-gradient(180deg, #98dc46 0%, #65b61a 55%, #519c10 100%);
+  color: #ffffff;
+  font-weight: 700;
+  text-shadow: 0 1px 1px rgba(0, 50, 0, 0.45);
+}
+
+.s360-exam-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 14px 12px;
+}
+
+.s360-exam-item {
+  padding: 6px 4px;
+  border-bottom: 1px dotted #e6eef5;
+}
+
+.s360-exam-right {
+  width: 242px;
+  flex-shrink: 0;
+  background: #fbfdff;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+/* 查杀木马 Official 432x78 3-State Scan Cards (DSMainUI_02/03/04) */
+.s360-scan-card {
+  width: 432px;
+  height: 78px;
+  border: none;
+  padding: 0 16px 0 92px;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  cursor: var(--w7-cur-pointer);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  gap: 5px;
+}
+.s360-scan-card:hover { background-position: -432px 0; }
+.s360-scan-card:active { background-position: -864px 0; }
+.s360-scan-quick  { background-image: url('/360safe/deepscan/btn_quick.png'); }
+.s360-scan-full   { background-image: url('/360safe/deepscan/btn_full.png'); }
+.s360-scan-custom { background-image: url('/360safe/deepscan/btn_custom.png'); }
+
+/* Bottom Status Bar (24px) */
+.s360-statusbar {
+  height: 24px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #1b7bc5 0%, #0d5da3 100%);
+  color: #dff3ff;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  border-top: 1px solid #0b4d88;
+}
+
+/* Official 换肤 Popover */
+.s360-skin-popover {
+  position: absolute;
+  right: 8px;
+  top: 118px;
+  width: 312px;
+  background: #f5faff;
+  border: 1px solid #488dc9;
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  padding: 10px;
+  z-index: 30;
+}
+.s360-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+.s360-skin-card {
+  border: 2px solid transparent;
+  border-radius: 3px;
+  background: #ffffff;
+  padding: 2px;
+  cursor: var(--w7-cur-pointer);
+  text-align: center;
+  font-size: 11px;
+  color: #2b4764;
+}
+.s360-skin-card:hover { border-color: #77b7f0; }
+.s360-skin-card.active { border-color: #1676cc; background: #e1f1ff; font-weight: 700; }
+.s360-skin-card img {
+  width: 100%;
+  height: 44px;
+  object-fit: cover;
+  display: block;
+  border-radius: 2px;
+  margin-bottom: 3px;
+}
+
+/* ==================== 360软件管家 2.7 (780 x 540) ==================== */
+.sm360-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #5990c2;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #ffffff;
+  position: relative;
+}
+
+.sm360-header {
+  background: linear-gradient(180deg, #eff7fd 0%, #d8ebf9 56%, #cbe3f6 100%);
+  border-bottom: 1px solid #a9cae5;
+  flex-shrink: 0;
+}
+
+.sm360-titlebar {
+  height: 24px;
+  padding: 0 4px 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sm360-nav-row {
+  height: 70px;
+  padding: 2px 10px 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sm360-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Official 3-state 77x67 SoftManager.exe tab buttons! */
+.sm360-tab-btn {
+  width: 77px;
+  height: 67px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  cursor: var(--w7-cur-pointer);
+  position: relative;
+}
+.sm360-tab-btn:hover { background-position: -77px 0; }
+.sm360-tab-btn.active { background-position: -154px 0; }
+
+.sm360-upgrade-badge {
+  position: absolute;
+  top: 5px;
+  right: 12px;
+  min-width: 18px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ff5d47 0%, #d4200c 100%);
+  border: 1px solid #ffffff;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 13px;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.sm360-searchbar {
+  height: 36px;
+  padding: 0 12px;
+  background: #f5f9fc;
+  border-bottom: 1px solid #d5e4f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.sm360-search-input-wrap {
+  width: 280px;
+  height: 24px;
+  background: #ffffff;
+  border: 1px solid #9ab9d4;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+}
+.sm360-search-input-wrap input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-size: 12px;
+  color: #333;
+}
+
+.sm360-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.sm360-sidebar {
+  width: 128px;
+  flex-shrink: 0;
+  background: #eef5fb;
+  border-right: 1px solid #cde0f0;
+  padding: 6px 0;
+  overflow-y: auto;
+}
+
+.sm360-cat-item {
+  height: 28px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #294c6e;
+  cursor: var(--w7-cur-pointer);
+}
+.sm360-cat-item:hover {
+  background: #dcebf8;
+}
+.sm360-cat-item.active {
+  background: linear-gradient(180deg, #6ba6db 0%, #4e8ec8 100%);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.sm360-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sm360-main-head {
+  height: 36px;
+  padding: 0 12px;
+  background: #f2f8fd;
+  border-bottom: 1px solid #d5e4f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+/* Official 100x26 3-state green 一键装机 button (sm_56_300x26.png) */
+.sm360-onekey-btn {
+  width: 100px;
+  height: 26px;
+  border: none;
+  padding: 0;
+  background: url('/360safe/softmgr/btn_onekey.png') 0 0 no-repeat;
+  cursor: var(--w7-cur-pointer);
+}
+.sm360-onekey-btn:hover { background-position: -100px 0; }
+.sm360-onekey-btn:active { background-position: -200px 0; }
+
+.sm360-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.sm360-soft-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #ebf1f6;
+}
+.sm360-soft-row:hover {
+  background: #f4faff;
+}
+
+/* Official 63x23 download button sprite (btn_download.png 252x23 = 4 states x 63px) */
+.sm360-dl-btn {
+  width: 63px;
+  height: 23px;
+  border: none;
+  padding: 0;
+  background: url('/360safe/softmgr/btn_download.png') 0 0 no-repeat;
+  color: #1c5385;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.sm360-dl-btn:hover { background-position: -63px 0; }
+.sm360-dl-btn:active { background-position: -126px 0; }
+.sm360-dl-btn.installed {
+  background-position: -189px 0;
+  color: #777777;
+  cursor: default;
+}
+
+.sm360-footer {
+  height: 24px;
+  padding: 0 10px;
+  background: linear-gradient(180deg, #e7f2fb 0%, #d3e6f6 100%);
+  border-top: 1px solid #b5cfe5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #365775;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+/* Authentic "您的软件管家已更新!" Modal (Screenshot #2) */
+.sm360-whatsnew-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 35, 58, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+}
+.sm360-whatsnew-dlg {
+  width: 386px;
+  background: #e9f2f9;
+  border: 1px solid #598fc2;
+  border-radius: 4px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
+  overflow: hidden;
+}

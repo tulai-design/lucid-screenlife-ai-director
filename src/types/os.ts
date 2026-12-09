@@ -15,6 +15,8 @@ export type AppId =
   | 'run-dialog'
   | 'task-manager'
   | 'qq-music'
+  | '360-safe'
+  | '360-softmgr'
   | 'qq-login'
   | 'qq-main'
   | 'qq-chat'

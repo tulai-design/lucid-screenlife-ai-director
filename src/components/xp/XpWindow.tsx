@@ -27,6 +27,7 @@ import {
   PPTVIcon,
   QQMusicIcon,
   Safe360Icon,
+  SoftMgr360Icon,
   SogouBrowserIcon,
   XunleiIcon,
 } from '../icons/App2010Icons';
@@ -75,6 +76,8 @@ export const renderAppIcon = (icon: string, size = 16, recycleFull = true) => {
       return <XunleiIcon size={size} />;
     case '360safe':
       return <Safe360Icon size={size} />;
+    case '360softmgr':
+      return <SoftMgr360Icon size={size} />;
     case '360sd':
       return <Antivirus360Icon size={size} />;
     case 'cf':
@@ -320,6 +323,8 @@ export const XpWindow: React.FC<XpWindowProps> = ({
 
   const isQQ = Boolean(win.customChrome);
   const isQQMusic = win.appId === 'qq-music';
+  const isSafe360 = win.appId === '360-safe' || win.appId === '360-softmgr';
+  const isFramelessCustom = isQQMusic || isSafe360;
   const isQQStdOrLogining = isQQ && win.appId === 'qq-login';
 
   const dwmClass =
@@ -355,7 +360,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   }
 
   // Apply official QQ 2010 pure color theme (default #1EA9E0 classic blue) or image skin!
-  if (isQQ && win.appId !== 'qq-login' && !isQQMusic) {
+  if (isQQ && win.appId !== 'qq-login' && !isFramelessCustom) {
     const activeSkin = QQ2010_SKINS.find((s) => s.id === qqSkinId) || QQ2010_SKINS[0];
     if (activeSkin.kind === 'color' && activeSkin.gradient) {
       style.backgroundImage = activeSkin.gradient;
@@ -373,17 +378,17 @@ export const XpWindow: React.FC<XpWindowProps> = ({
     <div
       data-director-id={`window:${win.appId}`}
       data-director-subid={win.payload?.targetId ? `window:${win.appId}:${win.payload.targetId}` : undefined}
-      className={`${isQQMusic ? 'qqmusic-window-host' : isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
+      className={`${isQQMusic ? 'qqmusic-window-host' : isSafe360 ? 's360-window-host' : isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
       onMouseDown={(e) => {
         onFocus(win.id);
-        if (isQQMusic && (e.target as HTMLElement).closest('[data-window-drag="true"]')) {
+        if (isFramelessCustom && (e.target as HTMLElement).closest('[data-window-drag="true"]')) {
           startDrag(e);
         }
       }}
     >
       {/* Title Bar */}
-      {isQQMusic ? null : isQQ ? (
+      {isFramelessCustom ? null : isQQ ? (
         isQQStdOrLogining ? (
           /* Official QQ 2010 StdLoginPanel & Logining Frame using unpacked LoginPanel_window_windowBkg.png + official sysbtn sprites */
           <div className="qq-stdlogin-titlebar" onMouseDown={startDrag}>
