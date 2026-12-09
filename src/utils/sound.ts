@@ -65,7 +65,6 @@ const SOUND_URLS: Record<SoundKey, string> = {
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private captureDest: MediaStreamAudioDestinationNode | null = null;
   private bufferCache = new Map<SoundKey, AudioBuffer>();
   private loadingPromises = new Map<SoundKey, Promise<AudioBuffer | null>>();
   private customUrlCache = new Map<string, AudioBuffer>();
@@ -173,17 +172,6 @@ class SoundEngine {
   }
 
   /** Returns a MediaStream containing all played Windows 7, QQ 2010 & foley audio for video capture */
-  public getCaptureStream(): MediaStream | null {
-    const ctx = this.getCtx();
-    if (!ctx) return null;
-    const out = this.getOut(ctx);
-    if (!this.captureDest && typeof ctx.createMediaStreamDestination === 'function') {
-      this.captureDest = ctx.createMediaStreamDestination();
-      out.connect(this.captureDest);
-    }
-    return this.captureDest ? this.captureDest.stream : null;
-  }
-
   /** Play any real audio sample by key with optional gain, pitch rate, delay & max duration */
   public playSample(
     key: SoundKey,

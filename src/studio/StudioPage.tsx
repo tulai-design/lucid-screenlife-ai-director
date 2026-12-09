@@ -1,0 +1,625 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
+import {
+  RiArrowLeftLine, RiCheckboxCircleLine, RiClapperboardLine, RiCloseLine, RiCodeBoxLine,
+  RiComputerLine, RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
+  RiFilmLine, RiFolder3Line, RiImage2Line, RiPauseFill, RiPlayFill, RiSettings3Line,
+  RiSidebarUnfoldLine, RiSpeakAiLine, RiStopFill, RiUpload2Line, RiEditBoxLine,
+  RiFolderAddLine,
+} from '@remixicon/react';
+import { BookOpen, Wrench } from 'lucide-react';
+import ParticleButton from '@/components/kokonutui/particle-button';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { parseDirectorScript, serializeJsonl } from '../director/parser';
+import { resolveProjectAssets } from '../director/projectAssets';
+import {
+  FRAME_PRESETS, INITIAL_STAGE_PROGRESS, STUDIO_PATH, type DirectorStageApi, type FramePreset, type StageRunOptions,
+} from '../director/stageApi';
+import type { ParsedDirectorStep } from '../director/types';
+import ScriptEditor from './ScriptEditor';
+import StageMonitor from './StageMonitor';
+import { useVideoExport } from './useVideoExport';
+import { useStudioProjects } from './useStudioProjects';
+import ModelsPage from './ModelsPage';
+import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
+import { useDirectorModels } from './useDirectorModels';
+import { assetsForScript, type StudioChatSummary } from './projectStore';
+import { APP_NAME } from '../branding';
+import { ChatPicker, ProjectPicker } from './StudioChats';
+import StudioProjectTree from './StudioProjectTree';
+import { useCapabilities } from './useCapabilities';
+import './theme.css';
+import './studio.css';
+
+const DirectorConversation = lazy(() => import('./DirectorConversation'));
+const SkillsPage = lazy(() => import('./SkillsPage'));
+const ToolsPage = lazy(() => import('./ToolsPage'));
+const COMPACT_WORKSPACE = '(max-width: 960px)';
+
+type Section = 'projects' | 'create' | 'assets' | 'skills' | 'tools' | 'settings';
+
+const SECTION_PATH = {
+  projects: `${STUDIO_PATH}/projects`, create: STUDIO_PATH, assets: `${STUDIO_PATH}/assets`,
+  skills: `${STUDIO_PATH}/skills`, tools: `${STUDIO_PATH}/tools`, settings: `${STUDIO_PATH}/settings`,
+} satisfies Record<Section, string>;
+
+const NAVIGATION = [
+  { section: 'create', label: '创作', Icon: RiSpeakAiLine },
+  { section: 'projects', label: '项目', Icon: RiFolder3Line },
+  { section: 'assets', label: '素材', Icon: RiImage2Line },
+  { section: 'skills', label: '技能', Icon: BookOpen },
+  { section: 'tools', label: '工具', Icon: Wrench },
+  { section: 'settings', label: '模型', Icon: RiSettings3Line },
+] as const;
+
+function readSection(): Section {
+  const path = location.pathname.replace(/\/$/, '');
+  return (Object.keys(SECTION_PATH) as Section[]).find(section => SECTION_PATH[section] === path) ?? 'create';
+}
+
+function readView() {
+  const view = new URLSearchParams(location.search).get('view');
+  return view === 'script' || view === 'stage' ? view : 'conversation';
+}
+
+function followLink(event: MouseEvent<HTMLAnchorElement>, open: () => void) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  open();
+}
+
+const EXPORT_LABELS = {
+  preparing: '正在准备独立舞台', rendering: '正在回放剧本', encoding: '正在编码 MP4',
+  completed: 'MP4 已就绪', failed: '导出失败', cancelled: '已取消导出',
+};
+
+function sceneMarkers(script: string, steps: ParsedDirectorStep[]) {
+  const lines = script.split('\n');
+  const markers = lines.flatMap((text, index) => {
+    const match = /^\s*\/\/\s*(?:={3,}\s*(.+?)\s*={3,}|\d+\.\s*(.+?))\s*$/.exec(text);
+    return match ? [{ label: match[1] || match[2], line: index + 1 }] : [];
+  });
+  if (!markers.length || steps[0]?.line < markers[0].line) markers.unshift({ label: '场景初始化', line: 1 });
+  return markers.flatMap((marker, index) => {
+    const until = markers[index + 1]?.line ?? lines.length + 1;
+    const included = steps.filter(({ line }) => line >= marker.line && line < until);
+    if (!included.length) return [];
+    return [{ ...marker, count: included.length, throughLine: included[included.length - 1].line }];
+  });
+}
+
+function stepSummary(step: ParsedDirectorStep['step']) {
+  if ('text' in step && typeof step.text === 'string') return step.text;
+  if ('target' in step && typeof step.target === 'string') return step.target;
+  if ('appId' in step) return step.appId;
+  if ('ms' in step) return `${step.ms} ms`;
+  if ('src' in step) return step.src;
+  return '';
+}
+
+function NumberField({ label, value, min, step, onChange }: {
+  label: string; value: number | undefined; min: number; step: number; onChange(value: number): void;
+}) {
+  return <Label className="studio-number">
+    <span>{label}</span>
+    <Input type="number" min={min} step={step} defaultValue={value} placeholder="默认" onBlur={(event) => {
+      const next = event.currentTarget.valueAsNumber;
+      if (Number.isFinite(next) && next >= min && next !== value) onChange(next);
+      else event.currentTarget.value = value === undefined ? '' : String(value);
+    }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+  </Label>;
+}
+
+export default function StudioPage() {
+  const [notice, setNotice] = useState('');
+  const projects = useStudioProjects(setNotice);
+  const { project: scriptDoc, loading: loadingProject, editScript: changeScript } = projects;
+  const [chatId, setChatId] = useState(() => new URLSearchParams(location.search).get('chat'));
+  const [chatListOpen, setChatListOpen] = useState(false);
+  const chatListOpener = useRef<HTMLButtonElement | null>(null);
+  const [creatingChat, setCreatingChat] = useState(false);
+  const drafts = useRef(new Map<string, { text: string; files: File[] }>());
+  const chat = projects.chats.find(item => item.id === chatId) ?? projects.chats[0];
+  const projectOptions = [...new Map([...projects.library, ...projects.builtIns].map(item => [item.id, item])).values()];
+  const [view, setView] = useState(readView);
+  const [stageOpen, setStageOpen] = useState(() => readSection() === 'create' && readView() === 'stage');
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const models = useDirectorModels(setNotice);
+  const capabilities = useCapabilities();
+  const [section, setSection] = useState(readSection);
+  const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
+  const [previewingProposal, setPreviewingProposal] = useState(false);
+  const [preset, setPreset] = useState<FramePreset>('16:9');
+  const [panel, setPanel] = useState<'scenes' | 'steps' | 'logs'>('scenes');
+  const [selectedLine, setSelectedLine] = useState(1);
+  const [progress, setProgress] = useState(INITIAL_STAGE_PROGRESS);
+  const [stageVersion, setStageVersion] = useState(0);
+  const [stageReady, setStageReady] = useState(false);
+  const [startingPreview, setStartingPreview] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const stageRef = useRef<DirectorStageApi | null>(null);
+  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const stageVersionRef = useRef(0);
+  const replay = useRef<{ script: string; options: StageRunOptions } | null>(null);
+  const previewUrls = useRef<string[]>([]);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const viewerRef = useRef<HTMLElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+  const importId = useRef(0);
+  const handlePop = useRef<() => void>(() => {});
+  handlePop.current = () => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get('story');
+    const requestedChat = params.get('chat');
+    const nextView = readView();
+    closeStage();
+    if (id && id !== scriptDoc.id) {
+      void chooseProject(id, false, requestedChat).then(opened => { if (opened && readView() === 'stage' && readSection() === 'create') setStageOpen(true); });
+    } else setChatId(requestedChat);
+    setChatListOpen(false);
+    showSection(readSection());
+    setView(nextView);
+    if (nextView === 'stage' && readSection() === 'create' && (!id || id === scriptDoc.id)) setStageOpen(true);
+  };
+  const video = useVideoExport();
+
+  const parsed = useMemo(() => parseDirectorScript(scriptDoc.script), [scriptDoc.script]);
+  const scenes = useMemo(() => sceneMarkers(scriptDoc.script, parsed.steps), [scriptDoc.script, parsed.steps]);
+  const errorLines = useMemo(() => new Set(parsed.errors.map(({ line }) => line)), [parsed.errors]);
+  const selected = parsed.steps.find(({ line }) => line === selectedLine);
+  const valid = parsed.steps.length > 0 && parsed.errors.length === 0 && !loadingProject;
+  const previewBusy = startingPreview || progress.status !== 'idle';
+  const frame = FRAME_PRESETS[preset];
+
+  function resetStage(next?: { script: string; options: StageRunOptions }) {
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = null;
+    stageRef.current?.stop();
+    stageRef.current = null;
+    for (const url of previewUrls.current) URL.revokeObjectURL(url);
+    previewUrls.current = [];
+    setPreviewingProposal(false);
+    replay.current = next ?? null;
+    setProgress(INITIAL_STAGE_PROGRESS);
+    setPicking(false);
+    setStageReady(false);
+    setStartingPreview(Boolean(next));
+    stageVersionRef.current += 1;
+    setStageVersion(stageVersionRef.current);
+  }
+
+  useEffect(() => {
+    document.title = APP_NAME;
+    const onBack = () => handlePop.current();
+    window.addEventListener('popstate', onBack);
+    return () => {
+      window.removeEventListener('popstate', onBack);
+      unsubscribeRef.current?.();
+      for (const url of previewUrls.current) URL.revokeObjectURL(url);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!startingPreview || stageReady) return;
+    const timeout = window.setTimeout(() => {
+      resetStage();
+      setNotice('舞台加载超时，请重新播放');
+    }, 12000);
+    return () => window.clearTimeout(timeout);
+  }, [startingPreview, stageReady]);
+
+  useEffect(() => {
+    if (!scriptDoc.id || !chat || loadingProject) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get('story') === scriptDoc.id && url.searchParams.get('chat') === chat.id) return;
+    url.searchParams.set('story', scriptDoc.id);
+    url.searchParams.set('chat', chat.id);
+    history.replaceState(null, '', url);
+    setChatId(chat.id);
+  }, [scriptDoc.id, chat?.id, chatId, loadingProject]);
+
+  useEffect(() => {
+    if (section === 'create' && stageOpen && view === 'stage') viewerRef.current?.focus({ preventScroll: true });
+  }, [section, stageOpen, view]);
+
+  useEffect(() => {
+    if (view !== 'script' || !stageOpen) return;
+    const compact = matchMedia(COMPACT_WORKSPACE);
+    const onCompact = () => {
+      if (compact.matches) closeStage();
+    };
+    onCompact();
+    compact.addEventListener('change', onCompact);
+    return () => compact.removeEventListener('change', onCompact);
+  }, [view, stageOpen]);
+
+  function sectionUrl(next: Section, projectId: string, threadId?: string | null) {
+    const params = new URLSearchParams();
+    if (projectId) params.set('story', projectId);
+    if (threadId) params.set('chat', threadId);
+    return `${SECTION_PATH[next]}${params.size ? `?${params}` : ''}`;
+  }
+
+  function navigate(next: Section, projectId = scriptDoc.id, threadId = projectId === scriptDoc.id ? chat?.id : undefined) {
+    const url = sectionUrl(next, projectId, threadId);
+    if (`${location.pathname}${location.search}` !== url) history.pushState(null, '', url);
+    if (next === 'create') {
+      setChatListOpen(false);
+      setView('conversation');
+      setPicking(false);
+      if (stageOpen) closeStage();
+    }
+    showSection(next);
+  }
+
+  function showSection(next: Section) {
+    if (next === 'create') setWorkspaceOpened(true);
+    else if (stageOpen) closeStage();
+    setSection(next);
+  }
+
+  function closeStage() {
+    resetStage();
+    setStageOpen(false);
+  }
+
+  async function chooseProject(id: string, enter = true, requestedChat: string | null = null) {
+    setNotice('');
+    if (id === scriptDoc.id) {
+      if (requestedChat) chooseChat(requestedChat);
+      else if (enter) navigate('create', id);
+      return true;
+    }
+    if (await projects.open(id)) {
+      importId.current++;
+      setChatId(requestedChat);
+      setSelectedLine(1);
+      setPanel('scenes');
+      if (editorRef.current) editorRef.current.scrollTop = 0;
+      closeStage();
+      if (enter) navigate('create', id, requestedChat ?? undefined);
+      return true;
+    }
+    return false;
+  }
+
+  async function createProject(title: string) {
+    const created = await projects.create(title);
+    importId.current++;
+    setNotice('');
+    setSelectedLine(1);
+    setPanel('scenes');
+    closeStage();
+    setChatId(null);
+    navigate('create', created.id);
+  }
+
+  function chooseChat(id: string) {
+    setChatId(id);
+    navigate('create', scriptDoc.id, id);
+  }
+
+  async function pinChat(chat: StudioChatSummary) {
+    try { await projects.commitChat(chat.projectId, chat.id, stored => ({ ...stored, pinned: !stored.pinned })); }
+    catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法保存置顶状态'); }
+  }
+
+  async function createConversation() {
+    if (!scriptDoc.id || loadingProject || creatingChat) return;
+    const projectId = scriptDoc.id;
+    setCreatingChat(true);
+    try {
+      const created = await projects.newChat(projectId);
+      if (new URLSearchParams(location.search).get('story') === projectId) chooseChat(created.id);
+    } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法新建对话'); }
+    finally { setCreatingChat(false); }
+  }
+
+  function changeView(next: 'conversation' | 'script' | 'stage') {
+    if (next === view) return;
+    const compact = matchMedia(COMPACT_WORKSPACE).matches;
+    if (next === 'stage') setStageOpen(true);
+    if (next === 'conversation' || (next === 'script' && compact && stageOpen)) closeStage();
+    setView(next);
+    setPicking(false);
+    const url = new URL(location.href);
+    if (next !== 'conversation') url.searchParams.set('view', next);
+    else url.searchParams.delete('view');
+    history.pushState(null, '', url);
+  }
+
+  function selectLine(line: number) {
+    if (line <= 0) return;
+    setSelectedLine(line);
+    changeView('script');
+    const start = scriptDoc.script.split('\n').slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0);
+    requestAnimationFrame(() => {
+      const textarea = editorRef.current;
+      if (!textarea) return;
+      textarea.focus({ preventScroll: true });
+      textarea.setSelectionRange(start, start);
+      textarea.scrollTop = Math.max(0, (line - 2) * parseFloat(getComputedStyle(textarea).lineHeight));
+      textarea.scrollLeft = 0;
+    });
+  }
+
+  function play(throughLine?: number, proposal?: string) {
+    if ((!valid && proposal === undefined) || previewBusy || loadingProject) return;
+    setNotice('');
+    const source = proposal ?? scriptDoc.script;
+    const nextUrls = new Map<string, string>();
+    try {
+      for (const asset of assetsForScript(source, projects.assets)) nextUrls.set(asset.id, URL.createObjectURL(asset.file));
+      const script = resolveProjectAssets(source, id => nextUrls.get(id));
+      if (view !== 'script' || matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
+      resetStage({ script, options: { baseUrl: scriptDoc.baseUrl, throughLine } });
+      previewUrls.current = [...nextUrls.values()];
+      setPreviewingProposal(proposal !== undefined);
+      setStageOpen(true);
+    } catch (failure) {
+      for (const url of nextUrls.values()) URL.revokeObjectURL(url);
+      setNotice(failure instanceof Error ? failure.message : '无法准备舞台素材');
+    }
+  }
+
+  function onStageReady(api: DirectorStageApi) {
+    if (stageRef.current === api) return;
+    unsubscribeRef.current?.();
+    stageRef.current = api;
+    setStageReady(true);
+    unsubscribeRef.current = api.subscribe(setProgress);
+    const request = replay.current;
+    if (!request) return;
+    replay.current = null;
+    const version = stageVersionRef.current;
+    void api.run(request.script, request.options).then((result) => {
+      if (version !== stageVersionRef.current) return;
+      if (result.status === 'failed') {
+        setNotice(result.line ? `第 ${result.line} 行 · ${result.message}` : result.message);
+        setPanel('logs');
+      }
+    }).catch((failure) => {
+      if (version === stageVersionRef.current) setNotice(failure instanceof Error ? failure.message : '舞台回放失败');
+    }).finally(() => {
+      if (version === stageVersionRef.current) setStartingPreview(false);
+    });
+  }
+
+  function stopPreview() {
+    if (stageRef.current) stageRef.current.stop();
+    else resetStage();
+  }
+
+  async function exportVideo() {
+    try {
+      await video.start({ script: scriptDoc.script, baseUrl: scriptDoc.baseUrl, title: exportTitle, preset }, assetsForScript(scriptDoc.script, projects.assets));
+    } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法准备导出素材'); }
+  }
+
+  function changeStepField(field: string, value: string | number) {
+    if (!selected || scriptDoc.script.trimStart().startsWith('[')) return;
+    const lines = scriptDoc.script.split('\n');
+    lines[selected.line - 1] = JSON.stringify({ ...selected.step, [field]: value });
+    changeScript(lines.join('\n'));
+  }
+
+  async function importScript(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    const request = ++importId.current;
+    try {
+      const text = (await file.text()).replace(/\r\n/g, '\n');
+      if (request !== importId.current) return;
+      const result = parseDirectorScript(text);
+      changeScript(text.trimStart().startsWith('[') && result.errors.length === 0
+        ? serializeJsonl(result.steps.map(({ step }) => step))
+        : text);
+      setSelectedLine(1);
+      changeView('script');
+      setNotice(`已将 ${file.name} 导入当前项目`);
+    } catch {
+      if (request === importId.current) setNotice('无法读取选择的剧本文件');
+    }
+  }
+
+  function downloadScript() {
+    const url = URL.createObjectURL(new Blob([scriptDoc.script], { type: 'application/x-ndjson;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = scriptDoc.scriptFile;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const lineEditable = !scriptDoc.script.trimStart().startsWith('[');
+  const selectableTarget = selected && lineEditable && (
+    'target' in selected.step || ['type', 'cursor.click', 'cursor.dblclick', 'cursor.move', 'cursor.hover', 'camera.focus', 'camera.fit'].includes(selected.step.op)
+  );
+  const target = selected && 'target' in selected.step && typeof selected.step.target === 'string' ? selected.step.target : '';
+  const selectedOp = selected?.step.op;
+  const durationKey = selectedOp === 'wait' ? 'ms' : selected && (
+    'duration' in selected.step || ['camera.focus', 'camera.fit', 'camera.macro', 'camera.reset', 'cursor.move', 'subtitle'].includes(selected.step.op)
+  ) ? 'duration' : null;
+  const editableZoom = selected && ('zoom' in selected.step || selectedOp === 'camera.focus' || selectedOp === 'camera.macro' || selectedOp === 'camera.cut');
+  const stepFields = selected?.step as Record<string, unknown> | undefined;
+  const duration = durationKey && stepFields ? stepFields[durationKey] as number | undefined : undefined;
+  const zoom = stepFields?.zoom as number | undefined;
+  const exportTitle = scriptDoc.title.split('（')[0];
+  const exportStatus = video.starting ? '正在提交导出' : video.job && EXPORT_LABELS[video.job.status];
+  const exportFeedback = video.busy ? 'pending'
+    : video.error || video.job?.status === 'failed' ? 'error'
+      : video.job?.status === 'completed' ? 'success' : 'idle';
+  const showScriptStatus = section === 'create' && (view !== 'conversation' || projects.saveError);
+
+  return (
+    <main className="studio">
+      <aside className="studio-sidebar" aria-label="工作区">
+        <div className="studio-brand" title={APP_NAME}><span className="studio-brand-icon"><RiClapperboardLine size={18} /></span><span>{APP_NAME}</span></div>
+        <div className="studio-create-actions">
+          <Button variant="outline" className="studio-new-chat" disabled={loadingProject || !scriptDoc.id || creatingChat} onClick={() => void createConversation()}><RiEditBoxLine size={17} /> 新建对话</Button>
+          <Button variant="ghost" size="icon-sm" className="studio-new-project" aria-label="新建项目" title="新建项目" disabled={loadingProject} onClick={() => setNewProjectOpen(true)}><RiFolderAddLine size={17} /></Button>
+        </div>
+        <nav className="studio-main-nav" aria-label="导演台导航">
+          {NAVIGATION.map(({ section: item, label, Icon }) => <Button asChild key={item} size="sm" variant="ghost" className="studio-nav-link">
+            <a href={sectionUrl(item, scriptDoc.id, chat?.id)} aria-current={section === item ? 'page' : undefined}
+              onClick={event => followLink(event, () => navigate(item))}><Icon size={17} aria-hidden="true" /><span>{label}</span></a>
+          </Button>)}
+        </nav>
+        <StudioProjectTree projectId={scriptDoc.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} loading={loadingProject}
+          onOpen={(id, threadId) => void chooseProject(id, true, threadId)} onPin={item => void pinChat(item)} />
+        <Button asChild variant="ghost" className="studio-desktop-link"><a href="/" title="返回 Win7 桌面" aria-label="返回 Win7 桌面"><RiComputerLine size={17} /> <span>返回桌面</span></a></Button>
+      </aside>
+
+      <div className="studio-main">
+        {section === 'create' && view !== 'conversation' && <header className="studio-workbench-header">
+          <Button variant="ghost" className="studio-workbench-back" title="返回对话" onClick={() => changeView('conversation')}><RiArrowLeftLine size={16} /> 对话</Button>
+          <h1 className="studio-workbench-title" title={scriptDoc.title}><span>{view === 'script' ? '剧本' : '舞台'}</span><small>{exportTitle}</small></h1>
+          <Button variant="ghost" className="studio-workbench-switch" disabled={loadingProject || !scriptDoc.id}
+            onClick={() => changeView(view === 'script' ? 'stage' : 'script')}>
+            {view === 'script' ? <><RiSidebarUnfoldLine size={16} /> 舞台</> : <><RiCodeBoxLine size={16} /> 剧本</>}
+          </Button>
+        </header>}
+
+        {(exportStatus || video.error) && <Alert className="studio-export" role="status">
+          <RiFilmLine size={17} />
+          <strong>{exportStatus || '导出失败'}</strong>
+          {video.job?.title && <span className="studio-export-title" title={video.job.title}>{video.job.title}</span>}
+          {video.job?.status === 'rendering' && video.job.totalSteps > 0 && <span>{video.job.stepIndex + 1} / {video.job.totalSteps} 步</span>}
+          {(video.error || video.job?.message) && <span className="studio-error-text">{video.error || video.job?.message}</span>}
+          {video.downloadUrl && <Button asChild className="studio-button studio-primary"><a href={video.downloadUrl}><RiDownload2Line size={16} /> 下载 MP4</a></Button>}
+          {video.busy && video.job && <Button variant="outline" className="studio-button" onClick={() => void video.cancel()}>取消导出</Button>}
+          {!video.busy && <Button variant="ghost" size="icon" className="studio-icon-button" aria-label="关闭导出信息" onClick={video.dismiss}><RiCloseLine size={19} /></Button>}
+        </Alert>}
+
+        {(section === 'projects' || section === 'assets') && <ProjectLibrary section={section} key={scriptDoc.id} project={scriptDoc} library={projects.library} builtIns={projects.builtIns} assets={projects.assets} loading={loadingProject}
+          onOpen={id => void chooseProject(id)} onCreate={() => setNewProjectOpen(true)}
+          onUpload={files => projects.addFiles(scriptDoc.id, files)} onNotice={setNotice} />}
+        {section === 'settings' && <ModelsPage models={models} capabilities={capabilities} />}
+        {section === 'skills' && <Suspense fallback={<p className="studio-empty">正在打开技能库…</p>}><SkillsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
+        {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
+        {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
+          <div className="studio-authoring" hidden={view !== 'conversation'}>
+            {chat && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id} project={scriptDoc} chat={chat} assets={projects.assets} models={models.profiles} roles={models.roles}
+              skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(scriptDoc.id, image)}
+              onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
+              onAssets={() => navigate('assets')}
+              authoring={<div className="studio-composer-tools" role="group" aria-label="项目工作区">
+                <Button variant="ghost" size="sm" disabled={loadingProject} onClick={() => changeView('script')}><RiCodeBoxLine size={16} /> 剧本</Button>
+                <Button variant="ghost" size="sm" disabled={loadingProject} onClick={() => changeView('stage')}><RiSidebarUnfoldLine size={16} /> 舞台</Button>
+              </div>}
+              onChatList={button => { chatListOpener.current = button; setChatListOpen(true); }}
+              draft={drafts.current.get(chat.id)} onDraftChange={draft => { drafts.current.set(chat.id, draft); }}
+              onRename={title => projects.commitChat(scriptDoc.id, chat.id, stored => ({ ...stored, title }))}
+              projectPicker={<ProjectPicker project={scriptDoc} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id)} />}
+              onSettings={() => navigate('settings')} onAddFiles={files => files.length ? projects.addFiles(scriptDoc.id, files) : Promise.resolve([])}
+              onCommit={change => projects.commitChat(scriptDoc.id, chat.id, change)} onDecision={(id, status) => projects.decide(scriptDoc.id, chat.id, id, status)}
+              onPreview={script => play(undefined, script)} previewBusy={previewBusy} /></Suspense>}
+          </div>
+
+          {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>
+            <div className="studio-preview-panel">
+              <div className="studio-panel-head studio-preview-head">
+                <h2>{previewingProposal ? '提案预览' : '舞台预览'}</h2>
+                <ToggleGroup type="single" value={preset} disabled={previewBusy} className="studio-ratios" aria-label="画幅" onValueChange={(ratio) => {
+                  if (ratio === '16:9' || ratio === '9:16') { setPreset(ratio); resetStage(); }
+                }}>
+                  {(['16:9', '9:16'] as const).map((ratio) => <ToggleGroupItem value={ratio} key={ratio}>{ratio}</ToggleGroupItem>)}
+                </ToggleGroup>
+                {view === 'script' && <Button variant="ghost" size="icon-sm" className="studio-monitor-close" aria-label="收起舞台" onClick={closeStage}><RiCloseLine size={15} /></Button>}
+              </div>
+              <StageMonitor key={stageVersion} preset={preset} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
+              <div className="studio-transport">
+                <Button className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid || startingPreview)} onClick={() => {
+                  if (progress.status === 'playing') stageRef.current?.pause();
+                  else if (progress.status === 'paused') stageRef.current?.resume();
+                  else play();
+                }}>
+                  {progress.status === 'playing' ? <><RiPauseFill size={19} /> 暂停</> : <><RiPlayFill size={19} /> {progress.status === 'paused' ? '继续' : '播放'}</>}
+                </Button>
+                <Button variant="ghost" size="icon" className="studio-icon-button" title="停止回放" aria-label="停止回放" disabled={!previewBusy} onClick={stopPreview}><RiStopFill size={19} /></Button>
+                <Progress className="studio-progress" aria-label="回放进度" value={progress.totalSteps ? (progress.stepIndex + 1) / progress.totalSteps * 100 : 0} />
+                <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${parsed.steps.length} 步`}</span>
+              </div>
+              {view === 'stage' && <div className="studio-render-actions">
+                <span className="studio-frame-label">{frame.width} × {frame.height}</span>
+                <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
+                  pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
+                  disabled={!valid || !video.availability?.available || video.busy} title={video.availability?.message}
+                  onClick={() => void exportVideo()}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
+              </div>}
+            </div>
+
+            <Tabs className="studio-outline" value={panel} onValueChange={(value) => setPanel(value as typeof panel)} aria-label="回放细节">
+              <TabsList className="studio-tabs" aria-label="回放视图">
+                <TabsTrigger value="scenes">场次 <span>{scenes.length}</span></TabsTrigger>
+                <TabsTrigger value="steps">步骤 <span>{parsed.steps.length}</span></TabsTrigger>
+                <TabsTrigger value="logs">运行日志</TabsTrigger>
+              </TabsList>
+              <TabsContent value="scenes" className="studio-outline-content">
+                {scenes.length ? scenes.map((scene) => <div className="studio-outline-row" key={scene.line}>
+                  <Button variant="ghost" className="studio-row-button" title={scene.label} onClick={() => selectLine(scene.line)}><span className="studio-line-ref">L{scene.line}</span><span>{scene.label}</span><small>{scene.count} 步</small></Button>
+                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !valid} onClick={() => play(scene.throughLine)}><RiPlayFill size={17} /></Button>
+                </div>) : <p className="studio-empty">暂无可用场次</p>}
+              </TabsContent>
+              <TabsContent value="steps" className="studio-outline-content">
+                {parsed.steps.map((step) => <Button variant="ghost" className="studio-row-button studio-step-row" key={step.line} data-active={step.line === progress.line && progress.status !== 'idle'} onClick={() => selectLine(step.line)}>
+                  <span className="studio-line-ref">L{step.line}</span><code>{step.step.op}</code><span className="studio-step-summary">{stepSummary(step.step)}</span>
+                </Button>)}
+              </TabsContent>
+              <TabsContent value="logs" className="studio-outline-content">
+                {progress.logs.length ? progress.logs.map((log, index) => <Button variant="ghost" className="studio-row-button studio-step-row" key={`${log.line}-${index}`} onClick={() => selectLine(log.line)}><span className="studio-line-ref">L{log.line}</span><span>{log.message}</span></Button>) : <p className="studio-empty">播放剧本后显示运行日志</p>}
+              </TabsContent>
+            </Tabs>
+          </section>}
+
+          <aside className="studio-script-panel" aria-label="JSONL 编辑" hidden={view !== 'script'}>
+            <div className="studio-panel-head studio-editor-head">
+              <h2><RiCodeBoxLine size={16} /> <span title={scriptDoc.scriptFile}>{scriptDoc.scriptFile}</span></h2>
+              <div className="studio-script-actions" role="group" aria-label="剧本文件">
+                <Input type="file" hidden className="hidden" ref={importRef} accept=".jsonl,.json,.ndjson,.txt" onChange={event => void importScript(event)} />
+                <Button variant="ghost" size="default" disabled={loadingProject || !scriptDoc.id} onClick={() => importRef.current?.click()} title="导入 JSONL 到当前项目"><RiUpload2Line size={16} /> 导入</Button>
+                <Button variant="ghost" size="default" disabled={loadingProject || !scriptDoc.id} onClick={downloadScript} title="下载 JSONL"><RiDownload2Line size={16} /> JSONL</Button>
+              </div>
+            </div>
+            <ScriptEditor script={scriptDoc.script} selectedLine={selectedLine} activeLine={progress.status === 'idle' ? 0 : progress.line} errors={errorLines} editorRef={editorRef} onChange={changeScript} onSelectLine={setSelectedLine} />
+            {parsed.errors.length > 0 && <Alert variant="destructive" className="studio-diagnostics">
+              {parsed.errors.map(({ line, message }) => <Button variant="ghost" key={line} onClick={() => selectLine(line)}><RiErrorWarningLine size={16} /><code>L{line}</code><span>{message}</span></Button>)}
+            </Alert>}
+            <div className="studio-inspector">
+              <div className="studio-inspector-title"><span>第 {selectedLine} 行</span>{selected && <code>{selected.step.op}</code>}</div>
+              {selectableTarget && <div className="studio-target">
+                <Input key={`${selectedLine}:${target}`} aria-label="目标锚点" defaultValue={target} placeholder="输入目标锚点" onBlur={(event) => { const value = event.currentTarget.value.trim(); if (value && value !== target) changeStepField('target', value); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+                <Button variant="ghost" size="icon" className="studio-icon-button" aria-label="在舞台点选锚点" title="在舞台点选锚点" aria-pressed={picking} disabled={previewBusy} onClick={() => {
+                  if (matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
+                  else setStageOpen(true);
+                  setPicking(!picking);
+                }}><RiCrosshair2Line size={18} /></Button>
+              </div>}
+              <Button variant="ghost" className="studio-button studio-quiet" disabled={!selected || !valid || previewBusy} onClick={() => play(selectedLine)}><RiPlayFill size={15} /> 播放至此</Button>
+              {lineEditable && (durationKey || editableZoom) && <div className="studio-timing">
+                {durationKey && <NumberField key={`${selectedLine}:${durationKey}:${duration}`} label="时长 ms" value={duration} min={0} step={1} onChange={(value) => changeStepField(durationKey, value)} />}
+                {editableZoom && <NumberField key={`${selectedLine}:zoom:${zoom}`} label="缩放" value={zoom} min={0.1} step={0.05} onChange={(value) => changeStepField('zoom', value)} />}
+              </div>}
+            </div>
+          </aside>
+        </div>}
+
+        {(showScriptStatus || notice) && <footer className="studio-status">
+          {showScriptStatus && (parsed.errors.length ? <span className="studio-error-text"><RiErrorWarningLine size={15} /> {parsed.errors.length} 个脚本错误</span> : <span><RiCheckboxCircleLine size={15} /> {valid ? 'JSONL 校验通过' : '等待剧本'}</span>)}
+          {notice && <output role="status" title={notice}>{notice}</output>}
+          {showScriptStatus && scriptDoc.id && <span className={projects.saveError ? 'studio-error-text' : ''}>{projects.saveError ? '有未保存改动' : projects.saving ? '正在保存' : '已保存到浏览器'}</span>}
+          {stageOpen && <span className="studio-export-availability" title={video.availability?.message}>{video.availability?.available ? '本机导出可用' : video.availability?.message || '正在连接导出服务'}</span>}
+        </footer>}
+      </div>
+      <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={projects.chats} chatId={chat?.id} loading={loadingProject || creatingChat}
+        opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()} onClose={() => setChatListOpen(false)} />
+      {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
+    </main>
+  );
+}

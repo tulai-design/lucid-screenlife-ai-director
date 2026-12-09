@@ -1,0 +1,176 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { GeneratedImage, SearchSource } from '../src/director/agentProtocol';
+import { IMAGE_SIZES, SEARCH_NAMES } from '../src/director/capabilities';
+import { MAX_PROJECT_ASSET_BYTES } from '../src/director/projectAssets';
+import type { ToolConfig } from './directorToolSettings';
+import { readProviderBytes, readProviderJson } from './localHttp';
+
+const APIMART_CDN = 'upload.apimart.ai';
+export const IMAGE_POLL_TIMEOUT = 600_000;
+const RESULT_LIMIT = 5;
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function string(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function items(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function webUrl(value: unknown) {
+  try {
+    if (typeof value !== 'string' || value.length > 2048) return;
+    const url = new URL(value);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url;
+  } catch { /* Ignore unusable provider result URLs. */ }
+}
+
+function headers(apiKey: string) {
+  return { Accept: 'application/json', ...(apiKey && { Authorization: `Bearer ${apiKey}` }) };
+}
+
+export async function searchWeb(settings: ToolConfig, args: unknown, signal: AbortSignal) {
+  const query = string(record(args).query);
+  if (!query || query.length > 400) throw new Error('搜索词须介于 1 到 400 字符');
+  const service = settings.searchService;
+  const name = SEARCH_NAMES[service];
+  const { baseUrl, apiKey } = settings.search[service];
+  const searchPath = { tavily: '/search', firecrawl: '/v2/search', searxng: '/search', brave: '/res/v1/web/search' }[service];
+  const endpoint = new URL(baseUrl + searchPath);
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(25000)]);
+  let options: RequestInit = { headers: headers(apiKey), redirect: 'error', signal: deadline };
+  if (service === 'brave') {
+    options.headers = { Accept: 'application/json', ...(apiKey && { 'X-Subscription-Token': apiKey }) };
+    endpoint.search = new URLSearchParams({ q: query, count: String(RESULT_LIMIT), result_filter: 'web', extra_snippets: 'false', text_decorations: 'false' }).toString();
+  } else if (service === 'searxng') {
+    endpoint.searchParams.set('q', query);
+    endpoint.searchParams.set('format', 'json');
+  } else {
+    options = {
+      ...options, method: 'POST', headers: { ...headers(apiKey), 'Content-Type': 'application/json' },
+      body: JSON.stringify(service === 'tavily'
+        ? { query, max_results: RESULT_LIMIT, search_depth: 'basic', include_answer: false, include_raw_content: false }
+        : { query, limit: RESULT_LIMIT, sources: ['web'] }),
+    };
+  }
+  const response = await fetch(endpoint, options).catch(() => {
+    signal.throwIfAborted();
+    throw new Error(deadline.aborted ? `${name} 搜索超时` : `无法连接 ${name}`);
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (service === 'searxng' && response.status === 403) throw new Error('SearXNG 拒绝了请求。请确认实例允许 JSON 搜索（search.formats）及当前客户端的访问权限。');
+    throw new Error(`${name} 搜索失败（HTTP ${response.status}）`);
+  }
+  const data = await readProviderJson(response);
+  const raw = service === 'firecrawl' ? record(data.data).web : service === 'brave' ? record(data.web).results : data.results;
+  if (data.success === false || (!Array.isArray(raw) && !(service === 'brave' && data.type === 'search'))) throw new Error(`${name} 返回的搜索响应格式无效`);
+  const seen = new Set<string>();
+  const results: Array<SearchSource & { snippet: string }> = [];
+  for (const item of items(raw)) {
+    const { title, url: address, content, description } = record(item);
+    const url = webUrl(address);
+    if (!url || seen.has(url.href)) continue;
+    seen.add(url.href);
+    results.push({ url: url.href, title: string(title).slice(0, 180) || url.hostname, snippet: string(content ?? description).slice(0, 700) });
+    if (results.length === RESULT_LIMIT) break;
+  }
+  return { service: name, results };
+}
+
+function imageType(data: Buffer): GeneratedImage['type'] {
+  if (data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+  if (data.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) return 'image/jpeg';
+  if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  throw new Error('APIMart 返回的文件不是受支持的 PNG、JPEG 或 WebP 图片');
+}
+
+async function downloadImage(task: Record<string, unknown>, signal: AbortSignal): Promise<GeneratedImage> {
+  const links = items(record(task.result).images).flatMap(item => {
+    const { url } = record(item);
+    return Array.isArray(url) ? url : [url];
+  });
+  const link = links.map(webUrl).find(url => url?.origin === `https://${APIMART_CDN}`);
+  if (!link) throw new Error('APIMart 未返回有效的图片下载地址');
+  const response = await fetch(link, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`无法下载 APIMart 图片（HTTP ${response.status}）`);
+  }
+  const data = await readProviderBytes(response, MAX_PROJECT_ASSET_BYTES);
+  const type = imageType(data);
+  const id = randomUUID();
+  return { id, type, name: `生图-${id.slice(0, 8)}.${type === 'image/jpeg' ? 'jpg' : type.split('/')[1]}`, base64: data.toString('base64') };
+}
+
+async function pollImage(taskId: string, { baseUrl, apiKey }: ToolConfig['image'], signal: AbortSignal, onStatus: (detail: string) => void) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(IMAGE_POLL_TIMEOUT)]);
+  const url = `${baseUrl}/tasks/${encodeURIComponent(taskId)}`;
+  let retries = 0;
+  try {
+    for (;;) {
+      await delay(retries ? 5000 : 3000, undefined, { signal: deadline });
+      const response = await fetch(url, {
+        headers: headers(apiKey), redirect: 'error', signal: AbortSignal.any([deadline, AbortSignal.timeout(20000)]),
+      }).catch(() => undefined);
+      if (!response || response.status === 429 || response.status >= 500) {
+        await response?.body?.cancel();
+        if (++retries <= 3) continue;
+        throw new Error('暂时无法查询 APIMart 任务状态');
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`APIMart 任务查询失败（HTTP ${response.status}）`);
+      }
+      retries = 0;
+      const data = await readProviderJson(response);
+      const task = record(data.data ?? data);
+      const status = string(task.status);
+      if (status === 'completed') {
+        onStatus(`正在保存图片 · ${taskId}`);
+        return await downloadImage(task, signal);
+      }
+      if (status === 'failed' || status === 'cancelled' || status === 'canceled') throw new Error(status === 'failed' ? 'APIMart 生图失败' : 'APIMart 任务已取消');
+      if (status !== 'pending' && status !== 'processing' && status !== 'submitted' && status !== 'queued') throw new Error('APIMart 返回未知任务状态');
+      const progress = typeof task.progress === 'number' && task.progress > 0 && task.progress <= 100 ? ` ${Math.trunc(task.progress)}%` : '';
+      onStatus(`${status === 'processing' ? '正在生图' : '正在排队'}${progress} · ${taskId}`);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    const reason = deadline.aborted ? '等待已超时，任务可能仍在运行' : error instanceof Error ? error.message : '图片任务未完成';
+    throw new Error(`${reason} · ${taskId}`);
+  }
+}
+
+export async function generateImage(settings: ToolConfig, args: unknown, signal: AbortSignal, onStatus: (detail: string) => void) {
+  const { baseUrl, apiKey, model, version, resolution } = settings.image;
+  const { prompt: value, size: ratio } = record(args);
+  const prompt = string(value);
+  const size = ratio === undefined ? 'auto' : ratio;
+  if (!prompt || prompt.length > 4000 || !IMAGE_SIZES.some(ratio => ratio === size)) throw new Error('图片提示词或画幅无效');
+  const legacy = model === 'gpt-image-2.5-ext';
+  const response = await fetch(`${baseUrl}/images/generations`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
+    headers: { ...headers(apiKey), 'Content-Type': 'application/json', ...(legacy && { 'X-APIMart-Response-Version': '2026-07-27', 'Idempotency-Key': randomUUID() }) },
+    body: JSON.stringify({ prompt, model, size, version, resolution: legacy ? resolution : resolution.toLowerCase(), n: 1, ...(!legacy && { output_format: 'png' }) }),
+  }).catch(() => {
+    signal.throwIfAborted();
+    throw new Error('APIMart 提交结果未知，请在服务商后台确认任务状态后再试');
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    const reason = response.status >= 500 ? '，请先核对服务商后台的任务记录' : '';
+    throw new Error(`APIMart 提交失败（HTTP ${response.status}）${reason}`);
+  }
+  const data = await readProviderJson(response);
+  const taskId = string(record(data.data).id ?? record(items(data.data)[0]).task_id);
+  if (!/^[\w-]{1,160}$/.test(taskId)) throw new Error('APIMart 未返回有效任务号，请先核对服务商后台的任务记录');
+  onStatus(`已提交生图任务 · ${taskId}`);
+  const image = await pollImage(taskId, settings.image, signal, onStatus);
+  return { image, taskId };
+}

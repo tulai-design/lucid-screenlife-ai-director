@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Check, RefreshCw, Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import type { ModelProfile } from '../director/agentProtocol';
+import { MODEL_PROVIDERS, MODEL_PROVIDER_IDS, modelProviderForUrl, sameCredentialScope, type ListedModel, type ModelProviderId } from '../director/modelProviders';
+import { DEFAULT_MODEL_URL, fetchAvailableModels, setModelSettings } from './agentClient';
+
+interface Props {
+  initial?: ModelProfile;
+  preset?: ModelProviderId;
+  profiles: ModelProfile[];
+  available: boolean;
+  onClose(): void;
+  onChange(profile: ModelProfile): void;
+}
+
+function suggestedLabel(provider: ModelProviderId, profiles: ModelProfile[]) {
+  const name = MODEL_PROVIDERS[provider].name;
+  const used = new Set(profiles.map(profile => profile.label.toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  let counter = 2;
+  while (used.has(`${name.toLowerCase()} ${counter}`)) counter++;
+  return `${name} ${counter}`;
+}
+
+export default function ModelDialog({ initial, preset, profiles, available, onClose, onChange }: Props) {
+  const [label, setLabel] = useState(initial?.label ?? (preset ? suggestedLabel(preset, profiles) : ''));
+  const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? (preset ? MODEL_PROVIDERS[preset].urls[0] : DEFAULT_MODEL_URL));
+  const [provider, setProvider] = useState<ModelProviderId | 'custom'>(preset ?? modelProviderForUrl(initial?.baseUrl ?? '') ?? 'custom');
+  const [model, setModel] = useState(initial?.model ?? '');
+  const [apiKey, setKey] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [catalog, setCatalog] = useState<ListedModel[]>();
+  const [query, setQuery] = useState('');
+  const [catalogError, setCatalogError] = useState('');
+  const catalogRequest = useRef<AbortController>(null);
+  const keyProfiles = profiles.filter(profile => profile.hasKey && sameCredentialScope(profile.baseUrl, baseUrl.trim()));
+  const [credential, setCredential] = useState<string>();
+  const savedKey = keyProfiles.find(profile => profile.id === credential) ?? keyProfiles.find(profile => profile.id === initial?.id)
+    ?? keyProfiles.find(profile => profile.baseUrl === baseUrl) ?? keyProfiles[0];
+  const matching = catalog?.filter(entry => `${entry.id} ${entry.owner ?? ''} ${entry.tags?.join(' ') ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  useEffect(() => () => catalogRequest.current?.abort(), []);
+
+  function resetCatalog() {
+    catalogRequest.current?.abort();
+    catalogRequest.current = null;
+    setLoadingCatalog(false);
+    setCatalog(undefined);
+    setQuery('');
+    setCatalogError('');
+  }
+
+  async function loadCatalog() {
+    catalogRequest.current?.abort();
+    const controller = new AbortController();
+    catalogRequest.current = controller;
+    setLoadingCatalog(true);
+    setCatalogError('');
+    try {
+      const results = await fetchAvailableModels({ baseUrl, apiKey, credentialId: savedKey?.id }, controller.signal);
+      if (!controller.signal.aborted) { setCatalog(results); setQuery(''); }
+    } catch (failure) {
+      if (!controller.signal.aborted) setCatalogError(failure instanceof Error ? failure.message : '无法读取模型列表');
+    } finally {
+      if (catalogRequest.current === controller) {
+        catalogRequest.current = null;
+        setLoadingCatalog(false);
+      }
+    }
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const name = label.trim();
+    if (!name || profiles.some(profile => profile.id !== initial?.id && profile.label.toLowerCase() === name.toLowerCase())) {
+      setError('请输入一个未使用的配置名称');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try { onChange(await setModelSettings({ id: initial?.id ?? crypto.randomUUID(), label: name, baseUrl, model, apiKey, credentialId: savedKey?.id })); onClose(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存模型配置'); }
+    finally { setSaving(false); }
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+    <DialogContent className="studio-dialog studio-capability-dialog studio-model-dialog" showCloseButton={false}>
+      <DialogHeader>
+        <DialogTitle>{initial ? '编辑模型' : '添加模型'}</DialogTitle>
+        <DialogDescription>使用自己的 Chat Completions 兼容服务。密钥保存在这台电脑的用户目录。</DialogDescription>
+      </DialogHeader>
+      <form className="studio-dialog-form" onSubmit={event => void save(event)}>
+        <Label htmlFor="director-model-provider">供应商</Label>
+        <Select value={provider} disabled={saving} onValueChange={value => {
+          resetCatalog();
+          setError(''); setKey(''); setCredential(undefined);
+          if (value === 'custom') { setProvider(value); return; }
+          const next = value as ModelProviderId;
+          setProvider(next);
+          setBaseUrl(MODEL_PROVIDERS[next].urls[0]);
+          setModel('');
+          if (!initial) setLabel(suggestedLabel(next, profiles));
+        }}>
+          <SelectTrigger id="director-model-provider"><SelectValue /></SelectTrigger>
+          <SelectContent className="studio-model-options" position="popper">
+            {MODEL_PROVIDER_IDS.map(id => <SelectItem key={id} value={id}>{MODEL_PROVIDERS[id].name}</SelectItem>)}
+            <SelectItem value="custom">自定义兼容服务</SelectItem>
+          </SelectContent>
+        </Select>
+        <Label htmlFor="director-model-label">配置名称</Label>
+        <Input id="director-model-label" value={label} maxLength={60} onChange={event => setLabel(event.target.value)} placeholder="例如：对白模型" required disabled={saving} />
+        <Label htmlFor="director-model-url">API 地址</Label>
+        {provider === 'custom' ? <Input id="director-model-url" type="url" value={baseUrl} onChange={event => {
+          resetCatalog();
+          const value = event.target.value;
+          if (!sameCredentialScope(value, baseUrl)) setKey('');
+          setBaseUrl(value);
+        }} placeholder="https://api.example.com/v1" required disabled={saving} /> : <Select value={(MODEL_PROVIDERS[provider].urls as readonly string[]).find(url => url === baseUrl) ?? MODEL_PROVIDERS[provider].urls[0]} disabled={saving}
+          onValueChange={value => { resetCatalog(); setBaseUrl(value); }}>
+          <SelectTrigger id="director-model-url"><SelectValue /></SelectTrigger>
+          <SelectContent className="studio-model-options" position="popper" align="start">{MODEL_PROVIDERS[provider].urls.map((url, index) => <SelectItem key={url} value={url}>
+            {index === 0 ? '主地址' : `备用 ${index}`} · {new URL(url).host}
+          </SelectItem>)}</SelectContent>
+        </Select>}
+        <Label htmlFor="director-model-key">API Key</Label>
+        <Input id="director-model-key" type="password" autoComplete="off" value={apiKey} maxLength={4096} onChange={event => { resetCatalog(); setKey(event.target.value); }}
+          placeholder={savedKey ? '留空沿用已保存的密钥' : '填写所选服务的 API Key'} disabled={saving} />
+        {!apiKey && keyProfiles.length > 1 && savedKey && <Select value={savedKey.id} disabled={saving} onValueChange={value => { resetCatalog(); setCredential(value); }}>
+          <SelectTrigger aria-label="选择已保存的密钥"><SelectValue /></SelectTrigger>
+          <SelectContent className="studio-model-options" position="popper">{keyProfiles.map(profile => <SelectItem key={profile.id} value={profile.id}>沿用 {profile.label} 的密钥</SelectItem>)}</SelectContent>
+        </Select>}
+        {!apiKey && keyProfiles.length === 1 && savedKey?.id !== initial?.id && <p className="studio-config-help">留空会使用「{savedKey?.label}」中已保存的密钥。</p>}
+        <Label htmlFor="director-model-id">模型 ID</Label>
+        <div className="studio-key-field">
+          <Input id="director-model-id" value={model} onChange={event => setModel(event.target.value)} required maxLength={150} placeholder="选择或输入模型 ID" disabled={saving} />
+          <Button type="button" variant="outline" disabled={saving || loadingCatalog || !baseUrl.trim() || !available} onClick={() => void loadCatalog()}>
+            <RefreshCw size={15} className={loadingCatalog ? 'animate-spin' : undefined} />{loadingCatalog ? '正在拉取' : '拉取列表'}
+          </Button>
+        </div>
+        {catalogError && <p className="studio-dialog-error" role="alert">{catalogError}</p>}
+        {catalog && <section className="studio-model-catalog" aria-label="服务商模型列表">
+          <div className="studio-catalog-search"><Search size={15} aria-hidden="true" /><Input aria-label="筛选模型" placeholder="筛选模型 ID 或厂商" value={query} onChange={event => setQuery(event.target.value)} /></div>
+          <div className="studio-catalog-info" role="status">{matching.length} / {catalog.length} 个模型</div>
+          {matching.length ? <ul className="studio-catalog-results">{matching.map(entry => <li key={entry.id}>
+            <Button type="button" variant="ghost" aria-pressed={model === entry.id} title={entry.id} onClick={() => setModel(entry.id)}>
+              <span>{entry.id}</span>{entry.owner && <small>{entry.owner}</small>}{model === entry.id && <Check size={15} />}
+            </Button>
+          </li>)}</ul> : <p className="studio-config-help">{catalog.length ? '没有匹配的模型。' : '服务商未返回模型，可以手动填写 ID。'}</p>}
+        </section>}
+        {error && <p className="studio-dialog-error" role="alert">{error}</p>}
+        {!available && <p className="studio-dialog-error">请通过本机开发或预览服务连接模型。</p>}
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving || !available}>{saving ? '正在保存' : '保存模型'}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}

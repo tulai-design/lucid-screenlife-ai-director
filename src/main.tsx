@@ -1,19 +1,14 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
-import './styles/fonts.css';
-import './styles/win7-aero.css';
-import './styles/qq2010.css';
-import './styles/qqmusic.css';
-import './styles/safe360.css';
-import './styles/meitu.css';
-import './director/director.css';
+import { STAGE_PATH, STUDIO_PATH } from './director/stageApi';
 import { initUmamiAnalytics } from './utils/umami';
-import App from './App';
 
-initUmamiAnalytics();
+const path = window.location.pathname.replace(/\/$/, '');
+const Root = path === STUDIO_PATH || path.startsWith(`${STUDIO_PATH}/`) ? lazy(() => import('./studio/StudioPage')) : lazy(() => import('./App'));
+if (path !== STAGE_PATH) initUmamiAnalytics();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <Suspense fallback={null}><Root /></Suspense>
   </React.StrictMode>
 );

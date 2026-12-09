@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react';
+import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
+import { MAX_RENDER_ASSET_BYTES } from '../director/projectAssets';
+import type { ProjectAsset } from './projectStore';
+import { APP_NAME } from '../branding';
+
+interface Availability { available: boolean; message?: string }
+const SESSION_JOB = `${APP_NAME}:studio:export`;
+const LEGACY_SESSION_JOB = 'win7-stage:studio:export';
+
+function rememberJob(id?: string) {
+  try {
+    if (id) sessionStorage.setItem(SESSION_JOB, id);
+    else sessionStorage.removeItem(SESSION_JOB);
+    sessionStorage.removeItem(LEGACY_SESSION_JOB);
+  } catch { /* Export also works with browser storage disabled. */ }
+}
+
+function restoreJob(): ExportJobState | null {
+  try {
+    const id = sessionStorage.getItem(SESSION_JOB) ?? sessionStorage.getItem(LEGACY_SESSION_JOB);
+    return id ? { id, title: '', status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0 } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(path, { cache: 'no-store', ...options });
+  if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error('导出服务未连接');
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || '导出请求失败');
+  return data as T;
+}
+
+export function useVideoExport() {
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const [job, setJob] = useState(restoreJob);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  const activeId = job && ['preparing', 'rendering', 'encoding'].includes(job.status) ? job.id : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiRequest<Availability>(EXPORT_PATH, { signal: controller.signal }).then(setAvailability, () => {
+      if (!controller.signal.aborted) setAvailability({ available: false, message: '请在本机开发或预览服务中导出 MP4' });
+    });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!activeId) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const next = await apiRequest<ExportJobState>(`${EXPORT_PATH}/${activeId}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setJob(next);
+        if (['preparing', 'rendering', 'encoding'].includes(next.status)) timer = window.setTimeout(poll, 700);
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        setJob(null);
+        rememberJob();
+        setError(failure instanceof Error ? failure.message : '读取导出进度失败');
+      }
+    };
+    timer = window.setTimeout(poll, 400);
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activeId]);
+
+  async function start(payload: ExportRequest, assets: ProjectAsset[] = []) {
+    setStarting(true);
+    setError('');
+    setJob(null);
+    rememberJob();
+    try {
+      let init: RequestInit = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
+      if (assets.length) {
+        if (assets.reduce((size, asset) => size + asset.file.size, 0) > MAX_RENDER_ASSET_BYTES) throw new Error('一次导出的素材上限为 96 MB');
+        const form = new FormData();
+        form.set('request', JSON.stringify(payload));
+        for (const asset of assets) form.set(`asset:${asset.id}`, asset.file, asset.name);
+        init = { method: 'POST', body: form };
+      }
+      const next = await apiRequest<ExportJobState>(EXPORT_PATH, init);
+      rememberJob(next.id);
+      setJob(next);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '启动导出失败');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function cancel() {
+    if (!activeId) return;
+    try {
+      await apiRequest(`${EXPORT_PATH}/${activeId}`, { method: 'DELETE' });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '取消导出失败');
+    }
+  }
+
+  function dismiss() {
+    setJob(null);
+    setError('');
+    rememberJob();
+  }
+
+  return {
+    availability, job, starting, error, busy: starting || activeId !== null, start, cancel, dismiss,
+    downloadUrl: job?.status === 'completed' ? `${EXPORT_PATH}/${job.id}/file` : null,
+  };
+}

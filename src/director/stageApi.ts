@@ -1,0 +1,69 @@
+import type { DirectorStatus } from './types';
+
+export const STAGE_PATH = '/stage';
+export const STUDIO_PATH = '/studio';
+export const STAGE_READY = 'screenlife-ai-director:ready';
+export const EXPORT_PATH = '/api/director/export';
+
+export const FRAME_PRESETS = {
+  '16:9': { width: 1920, height: 1080 },
+  '9:16': { width: 1080, height: 1920 },
+} as const;
+
+export type FramePreset = keyof typeof FRAME_PRESETS;
+
+export type DirectorRunResult =
+  | { status: 'completed' | 'stopped' }
+  | { status: 'failed'; line: number; message: string };
+
+export interface StageProgress {
+  status: DirectorStatus;
+  stepIndex: number;
+  totalSteps: number;
+  line: number;
+  logs: ReadonlyArray<{ line: number; message: string }>;
+}
+
+export const INITIAL_STAGE_PROGRESS: StageProgress = {
+  status: 'idle', stepIndex: -1, totalSteps: 0, line: 0, logs: [],
+};
+
+export interface StageRunOptions {
+  baseUrl?: string | null;
+  throughLine?: number;
+}
+
+export interface DirectorStageApi {
+  run(script: string, options?: StageRunOptions): Promise<DirectorRunResult>;
+  playJsonl(script: string, baseUrl?: string | null): Promise<boolean>;
+  playStory(storyId: string): Promise<boolean>;
+  pause(): void;
+  resume(): void;
+  stop(): void;
+  getStatus(): DirectorStatus;
+  subscribe(listener: (progress: StageProgress) => void): () => void;
+  openStudio(visible: boolean): void;
+}
+
+export interface ExportRequest {
+  script: string;
+  baseUrl: string | null;
+  title: string;
+  preset: FramePreset;
+}
+
+export interface ExportJobState {
+  id: string;
+  title: string;
+  status: 'preparing' | 'rendering' | 'encoding' | 'completed' | 'failed' | 'cancelled';
+  stepIndex: number;
+  totalSteps: number;
+  line: number;
+  message?: string;
+}
+
+declare global {
+  interface Window {
+    __SIM_DIRECTOR__?: DirectorStageApi;
+  }
+}

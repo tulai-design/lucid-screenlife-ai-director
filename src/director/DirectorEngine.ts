@@ -1,6 +1,5 @@
 import { soundEngine } from '../utils/sound';
 import {
-  CameraAspectRatio,
   CameraEasing,
   CameraState,
   DirectorBridge,
@@ -18,6 +17,7 @@ import {
   INITIAL_SUBTITLE_STATE,
 } from './CameraStage';
 import { resolveStoryAssetUrl } from './storyLoader';
+import type { DirectorRunResult } from './stageApi';
 import {
   buildSogouFrames,
   hasChinese,
@@ -38,7 +38,6 @@ export interface DirectorEngineCallbacks {
   onStatusChange: (status: DirectorStatus) => void;
   onStepChange: (index: number, total: number, line: number) => void;
   onLog?: (msg: string) => void;
-  onComplete?: (aborted: boolean) => void;
 }
 
 function easeOutCubic(t: number): number {
@@ -76,10 +75,6 @@ export class DirectorEngine {
     this.cb = callbacks;
   }
 
-  public setAspectRatio(ratio: CameraAspectRatio) {
-    this.cb.setCamera((prev) => ({ ...prev, aspectRatio: ratio }));
-  }
-
   private cancelCreep() {
     if (this.creepRaf !== null) {
       cancelAnimationFrame(this.creepRaf);
@@ -97,10 +92,6 @@ export class DirectorEngine {
 
   public setStoryBaseUrl(baseUrl: string | null) {
     this.storyBaseUrl = baseUrl;
-  }
-
-  public getStoryBaseUrl(): string | null {
-    return this.storyBaseUrl;
   }
 
   private resolveAsset(url: string | undefined | null): string | undefined {
@@ -156,40 +147,43 @@ export class DirectorEngine {
     }
   }
 
-  public async play(steps: ParsedDirectorStep[], startIndex = 0): Promise<boolean> {
+  public async play(steps: ParsedDirectorStep[]): Promise<DirectorRunResult> {
     this.runId += 1;
     const myRun = this.runId;
     this.status = 'playing';
     this.cb.onStatusChange('playing');
 
-    let aborted = false;
+    let line = 0;
+    let result: DirectorRunResult = { status: 'completed' };
     try {
-      for (let i = startIndex; i < steps.length; i++) {
+      for (let i = 0; i < steps.length; i++) {
         await this.checkPauseAndAbort(myRun);
         const item = steps[i];
+        line = item.line;
         this.cb.onStepChange(i, steps.length, item.line);
         this.cb.onLog?.(`[L${item.line}] ${item.step.op}`);
         await this.executeStep(item.step, myRun);
       }
     } catch (err) {
-      if ((err as Error).message === '__DIRECTOR_ABORT__') {
-        aborted = true;
-      } else {
-        this.cb.onLog?.(`执行异常: ${(err as Error).message}`);
-      }
+      const message = err instanceof Error ? err.message : String(err);
+      result = message === '__DIRECTOR_ABORT__'
+        ? { status: 'stopped' }
+        : { status: 'failed', line, message };
     }
 
     if (this.runId === myRun) {
+      if (result.status === 'failed') {
+        // Stop any sibling operations still running after a parallel step failed.
+        this.runId += 1;
+        this.cancelCreep();
+        this.cancelShake();
+        this.cb.onLog?.(`执行失败：${result.message}`);
+      }
       this.status = 'idle';
       this.cb.onStatusChange('idle');
-      this.cb.onComplete?.(aborted);
+      return result;
     }
-    return !aborted;
-  }
-
-  public async runSingleStep(step: DirectorStep): Promise<void> {
-    const myRun = this.runId;
-    await this.executeStep(step, myRun);
+    return { status: 'stopped' };
   }
 
   private async checkPauseAndAbort(myRun: number) {

@@ -1,0 +1,129 @@
+import { AGENT_PATH, type AgentAsset, type AgentEvent, type AgentInput, type ModelProfile, type ModelSettings } from '../director/agentProtocol';
+import { MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
+import type { ToolSettingChange, ToolSettings } from '../director/capabilities';
+import type { ListedModel, ModelCatalogRequest } from '../director/modelProviders';
+
+export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
+
+async function readResponse<T>(response: Response): Promise<T> {
+  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('请通过本机开发或预览服务连接模型');
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message ?? '导演服务没有响应');
+  return data as T;
+}
+
+export async function getModelSettings(signal?: AbortSignal) {
+  const settings = await readResponse<ModelSettings>(await fetch(`${AGENT_PATH}/config`, { signal, cache: 'no-store' }));
+  if (!Array.isArray(settings.profiles)) throw new Error('请重新启动本机导演服务以加载多模型配置');
+  return settings;
+}
+
+export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label' | 'model'> & ModelCatalogRequest) {
+  const profile = await readResponse<ModelProfile>(await fetch(`${AGENT_PATH}/config`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config),
+  }));
+  if (profile.id !== config.id) throw new Error('请重新启动本机导演服务以加载多模型配置');
+  return profile;
+}
+
+export async function clearModelSettings(id: string) {
+  return readResponse<ModelSettings>(await fetch(`${AGENT_PATH}/config?id=${encodeURIComponent(id)}`, { method: 'DELETE' }));
+}
+
+export async function fetchAvailableModels(config: ModelCatalogRequest, signal: AbortSignal) {
+  const { models } = await readResponse<{ models: ListedModel[] }>(await fetch(`${AGENT_PATH}/models`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config), signal,
+  }));
+  return models;
+}
+
+export async function getToolSettings(signal?: AbortSignal) {
+  return readResponse<ToolSettings>(await fetch(`${AGENT_PATH}/tools`, { cache: 'no-store', signal }));
+}
+
+export async function saveToolSettings(change: ToolSettingChange) {
+  return readResponse<ToolSettings>(await fetch(`${AGENT_PATH}/tools`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
+  }));
+}
+
+export async function loadBundledImage(src: string, name: string, signal: AbortSignal) {
+  const response = await fetch(src, { signal, mode: 'same-origin', redirect: 'error' });
+  const type = response.headers.get('content-type') ?? '';
+  if (!response.ok || !type.startsWith('image/')) throw new Error(`无法读取剧本图片 ${name}`);
+  const file = await response.blob();
+  if (!file.size || file.size > MAX_PROJECT_ASSET_BYTES) throw new Error(`图片 ${name} 须小于或等于 25 MB`);
+  return file;
+}
+
+export async function prepareAgentAsset(metadata: Omit<AgentAsset, 'image'>, file?: Blob, signal?: AbortSignal): Promise<AgentAsset> {
+  signal?.throwIfAborted();
+  if (!file || !metadata.type.startsWith('image/')) return metadata;
+  let image: ImageBitmap | HTMLImageElement;
+  let url: string | undefined;
+  try {
+    if (metadata.type === 'image/svg+xml') {
+      url = URL.createObjectURL(file);
+      image = new Image();
+      image.src = url;
+      await image.decode();
+    } else image = await createImageBitmap(file);
+  } catch {
+    if (url) URL.revokeObjectURL(url);
+    throw new Error(`无法预览图片 ${metadata.name}`);
+  }
+  try {
+    signal?.throwIfAborted();
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('无法生成供模型阅读的图片');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return { ...metadata, image: canvas.toDataURL('image/jpeg', 0.78) };
+  } finally {
+    if (image instanceof ImageBitmap) image.close();
+    if (url) URL.revokeObjectURL(url);
+  }
+}
+
+export type DirectorUpdate = Exclude<AgentEvent, { type: 'done' | 'error' }>;
+
+export async function requestDirector(input: AgentInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {
+  const response = await fetch(`${AGENT_PATH}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
+  if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
+    await readResponse(response);
+    throw new Error('导演服务返回了未知格式');
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let partial: string[] = [];
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      const lines = chunk.value.split('\n');
+      const remainder = lines.pop() ?? '';
+      if (!lines.length) {
+        if (remainder) partial.push(remainder);
+        continue;
+      }
+      if (partial.length) {
+        partial.push(lines[0]);
+        lines[0] = partial.join('');
+      }
+      partial = remainder ? [remainder] : [];
+      for (const line of lines) {
+        if (!line) continue;
+        const event: AgentEvent = JSON.parse(line);
+        if (event.type === 'done') return;
+        if (event.type === 'error') throw new Error(event.message);
+        const completion = onUpdate(event);
+        if (completion) await completion;
+      }
+    }
+  } finally { await reader.cancel().catch(() => {}); }
+  throw new Error('模型连接中断，请重试');
+}

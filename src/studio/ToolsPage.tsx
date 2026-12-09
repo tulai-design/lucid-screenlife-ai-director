@@ -1,0 +1,195 @@
+import { useState } from 'react';
+import { FileCode2, Globe2, ImagePlus, Settings2, UsersRound } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import {
+  DIRECTOR_TOOLS, IMAGE_MODELS, IMAGE_RESOLUTIONS, IMAGE_VERSIONS, SEARCH_NAMES, SEARCH_SERVICES, TOOL_IDS, connectionReady, isSearchService, selectedRoleTools,
+  type DirectorToolId, type ImageOptions, type SearchService, type ToolSettingChange, type ToolSettings,
+} from '../director/capabilities';
+import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings } from '../director/agentProtocol';
+import { MODEL_PROVIDERS } from '../director/modelProviders';
+import type { useCapabilities } from './useCapabilities';
+
+type ExternalTool = 'web_search' | 'generate_image';
+
+function ServiceDialog({ tool, settings, update, onClose }: {
+  tool: ExternalTool;
+  settings: ToolSettings;
+  update(change: ToolSettingChange): Promise<void>;
+  onClose(): void;
+}) {
+  const [service, setService] = useState(settings.searchService);
+  const [searchUrl, setSearchUrl] = useState(settings.search[service].baseUrl);
+  const [imageUrl, setImageUrl] = useState(settings.image.baseUrl);
+  const [image, setImage] = useState<ImageOptions>(settings.image);
+  const [key, setKey] = useState('');
+  const [clearKey, setClearKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const search = tool === 'web_search';
+  const hasKey = search ? settings.search[service].hasKey && settings.search[service].baseUrl === searchUrl.trim() : settings.image.hasKey;
+
+  async function save() {
+    setSaving(true);
+    setError('');
+    try {
+      await update(search ? { type: 'search-config', service, baseUrl: searchUrl, apiKey: key, clearKey }
+        : { type: 'image-config', baseUrl: imageUrl, options: image, apiKey: key, clearKey });
+      onClose();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '无法保存服务');
+    } finally { setSaving(false); }
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+    <DialogContent className="studio-dialog studio-capability-dialog" showCloseButton={false}>
+      <DialogHeader>
+        <DialogTitle>{search ? '配置搜索服务' : '配置 APIMart 生图'}</DialogTitle>
+        <DialogDescription>{search ? '每家服务的地址和密钥独立保存。' : '指定生成图片时使用的模型、线路和分辨率。'}</DialogDescription>
+      </DialogHeader>
+      <form className="studio-dialog-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+        {search ? <>
+          <Label htmlFor="studio-search-config-provider">搜索服务</Label>
+          <Select value={service} disabled={saving} onValueChange={value => {
+            if (!isSearchService(value)) return;
+            setService(value); setSearchUrl(settings.search[value].baseUrl); setKey(''); setClearKey(false); setError('');
+          }}>
+            <SelectTrigger id="studio-search-config-provider"><SelectValue /></SelectTrigger>
+            <SelectContent className="studio-model-options" position="popper">{SEARCH_SERVICES.map(item => <SelectItem key={item} value={item}>
+              {SEARCH_NAMES[item]}{settings.search[item].configured ? ' · 已配置' : ''}
+            </SelectItem>)}</SelectContent>
+          </Select>
+          <Label htmlFor="studio-search-url">API 地址</Label>
+          <Input id="studio-search-url" type="url" maxLength={2048} value={searchUrl} required={service === 'searxng'}
+            placeholder={service === 'searxng' ? 'https://searx.example.com' : '留空使用默认地址'} disabled={saving}
+            onChange={event => setSearchUrl(event.target.value)} />
+          {service === 'searxng' && <p className="studio-config-help">SearXNG 实例需要启用 JSON 搜索格式。代理使用 Bearer 鉴权时可填写密钥。</p>}
+        </> : <>
+          <Label htmlFor="studio-image-url">API 地址</Label>
+          <Select value={imageUrl} disabled={saving} onValueChange={setImageUrl}>
+            <SelectTrigger id="studio-image-url"><SelectValue /></SelectTrigger>
+            <SelectContent className="studio-model-options" position="popper" align="start">{MODEL_PROVIDERS.apimart.urls.map((url, index) =>
+              <SelectItem key={url} value={url}>{index === 0 ? '主地址' : `备用 ${index}`} · {new URL(url).host}</SelectItem>)}</SelectContent>
+          </Select>
+          <Label htmlFor="studio-image-model">图片模型</Label>
+          <Select value={image.model} disabled={saving} onValueChange={value => setImage({ ...image, model: value as ImageOptions['model'] })}>
+            <SelectTrigger id="studio-image-model"><SelectValue /></SelectTrigger>
+            <SelectContent className="studio-model-options" position="popper">{Object.entries(IMAGE_MODELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}</SelectContent>
+          </Select>
+          <div className="studio-config-columns">
+            <div><Label htmlFor="studio-image-version">版本</Label>
+              <Select value={image.version} disabled={saving} onValueChange={value => setImage({ ...image, version: value as ImageOptions['version'] })}>
+                <SelectTrigger id="studio-image-version"><SelectValue /></SelectTrigger>
+                <SelectContent className="studio-model-options" position="popper">{IMAGE_VERSIONS.map(version => <SelectItem key={version} value={version}>{version === 'flare' ? 'Flare' : 'Sunburst'}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div><Label htmlFor="studio-image-resolution">分辨率</Label>
+              <Select value={image.resolution} disabled={saving} onValueChange={value => setImage({ ...image, resolution: value as ImageOptions['resolution'] })}>
+                <SelectTrigger id="studio-image-resolution"><SelectValue /></SelectTrigger>
+                <SelectContent className="studio-model-options" position="popper">{IMAGE_RESOLUTIONS.map(resolution => <SelectItem key={resolution} value={resolution}>{resolution}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          </div>
+        </>}
+        <Label htmlFor="studio-service-key">API Key</Label>
+        <div className="studio-key-field">
+          <Input id="studio-service-key" type="password" autoComplete="off" maxLength={4096} value={key} disabled={saving || clearKey}
+            placeholder={clearKey ? '保存后移除密钥' : hasKey ? '留空沿用已保存的密钥' : '输入此服务的 API Key'}
+            onChange={event => setKey(event.target.value)} />
+          {hasKey && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setClearKey(!clearKey); setKey(''); }}>{clearKey ? '撤销移除' : '移除密钥'}</Button>}
+        </div>
+        {error && <p className="studio-dialog-error" role="alert">{error}</p>}
+        <DialogFooter>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving}>{saving ? '正在保存' : '保存配置'}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
+
+export default function ToolsPage({ capabilities, roles }: { capabilities: ReturnType<typeof useCapabilities>; roles: RoleSettings }) {
+  const { settings, updateTools, toolError } = capabilities;
+  const [editing, setEditing] = useState<ExternalTool>();
+  const [updating, setUpdating] = useState(false);
+  const [error, setError] = useState('');
+
+  async function update(change: ToolSettingChange) {
+    setUpdating(true);
+    setError('');
+    try { await updateTools(change); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存工具配置'); }
+    finally { setUpdating(false); }
+  }
+
+  function toggle(id: DirectorToolId) {
+    return <Switch aria-label={`启用工具 ${DIRECTOR_TOOLS[id].name}`} disabled={!settings || updating} checked={!!settings && !settings.disabled.includes(id)}
+      onCheckedChange={enabled => void update({ type: 'toggle', tool: id, enabled })} />;
+  }
+
+  function usage(id: DirectorToolId) {
+    const assigned = (['director', ...SPECIALIST_ROLES] as const).filter(role => selectedRoleTools(role, roles[role]?.toolIds).includes(id));
+    return assigned.length ? assigned.map(role => STUDIO_ROLES[role].name).join('、') : '尚未分配';
+  }
+
+  return <section className="studio-index studio-capability-page">
+    <header className="studio-index-heading studio-capability-heading">
+      <div><h1>工具</h1><p>连接外部服务，管理群聊角色可调用的工具。</p></div>
+    </header>
+    {(toolError || error) && <p className="studio-dialog-error studio-capability-error" role="alert">{error || toolError}</p>}
+    {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取本机工具配置…</p>}
+    <div className="studio-service-grid">
+      {(['web_search', 'generate_image'] as const).map(id => {
+        const info = DIRECTOR_TOOLS[id];
+        const Icon = id === 'web_search' ? Globe2 : ImagePlus;
+        const ready = connectionReady(settings, id);
+        const enabled = settings && !settings.disabled.includes(id);
+        return <section key={id} className="studio-index-section studio-service-card" aria-label={info.name}>
+          <div className="studio-capability-row">
+            <span className="studio-capability-icon" data-tool={id}><Icon size={20} /></span>
+            <div className="studio-capability-copy"><h2>{info.name}</h2><p>{info.description}</p></div>
+            {toggle(id)}
+          </div>
+          <div className="studio-service-fields">
+            {id === 'web_search' ? <>
+              <Label htmlFor="studio-active-search">当前搜索服务</Label>
+              <Select value={settings?.searchService ?? 'tavily'} disabled={!settings || updating} onValueChange={service => {
+                if (isSearchService(service)) void update({ type: 'search-service', service });
+              }}>
+                <SelectTrigger id="studio-active-search"><SelectValue /></SelectTrigger>
+                <SelectContent className="studio-model-options" position="popper">{SEARCH_SERVICES.map(key => <SelectItem key={key} value={key}>{SEARCH_NAMES[key]}</SelectItem>)}</SelectContent>
+              </Select>
+            </> : <>
+              <span className="studio-config-help">APIMart · {settings ? new URL(settings.image.baseUrl).host : '生图模型'}</span>
+              <strong>{settings ? IMAGE_MODELS[settings.image.model] : IMAGE_MODELS['gpt-image-2.6-ext']}</strong>
+            </>}
+          </div>
+          <div className="studio-capability-footer">
+            <span className="studio-profile-state" data-connected={ready && enabled}>{!enabled && settings ? '已停用' : ready ? '已配置' : '待配置'}</span>
+            <span className="studio-role-usage" title={usage(id)}>{usage(id)}</span>
+            <Button variant="outline" size="sm" disabled={!settings || updating} onClick={() => setEditing(id)}><Settings2 size={14} /> 配置</Button>
+          </div>
+        </section>;
+      })}
+    </div>
+    <section className="studio-index-section studio-builtin-tools" aria-labelledby="studio-builtin-tools">
+      <h2 id="studio-builtin-tools">项目与协作</h2>
+      <ul>{TOOL_IDS.filter(id => DIRECTOR_TOOLS[id].group !== 'service').map(id => {
+        const info = DIRECTOR_TOOLS[id];
+        const Icon = info.group === 'team' ? UsersRound : FileCode2;
+        return <li key={id} className="studio-capability-row">
+          <Icon size={18} />
+          <div className="studio-capability-copy"><strong>{info.name}</strong><p>{info.description}</p></div>
+          <span className="studio-role-usage" title={usage(id)}>{usage(id)}</span>
+          {toggle(id)}
+        </li>;
+      })}</ul>
+    </section>
+    <p className="studio-index-foot">工具配置和 API Key 保存在本机。角色授权可在模型设置里调整。</p>
+    {editing && settings && <ServiceDialog tool={editing} settings={settings} update={updateTools} onClose={() => setEditing(undefined)} />}
+  </section>;
+}

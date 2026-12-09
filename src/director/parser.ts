@@ -63,6 +63,62 @@ const VALID_OPS = new Set<string>([
   'parallel',
 ]);
 
+const REQUIRED_STRINGS: Record<string, string[]> = {
+  'os.open': ['appId'], 'os.focus': ['appId'], 'os.close': ['target'],
+  'os.aeroColor': ['id'], 'os.screensaver': ['mode'], 'os.balloon': ['title', 'message'],
+  'os.dialog': ['title', 'message'], 'os.desktop.addFile': ['id', 'label', 'content'],
+  'qq.history': ['targetId'], 'qq.incoming': ['from', 'text'], 'qq.typing': ['friendId'],
+  'qq.online': ['friendId'], 'qq.nudge': ['friendId'], 'qq.skin': ['skinId'],
+  'cursor.hover': ['target'], 'cursor.select': ['target'], type: ['text'], key: ['key'],
+  'camera.fit': ['target'], 'camera.macro': ['target'], subtitle: ['text'],
+  'audio.sfx': ['sound'], 'audio.play': ['src'],
+};
+
+const REQUIRED_ARRAYS: Record<string, string> = {
+  'qq.friends': 'friends', 'qq.groups': 'groups', 'qq.history': 'messages', parallel: 'steps',
+};
+
+const REQUIRED_BOOLEANS: Record<string, string> = {
+  'os.network': 'connected', 'qq.typing': 'active', 'camera.follow': 'enabled',
+};
+
+const REQUIRED_NUMBERS: Record<string, string> = {
+  wait: 'ms', 'camera.fade': 'opacity', 'camera.vignette': 'strength',
+};
+
+function stepError(input: unknown): string | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '该步需要 JSON 对象';
+  const step = input as Record<string, unknown>;
+  const op = step.op;
+  if (typeof op !== 'string') return '缺少有效的 "op" 字段';
+  if (!VALID_OPS.has(op)) return `未知指令 op: "${op}"`;
+
+  for (const field of REQUIRED_STRINGS[op] ?? []) {
+    if (typeof step[field] !== 'string') return `${op} 的 ${field} 需要文本`;
+  }
+  const arrayField = REQUIRED_ARRAYS[op];
+  if (arrayField && !Array.isArray(step[arrayField])) return `${op} 的 ${arrayField} 需要数组`;
+  const booleanField = REQUIRED_BOOLEANS[op];
+  if (booleanField && typeof step[booleanField] !== 'boolean') return `${op} 的 ${booleanField} 需要 true 或 false`;
+  const numberField = REQUIRED_NUMBERS[op];
+  if (numberField && (typeof step[numberField] !== 'number' || !Number.isFinite(step[numberField]))) return `${op} 的 ${numberField} 需要数字`;
+  for (const field of ['duration', 'ms', 'hold', 'cps']) {
+    const value = step[field];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || (field === 'cps' && value === 0))) {
+      return `${op} 的 ${field} 需要有效的${field === 'cps' ? '正数' : '非负数'}`;
+    }
+  }
+  if (step.target !== undefined && typeof step.target !== 'string') return `${op} 的 target 需要文本锚点`;
+  if (op === 'camera.aspect' && step.ratio !== 'full' && step.ratio !== '16:9' && step.ratio !== '9:16') return 'camera.aspect 的 ratio 需要 full、16:9 或 9:16';
+  if (op === 'parallel' && Array.isArray(step.steps)) {
+    for (const [index, child] of step.steps.entries()) {
+      const error = stepError(child);
+      if (error) return `parallel 第 ${index + 1} 步：${error}`;
+    }
+  }
+  return null;
+}
+
 export function parseDirectorScript(input: string): ParseResult {
   const trimmed = input.trim();
   if (!trimmed) return { steps: [], errors: [] };
@@ -77,12 +133,9 @@ export function parseDirectorScript(input: string): ParseResult {
       const steps: ParsedDirectorStep[] = [];
       const errors: Array<{ line: number; message: string }> = [];
       arr.forEach((item, idx) => {
-        if (!item || typeof item !== 'object' || typeof item.op !== 'string') {
-          errors.push({ line: idx + 1, message: '缺少有效的 "op" 字段' });
-          return;
-        }
-        if (!VALID_OPS.has(item.op)) {
-          errors.push({ line: idx + 1, message: `未知指令 op: "${item.op}"` });
+        const error = stepError(item);
+        if (error) {
+          errors.push({ line: idx + 1, message: error });
           return;
         }
         steps.push({ line: idx + 1, raw: JSON.stringify(item), step: item as DirectorStep });
@@ -107,12 +160,9 @@ export function parseDirectorScript(input: string): ParseResult {
     if (!text || text.startsWith('//') || text.startsWith('#')) return;
     try {
       const obj = JSON.parse(text);
-      if (!obj || typeof obj !== 'object' || typeof obj.op !== 'string') {
-        errors.push({ line: lineNum, message: '该行缺少有效的 "op" 字段' });
-        return;
-      }
-      if (!VALID_OPS.has(obj.op)) {
-        errors.push({ line: lineNum, message: `未知指令 op: "${obj.op}"` });
+      const error = stepError(obj);
+      if (error) {
+        errors.push({ line: lineNum, message: error });
         return;
       }
       steps.push({ line: lineNum, raw: text, step: obj as DirectorStep });

@@ -1,4 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './styles/fonts.css';
+import './styles/win7-aero.css';
+import './styles/qq2010.css';
+import './styles/qqmusic.css';
+import './styles/safe360.css';
+import './styles/meitu.css';
+import './director/director.css';
 import {
   AeroColorId,
   AppId,
@@ -61,10 +68,17 @@ import {
 } from './director/CameraStage';
 import { SogouStatusBar } from './components/xp/SogouIme';
 import { DirectorEngine } from './director/DirectorEngine';
-import { DirectorStudio } from './director/DirectorStudio';
 import { parseDirectorScript } from './director/parser';
 import { SAMPLE_STORIES } from './director/sampleStories';
 import { loadStoryProject } from './director/storyLoader';
+import {
+  INITIAL_STAGE_PROGRESS,
+  STAGE_PATH,
+  STAGE_READY,
+  STUDIO_PATH,
+  type DirectorStageApi,
+  type StageProgress,
+} from './director/stageApi';
 import {
   CameraState,
   DirectorBridge,
@@ -151,7 +165,8 @@ const OUTFITS = [
 ];
 
 export const App: React.FC = () => {
-  const [phase, setPhase] = useState<SystemPhase>('boot');
+  const stageMode = window.location.pathname.replace(/\/$/, '') === STAGE_PATH;
+  const [phase, setPhase] = useState<SystemPhase>(stageMode ? 'desktop' : 'boot');
   const [wallpaper, setWallpaper] = useState<WallpaperId>('win7-default');
   const [aeroColor, setAeroColor] = useState<AeroColorId>('sky');
   const [aeroTransparent, setAeroTransparent] = useState(true);
@@ -228,22 +243,13 @@ export const App: React.FC = () => {
   const [subtitleState, setSubtitleState] = useState<SubtitleState>(INITIAL_SUBTITLE_STATE);
   const [imeState, setImeState] = useState<SogouImeState>(INITIAL_IME_STATE);
   const [directorStatus, setDirectorStatus] = useState<DirectorStatus>('idle');
-  const [directorStepIdx, setDirectorStepIdx] = useState(-1);
-  const [directorTotalSteps, setDirectorTotalSteps] = useState(0);
-  const [directorActiveLine, setDirectorActiveLine] = useState(-1);
-  const [directorLogs, setDirectorLogs] = useState<string[]>([]);
-  const [directorOpen, setDirectorOpen] = useState(false);
-  const [directorHudVisible] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    return new URLSearchParams(window.location.search).get('hud') !== '0';
-  });
+  const [directorHudVisible] = useState(() => !stageMode && new URLSearchParams(window.location.search).get('hud') !== '0');
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef(cameraState);
   cameraRef.current = cameraState;
   const cursorRef = useRef(ghostCursor);
   cursorRef.current = ghostCursor;
-  const directorEngineRef = useRef<DirectorEngine | null>(null);
   const directorBridgeRef = useRef<DirectorBridge | null>(null);
   const [balloon, setBalloon] = useState<BalloonNotification | null>(null);
 
@@ -2036,6 +2042,12 @@ export const App: React.FC = () => {
       qqFriendNudge: (...a) => directorBridgeRef.current?.qqFriendNudge(...a),
     };
 
+    let progress = INITIAL_STAGE_PROGRESS;
+    const listeners = new Set<(progress: StageProgress) => void>();
+    const publish = (update: Partial<StageProgress>) => {
+      progress = { ...progress, ...update };
+      for (const listener of listeners) listener(progress);
+    };
     const engine = new DirectorEngine(proxyBridge, {
       getStageEl: () => stageRef.current,
       getCamera: () => cameraRef.current,
@@ -2044,84 +2056,88 @@ export const App: React.FC = () => {
       setCursor: setGhostCursor,
       setSubtitle: setSubtitleState,
       setIme: setImeState,
-      onStatusChange: setDirectorStatus,
-      onStepChange: (idx, total, line) => {
-        setDirectorStepIdx(idx);
-        setDirectorTotalSteps(total);
-        setDirectorActiveLine(line);
+      onStatusChange: (status) => {
+        setDirectorStatus(status);
+        publish({ status });
       },
-      onLog: (msg) => setDirectorLogs((prev) => [...prev.slice(-19), msg]),
+      onStepChange: (stepIndex, totalSteps, line) => publish({ stepIndex, totalSteps, line }),
+      onLog: (message) => publish({ logs: [...progress.logs.slice(-49), { line: progress.line, message }] }),
     });
-    directorEngineRef.current = engine;
 
-    // Expose programmatic API for Playwright / FFmpeg headless batch video rendering
-    (window as unknown as Record<string, unknown>).__SIM_DIRECTOR__ = {
-      playJsonl: async (jsonlText: string, baseUrl?: string | null) => {
-        const res = parseDirectorScript(jsonlText);
-        if (res.errors.length > 0) throw new Error(`Line ${res.errors[0].line}: ${res.errors[0].message}`);
-        engine.setStoryBaseUrl(baseUrl ?? null);
-        setDirectorOpen(false);
-        return engine.play(res.steps, 0);
+    const api: DirectorStageApi = {
+      run: async (script, options) => {
+        if (engine.getStatus() !== 'idle') return { status: 'failed', line: 0, message: '已有剧本在回放' };
+        const { steps, errors } = parseDirectorScript(script);
+        if (errors.length > 0) return { status: 'failed', ...errors[0] };
+        const throughLine = options?.throughLine;
+        const runSteps = throughLine === undefined ? steps : steps.filter(({ line }) => line <= throughLine);
+        if (runSteps.length === 0) return { status: 'failed', line: 0, message: '剧本没有可运行的步骤' };
+        engine.setStoryBaseUrl(options?.baseUrl ?? null);
+        publish({ ...INITIAL_STAGE_PROGRESS, totalSteps: runSteps.length });
+        return engine.play(runSteps);
       },
-      playStory: async (storyId: string) => {
+      playJsonl: async (script, baseUrl) => {
+        const result = await api.run(script, { baseUrl });
+        if (result.status === 'failed') throw new Error(`第 ${result.line} 行：${result.message}`);
+        return result.status === 'completed';
+      },
+      playStory: async (storyId) => {
         const project = await loadStoryProject(storyId);
         if (!project) throw new Error(`Story folder not found: public/stories/${storyId}/`);
-        const res = parseDirectorScript(project.script);
-        if (res.errors.length > 0) throw new Error(`Line ${res.errors[0].line}: ${res.errors[0].message}`);
-        engine.setStoryBaseUrl(project.baseUrl);
-        setDirectorOpen(false);
-        return engine.play(res.steps, 0);
+        return api.playJsonl(project.script, project.baseUrl);
       },
+      pause: () => engine.pause(),
+      resume: () => engine.resume(),
       stop: () => engine.stop(),
       getStatus: () => engine.getStatus(),
-      openStudio: (v: boolean) => setDirectorOpen(v),
+      subscribe: (listener) => {
+        listeners.add(listener);
+        listener(progress);
+        return () => { listeners.delete(listener); };
+      },
+      openStudio: (visible) => {
+        if (visible && !stageMode) window.location.assign(STUDIO_PATH);
+      },
     };
+    window.__SIM_DIRECTOR__ = api;
+    if (stageMode && window.parent !== window) window.parent.postMessage(STAGE_READY, window.location.origin);
 
     // Optional URL autoplay support: ?story=demo-2010-summer&autoplay=1&hud=0
     const params = new URLSearchParams(window.location.search);
     const storyParam = params.get('story');
+    let disposed = false;
+    let autoplayTimer: number | undefined;
     if (storyParam && params.get('autoplay') === '1') {
       void (async () => {
         const project = await loadStoryProject(storyParam);
-        if (project) {
-          const res = parseDirectorScript(project.script);
-          if (res.errors.length === 0) {
-            engine.setStoryBaseUrl(project.baseUrl);
-            window.setTimeout(() => {
-              engine.play(res.steps, 0);
-            }, 300);
-          }
-          return;
-        }
-        const sample = SAMPLE_STORIES.find((s) => s.id === storyParam);
-        if (sample) {
-          const res = parseDirectorScript(sample.script);
-          if (res.errors.length === 0) {
-            engine.setStoryBaseUrl(null);
-            window.setTimeout(() => {
-              engine.play(res.steps, 0);
-            }, 300);
-          }
-        }
+        const script = project?.script ?? SAMPLE_STORIES.find((s) => s.id === storyParam)?.script;
+        if (disposed || !script) return;
+        autoplayTimer = window.setTimeout(() => {
+          void api.run(script, { baseUrl: project?.baseUrl });
+        }, 300);
       })();
     }
 
     return () => {
+      disposed = true;
+      if (autoplayTimer !== undefined) window.clearTimeout(autoplayTimer);
+      listeners.clear();
       engine.stop();
+      if (window.__SIM_DIRECTOR__ === api) delete window.__SIM_DIRECTOR__;
     };
-  }, []);
+  }, [stageMode]);
 
-  // Global shortcut: Ctrl+Shift+D / Cmd+Shift+D toggles Director Studio
   useEffect(() => {
+    if (stageMode) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        setDirectorOpen((v) => !v);
+        window.location.assign(STUDIO_PATH);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [stageMode]);
 
   const activeAero = AERO_COLORS[aeroColor] || AERO_COLORS.sky;
   const desktopRootStyle: React.CSSProperties = {
@@ -2683,23 +2699,9 @@ export const App: React.FC = () => {
         )}
       </CameraStage>
 
-      {/* Unobtrusive Floating JSONL Director Studio (auto-hides during playback & capture) */}
-      <DirectorStudio
-        engineRef={directorEngineRef}
-        status={directorStatus}
-        aspectRatio={cameraState.aspectRatio}
-        onSetAspectRatio={(ratio) => {
-          setCameraState((prev) => ({ ...prev, aspectRatio: ratio }));
-          directorEngineRef.current?.setAspectRatio(ratio);
-        }}
-        activeStepIdx={directorStepIdx}
-        totalSteps={directorTotalSteps}
-        activeLine={directorActiveLine}
-        logs={directorLogs}
-        open={directorOpen}
-        hudVisible={directorHudVisible}
-        onSetOpen={setDirectorOpen}
-      />
+      {directorHudVisible && directorStatus === 'idle' && (
+        <a href={STUDIO_PATH} className="director-launcher-pill" title="打开导演台（Ctrl/⌘+Shift+D）">导演台 ↗</a>
+      )}
     </>
   );
 };
