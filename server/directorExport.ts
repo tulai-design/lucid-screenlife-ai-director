@@ -1,17 +1,18 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import type { HTTPRequest } from 'puppeteer-core';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
-import { EXPORT_PATH, FRAME_PRESETS, STAGE_PATH, type ExportJobState, type ExportRequest } from '../src/director/stageApi';
+import { EXPORT_PATH, FRAME_PRESETS, STAGE_PATH, exportFrame, type ExportJobState, type ExportRequest } from '../src/director/stageApi';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets, resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../src/director/projectAssets';
 import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './localHttp';
 import { APP_NAME } from '../src/branding';
@@ -21,6 +22,12 @@ import { resolveStoryAssetUrl } from '../src/director/storyLoader';
 const runFile = promisify(execFile);
 const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
 const FRAME_RATE = 30;
+const RESULT_TTL_MS = 30 * 60 * 1000;
+const DOWNLOADED_TTL_MS = 5 * 60 * 1000;
+const DISK_RESERVE_BYTES = 256 * 1024 * 1024;
+const DISK_CHECK_MS = 2000;
+const WORKSPACE = join(tmpdir(), 'screenlife-mp4');
+const JOB_DIRECTORY = /^job-[A-Za-z0-9]{6}$/;
 
 interface Job {
   state: ExportJobState;
@@ -31,6 +38,7 @@ interface Job {
   directory?: string;
   expiry?: ReturnType<typeof setTimeout>;
   completion?: Promise<void>;
+  downloads: number;
 }
 
 function findOnPath(...names: string[]) {
@@ -69,13 +77,14 @@ function parseExport(body: unknown): ExportRequest {
   const value = body as Partial<ExportRequest> | null;
   if (!value || typeof value.script !== 'string' || !value.script.trim() || Buffer.byteLength(value.script) > MAX_SCRIPT_BYTES ||
       (value.preset !== '16:9' && value.preset !== '9:16') ||
+      (value.resolution !== undefined && value.resolution !== '1080p' && value.resolution !== '1440p') ||
       (value.baseUrl !== null && (typeof value.baseUrl !== 'string' || !/^\/stories\/[\w-]+\/$/.test(value.baseUrl)))) {
     throw new BodyError('导出参数无效，JSONL 上限为 2 MB');
   }
   const parsed = parseDirectorScript(value.script);
   if (parsed.errors.length || !parsed.steps.length) throw new BodyError('有错误或没有可播放的 JSONL 步骤');
   return {
-    script: value.script, baseUrl: value.baseUrl, preset: value.preset,
+    script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution,
     title: typeof value.title === 'string' ? value.title.slice(0, 100) : APP_NAME,
   };
 }
@@ -147,13 +156,30 @@ function validateHostedMedia(script: string, baseUrl: string | null, origin: str
   }
 }
 
+async function prepareWorkspace(inContainer: boolean) {
+  await mkdir(WORKSPACE, { recursive: true, mode: 0o700 });
+  if (!inContainer) return;
+  // A container starts one export service and cannot resume jobs from a previous process.
+  const entries = await readdir(WORKSPACE, { withFileTypes: true });
+  await Promise.all(entries.filter(entry => entry.isDirectory() && JOB_DIRECTORY.test(entry.name)).map(entry =>
+    rm(join(WORKSPACE, entry.name), { recursive: true, force: true, maxRetries: 3 }),
+  ));
+}
+
+async function checkDiskSpace(extraBytes = 0) {
+  const { bavail, bsize } = await statfs(WORKSPACE);
+  if (bavail * bsize < DISK_RESERVE_BYTES + extraBytes) {
+    throw new BodyError('导出磁盘空间不足，需要额外保留至少 256 MiB。请清理磁盘后重试。', 507);
+  }
+}
+
 async function renderVideo(
   job: Job, origin: string, executablePath: string, ffmpeg: string, files: Map<string, Blob>,
-  { restricted, inContainer }: { restricted: boolean; inContainer: boolean },
+  { restricted, inContainer, signal }: { restricted: boolean; inContainer: boolean; signal: AbortSignal },
 ) {
-  const signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(20 * 60 * 1000)]);
   const { width, height } = FRAME_PRESETS[job.request.preset];
-  const directory = await mkdtemp(join(tmpdir(), `${APP_NAME}-`));
+  const frame = exportFrame(job.request.preset, job.request.resolution);
+  const directory = await mkdtemp(join(WORKSPACE, 'job-'));
   job.directory = directory;
   const capturePath = join(directory, 'capture.mp4');
   const outputPath = join(directory, 'video.mp4');
@@ -166,18 +192,31 @@ async function renderVideo(
   files.clear();
 
   signal.throwIfAborted();
+  // Chromium's Unix socket paths are length-limited, including its own subdirectories.
+  const browserDirectory = join(directory, 'chrome');
+  const browserTemp = join(browserDirectory, 'tmp');
+  if (inContainer) await mkdir(browserTemp, { recursive: true, mode: 0o700 });
   const browser = await puppeteer.launch({
     executablePath,
     headless: true,
     pipe: true,
+    defaultViewport: null,
+    userDataDir: join(browserDirectory, 'profile'),
+    env: inContainer ? { ...process.env, TMPDIR: browserTemp } : process.env,
     ignoreDefaultArgs: ['--mute-audio'],
     dumpio: process.env.DIRECTOR_RENDER_BROWSER_LOG === '1',
-    args: ['--autoplay-policy=no-user-gesture-required', ...(inContainer ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : [])],
+    args: [
+      '--autoplay-policy=no-user-gesture-required',
+      // The recorder uses the compositor's native pixel scale, not just the emulated viewport.
+      `--force-device-scale-factor=${frame.deviceScaleFactor}`,
+      ...(inContainer ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : []),
+    ],
   });
   let closing: Promise<void> | undefined;
   const closeBrowser = () => closing ??= browser.close().catch(() => {});
   const abort = () => { void closeBrowser(); };
   signal.addEventListener('abort', abort, { once: true });
+  let captured: Promise<void> | undefined;
   try {
     signal.throwIfAborted();
     const page = await browser.newPage();
@@ -188,10 +227,17 @@ async function renderVideo(
         void Promise.resolve().then(() => restrictPageRequest(request, origin, job)).catch(() => request.abort().catch(() => {}));
       });
     }
-    await page.setViewport({ width, height, deviceScaleFactor: 1 });
+    await page.setViewport({ width, height, deviceScaleFactor: frame.deviceScaleFactor });
     await page.goto(`${origin}${STAGE_PATH}`, { waitUntil: 'load' });
     await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
     await page.evaluate(async () => {
+      // Fonts in a later QQ or desktop scene may not be requested by the opening layout.
+      const faces = Array.from(document.fonts);
+      if (!faces.length) throw new Error('舞台字体样式尚未加载');
+      await Promise.all(faces.map(async face => {
+        try { await face.load(); }
+        catch { throw new Error(`无法加载舞台字体 ${face.family}（${face.weight}）`); }
+      }));
       await document.fonts.ready;
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     });
@@ -199,7 +245,11 @@ async function renderVideo(
     await page.exposeFunction('reportDirectorProgress', (progress: Pick<ExportJobState, 'stepIndex' | 'totalSteps' | 'line'>) => {
       Object.assign(job.state, progress);
     });
-    const recorder = await page.record({ path: capturePath, audio: true, fps: FRAME_RATE, maxWidth: width, maxHeight: height });
+    const recorder = await page.record({ audio: true, frameRate: FRAME_RATE, maxWidth: frame.width, maxHeight: frame.height });
+    // Puppeteer uses the DOM typings for the same Web Streams used by Node.
+    const captureStream = Writable.toWeb(createWriteStream(capturePath)) as unknown as WritableStream<Uint8Array>;
+    captured = recorder.pipeTo(captureStream, { signal });
+    void captured.catch(() => {});
     job.state.status = 'rendering';
     const result = await page.evaluate(async ({ script, baseUrl }) => {
       const director = window.__SIM_DIRECTOR__!;
@@ -222,37 +272,60 @@ async function renderVideo(
     if (result.status === 'failed') throw new Error(`第 ${result.line} 行：${result.message}`);
     if (result.status === 'stopped') throw new Error('舞台回放中途停止');
     await delay(350, undefined, { signal });
-    await recorder.stop();
+    await Promise.all([recorder.stop(), captured]);
   } finally {
     signal.removeEventListener('abort', abort);
     await closeBrowser();
+    await captured?.catch(() => {});
   }
 
   signal.throwIfAborted();
   job.state.status = 'encoding';
+  await rm(browserDirectory, { recursive: true, force: true, maxRetries: 3 });
   for (const id of job.assets.keys()) await rm(join(directory, id), { force: true });
   job.assets.clear();
+  const highResolution = job.request.resolution === '1440p';
   await runFile(ffmpeg, [
-    '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', capturePath,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(FRAME_RATE),
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2', '-i', capturePath,
+    // Reject undersized captures rather than silently stretching them to the requested size.
+    '-vf', `crop=${frame.width}:${frame.height}`,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', String(FRAME_RATE),
+    '-threads:v', highResolution ? '3' : '2', '-maxrate', highResolution ? '16M' : '10M', '-bufsize', highResolution ? '32M' : '20M',
     '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputPath,
   ], { signal }).catch((error: unknown) => {
     signal.throwIfAborted();
     console.error('MP4 encoding failed:', error);
-    throw new Error('FFmpeg 编码失败，请检查导出服务日志');
+    throw new Error('FFmpeg 编码失败，或浏览器录制尺寸低于所选分辨率。请检查服务日志。');
   });
   await rm(capturePath, { force: true });
+  job.state.sizeBytes = (await stat(outputPath)).size;
 }
 
 export function createDirectorExportService({ restricted = false, inContainer = false }: { restricted?: boolean; inContainer?: boolean } = {}) {
   const jobs = new Map<string, Job>();
+  const workspaceReady = prepareWorkspace(inContainer);
+  void workspaceReady.catch(error => console.error('Could not prepare the MP4 export directory:', error));
   let active: Job | null = null;
   let closing = false;
+
+  async function clearJobDirectory(job: Job) {
+    if (!job.directory) return;
+    await rm(job.directory, { recursive: true, force: true, maxRetries: 3 });
+    job.directory = undefined;
+  }
 
   async function removeJob(job: Job) {
     clearTimeout(job.expiry);
     jobs.delete(job.state.id);
-    if (job.directory) await rm(job.directory, { recursive: true, force: true }).catch(() => {});
+    await clearJobDirectory(job);
+  }
+
+  function scheduleExpiry(job: Job) {
+    clearTimeout(job.expiry);
+    if (job.downloads || job.state.expiresAt === undefined) return;
+    job.expiry = setTimeout(() => {
+      void removeJob(job).catch(error => console.error('Could not remove an expired MP4 export:', error));
+    }, Math.max(0, job.state.expiresAt - Date.now())).unref();
   }
 
   function canReadRenderAsset(request: IncomingMessage, subpath: string) {
@@ -290,6 +363,8 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         }
         const { data, files } = await readRequest(request);
         if (restricted) validateHostedMedia(data.script, data.baseUrl, origin);
+        await workspaceReady;
+        await checkDiskSpace([...files.values()].reduce((bytes, file) => bytes + file.size, 0));
         if (closing) { json(response, 503, { message: '导出服务正在关闭' }); return; }
         if (active) {
           json(response, 409, { message: '已有导出任务在运行' });
@@ -301,32 +376,52 @@ export function createDirectorExportService({ restricted = false, inContainer = 
           controller: new AbortController(),
           assets: new Map(),
           renderKey: randomUUID(),
+          downloads: 0,
         };
         jobs.set(job.state.id, job);
         active = job;
         json(response, 202, job.state);
-        job.completion = renderVideo(job, origin, browser, ffmpeg, files, { restricted, inContainer }).then(() => {
+        const disk = new AbortController();
+        const jobTimeout = AbortSignal.timeout(20 * 60 * 1000);
+        const signal = AbortSignal.any([job.controller.signal, disk.signal, jobTimeout]);
+        const diskCheck = setInterval(() => {
+          void checkDiskSpace().catch(error => disk.abort(error));
+        }, DISK_CHECK_MS).unref();
+        job.completion = renderVideo(job, origin, browser, ffmpeg, files, { restricted, inContainer, signal }).then(() => {
+          signal.throwIfAborted();
           job.state.status = 'completed';
         }).catch(async (error: unknown) => {
+          const failure: unknown = signal.aborted ? signal.reason : error;
+          job.assets.clear();
+          await clearJobDirectory(job).catch(failure => console.error('Could not remove an interrupted MP4 export:', failure));
           job.state.status = job.controller.signal.aborted ? 'cancelled' : 'failed';
-          if (job.state.status === 'failed') job.state.message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-          if (job.directory) await rm(job.directory, { recursive: true, force: true }).catch(() => {});
+          if (job.state.status === 'failed') {
+            job.state.message = jobTimeout.aborted ? '导出超过 20 分钟，已停止。' :
+              (failure instanceof Error ? failure.message : String(failure)).slice(0, 500);
+          }
         }).finally(() => {
+          clearInterval(diskCheck);
           files.clear();
           active = null;
-          if (closing) return removeJob(job);
-          job.expiry = setTimeout(() => { void removeJob(job); }, 30 * 60 * 1000).unref();
+          if (closing) return removeJob(job).catch(error => console.error('Could not remove an MP4 export during shutdown:', error));
+          job.state.expiresAt = Date.now() + RESULT_TTL_MS;
+          scheduleExpiry(job);
         });
         return;
       }
 
       const job = id ? jobs.get(id) : undefined;
-      if (!job) {
+      if (!job || (job.state.expiresAt !== undefined && job.state.expiresAt <= Date.now())) {
         json(response, 404, { message: '导出任务不存在或已过期' });
       } else if (!action && request.method === 'GET') {
         json(response, 200, job.state);
       } else if (!action && request.method === 'DELETE') {
-        if (job === active) job.controller.abort();
+        if (job === active) {
+          job.controller.abort();
+        } else {
+          if (job.downloads) { json(response, 409, { message: 'MP4 正在下载，请在传输完成后再清理' }); return; }
+          await removeJob(job);
+        }
         json(response, 200, job.state);
       } else if (action === 'asset' && assetId && ['GET', 'HEAD'].includes(request.method ?? '') && job === active && job.directory) {
         const asset = job.assets.get(assetId);
@@ -334,15 +429,24 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         response.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': asset.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         if (request.method === 'HEAD') { response.end(); return; }
         await pipeline(createReadStream(join(job.directory, assetId)), response);
-      } else if (action === 'file' && request.method === 'GET' && job.state.status === 'completed' && job.directory) {
+      } else if (action === 'file' && request.method === 'GET' && job.state.status === 'completed' && job.directory &&
+                 job.state.sizeBytes !== undefined && job.state.expiresAt !== undefined) {
         const file = join(job.directory, 'video.mp4');
-        const size = (await stat(file)).size;
         const title = job.request.title.replace(/[^\p{L}\p{N} _.-]/gu, '').trim() || APP_NAME;
-        response.writeHead(200, {
-          'Content-Type': 'video/mp4', 'Content-Length': size, 'Cache-Control': 'no-store',
-          'Content-Disposition': `attachment; filename="${APP_NAME}.mp4"; filename*=UTF-8''${encodeURIComponent(title)}.mp4`,
-        });
-        await pipeline(createReadStream(file), response);
+        clearTimeout(job.expiry);
+        job.downloads++;
+        try {
+          response.setTimeout(120_000, () => response.destroy());
+          response.writeHead(200, {
+            'Content-Type': 'video/mp4', 'Content-Length': job.state.sizeBytes, 'Cache-Control': 'no-store',
+            'Content-Disposition': `attachment; filename="${APP_NAME}.mp4"; filename*=UTF-8''${encodeURIComponent(title)}.mp4`,
+          });
+          await pipeline(createReadStream(file), response);
+          job.state.expiresAt = Math.min(job.state.expiresAt, Date.now() + DOWNLOADED_TTL_MS);
+        } finally {
+          job.downloads--;
+          scheduleExpiry(job);
+        }
       } else {
         json(response, 404, { message: '成片尚未就绪' });
       }

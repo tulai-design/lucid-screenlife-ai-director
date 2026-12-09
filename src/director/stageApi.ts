@@ -13,6 +13,19 @@ export const FRAME_PRESETS = {
 
 export type FramePreset = keyof typeof FRAME_PRESETS;
 
+export const EXPORT_RESOLUTIONS = { '1080p': 1, '1440p': 4 / 3 } as const;
+export type ExportResolution = keyof typeof EXPORT_RESOLUTIONS;
+
+export function exportFrame(preset: FramePreset, resolution: ExportResolution = '1080p') {
+  const { width, height } = FRAME_PRESETS[preset];
+  const deviceScaleFactor = EXPORT_RESOLUTIONS[resolution];
+  return {
+    width: Math.round(width * deviceScaleFactor),
+    height: Math.round(height * deviceScaleFactor),
+    deviceScaleFactor,
+  };
+}
+
 export type DirectorRunResult =
   | { status: 'completed' | 'stopped' }
   | { status: 'failed'; line: number; message: string; diagnostic?: Pick<StageCheckIssue, 'code' | 'target'> };
@@ -52,6 +65,7 @@ export interface ExportRequest {
   baseUrl: string | null;
   title: string;
   preset: FramePreset;
+  resolution?: ExportResolution;
 }
 
 export interface ExportJobState {
@@ -62,6 +76,8 @@ export interface ExportJobState {
   totalSteps: number;
   line: number;
   message?: string;
+  sizeBytes?: number;
+  expiresAt?: number;
 }
 
 declare global {

@@ -32,12 +32,14 @@ ENV NODE_ENV=production \
     CHROME_BIN=/usr/bin/chromium \
     FFMPEG_BIN=/usr/bin/ffmpeg \
     DIRECTOR_CONTAINER_RENDER=1
-RUN apk add --no-cache chromium ffmpeg font-dejavu \
+RUN apk add --no-cache chromium ffmpeg font-dejavu font-wqy-zenhei font-noto-emoji \
     && install -d -m 700 -o node -g node /home/node/.config /home/node/.cache /home/node/.config/screenlife-ai-director
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-ssr ./dist-ssr
 COPY --from=builder /app/package.json ./
+COPY docker/stage-fonts.conf /etc/fonts/local.conf
+RUN fc-cache -f
 
 USER node
 EXPOSE 80

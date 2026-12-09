@@ -21,6 +21,18 @@ interface QQChatWindowProps {
 
 const FONT_COLORS = ['#000000', '#0000FF', '#CC0000', '#008000', '#800080', '#FF6600', '#008080'];
 
+function messageFont(family?: string) {
+  switch (family) {
+    case 'Microsoft YaHei':
+    case '微软雅黑':
+    case 'SimHei':
+    case '黑体':
+      return '"Microsoft YaHei", SimSun, sans-serif';
+    default:
+      return 'SimSun, "Microsoft YaHei", serif';
+  }
+}
+
 const renderRichText = (text: string) => {
   const parts = text.split(/(\[[^\]]+\])/g);
   return parts.map((part, idx) => {
@@ -382,7 +394,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                     <div
                       className="qq-msg-content"
                       style={{
-                        fontFamily: fs?.fontFamily || 'SimSun',
+                        fontFamily: messageFont(fs?.fontFamily),
                         fontSize: fs?.fontSize || 13,
                         color: fs?.color || '#000000',
                         fontWeight: fs?.bold ? 700 : 400,
@@ -657,7 +669,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
             className="qq-chat-input"
             style={{
               height: 92,
-              fontFamily: fontStyle.fontFamily,
+              fontFamily: messageFont(fontStyle.fontFamily),
               fontSize: fontStyle.fontSize,
               color: fontStyle.color,
               fontWeight: fontStyle.bold ? 700 : 400,

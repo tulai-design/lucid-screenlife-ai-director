@@ -182,6 +182,8 @@
 .studio-workbench-header [data-slot='button'], .studio-script-actions [data-slot='button'] { height: 32px; color: var(--studio-muted); font-size: 13px; }
 .studio-script-actions { display: flex; flex: none; align-items: center; gap: 3px; margin-left: auto; }
 .studio-render-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 13px; padding: 8px 0 12px; }
+.studio-render-resolution { display: flex; align-items: center; gap: 8px; }
+.studio-render-resolution .studio-render-select { border: 0; background: var(--studio-inset); }
 .studio-render-actions .studio-frame-label { color: var(--studio-quiet); font: 11px var(--studio-mono); }
 .studio-export-blocker { flex-basis: 100%; color: var(--studio-muted); font-size: 12px; }
 .studio-render-actions .studio-render-button { height: 32px; min-width: 106px; border: 0; border-radius: var(--studio-radius-control); }
@@ -218,8 +220,9 @@
 .studio-export > svg { color: var(--studio-blue); flex: none; }
 .studio-export > span { color: var(--studio-muted); min-width: 0; overflow-wrap: anywhere; }
 .studio-export > .studio-export-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.studio-export > :is(.studio-button, .studio-icon-button) { margin-left: auto; }
-.studio-export > .studio-button + .studio-icon-button { margin-left: 0; }
+.studio-export > :is(.studio-button, .studio-icon-button, .studio-export-actions) { margin-left: auto; }
+.studio-export > :is(.studio-button, .studio-export-actions) + .studio-icon-button { margin-left: 0; }
+.studio-export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 
 .studio-workspace {
   display: grid;

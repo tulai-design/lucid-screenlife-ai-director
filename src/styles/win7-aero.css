@@ -44,6 +44,11 @@ html, body, #root {
 }
 
 /* Native HTML controls mapped to authentic Windows 7 Aero cursors */
+/* Use the stage's bundled typography unless a control specifies its own face. */
+:where(#root) :where(button, input, select, textarea) {
+  font-family: inherit;
+}
+
 a, a * {
   cursor: var(--w7-cur-pointer);
 }

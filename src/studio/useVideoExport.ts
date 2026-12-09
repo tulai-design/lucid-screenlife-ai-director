@@ -29,7 +29,7 @@ async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: 'no-store', ...options });
   if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error('导出服务未连接');
   const data = await response.json();
-  if (!response.ok) throw new Error(data.message || '导出请求失败');
+  if (!response.ok) throw Object.assign(new Error(data.message || '导出请求失败'), { status: response.status });
   return data as T;
 }
 
@@ -37,8 +37,10 @@ export function useVideoExport() {
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [job, setJob] = useState(restoreJob);
   const [starting, setStarting] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const [error, setError] = useState('');
   const activeId = job && ['preparing', 'rendering', 'encoding'].includes(job.status) ? job.id : null;
+  const trackedId = activeId ?? (job?.status === 'completed' ? job.id : null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,19 +51,23 @@ export function useVideoExport() {
   }, []);
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!trackedId) return;
     const controller = new AbortController();
     let timer: number | undefined;
     const poll = async () => {
       try {
-        const next = await apiRequest<ExportJobState>(`${EXPORT_PATH}/${activeId}`, { signal: controller.signal });
+        const next = await apiRequest<ExportJobState>(`${EXPORT_PATH}/${trackedId}`, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setJob(next);
         if (['preparing', 'rendering', 'encoding'].includes(next.status)) timer = window.setTimeout(poll, 700);
+        if (next.status === 'completed') {
+          timer = window.setTimeout(poll, Math.min(30_000, Math.max(2_000, (next.expiresAt ?? Infinity) - Date.now())));
+        }
       } catch (failure) {
         if (controller.signal.aborted) return;
         setJob(null);
         rememberJob();
+        if (failure instanceof Error && 'status' in failure && failure.status === 404) return;
         setError(failure instanceof Error ? failure.message : '读取导出进度失败');
       }
     };
@@ -70,7 +76,7 @@ export function useVideoExport() {
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [activeId]);
+  }, [trackedId]);
 
   async function start(payload: ExportRequest, assets: ProjectAsset[] = []) {
     setStarting(true);
@@ -111,8 +117,22 @@ export function useVideoExport() {
     rememberJob();
   }
 
+  async function release() {
+    if (job?.status !== 'completed' || releasing) return;
+    setReleasing(true);
+    setError('');
+    try {
+      await apiRequest(`${EXPORT_PATH}/${job.id}`, { method: 'DELETE' });
+      dismiss();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '清理服务器成片失败');
+    } finally {
+      setReleasing(false);
+    }
+  }
+
   return {
-    availability, job, starting, error, busy: starting || activeId !== null, start, cancel, dismiss,
+    availability, job, starting, releasing, error, busy: starting || activeId !== null, start, cancel, dismiss, release,
     downloadUrl: job?.status === 'completed' ? `${EXPORT_PATH}/${job.id}/file` : null,
   };
 }

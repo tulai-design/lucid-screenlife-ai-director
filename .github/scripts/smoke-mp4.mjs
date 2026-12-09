@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = 'http://127.0.0.1';
@@ -29,6 +29,33 @@ const auth = { Origin: origin, Cookie: cookie };
 const availability = await fetch(exportPath, { headers: auth });
 assert.deepEqual(await availability.json(), { available: true });
 
+async function waitForExport(jobUrl) {
+  let job;
+  for (let attempt = 0; attempt < 180; attempt++) {
+    await delay(400);
+    const result = await fetch(jobUrl, { headers: auth });
+    assert.equal(result.status, 200);
+    job = await result.json();
+    if (['completed', 'failed', 'cancelled'].includes(job.status)) break;
+  }
+  assert.equal(job?.status, 'completed', JSON.stringify(job));
+  return job;
+}
+
+async function downloadFile(jobUrl, path, job, width, height) {
+  const download = await fetch(`${jobUrl}/file`, { headers: auth });
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-type'), 'video/mp4');
+  const video = new Uint8Array(await download.arrayBuffer());
+  assert.equal(video.byteLength, job.sizeBytes);
+  await writeFile(path, video);
+  const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', path], { encoding: 'utf8' }));
+  assert.deepEqual(streams.filter(stream => stream.codec_type === 'video').map(({ codec_name, width, height }) => ({ codec_name, width, height })), [
+    { codec_name: 'h264', width, height },
+  ]);
+  assert.ok(streams.some(stream => stream.codec_type === 'audio' && stream.codec_name === 'aac'));
+}
+
 const form = new FormData();
 form.set('request', JSON.stringify({
   title: 'GHCR 导出验证',
@@ -49,25 +76,16 @@ const { id } = submission;
 const jobUrl = `${exportPath}/${id}`;
 assert.equal((await fetch(`${jobUrl}/asset/${assetId}`)).status, 401);
 assert.equal((await fetch(`${jobUrl}/file`)).status, 401);
-let job;
-for (let attempt = 0; attempt < 100; attempt++) {
-  await delay(400);
-  const result = await fetch(jobUrl, { headers: auth });
-  assert.equal(result.status, 200);
-  job = await result.json();
-  if (['completed', 'failed', 'cancelled'].includes(job.status)) break;
-}
-assert.equal(job?.status, 'completed', JSON.stringify(job));
-const download = await fetch(`${jobUrl}/file`, { headers: auth });
-assert.equal(download.status, 200);
-assert.equal(download.headers.get('content-type'), 'video/mp4');
+const job = await waitForExport(jobUrl);
+const exportRoot = '/tmp/screenlife-mp4';
+const completedDirectories = await readdir(exportRoot);
+assert.equal(completedDirectories.length, 1);
+assert.deepEqual(await readdir(`${exportRoot}/${completedDirectories[0]}`), ['video.mp4'], 'Intermediate files must be removed after rendering');
 const path = '/tmp/screenlife-export-ci.mp4';
-await writeFile(path, new Uint8Array(await download.arrayBuffer()));
-const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', path], { encoding: 'utf8' }));
-assert.deepEqual(streams.filter(stream => stream.codec_type === 'video').map(({ codec_name, width, height }) => ({ codec_name, width, height })), [
-  { codec_name: 'h264', width: 1920, height: 1080 },
-]);
-assert.ok(streams.some(stream => stream.codec_type === 'audio' && stream.codec_name === 'aac'));
+await downloadFile(jobUrl, path, job, 1920, 1080);
+const downloaded = await (await fetch(jobUrl, { headers: auth })).json();
+assert.ok(downloaded.expiresAt < job.expiresAt);
+assert.ok(downloaded.expiresAt <= Date.now() + 5 * 60 * 1000);
 const videoCheck = execFileSync('ffmpeg', [
   '-v', 'error', '-ss', '1.6', '-i', path, '-frames:v', '1', '-vf', 'scale=320:180', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
 ]);
@@ -76,6 +94,40 @@ for (let i = 0; i < videoCheck.length; i += 3) {
   if (videoCheck[i] > 225 && videoCheck[i + 1] < 30 && videoCheck[i + 2] < 30) red++;
 }
 assert.ok(red > 20_000, 'The exported frame did not contain the uploaded red wallpaper');
+
+const highResolution = await fetch(exportPath, {
+  method: 'POST',
+  headers: { ...auth, 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    title: '高清舞台字体验证',
+    preset: '9:16',
+    resolution: '1440p',
+    baseUrl: null,
+    script: [
+      { op: 'os.config', autoStartQQ: false, autoLoginQQ: false },
+      { op: 'scene', phase: 'desktop', clearWindows: true },
+      { op: 'wait', ms: 850 },
+      { op: 'qq.friends', mode: 'replace', friends: [{ id: 'font-test', nickname: '字体测试', qqNumber: '123456', status: 'online' }] },
+      { op: 'qq.login' },
+      { op: 'qq.history', targetId: 'font-test', messages: [{ sender: 'friend', text: '桌面和聊天窗口的中文排版。一二三四五，秋天的照片很好看。' }] },
+      { op: 'os.open', appId: 'qq-chat', payload: { targetId: 'font-test' } },
+      { op: 'wait', ms: 1500 },
+      { op: 'audio.sfx', sound: 'qq-msg' },
+      { op: 'wait', ms: 500 },
+    ].map(step => JSON.stringify(step)).join('\n'),
+  }),
+});
+const highSubmission = await highResolution.json();
+assert.equal(highResolution.status, 202, JSON.stringify(highSubmission));
+const highUrl = `${exportPath}/${highSubmission.id}`;
+const highJob = await waitForExport(highUrl);
+await downloadFile(highUrl, '/tmp/screenlife-export-hd-ci.mp4', highJob, 1440, 2560);
+
+for (const url of [jobUrl, highUrl]) {
+  assert.equal((await fetch(url, { headers: auth, method: 'DELETE' })).status, 200);
+  assert.equal((await fetch(`${url}/file`, { headers: auth })).status, 404);
+}
+assert.deepEqual(await readdir(exportRoot), [], 'Completed exports must release disk space immediately when removed');
 
 let externalRequests = 0;
 const outside = createServer((_request, response) => { externalRequests++; response.end(); });
@@ -92,4 +144,4 @@ try {
   assert.match((await verification.json()).message, /外部媒体/);
   assert.equal(externalRequests, 0, 'The renderer reached an address outside its own stage origin');
 } finally { outside.close(); }
-console.log('Production image verified: authenticated H.264/AAC MP4 export, uploaded image visible, isolated renderer.');
+console.log('Production image verified: authenticated H.264/AAC MP4, 1080p landscape and 1440p portrait, uploaded image, download expiry, cleanup and isolated renderer.');

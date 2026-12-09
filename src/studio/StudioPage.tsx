@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { parseDirectorScript, serializeJsonl } from '../director/parser';
@@ -18,7 +19,8 @@ import { resolveProjectAssets } from '../director/projectAssets';
 import { sceneMarkers } from '../director/scriptScenes';
 import { stageCheckSummary } from '../director/stageCheckProtocol';
 import {
-  FRAME_PRESETS, INITIAL_STAGE_PROGRESS, STUDIO_PATH, type DirectorStageApi, type FramePreset, type StageRunOptions,
+  EXPORT_RESOLUTIONS, INITIAL_STAGE_PROGRESS, STUDIO_PATH, exportFrame,
+  type DirectorStageApi, type ExportResolution, type FramePreset, type StageRunOptions,
 } from '../director/stageApi';
 import type { ParsedDirectorStep } from '../director/types';
 import { STUDIO_SESSION_EXPIRED, studioLoginUrl } from '../director/studioAuth';
@@ -100,6 +102,10 @@ const EXPORT_LABELS = {
   completed: 'MP4 已就绪', failed: '导出失败', cancelled: '已取消导出',
 };
 
+function exportSize(bytes: number) {
+  return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
 function stepSummary(step: ParsedDirectorStep['step']) {
   if ('text' in step && typeof step.text === 'string') return step.text;
   if ('target' in step && typeof step.target === 'string') return step.target;
@@ -178,6 +184,7 @@ export default function StudioPage() {
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
   const [previewingProposal, setPreviewingProposal] = useState(false);
   const [preset, setPreset] = useState<FramePreset>('16:9');
+  const [resolution, setResolution] = useState<ExportResolution>('1080p');
   const [panel, setPanel] = useState<'scenes' | 'steps' | 'logs'>('scenes');
   const [selectedLine, setSelectedLine] = useState(1);
   const [progress, setProgress] = useState(INITIAL_STAGE_PROGRESS);
@@ -219,7 +226,7 @@ export default function StudioPage() {
   const selected = parsed.steps.find(({ line }) => line === selectedLine);
   const valid = parsed.steps.length > 0 && parsed.errors.length === 0 && !loadingProject;
   const previewBusy = startingPreview || progress.status !== 'idle';
-  const frame = FRAME_PRESETS[preset];
+  const frame = exportFrame(preset, resolution);
 
   function resetStage(next?: { script: string; options: StageRunOptions }) {
     sceneCheck.current?.abort();
@@ -493,7 +500,7 @@ export default function StudioPage() {
 
   async function exportVideo() {
     try {
-      await video.start({ script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle, preset }, assetsForScript(scriptDoc.script, projects.assets));
+      await video.start({ script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle, preset, resolution }, assetsForScript(scriptDoc.script, projects.assets));
     } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法准备导出素材'); }
   }
 
@@ -559,7 +566,7 @@ export default function StudioPage() {
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
     !video.availability ? '正在检查导出服务' :
     !video.availability.available ? video.availability.message || '当前部署未提供 MP4 渲染服务' :
-    video.busy ? '已有导出任务在运行' : undefined;
+    video.busy ? '已有导出任务在运行' : video.releasing ? '正在清理服务器成片' : undefined;
   const projectPicker = (next: StudioSection) => <ProjectPicker project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   return (
@@ -587,7 +594,12 @@ export default function StudioPage() {
           {video.job?.title && <span className="studio-export-title" title={video.job.title}>{video.job.title}</span>}
           {video.job?.status === 'rendering' && video.job.totalSteps > 0 && <span>{video.job.stepIndex + 1} / {video.job.totalSteps} 步</span>}
           {(video.error || video.job?.message) && <span className="studio-error-text">{video.error || video.job?.message}</span>}
-          {video.downloadUrl && <Button asChild className="studio-button studio-primary"><a href={video.downloadUrl}><RiDownload2Line size={16} /> 下载 MP4</a></Button>}
+          {video.downloadUrl && <div className="studio-export-actions">
+            <Button asChild className="studio-button studio-primary"><a href={video.downloadUrl}>
+              <RiDownload2Line size={16} /> 下载 MP4{video.job?.sizeBytes !== undefined && ` · ${exportSize(video.job.sizeBytes)}`}
+            </a></Button>
+            <Button variant="ghost" className="studio-button" disabled={video.releasing} onClick={() => void video.release()}>清理服务器成片</Button>
+          </div>}
           {video.busy && video.job && <Button variant="outline" className="studio-button" onClick={() => void video.cancel()}>取消导出</Button>}
           {!video.busy && <Button variant="ghost" size="icon" className="studio-icon-button" aria-label="关闭导出信息" onClick={video.dismiss}><RiCloseLine size={19} /></Button>}
         </Alert>}
@@ -664,7 +676,17 @@ export default function StudioPage() {
                 <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${parsed.steps.length} 步`}</span>
               </div>
               {view === 'stage' && <div className="studio-render-actions">
-                <span className="studio-frame-label">{frame.width} × {frame.height}</span>
+                <div className="studio-render-resolution">
+                  <Select value={resolution} onValueChange={value => {
+                    if (value === '1080p' || value === '1440p') setResolution(value);
+                  }} disabled={video.busy}>
+                    <SelectTrigger className="studio-render-select" aria-label="导出分辨率"><SelectValue /></SelectTrigger>
+                    <SelectContent align="start" position="popper">
+                      {Object.keys(EXPORT_RESOLUTIONS).map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <span className="studio-frame-label">{frame.width} × {frame.height}</span>
+                </div>
                 <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
                   pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
                   disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
