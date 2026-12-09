@@ -1,13 +1,14 @@
 services:
   screenlife-ai-director:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/royians/screenlife-ai-director:latest
+    pull_policy: always
     init: true
     restart: unless-stopped
     expose:
       - "80"
     environment:
+      # Coolify uses this variable to create a route for the service on container port 80.
+      SERVICE_URL_SCREENLIFE_AI_DIRECTOR_80: /
       DIRECTOR_STUDIO_PASSWORD: "${DIRECTOR_STUDIO_PASSWORD:-}"
       DIRECTOR_PUBLIC_ORIGIN: "${DIRECTOR_PUBLIC_ORIGIN:-}"
       UMAMI_SCRIPT_URL: "${UMAMI_SCRIPT_URL:-}"
