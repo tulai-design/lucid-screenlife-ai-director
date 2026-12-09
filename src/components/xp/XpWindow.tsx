@@ -23,6 +23,8 @@ import {
   Antivirus360Icon,
   BaofengIcon,
   CrossFireIcon,
+  MeituKanKanIcon,
+  MeituXiuXiuIcon,
   PhotoshopIcon,
   PPTVIcon,
   QQMusicIcon,
@@ -84,6 +86,10 @@ export const renderAppIcon = (icon: string, size = 16, recycleFull = true) => {
       return <CrossFireIcon size={size} />;
     case 'sogou-browser':
       return <SogouBrowserIcon size={size} />;
+    case 'meitu-xiuxiu':
+      return <MeituXiuXiuIcon size={size} />;
+    case 'meitu-kankan':
+      return <MeituKanKanIcon size={size} />;
     default:
       return <MyComputerIcon size={size} />;
   }
@@ -324,7 +330,8 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   const isQQ = Boolean(win.customChrome);
   const isQQMusic = win.appId === 'qq-music';
   const isSafe360 = win.appId === '360-safe' || win.appId === '360-softmgr';
-  const isFramelessCustom = isQQMusic || isSafe360;
+  const isMeitu = win.appId === 'meitu-xiuxiu' || win.appId === 'meitu-kankan';
+  const isFramelessCustom = isQQMusic || isSafe360 || isMeitu;
   const isQQStdOrLogining = isQQ && win.appId === 'qq-login';
 
   const dwmClass =
@@ -378,7 +385,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
     <div
       data-director-id={`window:${win.appId}`}
       data-director-subid={win.payload?.targetId ? `window:${win.appId}:${win.payload.targetId}` : undefined}
-      className={`${isQQMusic ? 'qqmusic-window-host' : isSafe360 ? 's360-window-host' : isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
+      className={`${isQQMusic ? 'qqmusic-window-host' : isSafe360 ? 's360-window-host' : isMeitu ? 'meitu-window-host' : isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
       onMouseDown={(e) => {
         onFocus(win.id);

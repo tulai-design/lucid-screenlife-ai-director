@@ -76,3 +76,13 @@ export const CrossFireIcon: React.FC<IconProps> = ({ size = 32 }) => (
 export const SogouBrowserIcon: React.FC<IconProps> = ({ size = 32 }) => (
   <RealAppPng src="/icons/apps2010/sogou-browser.png" alt="搜狗高速浏览器" size={size} />
 );
+
+/** Official unpacked 美图秀秀 desktop icon from XiuXiu.exe */
+export const MeituXiuXiuIcon: React.FC<IconProps> = ({ size = 32 }) => (
+  <RealAppPng src="/icons/apps2010/meituxiuxiu.png" alt="美图秀秀" size={size} />
+);
+
+/** Official unpacked 美图看看 desktop icon from KanKan.exe */
+export const MeituKanKanIcon: React.FC<IconProps> = ({ size = 32 }) => (
+  <RealAppPng src="/icons/apps2010/meitukankan.png" alt="美图看看" size={size} />
+);

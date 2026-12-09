@@ -1,0 +1,481 @@
+/* ==========================================================================
+   美图秀秀 2010 & 美图看看 2.0 — Official Unpacked Resource Stylesheet
+   ========================================================================== */
+
+.meitu-window-host {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 5px;
+  overflow: hidden;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  user-select: none;
+  font-family: 'Microsoft YaHei', 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+}
+
+/* ==================== 美图秀秀 (860 x 580) ==================== */
+.mtxx-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #23272e;
+  border: 1px solid #1c4e7c;
+  border-radius: 5px;
+  overflow: hidden;
+  position: relative;
+  --mtxx-head-bg: linear-gradient(180deg, #3c98e2 0%, #1d73c4 52%, #145da8 100%);
+  --mtxx-tab-active: linear-gradient(180deg, #ffffff 0%, #eaf4fc 100%);
+  --mtxx-accent: #1d73c4;
+}
+
+.mtxx-shell.skin-red {
+  border-color: #9e2249;
+  --mtxx-head-bg: linear-gradient(180deg, #f05a84 0%, #d42b5b 52%, #b51b47 100%);
+  --mtxx-tab-active: linear-gradient(180deg, #ffffff 0%, #fdeef3 100%);
+  --mtxx-accent: #d42b5b;
+}
+
+.mtxx-header {
+  background: var(--mtxx-head-bg);
+  color: #ffffff;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+}
+
+.mtxx-topbar {
+  height: 30px;
+  padding: 0 6px 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mtxx-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.mtxx-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mtxx-top-pill {
+  height: 21px;
+  padding: 0 9px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: var(--w7-cur-pointer);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mtxx-top-pill:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+.mtxx-top-pill.save {
+  background: linear-gradient(180deg, #8ee040 0%, #58b016 100%);
+  border-color: #3d820c;
+  text-shadow: 0 1px 1px rgba(0, 50, 0, 0.45);
+}
+
+/* Official 22x22 XiuXiu sys buttons */
+.mtxx-sysbtn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  cursor: var(--w7-cur-pointer);
+}
+.mtxx-sys-min { background-image: url('/meitu/xiuxiu/ui/btn_general_minimize_a.png'); }
+.mtxx-sys-min:hover { background-image: url('/meitu/xiuxiu/ui/btn_general_minimize_b.png'); }
+.mtxx-sys-min:active { background-image: url('/meitu/xiuxiu/ui/btn_general_minimize_c.png'); }
+
+.mtxx-sys-close { background-image: url('/meitu/xiuxiu/ui/btn_general_close_a.png'); }
+.mtxx-sys-close:hover { background-image: url('/meitu/xiuxiu/ui/btn_general_close_b.png'); }
+.mtxx-sys-close:active { background-image: url('/meitu/xiuxiu/ui/btn_general_close_c.png'); }
+
+/* Channel Tab Strip */
+.mtxx-tabs {
+  height: 30px;
+  padding: 0 10px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.mtxx-tab {
+  height: 26px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: rgba(0, 0, 0, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: var(--w7-cur-pointer);
+}
+.mtxx-tab:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.mtxx-tab.active {
+  background: var(--mtxx-tab-active);
+  color: var(--mtxx-accent);
+  font-weight: 700;
+}
+
+/* Main 3-Column Workspace */
+.mtxx-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.mtxx-left-tools {
+  width: 152px;
+  flex-shrink: 0;
+  background: #f4f7fa;
+  border-right: 1px solid #cdd8e3;
+  padding: 10px 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #2b3e52;
+}
+
+.mtxx-tool-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4a637d;
+  border-bottom: 1px solid #d9e4ee;
+  padding-bottom: 4px;
+  margin-top: 4px;
+}
+
+.mtxx-tool-btn {
+  width: 100%;
+  height: 28px;
+  border: 1px solid #c7d5e3;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ffffff 0%, #edf3f8 100%);
+  color: #243b52;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.mtxx-tool-btn:hover {
+  border-color: var(--mtxx-accent);
+  color: var(--mtxx-accent);
+  background: #ffffff;
+}
+.mtxx-tool-btn.active {
+  background: var(--mtxx-accent);
+  border-color: var(--mtxx-accent);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.mtxx-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #3a5066;
+}
+.mtxx-slider-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--mtxx-accent);
+}
+
+/* Center Dark Canvas Stage */
+.mtxx-stage-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #2c313a;
+  position: relative;
+}
+
+.mtxx-stage-canvas-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 18px;
+  position: relative;
+  background-image:
+    linear-gradient(45deg, #272c34 25%, transparent 25%),
+    linear-gradient(-45deg, #272c34 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #272c34 75%),
+    linear-gradient(-45deg, transparent 75%, #272c34 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+
+.mtxx-photo-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+}
+
+/* Classic 2010 Photo Frames */
+.mtxx-frame-polaroid {
+  padding: 12px 12px 36px;
+  background: #ffffff;
+  border-radius: 2px;
+}
+.mtxx-frame-film {
+  padding: 14px 10px;
+  background: #141414;
+  border-top: 6px dashed #e6e6e6;
+  border-bottom: 6px dashed #e6e6e6;
+}
+.mtxx-frame-pink {
+  padding: 10px;
+  background: linear-gradient(135deg, #ffd1e6 0%, #ff8fc1 100%);
+  border: 3px solid #ffffff;
+  border-radius: 10px;
+}
+.mtxx-frame-vignette::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 65px 18px rgba(0, 0, 0, 0.78);
+  pointer-events: none;
+}
+
+.mtxx-stage-bar {
+  height: 32px;
+  background: #1f232a;
+  border-top: 1px solid #39404c;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #cbd4df;
+  font-size: 11px;
+}
+
+.mtxx-mini-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #495262;
+  border-radius: 3px;
+  background: #303642;
+  color: #e6edf5;
+  font-size: 11px;
+  cursor: var(--w7-cur-pointer);
+}
+.mtxx-mini-btn:hover {
+  background: #424b5b;
+  color: #ffffff;
+}
+
+/* Right Classic Filter Preset Grid */
+.mtxx-right-filters {
+  width: 174px;
+  flex-shrink: 0;
+  background: #f4f7fa;
+  border-left: 1px solid #cdd8e3;
+  padding: 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mtxx-filter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.mtxx-filter-card {
+  border: 2px solid #d5dfe9;
+  border-radius: 3px;
+  background: #ffffff;
+  padding: 2px;
+  cursor: var(--w7-cur-pointer);
+  text-align: center;
+  font-size: 11px;
+  color: #33485e;
+}
+.mtxx-filter-card:hover {
+  border-color: var(--mtxx-accent);
+}
+.mtxx-filter-card.active {
+  border-color: var(--mtxx-accent);
+  background: #e3f1fc;
+  color: var(--mtxx-accent);
+  font-weight: 700;
+}
+.mtxx-filter-thumb {
+  width: 100%;
+  height: 52px;
+  object-fit: cover;
+  display: block;
+  border-radius: 2px;
+  margin-bottom: 2px;
+}
+
+/* ==================== 美图看看 2.0 (800 x 550, Default2.0 skin.xml) ==================== */
+.mtkk-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #e2e2e2; /* Exact skin.xml SeeView Background="#E2E2E2" */
+  border: 1px solid #446680;
+  border-radius: 5px;
+  overflow: hidden;
+  position: relative;
+}
+
+.mtkk-titlebar {
+  height: 28px;
+  padding: 0 6px 0 8px;
+  background: linear-gradient(180deg, #4b8dc2 0%, #3472a6 55%, #2a6394 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.mtkk-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #e2e2e2;
+}
+.mtkk-stage.slideshow {
+  background: #14171c;
+}
+
+.mtkk-side-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  cursor: var(--w7-cur-pointer);
+  opacity: 0.72;
+  z-index: 6;
+}
+.mtkk-side-nav:hover { opacity: 1; }
+.mtkk-side-prev { left: 12px; background-image: url('/meitu/kankan/control/left.png'); }
+.mtkk-side-prev:hover { background-image: url('/meitu/kankan/control/left_hover.png'); }
+.mtkk-side-next { right: 12px; background-image: url('/meitu/kankan/control/right.png'); }
+.mtkk-side-next:hover { background-image: url('/meitu/kankan/control/right_hover.png'); }
+
+/* Official Floating Capsule Toolbar using KanKan/Skin/Default2.0/toolbar/*.png */
+.mtkk-float-toolbar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 38px;
+  display: flex;
+  align-items: center;
+  border-radius: 5px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.26);
+  overflow: hidden;
+  z-index: 8;
+  background: #f5f7f9;
+  border: 1px solid #b5c3cf;
+}
+
+.mtkk-tb-btn {
+  height: 38px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  cursor: var(--w7-cur-pointer);
+}
+
+/* Bottom Thumbnail Filmstrip */
+.mtkk-filmstrip {
+  height: 74px;
+  background: #f6f8f9;
+  border-top: 1px solid #c5d2dd;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.mtkk-thumb-item {
+  width: 66px;
+  height: 54px;
+  flex-shrink: 0;
+  padding: 2px;
+  background: #ffffff;
+  border: 2px solid #dcdcdc;
+  border-radius: 2px;
+  cursor: var(--w7-cur-pointer);
+  overflow: hidden;
+}
+.mtkk-thumb-item.active {
+  border-color: #1c88cb; /* Exact skin.xml ThumbImage Frame.Sel="#1C88CB" */
+  box-shadow: 0 0 0 1px #1c88cb;
+}
+.mtkk-thumb-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mtkk-exif-card {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 210px;
+  background: rgba(24, 34, 46, 0.86);
+  color: #e8f2fc;
+  border: 1px solid rgba(155, 195, 232, 0.4);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-size: 11px;
+  line-height: 1.8;
+  z-index: 10;
+}

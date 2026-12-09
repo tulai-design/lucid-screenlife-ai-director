@@ -50,7 +50,7 @@ const CATALOG_2010: SoftwareItem[] = [
     category: '上网必备',
     size: '34.20M',
     score: '9.1分',
-    icon: '/qq2010/ui/QQ2010.png',
+    icon: '/qq2010/head/1.png',
     installed: true,
     launchAppId: 'qq-login',
   },

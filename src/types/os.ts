@@ -17,6 +17,8 @@ export type AppId =
   | 'qq-music'
   | '360-safe'
   | '360-softmgr'
+  | 'meitu-xiuxiu'
+  | 'meitu-kankan'
   | 'qq-login'
   | 'qq-main'
   | 'qq-chat'

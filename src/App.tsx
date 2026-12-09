@@ -78,6 +78,8 @@ import { QQMusic } from './components/apps/QQMusic';
 import { QQMusicLyrics } from './components/apps/QQMusicLyrics';
 import { Safe360 } from './components/apps/Safe360';
 import { SoftMgr360 } from './components/apps/SoftMgr360';
+import { MeituXiuXiu } from './components/apps/MeituXiuXiu';
+import { MeituKanKan } from './components/apps/MeituKanKan';
 import { musicPlayer } from './utils/musicPlayer';
 import { QQLogin, SavedQQAccount } from './components/qq/QQLogin';
 import { QQMainPanel } from './components/qq/QQMainPanel';
@@ -118,14 +120,17 @@ const INITIAL_DESKTOP_ICONS: DesktopIconItem[] = [
   // 360安全卫士 7.3 & 自动附带的 360软件管家 2.7 (clickable 1:1 recreations!)
   { id: 'ic-360safe', label: '360安全卫士', icon: '360safe', appId: '360-safe', col: 1, row: 1 },
   { id: 'ic-360softmgr', label: '360软件管家', icon: '360softmgr', appId: '360-softmgr', col: 1, row: 2 },
+  // 美图秀秀 & 美图看看 (clickable 1:1 recreations!)
+  { id: 'ic-meitu-xx', label: '美图秀秀', icon: 'meitu-xiuxiu', appId: 'meitu-xiuxiu', col: 1, row: 3 },
+  { id: 'ic-meitu-kk', label: '美图看看', icon: 'meitu-kankan', appId: 'meitu-kankan', col: 1, row: 4 },
   // 2010 Popular Chinese PC Software Desktop Placeholders (non-clickable until implemented)
-  { id: 'ic-360sd', label: '360杀毒', icon: '360sd', placeholder: true, col: 1, row: 3 },
-  { id: 'ic-xunlei', label: '迅雷7', icon: 'xunlei', placeholder: true, col: 1, row: 4 },
-  { id: 'ic-pptv', label: 'PPTV网络电视', icon: 'pptv', placeholder: true, col: 1, row: 5 },
-  { id: 'ic-baofeng', label: '暴风影音', icon: 'baofeng', placeholder: true, col: 1, row: 6 },
-  { id: 'ic-ps', label: 'Photoshop CS4', icon: 'ps', placeholder: true, col: 1, row: 7 },
-  { id: 'ic-sogou', label: '搜狗高速浏览器', icon: 'sogou-browser', placeholder: true, col: 2, row: 0 },
-  { id: 'ic-cf', label: '穿越火线', icon: 'cf', placeholder: true, col: 2, row: 1 },
+  { id: 'ic-360sd', label: '360杀毒', icon: '360sd', placeholder: true, col: 1, row: 5 },
+  { id: 'ic-xunlei', label: '迅雷7', icon: 'xunlei', placeholder: true, col: 1, row: 6 },
+  { id: 'ic-pptv', label: 'PPTV网络电视', icon: 'pptv', placeholder: true, col: 1, row: 7 },
+  { id: 'ic-baofeng', label: '暴风影音', icon: 'baofeng', placeholder: true, col: 2, row: 0 },
+  { id: 'ic-ps', label: 'Photoshop CS4', icon: 'ps', placeholder: true, col: 2, row: 1 },
+  { id: 'ic-sogou', label: '搜狗高速浏览器', icon: 'sogou-browser', placeholder: true, col: 2, row: 2 },
+  { id: 'ic-cf', label: '穿越火线', icon: 'cf', placeholder: true, col: 2, row: 3 },
 ];
 
 const INITIAL_DELETED: DeletedFile[] = [
@@ -507,6 +512,7 @@ export const App: React.FC = () => {
         'qq-music',
         '360-safe',
         '360-softmgr',
+        'meitu-kankan',
         'task-manager',
         'display-props',
         'sound-props',
@@ -942,6 +948,46 @@ export const App: React.FC = () => {
           };
           break;
         }
+        case 'meitu-xiuxiu': {
+          const w = Math.min(860, vw - 24);
+          const h = Math.min(580, vh - 24);
+          spec = {
+            appId,
+            title: '美图秀秀',
+            icon: 'meitu-xiuxiu',
+            x: Math.max(12, Math.round((vw - w) / 2)),
+            y: Math.max(10, Math.round((vh - h) / 2) - 6),
+            width: w,
+            height: h,
+            minWidth: 760,
+            minHeight: 500,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+            payload,
+          };
+          break;
+        }
+        case 'meitu-kankan': {
+          const w = Math.min(800, vw - 24);
+          const h = Math.min(550, vh - 24);
+          spec = {
+            appId,
+            title: '美图看看',
+            icon: 'meitu-kankan',
+            x: Math.max(18, Math.round((vw - w) / 2) + 22),
+            y: Math.max(14, Math.round((vh - h) / 2) + 8),
+            width: w,
+            height: h,
+            minWidth: 640,
+            minHeight: 440,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+            payload,
+          };
+          break;
+        }
         case 'run-dialog':
           spec = {
             appId,
@@ -984,6 +1030,8 @@ export const App: React.FC = () => {
         'qq-music': 520,
         '360-safe': 540,
         '360-softmgr': 460,
+        'meitu-xiuxiu': 520,
+        'meitu-kankan': 340,
         ie6: 720,
         'display-props': 520,
         'my-computer': 420,
@@ -2446,6 +2494,21 @@ export const App: React.FC = () => {
           {win.appId === '360-softmgr' && (
             <SoftMgr360
               initialTab={win.payload?.initialTab}
+              onOpenApp={openApp}
+              onMinimize={() => minimizeWindow(win.id)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'meitu-xiuxiu' && (
+            <MeituXiuXiu
+              initialPhotoUrl={win.payload?.photoUrl}
+              initialPhotoName={win.payload?.photoName}
+              onMinimize={() => minimizeWindow(win.id)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'meitu-kankan' && (
+            <MeituKanKan
               onOpenApp={openApp}
               onMinimize={() => minimizeWindow(win.id)}
               onClose={() => closeWindow(win.id)}
