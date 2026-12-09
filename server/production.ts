@@ -1,12 +1,13 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
 import { APP_NAME } from '../src/branding';
 import { AGENT_PATH } from '../src/director/agentProtocol';
 import { EXPORT_PATH, STUDIO_PATH } from '../src/director/stageApi';
+import { STUDIO_AUTH_PATH, STUDIO_LOGIN_PATH, STUDIO_SESSION_PATH, STUDIO_SESSION_REQUIRED, studioLoginUrl, studioReturnPath } from '../src/director/studioAuth';
 import { createDirectorAgentHandler } from './directorAgent';
 import { json } from './localHttp';
+import { createStudioAuth, writeAuthError } from './studioAuth';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8080);
@@ -15,12 +16,8 @@ const publicOrigin = configuredOrigin ? new URL(configuredOrigin) : undefined;
 if (publicOrigin && (!['https:', 'http:'].includes(publicOrigin.protocol) || publicOrigin.href !== `${publicOrigin.origin}/`)) {
   throw new Error('DIRECTOR_PUBLIC_ORIGIN must be an HTTP(S) origin without a path, credentials, query, or fragment');
 }
-const hash = (value: Buffer | string) => createHash('sha256').update(value).digest();
 const password = process.env.DIRECTOR_STUDIO_PASSWORD;
-const credential = password ? hash(`studio:${password}`) : undefined;
-const session = password ? randomBytes(32).toString('base64url') : '';
-const sessionDigest = session ? hash(session) : undefined;
-const sessionCookie = 'screenlife_studio';
+const studioAuth = password ? await createStudioAuth(password, publicOrigin) : undefined;
 const handleAgent = createDirectorAgentHandler();
 const clientDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const serve = sirv(clientDir, { single: true, etag: true, gzip: true, setHeaders(response, pathname) {
@@ -34,38 +31,33 @@ function inRoute(path: string, route: string) {
   return path === route || path.startsWith(`${route}/`);
 }
 
-function authenticate(request: IncomingMessage, response: ServerResponse) {
-  const cookie = request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(`${sessionCookie}=`));
-  if (sessionDigest && cookie && timingSafeEqual(hash(cookie.slice(sessionCookie.length + 1)), sessionDigest)) return true;
-  const encoded = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(request.headers.authorization || '')?.[1];
-  if (credential && encoded && timingSafeEqual(hash(Buffer.from(encoded, 'base64')), credential)) {
-    const secure = publicOrigin?.protocol === 'https:' || request.headers['x-forwarded-proto'] === 'https';
-    response.setHeader('Set-Cookie', `${sessionCookie}=${session}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`);
-    response.setHeader('Cache-Control', 'no-store');
-    return true;
-  }
-  response.setHeader('WWW-Authenticate', 'Basic realm="Screenlife Director Studio", charset="UTF-8"');
-  json(response, 401, { message: '请登录导演台后再使用此服务' });
-  return false;
+function requestOrigin(request: IncomingMessage) {
+  if (publicOrigin) return publicOrigin;
+  const protocol = request.headers['x-forwarded-proto'] === 'https' ? 'https:' : 'http:';
+  try {
+    const origin = new URL(`${protocol}//${request.headers.host || ''}`);
+    if (origin.username || origin.password || origin.href !== `${origin.origin}/`) return;
+    return origin;
+  } catch { return undefined; }
 }
 
-function sameOrigin(request: IncomingMessage) {
+function sameOrigin(request: IncomingMessage, expected: URL) {
   if (request.method === 'GET' || request.method === 'HEAD') return true;
-  const origin = request.headers.origin;
-  if (!origin || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) return false;
-  if (publicOrigin) return origin === publicOrigin.origin;
-  try {
-    const url = new URL(origin);
-    return ['http:', 'https:'].includes(url.protocol) && url.origin === origin && url.host === request.headers.host;
-  } catch { return false; }
+  const site = request.headers['sec-fetch-site'];
+  return request.headers.origin === expected.origin && (!site || site === 'same-origin');
+}
+
+function redirect(response: ServerResponse, location: string) {
+  response.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
+  response.end();
 }
 
 const publicEnvironment = Object.fromEntries(
   ['UMAMI_SCRIPT_URL', 'UMAMI_WEBSITE_ID', 'UMAMI_DOMAINS', 'UMAMI_HOST_URL', 'METING_API_URL'].map(key => [key, process.env[key] ?? '']),
 );
-const envScript = `window.__ENV__ = ${JSON.stringify(publicEnvironment)};\n`;
+const envScript = `window.__ENV__ = ${JSON.stringify({ ...publicEnvironment, STUDIO_AUTH_REQUIRED: Boolean(studioAuth) })};\n`;
 
-const server = createServer((request, response) => {
+async function handle(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   let path: string;
   let search: string;
@@ -79,6 +71,23 @@ const server = createServer((request, response) => {
     return;
   }
 
+  if (inRoute(path, STUDIO_AUTH_PATH)) {
+    if (!studioAuth) { json(response, 404, { message: '此站点未启用导演台登录。' }); return; }
+    const sessionCheck = path === STUDIO_SESSION_PATH && request.method === 'GET';
+    const authentication = path === `${STUDIO_AUTH_PATH}/sign-in/username` || path === `${STUDIO_AUTH_PATH}/sign-out`;
+    if (!sessionCheck && !(authentication && request.method === 'POST')) {
+      json(response, 404, { message: '找不到导演台登录接口。' });
+      return;
+    }
+    const origin = requestOrigin(request);
+    if (!origin || !sameOrigin(request, origin)) {
+      json(response, 403, { message: '登录请求来源与站点地址不一致。请核对 DIRECTOR_PUBLIC_ORIGIN 或 HTTPS 反向代理。' });
+      return;
+    }
+    await studioAuth.handle(request, response, origin, path);
+    return;
+  }
+
   if (inRoute(path, '/api/director')) {
     if (path === EXPORT_PATH && request.method === 'GET') {
       json(response, 200, { available: false, message: '当前部署未提供 MP4 渲染服务' });
@@ -88,15 +97,19 @@ const server = createServer((request, response) => {
       json(response, 404, { message: '找不到导演服务接口' });
       return;
     }
-    if (!credential) {
+    if (!studioAuth) {
       json(response, 503, { message: '此部署尚未启用导演服务。请在服务器设置 DIRECTOR_STUDIO_PASSWORD 后重启。' });
       return;
     }
-    if (!sameOrigin(request)) {
+    const origin = requestOrigin(request);
+    if (!origin || !sameOrigin(request, origin)) {
       json(response, 403, { message: '请求来源与导演台地址不一致，请检查反向代理的 Host 或 DIRECTOR_PUBLIC_ORIGIN。' });
       return;
     }
-    if (!authenticate(request, response)) return;
+    if (!await studioAuth.hasSession(request, origin)) {
+      json(response, 401, { code: STUDIO_SESSION_REQUIRED, message: '请登录导演台后再使用此服务。' });
+      return;
+    }
     const subpath = path.slice(AGENT_PATH.length) || '/';
     handleAgent(request, response, subpath + search);
     return;
@@ -112,20 +125,29 @@ const server = createServer((request, response) => {
     response.end(request.method === 'HEAD' ? undefined : path === '/healthz' ? 'ok\n' : envScript);
     return;
   }
-  if (credential && inRoute(path, STUDIO_PATH)) {
+  if (studioAuth && inRoute(path, STUDIO_PATH)) {
     response.setHeader('Cache-Control', 'no-store');
-    if (!authenticate(request, response)) return;
+    const origin = requestOrigin(request);
+    if (!origin) { json(response, 400, { message: '无法识别导演台的访问地址。' }); return; }
+    const active = await studioAuth.hasSession(request, origin);
+    const login = path.replace(/\/+$/, '') === STUDIO_LOGIN_PATH;
+    if (login && active) { redirect(response, studioReturnPath(new URLSearchParams(search).get('next'))); return; }
+    if (!login && !active) { redirect(response, studioLoginUrl(request.url!)); return; }
   }
   serve(request, response);
+}
+
+const server = createServer((request, response) => {
+  void handle(request, response).catch(failure => writeAuthError(response, failure));
 });
 
 server.listen(port, host, () => {
   console.info(`${APP_NAME} listening on ${host}:${port}`);
-  if (!credential) console.info('Set DIRECTOR_STUDIO_PASSWORD to enable hosted Studio model and tool APIs.');
+  if (!studioAuth) console.info('Set DIRECTOR_STUDIO_PASSWORD to enable hosted Studio model and tool APIs.');
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => {
   const timeout = setTimeout(() => server.closeAllConnections(), 5000);
   timeout.unref();
-  server.close(() => clearTimeout(timeout));
+  server.close(() => { clearTimeout(timeout); studioAuth?.close(); });
 });

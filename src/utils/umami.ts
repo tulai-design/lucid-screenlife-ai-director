@@ -3,6 +3,7 @@ export interface RuntimeEnv {
   UMAMI_WEBSITE_ID?: string;
   UMAMI_DOMAINS?: string;
   UMAMI_HOST_URL?: string;
+  STUDIO_AUTH_REQUIRED?: boolean;
 }
 
 declare global {

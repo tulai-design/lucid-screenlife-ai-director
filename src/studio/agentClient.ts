@@ -2,16 +2,18 @@ import { AGENT_PATH, type AgentAsset, type AgentEvent, type AgentInput, type Mod
 import { MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
 import type { ToolSettingChange, ToolSettings } from '../director/capabilities';
 import type { ListedModel, ModelCatalogRequest } from '../director/modelProviders';
+import { STUDIO_SESSION_EXPIRED, STUDIO_SESSION_REQUIRED } from '../director/studioAuth';
 
 export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
 
 async function readResponse<T>(response: Response): Promise<T> {
   if (!response.headers.get('content-type')?.includes('application/json')) {
-    if (response.status === 401 || response.status === 403) throw new Error('导演服务拒绝访问。请重新打开导演台登录，或检查反向代理权限。');
+    if (response.status === 401 || response.status === 403) throw new Error('导演服务拒绝访问，请检查反向代理权限。');
     if (response.status >= 500) throw new Error(`导演服务暂时无法连接（HTTP ${response.status}）。请检查服务器和反向代理。`);
     throw new Error('当前站点未运行导演 API。请部署带 Node.js 后端的镜像，或检查 /api/director 的转发。');
   }
   const data = await response.json().catch(() => { throw new Error('导演服务返回了无效的 JSON。'); });
+  if (response.status === 401 && data?.code === STUDIO_SESSION_REQUIRED) window.dispatchEvent(new Event(STUDIO_SESSION_EXPIRED));
   if (!response.ok) throw new Error(data.message ?? '导演服务没有响应');
   return data as T;
 }

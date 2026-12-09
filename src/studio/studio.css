@@ -124,7 +124,22 @@
 .studio-nav-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-nav-link[aria-current='page'] { background: #e8e8ea; color: var(--studio-ink); font-weight: 630; }
 .studio-nav-link[aria-current='page'] svg { color: var(--studio-blue); }
-.studio-desktop-link { margin-top: auto; }
+.studio-sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-top: auto; }
+.studio-sign-out { color: var(--studio-muted); }
+
+.studio-login { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 100dvh; height: auto; padding: 0; }
+.studio-login-brand { display: flex; align-items: center; gap: 8px; padding: 15px var(--studio-padding); color: var(--studio-ink); font-size: 14px; font-weight: 650; }
+.studio-login-area { display: grid; align-content: center; justify-items: center; gap: 15px; padding: 12px 16px max(50px, 12dvh); }
+.studio-login-form { display: grid; width: min(100%, 390px); padding: clamp(19px, 4.5vw, 28px); gap: 10px; background: var(--studio-paper); border-radius: var(--studio-radius-card); box-shadow: var(--studio-shadow-float); }
+.studio-login-heading { margin-bottom: 8px; }
+.studio-login-heading h1 { margin: 0 0 5px; font-size: 25px; font-weight: 660; letter-spacing: -.035em; }
+.studio-login-heading p { margin: 0; color: var(--studio-muted); }
+.studio-login-password { position: relative; }
+.studio-login-password > [data-slot='input'] { height: 38px; padding-inline-end: 43px; }
+.studio-login-password > [data-slot='button'] { position: absolute; inset: 3px 3px auto auto; color: var(--studio-muted); }
+.studio-login-submit { justify-content: space-between; min-height: 37px; margin-top: 5px; padding-inline: 12px; }
+.studio-login-error { margin: 0; color: var(--studio-danger); font-size: 12px; overflow-wrap: anywhere; }
+.studio-login-back { color: var(--studio-muted); }
 
 .studio-main {
   display: flex;
@@ -644,6 +659,7 @@
   .studio-project-tree { display: none; }
   .studio-desktop-link { margin: 0; padding: 0 6px; }
   .studio-desktop-link span { display: none; }
+  .studio-sidebar-footer { margin: 0; gap: 1px; }
 }
 
 @media (max-width: 480px) {

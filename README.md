@@ -11,9 +11,9 @@
 1. 在目标服务器的 **Registries** 登录 GHCR。私有镜像需要有包读取权限的 GitHub classic PAT，范围为 `read:packages`。
 2. 在现有 **Service** 中打开 **Configuration → General → Edit Compose File**，或通过 **New → Docker Compose Empty** 创建资源。粘贴 [docker-compose.coolify.yml](docker-compose.coolify.yml) 并保存。它直接拉取 `ghcr.io/royians/screenlife-ai-director:latest`。
 3. 在 **Domains** 给 `screenlife-ai-director` 服务设置原来的 HTTPS 域名，容器端口为 `80`，路径留空。若已经生成测试域名，编辑那一条即可。`DIRECTOR_PUBLIC_ORIGIN` 默认留空。
-4. 在 **Environment Variables** 设置 `DIRECTOR_STUDIO_PASSWORD`，然后 **Deploy**。打开原域名下的 `/studio`，用用户名 `studio` 和上一步设置的密码登录。
+4. 在 **Environment Variables** 设置 `DIRECTOR_STUDIO_PASSWORD`，然后 **Deploy**。打开原 HTTPS 域名下的 `/studio`，在页面上输入这条访问密码。
 
-Compose 在 `/healthz` 检查容器状态，并通过命名卷保存模型与工具配置。继续使用原域名可以访问当前浏览器已保存的项目和对话。若已有服务端配置卷，重部署前确认它仍挂载到 `/home/node/.config/screenlife-ai-director`。以后从 GHCR 获取新版时，可以在 Coolify 选择 **Pull latest and restart**。
+Compose 在 `/healthz` 检查容器状态，并通过命名卷保存模型、工具配置和 Better Auth 会话。继续使用原域名可以访问当前浏览器已保存的项目和对话。更新后需要在站内登录页输入一次原密码。会话有效期为七天，改动部署密码并重启会使旧会话失效。若已有服务端配置卷，重部署前确认它仍挂载到 `/home/node/.config/screenlife-ai-director`。以后从 GHCR 获取新版时，可以在 Coolify 选择 **Pull latest and restart**。
 
 ### Docker Compose
 
@@ -25,7 +25,7 @@ Compose 在 `/healthz` 检查容器状态，并通过命名卷保存模型与工
    docker compose up -d
    ```
 
-3. 通过站点的 HTTPS 地址打开 `/studio`，在浏览器登录框输入用户名 `studio` 和上一步设置的密码。默认外部端口为 8080。
+3. 通过站点的 HTTPS 地址打开 `/studio`，在站内登录页填写上一步设置的密码。默认外部端口为 8080。
 4. 从左侧「模型」添加供应商、API Key 和模型。使用搜索或生图时，在「工具」配置服务，然后在「模型 → 角色配置」中授权。
 
 如需直接部署当前源码，可以在同一目录构建本地镜像，再用新版 Compose 启动。

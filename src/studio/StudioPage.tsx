@@ -6,7 +6,7 @@ import {
   RiSidebarUnfoldLine, RiSpeakAiLine, RiStopFill, RiUpload2Line, RiEditBoxLine,
   RiFolderAddLine,
 } from '@remixicon/react';
-import { BookOpen, Wrench } from 'lucide-react';
+import { BookOpen, LogOut, Wrench } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import {
   FRAME_PRESETS, INITIAL_STAGE_PROGRESS, STUDIO_PATH, type DirectorStageApi, type FramePreset, type StageRunOptions,
 } from '../director/stageApi';
 import type { ParsedDirectorStep } from '../director/types';
+import { STUDIO_SESSION_EXPIRED, studioLoginUrl } from '../director/studioAuth';
 import ScriptEditor from './ScriptEditor';
 import StageMonitor from './StageMonitor';
 import { useVideoExport } from './useVideoExport';
@@ -33,6 +34,7 @@ import { APP_NAME } from '../branding';
 import { ChatPicker, ProjectPicker } from './StudioChats';
 import StudioProjectTree from './StudioProjectTree';
 import { useCapabilities } from './useCapabilities';
+import { studioAuthenticationRequired } from './studioAuthClient';
 import './theme.css';
 import './studio.css';
 
@@ -117,6 +119,7 @@ function NumberField({ label, value, min, step, onChange }: {
 
 export default function StudioPage() {
   const [notice, setNotice] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
   const projects = useStudioProjects(setNotice);
   const { project: scriptDoc, loading: loadingProject, editScript: changeScript } = projects;
   const [chatId, setChatId] = useState(() => new URLSearchParams(location.search).get('chat'));
@@ -131,6 +134,31 @@ export default function StudioPage() {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const models = useDirectorModels(setNotice);
   const capabilities = useCapabilities();
+  useEffect(() => {
+    if (!studioAuthenticationRequired) return;
+    let redirecting = false;
+    function expired() {
+      if (redirecting) return;
+      redirecting = true;
+      location.replace(studioLoginUrl(location.pathname + location.search + location.hash));
+    }
+    window.addEventListener(STUDIO_SESSION_EXPIRED, expired);
+    return () => window.removeEventListener(STUDIO_SESSION_EXPIRED, expired);
+  }, []);
+
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      const { studioAuthClient } = await import('./studioAuthClient');
+      const { error } = await studioAuthClient.signOut();
+      if (error) throw new Error(error.message || '无法退出登录。');
+      location.replace(studioLoginUrl(location.pathname + location.search + location.hash));
+    } catch (failure) {
+      setNotice(failure instanceof Error ? failure.message : '无法退出登录。');
+      setSigningOut(false);
+    }
+  }
   const [section, setSection] = useState(readSection);
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
   const [previewingProposal, setPreviewingProposal] = useState(false);
@@ -473,7 +501,10 @@ export default function StudioPage() {
         </nav>
         <StudioProjectTree projectId={scriptDoc.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} loading={loadingProject}
           onOpen={(id, threadId) => void chooseProject(id, true, threadId)} onPin={item => void pinChat(item)} />
-        <Button asChild variant="ghost" className="studio-desktop-link"><a href="/" title="返回 Win7 桌面" aria-label="返回 Win7 桌面"><RiComputerLine size={17} /> <span>返回桌面</span></a></Button>
+        <div className="studio-sidebar-footer">
+          <Button asChild variant="ghost" className="studio-desktop-link"><a href="/" title="返回 Win7 桌面" aria-label="返回 Win7 桌面"><RiComputerLine size={17} /> <span>返回桌面</span></a></Button>
+          {studioAuthenticationRequired && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" /></Button>}
+        </div>
       </aside>
 
       <div className="studio-main">

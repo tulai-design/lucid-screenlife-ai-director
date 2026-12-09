@@ -19,6 +19,7 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@remixicon/react": "^4.9.0",
     "@streamdown/cjk": "^1.0.5",
+    "better-auth": "1.7.30",
     "boring-avatars": "2.0.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
