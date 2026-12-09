@@ -12,10 +12,23 @@ interface ReasoningDetail {
   signature?: string | null;
 }
 
+type ReasoningDetails = ReasoningDetail[] | Record<string, unknown>;
+
 export interface ProviderReasoning {
   reasoning_content?: string;
   reasoning?: string;
-  reasoning_details?: ReasoningDetail[];
+  reasoning_details?: ReasoningDetails;
+}
+
+export class ChatCompletionError extends Error {
+  readonly kind: 'stream' | 'format' | 'upstream';
+  readonly retryable: boolean;
+
+  constructor(kind: 'stream' | 'format' | 'upstream', message: string, retryable = false) {
+    super(message);
+    this.kind = kind;
+    this.retryable = retryable;
+  }
 }
 
 type ToolDelta = Partial<Omit<ToolCall, 'function'>> & { index?: number; function?: Partial<ToolCall['function']> };
@@ -29,16 +42,20 @@ type Chunk = {
 export async function readChatCompletion(response: Response, onDelta: (kind: 'text' | 'reasoning', text: string) => void) {
   const calls = new Map<number, ToolCall>();
   const details = new Map<number | string, ReasoningDetail>();
+  let objectDetails: Record<string, unknown> | undefined;
   let content = '';
   let finishReason: string | null = null;
   let reasoningContent = '';
   let reasoning = '';
   let received = false;
   let size = 0;
+  const noOutput = () => !content && !reasoningContent && !reasoning && !details.size && !objectDetails && !calls.size;
 
   function readChunk(chunk: Chunk) {
-    if (!chunk || chunk.error) throw new Error('模型在回复中返回了错误');
-    const choice = chunk.choices?.find(item => (item.index ?? 0) === 0);
+    if (!chunk || typeof chunk !== 'object') throw new ChatCompletionError('format', '模型返回了无效的响应对象');
+    if (chunk.error) throw new ChatCompletionError('upstream', '模型服务在流中返回了错误');
+    if (chunk.choices !== undefined && !Array.isArray(chunk.choices)) throw new ChatCompletionError('format', '模型返回了无效的 choices');
+    const choice = chunk.choices?.find(item => item && (item.index ?? 0) === 0);
     if (!choice) return;
     received = true;
     if (choice.finish_reason) finishReason = choice.finish_reason;
@@ -52,18 +69,30 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
     reasoningContent += native;
     reasoning += plain;
     let described = '';
-    for (const [index, detail] of (delta.reasoning_details ?? []).entries()) {
-      if (!detail || typeof detail !== 'object') continue;
-      const key = detail.index ?? detail.id ?? index;
-      const previous = details.get(key);
-      const next = { ...previous, ...detail, id: detail.id ?? previous?.id, type: detail.type ?? previous?.type };
-      for (const field of ['text', 'summary', 'data', 'signature'] as const) {
-        if (typeof detail[field] === 'string') next[field] = (previous?.[field] ?? '') + detail[field];
-        else if (previous?.[field]) next[field] = previous[field];
+    const reasoningDetails = delta.reasoning_details;
+    if (Array.isArray(reasoningDetails)) {
+      for (const [index, detail] of reasoningDetails.entries()) {
+        if (!detail || typeof detail !== 'object') continue;
+        const key = detail.index ?? detail.id ?? index;
+        const previous = details.get(key);
+        const next = { ...previous, ...detail, id: detail.id ?? previous?.id, type: detail.type ?? previous?.type };
+        for (const field of ['text', 'summary', 'data', 'signature'] as const) {
+          if (typeof detail[field] === 'string') next[field] = (previous?.[field] ?? '') + detail[field];
+          else if (previous?.[field]) next[field] = previous[field];
+        }
+        details.set(key, next);
+        if (next.type === 'reasoning.text') described += detail.text ?? '';
+        if (next.type === 'reasoning.summary') described += detail.summary ?? '';
       }
-      details.set(key, next);
-      if (next.type === 'reasoning.text') described += detail.text ?? '';
-      if (next.type === 'reasoning.summary') described += detail.summary ?? '';
+    } else if (reasoningDetails && typeof reasoningDetails === 'object') {
+      // AIHubMix exposes Claude's thinking and signature as fragments of one object.
+      objectDetails ??= Object.create(null) as Record<string, unknown>;
+      for (const [field, fragment] of Object.entries(reasoningDetails)) {
+        if (fragment == null) continue;
+        const previous = objectDetails[field];
+        objectDetails[field] = field !== 'type' && typeof fragment === 'string' && typeof previous === 'string' ? previous + fragment : fragment;
+      }
+      if (typeof reasoningDetails.thinking === 'string') described = reasoningDetails.thinking;
     }
     const thought = native || plain || described;
     if (thought) onDelta('reasoning', thought);
@@ -73,9 +102,12 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
       content += text;
       onDelta('text', text);
     }
-    for (const [position, part] of (delta.tool_calls ?? []).entries()) {
+    const parts = delta.tool_calls;
+    if (parts != null && !Array.isArray(parts)) throw new ChatCompletionError('format', '模型返回了无效的工具请求');
+    for (const [position, part] of (parts ?? []).entries()) {
+      if (!part || typeof part !== 'object') throw new ChatCompletionError('format', '模型返回了无效的工具请求');
       const index = part.index ?? position;
-      if (!Number.isInteger(index) || index < 0 || index >= 8 || (part.type && part.type !== 'function')) throw new Error('模型返回了无效的工具请求');
+      if (!Number.isInteger(index) || index < 0 || index >= 8 || (part.type && part.type !== 'function')) throw new ChatCompletionError('format', '模型返回了无效的工具请求');
       const call = calls.get(index) ?? { id: '', type: 'function', function: { name: '', arguments: '' } };
       call.id = part.id ?? call.id;
       call.function.name += part.function?.name ?? '';
@@ -89,26 +121,39 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
     let reachedEnd = false;
     try {
       while (true) {
-        const event = await reader.read();
+        const event = await reader.read().catch((failure: unknown) => {
+          if (failure instanceof TypeError) throw new ChatCompletionError('stream', '模型响应流意外断开', noOutput());
+          throw failure;
+        });
         if (event.done) break;
         if (event.value.data.trim() === '[DONE]') { reachedEnd = true; break; }
         size += event.value.data.length;
         if (size > 2 * 1024 * 1024) throw new Error('模型回复超过大小上限');
-        readChunk(JSON.parse(event.value.data) as Chunk);
+        let chunk: Chunk;
+        try { chunk = JSON.parse(event.value.data) as Chunk; }
+        catch { throw new ChatCompletionError('format', '模型流返回了无效的 JSON'); }
+        readChunk(chunk);
       }
     } finally { await reader.cancel().catch(() => {}); }
-    if (!reachedEnd && !finishReason) throw new Error('模型连接中断，已保留收到的内容');
+    if (!reachedEnd && !finishReason) {
+      throw new ChatCompletionError('stream', '模型响应流提前结束，缺少结束信号', noOutput());
+    }
   } else {
     // Compatible gateways may send one JSON response even with stream enabled.
-    readChunk(await response.json() as Chunk);
+    const chunk = await response.json().catch((failure: unknown) => {
+      if (failure instanceof TypeError) throw new ChatCompletionError('stream', '模型响应流意外断开');
+      throw new ChatCompletionError('format', '模型返回了无法解析的 JSON');
+    }) as Chunk;
+    readChunk(chunk);
   }
 
-  if (!received) throw new Error('模型返回格式与 Chat Completions 不兼容');
+  if (!received) throw new ChatCompletionError('format', '模型返回格式与 Chat Completions 不兼容');
   const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
-  if (toolCalls.some(call => !call.id || !call.function.name)) throw new Error('模型返回了不完整的工具请求');
+  if (toolCalls.some(call => !call.id || !call.function.name)) throw new ChatCompletionError('format', '模型返回了不完整的工具请求');
   const continuation: ProviderReasoning = {};
   if (reasoningContent) continuation.reasoning_content = reasoningContent;
-  if (details.size) continuation.reasoning_details = [...details.values()];
+  if (objectDetails) continuation.reasoning_details = objectDetails;
+  else if (details.size) continuation.reasoning_details = [...details.values()];
   else if (reasoning && !reasoningContent) continuation.reasoning = reasoning;
   return { content, finishReason: finishReason as string | null, toolCalls, continuation };
 }

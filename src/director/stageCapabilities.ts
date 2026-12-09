@@ -1,0 +1,60 @@
+import type { AppId } from '../types/os';
+
+interface StageCapability {
+  name: string;
+  windows: readonly AppId[];
+  actions: string;
+  anchors: readonly string[];
+  limits: string;
+}
+
+export const STAGE_CAPABILITIES = {
+  desktop: {
+    name: 'Windows 7 桌面', windows: [],
+    actions: '可设置时间、桌面背景、通知和窗口状态。支持鼠标点击、拖动、键盘、字幕和镜头。壁纸可由 os.wallpaper 使用已存在的素材引用。',
+    anchors: ['desktop.surface', 'taskbar.clock', 'window:<appId>'],
+    limits: '能表现插卡、弹窗或磁盘界面。真实 SD 卡、底层数据恢复和操作系统功能不会在舞台中执行。',
+  },
+  qq: {
+    name: 'QQ2010', windows: ['qq-login', 'qq-main', 'qq-chat', 'qq-msgmgr'],
+    actions: '可设置好友、头像、在线状态和历史消息。先 qq.history 填入指定好友记录，再 os.open 打开 qq-msgmgr，payload.initialTargetId 指向该好友。支持收发消息、对方正在输入和窗口抖动。',
+    anchors: ['qq.friend:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.chat.typing', 'window:qq-msgmgr'],
+    limits: '聊天窗口也有可展开的消息记录侧栏。它暂时没有单独的稳定锚点，现阶段需要预览核对点击和镜头位置。',
+  },
+  'meitu-kankan': {
+    name: '美图看看', windows: ['meitu-kankan'],
+    actions: '用 os.open 的 payload.initialPhoto 载入项目图，提供 url、name 和剧情需要的 date 等元数据。可显示图片、放大、查看 EXIF 信息，并把当前图片送到美图秀秀。',
+    anchors: ['kankan.canvas', 'kankan.exif-btn', 'kankan.exif-panel', 'kankan.zoomin', 'kankan.to-xiuxiu'],
+    limits: 'EXIF 卡片展示的是舞台数据。界面支持 1:1 和滚轮缩放，脚本推荐使用已标定的放大按钮。项目照片与界面内置样图需要分别核对。',
+  },
+  'meitu-xiuxiu': {
+    name: '美图秀秀', windows: ['meitu-xiuxiu'],
+    actions: '接收美图看看的当前图片，或用 os.open 的 payload.photoUrl 打开项目图。已有一键美化、缩放、亮度调节和 PNG 导出，可稳定定位一键美化按钮及画布。',
+    anchors: ['xiuxiu.canvas', 'xiuxiu.onekey', 'xiuxiu.zoomin'],
+    limits: '缺少已验证的可编排裁剪、另存 JPG 和直接设置壁纸流程。剧情需要裁切结果时可提交预裁好的素材，用 os.wallpaper 呈现。',
+  },
+  'qq-music': {
+    name: 'QQ 音乐', windows: ['qq-music'],
+    actions: '可以打开曲库、选择已有曲目、播放与切换桌面歌词。',
+    anchors: ['qqmusic.library-toggle', 'qqmusic.track:<曲目ID>', 'qqmusic.play', 'qqmusic.lyrics-toggle', 'qqmusic.desktop-lyrics'],
+    limits: '使用库中已验证的曲目 ID。流媒体可用性和歌词需要预览核对，关键配乐可以使用本地音频。',
+  },
+  '360-safe': {
+    name: '360 安全卫士', windows: ['360-safe'],
+    actions: '可以进入查杀木马页、触发模拟快速扫描并打开软件管家。',
+    anchors: ['safe360.tab:查杀木马', 'safe360.quickscan', 'safe360.trojan-banner', 'safe360.open-softmgr', 'taskbar.tray.360safe'],
+    limits: '没有已验证的 U 盘保镖自动弹窗或加速球联动。可以用 os.balloon 表现需要的通知。',
+  },
+  '360-softmgr': {
+    name: '360 软件管家', windows: ['360-softmgr'],
+    actions: '可以打开软件管家，展示分类、安装进度、安装和卸载的模拟状态。',
+    anchors: ['window:360-softmgr'],
+    limits: '已确认窗口锚点。具体软件行和安装按钮还没有稳定导演锚点。',
+  },
+  notepad: {
+    name: '记事本', windows: ['notepad'],
+    actions: '可打开窗口，输入文本并做选字特写。支持用 type 和 cursor.select 追踪光标与选区。',
+    anchors: ['notepad.textarea', 'window:notepad'],
+    limits: '项目限定使用六款软件时，应以群主确认的范围为准。',
+  },
+} as const satisfies Record<string, StageCapability>;

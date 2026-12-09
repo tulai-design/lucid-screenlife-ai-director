@@ -8,7 +8,7 @@ import AIToolCalls from '@/components/kokonutui/ai-tool-calls';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
-  SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
+  AGENT_ASSET_CATALOG_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
   type AgentMessage, type AgentToolCall, type GeneratedImage, type ModelProfile, type RoleSettings, type SpecialistRole,
 } from '../director/agentProtocol';
 import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities';
@@ -24,7 +24,8 @@ const STREAM_SAVE_INTERVAL = 550;
 
 const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
-  list_assets: ['正在查看引用', '已查看素材引用'],
+  list_assets: ['正在查询项目素材', '已查询项目素材'],
+  inspect_stage: ['正在查询舞台能力', '已查询舞台能力'],
   propose_script_edits: ['正在校验改动', '已校验剧本改动'],
   invite_member: ['正在邀请成员', '已邀请成员'],
   delegate_to_member: ['成员正在处理任务', '成员已交付'],
@@ -331,8 +332,13 @@ export default function DirectorConversation({ project, chat, draft, onDraftChan
         role, { ...roles[role], skillIds: roles[role]?.skillIds?.filter(id => enabled.has(id)) },
       ]));
       const assigned = new Set(Object.values(activeRoles).flatMap(role => role.skillIds ?? []));
+      const assetCatalog = [
+        ...[...bundled.values()].map(({ ref, name, type }) => ({ ref, name, type })),
+        ...assets.map(({ id, name, type }) => ({ ref: `asset:${id}`, name: name.slice(0, 255), type })),
+      ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
       await requestDirector({
         profileId: chosen.id, title: base.title, script: base.script, messages: history, assets: preparedAssets,
+        assetCatalog,
         team: { members: saved.members, mentions, roles: activeRoles },
         skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
       }, signal, receive);

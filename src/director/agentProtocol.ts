@@ -1,6 +1,7 @@
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 
 export const AGENT_PATH = '/api/director/agent';
+export const AGENT_ASSET_CATALOG_LIMIT = 200;
 
 export const STUDIO_ROLES = {
   director: {
@@ -105,6 +106,7 @@ export interface AgentInput {
   skills?: DirectorSkill[];
   messages: AgentMessage[];
   assets: AgentAsset[];
+  assetCatalog?: Omit<AgentAsset, 'image'>[];
 }
 
 export type AgentEvent =
