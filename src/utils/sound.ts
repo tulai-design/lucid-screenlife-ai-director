@@ -165,6 +165,13 @@ class SoundEngine {
     return p;
   }
 
+  /** Returns the shared AudioContext & master output node so embedded apps (like QQMusic) mix into video capture */
+  public getAudioRouting(): { ctx: AudioContext; out: AudioNode } | null {
+    const ctx = this.getCtx();
+    if (!ctx) return null;
+    return { ctx, out: this.getOut(ctx) };
+  }
+
   /** Returns a MediaStream containing all played Windows 7, QQ 2010 & foley audio for video capture */
   public getCaptureStream(): MediaStream | null {
     const ctx = this.getCtx();

@@ -202,6 +202,7 @@ export const Desktop: React.FC<DesktopProps> = ({
             }}
             onDoubleClick={(e) => {
               e.stopPropagation();
+              if (ic.placeholder || !ic.appId) return;
               onOpenApp(ic.appId, ic.payload);
             }}
             onContextMenu={(e) => handleContextMenu(e, ic)}
@@ -269,8 +270,9 @@ export const Desktop: React.FC<DesktopProps> = ({
           {ctxMenu.iconItem ? (
             <>
               <div
-                className="xp-context-item bold"
+                className={`xp-context-item bold ${ctxMenu.iconItem.placeholder || !ctxMenu.iconItem.appId ? 'disabled' : ''}`}
                 onClick={() => {
+                  if (ctxMenu.iconItem!.placeholder || !ctxMenu.iconItem!.appId) return;
                   onOpenApp(ctxMenu.iconItem!.appId, ctxMenu.iconItem!.payload);
                   setCtxMenu(null);
                 }}

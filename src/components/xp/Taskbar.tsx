@@ -87,6 +87,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   const [showMsgListPopup, setShowMsgListPopup] = useState(false);
   const hideMsgListTimer = useRef<number | null>(null);
 
+  const qqRunning =
+    qqLoggedIn || windows.some((w) => w.appId.startsWith('qq-') && w.appId !== 'qq-music');
+  const qqMusicWin = windows.find((w) => w.appId === 'qq-music');
+
   const openMsgListPopup = () => {
     if (!qqLoggedIn) return;
     if (hideMsgListTimer.current) {
@@ -213,26 +217,45 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             ⌃
           </button>
 
-          {/* REAL Official QQ 2010 Tray Penguin (ONLY right-side tray reflects online/away/busy/offline status!) */}
-          <button
-            data-director-id="taskbar.tray.qq"
-            className={`w7-tray-icon-btn ${qqUnreadTotal > 0 ? 'xp-tray-qq-flash' : ''}`}
-            title={!qqLoggedIn ? '点击登录 QQ2010' : undefined}
-            onMouseEnter={openMsgListPopup}
-            onMouseLeave={scheduleCloseMsgListPopup}
-            onClick={() => {
-              setShowMsgListPopup(false);
-              onQQTrayClick();
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setShowMsgListPopup(false);
-              setShowQQTrayMenu({ x: Math.max(12, window.innerWidth - 186), y: Math.max(20, window.innerHeight - 240) });
-            }}
-          >
-            <QQPenguinIcon size={18} trayMode status={qqLoggedIn ? qqStatus : 'offline'} grayscale={!qqLoggedIn} />
-          </button>
+          {/* QQ音乐 Tray Icon (only shown while QQ音乐 is open/running) */}
+          {qqMusicWin && (
+            <button
+              data-director-id="taskbar.tray.qqmusic"
+              className="w7-tray-icon-btn"
+              title="QQ音乐 2011"
+              onClick={() => onTaskbarWindowClick(qqMusicWin.id)}
+            >
+              <img
+                src="/qqmusic/QQmusic.png"
+                alt="QQ音乐"
+                draggable={false}
+                style={{ width: 17, height: 17, objectFit: 'contain', display: 'block' }}
+              />
+            </button>
+          )}
+
+          {/* REAL Official QQ 2010 Tray Penguin (ONLY shown once QQ is launched/running!) */}
+          {qqRunning && (
+            <button
+              data-director-id="taskbar.tray.qq"
+              className={`w7-tray-icon-btn ${qqUnreadTotal > 0 ? 'xp-tray-qq-flash' : ''}`}
+              title={!qqLoggedIn ? '点击登录 QQ2010' : undefined}
+              onMouseEnter={openMsgListPopup}
+              onMouseLeave={scheduleCloseMsgListPopup}
+              onClick={() => {
+                setShowMsgListPopup(false);
+                onQQTrayClick();
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowMsgListPopup(false);
+                setShowQQTrayMenu({ x: Math.max(12, window.innerWidth - 186), y: Math.max(20, window.innerHeight - 240) });
+              }}
+            >
+              <QQPenguinIcon size={18} trayMode status={qqLoggedIn ? qqStatus : 'offline'} grayscale={!qqLoggedIn} />
+            </button>
+          )}
 
           {/* Network Bars / Red X Disconnected */}
           <button

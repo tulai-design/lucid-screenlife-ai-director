@@ -19,6 +19,17 @@ import {
   TaskManagerIcon,
 } from '../icons/XpIcons';
 import { QQPenguinIcon } from '../icons/QQIcons';
+import {
+  Antivirus360Icon,
+  BaofengIcon,
+  CrossFireIcon,
+  PhotoshopIcon,
+  PPTVIcon,
+  QQMusicIcon,
+  Safe360Icon,
+  SogouBrowserIcon,
+  XunleiIcon,
+} from '../icons/App2010Icons';
 
 export const renderAppIcon = (icon: string, size = 16, recycleFull = true) => {
   switch (icon) {
@@ -52,6 +63,24 @@ export const renderAppIcon = (icon: string, size = 16, recycleFull = true) => {
       return <MousePropsIcon size={size} />;
     case 'qq':
       return <QQPenguinIcon size={size} />;
+    case 'qq-music':
+      return <QQMusicIcon size={size} />;
+    case 'ps':
+      return <PhotoshopIcon size={size} />;
+    case 'pptv':
+      return <PPTVIcon size={size} />;
+    case 'baofeng':
+      return <BaofengIcon size={size} />;
+    case 'xunlei':
+      return <XunleiIcon size={size} />;
+    case '360safe':
+      return <Safe360Icon size={size} />;
+    case '360sd':
+      return <Antivirus360Icon size={size} />;
+    case 'cf':
+      return <CrossFireIcon size={size} />;
+    case 'sogou-browser':
+      return <SogouBrowserIcon size={size} />;
     default:
       return <MyComputerIcon size={size} />;
   }
@@ -290,6 +319,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   };
 
   const isQQ = Boolean(win.customChrome);
+  const isQQMusic = win.appId === 'qq-music';
   const isQQStdOrLogining = isQQ && win.appId === 'qq-login';
 
   const dwmClass =
@@ -325,7 +355,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   }
 
   // Apply official QQ 2010 pure color theme (default #1EA9E0 classic blue) or image skin!
-  if (isQQ && win.appId !== 'qq-login') {
+  if (isQQ && win.appId !== 'qq-login' && !isQQMusic) {
     const activeSkin = QQ2010_SKINS.find((s) => s.id === qqSkinId) || QQ2010_SKINS[0];
     if (activeSkin.kind === 'color' && activeSkin.gradient) {
       style.backgroundImage = activeSkin.gradient;
@@ -343,12 +373,17 @@ export const XpWindow: React.FC<XpWindowProps> = ({
     <div
       data-director-id={`window:${win.appId}`}
       data-director-subid={win.payload?.targetId ? `window:${win.appId}:${win.payload.targetId}` : undefined}
-      className={`${isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
+      className={`${isQQMusic ? 'qqmusic-window-host' : isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
-      onMouseDown={() => onFocus(win.id)}
+      onMouseDown={(e) => {
+        onFocus(win.id);
+        if (isQQMusic && (e.target as HTMLElement).closest('[data-window-drag="true"]')) {
+          startDrag(e);
+        }
+      }}
     >
       {/* Title Bar */}
-      {isQQ ? (
+      {isQQMusic ? null : isQQ ? (
         isQQStdOrLogining ? (
           /* Official QQ 2010 StdLoginPanel & Logining Frame using unpacked LoginPanel_window_windowBkg.png + official sysbtn sprites */
           <div className="qq-stdlogin-titlebar" onMouseDown={startDrag}>

@@ -74,6 +74,9 @@ import {
   SubtitleState,
 } from './director/types';
 import { TaskManager } from './components/apps/TaskManager';
+import { QQMusic } from './components/apps/QQMusic';
+import { QQMusicLyrics } from './components/apps/QQMusicLyrics';
+import { musicPlayer } from './utils/musicPlayer';
 import { QQLogin, SavedQQAccount } from './components/qq/QQLogin';
 import { QQMainPanel } from './components/qq/QQMainPanel';
 import { QQChatWindow } from './components/qq/QQChatWindow';
@@ -106,9 +109,19 @@ const INITIAL_DESKTOP_ICONS: DesktopIconItem[] = [
   { id: 'ic-recycle', label: '回收站', icon: 'recycle-bin', appId: 'recycle-bin', col: 0, row: 2 },
   { id: 'ic-ie', label: 'Internet Explorer', icon: 'ie6', appId: 'ie6', col: 0, row: 3 },
   { id: 'ic-qq', label: 'QQ2010', icon: 'qq', appId: 'qq-login', col: 0, row: 4 },
-  { id: 'ic-mine', label: '扫雷', icon: 'minesweeper', appId: 'minesweeper', col: 0, row: 5 },
+  { id: 'ic-qqmusic', label: 'QQ音乐', icon: 'qq-music', appId: 'qq-music', col: 0, row: 5 },
   { id: 'ic-notepad', label: '记事本', icon: 'notepad', appId: 'notepad', col: 0, row: 6 },
   { id: 'ic-calc', label: '计算器', icon: 'calculator', appId: 'calculator', col: 0, row: 7 },
+  { id: 'ic-mine', label: '扫雷', icon: 'minesweeper', appId: 'minesweeper', col: 1, row: 0 },
+  // 2010 Popular Chinese PC Software Desktop Placeholders (non-clickable until implemented)
+  { id: 'ic-360safe', label: '360安全卫士', icon: '360safe', placeholder: true, col: 1, row: 1 },
+  { id: 'ic-360sd', label: '360杀毒', icon: '360sd', placeholder: true, col: 1, row: 2 },
+  { id: 'ic-xunlei', label: '迅雷7', icon: 'xunlei', placeholder: true, col: 1, row: 3 },
+  { id: 'ic-pptv', label: 'PPTV网络电视', icon: 'pptv', placeholder: true, col: 1, row: 4 },
+  { id: 'ic-baofeng', label: '暴风影音', icon: 'baofeng', placeholder: true, col: 1, row: 5 },
+  { id: 'ic-ps', label: 'Photoshop CS4', icon: 'ps', placeholder: true, col: 1, row: 6 },
+  { id: 'ic-sogou', label: '搜狗高速浏览器', icon: 'sogou-browser', placeholder: true, col: 1, row: 7 },
+  { id: 'ic-cf', label: '穿越火线', icon: 'cf', placeholder: true, col: 2, row: 0 },
 ];
 
 const INITIAL_DELETED: DeletedFile[] = [
@@ -168,6 +181,12 @@ export const App: React.FC = () => {
   const phaseRef = useRef(phase);
   const prevPhaseRef = useRef(phase);
   phaseRef.current = phase;
+
+  useEffect(() => {
+    if (phase !== 'desktop') {
+      musicPlayer.pause();
+    }
+  }, [phase]);
   const pendingLaunchesRef = useRef<Set<string>>(new Set());
   const aeroPeekTimerRef = useRef<number | null>(null);
   const desktopIconsRef = useRef(desktopIcons);
@@ -481,6 +500,7 @@ export const App: React.FC = () => {
         'qq-msgbox',
         'qq-settings',
         'qq-about',
+        'qq-music',
         'task-manager',
         'display-props',
         'sound-props',
@@ -855,6 +875,27 @@ export const App: React.FC = () => {
             hideMaximizer: true,
           };
           break;
+        case 'qq-music': {
+          const libOpen = payload?.libraryOpen !== false;
+          const w = libOpen ? Math.min(846, vw - 24) : 282;
+          const h = Math.min(588, vh - 32);
+          spec = {
+            appId,
+            title: 'QQ音乐',
+            icon: 'qq-music',
+            x: Math.max(16, Math.round((vw - w) / 2)),
+            y: Math.max(16, Math.round((vh - h) / 2) - 10),
+            width: w,
+            height: h,
+            minWidth: 282,
+            minHeight: 480,
+            resizable: false,
+            customChrome: true,
+            hideMaximizer: true,
+            payload: { libraryOpen: libOpen },
+          };
+          break;
+        }
         case 'run-dialog':
           spec = {
             appId,
@@ -894,6 +935,7 @@ export const App: React.FC = () => {
       // Realistic 2010 PC launch latency + animated Win7 spinning "Working in Background" cursor!
       const launchDelayMap: Partial<Record<AppId, number>> = {
         'qq-login': 780,
+        'qq-music': 520,
         ie6: 720,
         'display-props': 520,
         'my-computer': 420,
@@ -2321,8 +2363,44 @@ export const App: React.FC = () => {
             />
           )}
           {win.appId === 'qq-about' && <QQAboutDialog onClose={() => closeWindow(win.id)} />}
+          {win.appId === 'qq-music' && (
+            <QQMusic
+              username={osUsername}
+              userAvatarUrl={osUserAvatarUrl}
+              libraryOpen={win.payload?.libraryOpen !== false}
+              onToggleLibrary={(nextOpen) => {
+                const vw = window.innerWidth;
+                const nextW = nextOpen ? Math.min(846, vw - 24) : 282;
+                setWindows((prev) =>
+                  prev.map((item) => {
+                    if (item.id !== win.id) return item;
+                    const clampedX = Math.max(8, Math.min(item.x, vw - nextW - 8));
+                    return {
+                      ...item,
+                      x: clampedX,
+                      width: nextW,
+                      payload: { ...item.payload, libraryOpen: nextOpen },
+                    };
+                  })
+                );
+              }}
+              onMinimize={() => minimizeWindow(win.id)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
         </XpWindow>
       ))}
+
+      {/* QQ音乐 2010/2011 Floating Karaoke-Sweep Desktop Lyrics (persists while QQ音乐 is open, even when minimized!) */}
+      <QQMusicLyrics
+        visible={
+          phase === 'desktop' &&
+          !bsodConfig &&
+          !activeScreensaver &&
+          !turnOffDialogOpen &&
+          windows.some((w) => w.appId === 'qq-music')
+        }
+      />
 
       {/* Classic 2010 Sogou Pinyin 5.0 Floating Status Bar */}
       <SogouStatusBar
@@ -2451,6 +2529,7 @@ export const App: React.FC = () => {
             config={bsodConfig}
             onRecoverDesktop={() => setBsodConfig(null)}
             onReboot={() => {
+              musicPlayer.pause();
               setBsodConfig(null);
               setWindows([]);
               setQqLoggedIn(false);

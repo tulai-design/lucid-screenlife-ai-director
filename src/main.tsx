@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import './styles/fonts.css';
 import './styles/win7-aero.css';
 import './styles/qq2010.css';
+import './styles/qqmusic.css';
 import './director/director.css';
 import App from './App';
 

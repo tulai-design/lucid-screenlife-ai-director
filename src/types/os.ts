@@ -14,6 +14,7 @@ export type AppId =
   | 'mouse-props'
   | 'run-dialog'
   | 'task-manager'
+  | 'qq-music'
   | 'qq-login'
   | 'qq-main'
   | 'qq-chat'
@@ -54,7 +55,8 @@ export interface DesktopIconItem {
   id: string;
   label: string;
   icon: string;
-  appId: AppId;
+  appId?: AppId; // Undefined for non-interactive 2010 placeholder shortcuts
+  placeholder?: boolean;
   payload?: Record<string, any>;
   col: number;
   row: number;
