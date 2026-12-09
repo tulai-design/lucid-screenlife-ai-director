@@ -14,9 +14,9 @@
 {"op":"os.desktop.reset"}
 {"op":"os.network","connected":true}
 {"op":"os.desktop.addFile","id":"memo-txt","label":"备忘.txt","col":1,"row":0,"content":"10月29日：三楼拐角一千四收的联想，成色真不错，捡大漏了。老板让签了七天包换的单子。\n10月31日：怪事，半夜QQ老响，登上去看又没人说话。好友列表最底下多了个没名字的号，黑头像，删不掉，拉黑也没用。\n11月2日：不对劲。它知道我叫什么，连我住棉纺厂宿舍206都知道。我把网线拔了，它还是在发窗口抖动。\n11月4日：我今天回电脑城三楼找那个老板，拐角那个摊位他妈的拉着卷帘门，上面全是灰。隔壁修主板的说那地方空了大半年了。那上礼拜五卖给我电脑的人是谁？\n11月5日："}
-{"op":"os.config","username":"Lenovo","userAvatarUrl":"./assets/avatar-os.png","clockTime":"20:15","clockDate":"2010/11/05","autoStartQQ":false,"autoLoginQQ":false}
+{"op":"os.config","username":"Lenovo","userAvatarUrl":null,"clockTime":"20:15","clockDate":"2010/11/05","autoStartQQ":false,"autoLoginQQ":false}
 {"op":"qq.loginConfig","initialAccount":"519402817","initialPassword":"beifeng2010","savedAccounts":[{"qqNumber":"519402817","password":"beifeng2010","nickname":"北风吹"}]}
-{"op":"scene","phase":"welcome","wallpaper":"win7-default","aeroColor":"sky","aeroTransparent":true,"qqSkin":"color_1","clearWindows":true,"logoutQQ":true,"resetCamera":true}
+{"op":"scene","phase":"off","wallpaper":"win7-default","aeroColor":"sky","aeroTransparent":true,"qqSkin":"color_1","clearWindows":true,"logoutQQ":true,"resetCamera":true}
 {"op":"qq.profile","qqNumber":"88482010","nickname":"周明","signature":"昨晚台式机主板烧废了，下午1400收了台联想G460，真给力","avatarId":1,"avatarUrl":"./assets/avatar-zhouming.png","status":"online","level":26,"isVip":true,"vipLevel":2,"qqShowOutfit":"blue-street"}
 {"op":"qq.friends","mode":"replace","friends":[{"id":"wanglei","qqNumber":"66778899","nickname":"王磊","signature":"挂机下电影中，3Q大战神马都是浮云","avatarId":2,"avatarUrl":"./assets/avatar-wanglei.png","status":"online","group":"我的好友","level":33,"isVip":true,"vipLevel":4,"personality":"gamer","qqShowOutfit":"cyber-gamer"},{"id":"fengjie","qqNumber":"77482910","nickname":"凤姐征婚审核办","signature":"往前推三百年往后推三百年，没人能偷光我农场的菜","avatarId":25,"avatarUrl":"./assets/avatar-fengjie.png","status":"online","group":"我的好友","level":21,"personality":"chill","qqShowOutfit":"blue-rose"},{"id":"fuyun","qqNumber":"10242048","nickname":"神马都是浮云","signature":"蒜你狠豆你玩，房租又涨了真杯具[微笑]","avatarId":15,"avatarUrl":"./assets/avatar-fuyun.png","status":"busy","group":"我的好友","level":28,"personality":"coder","qqShowOutfit":"coder-cool"}]}
 {"op":"qq.history","targetId":"wanglei","clear":true,"messages":[{"sender":"me","text":"磊子，昨晚赶图机箱主板电容爆了，今早请假揣两千块去电脑城淘本子","time":"11:20:15"},{"sender":"friend","text":"三楼那帮js黑得很，擦亮眼别买着翻新机","time":"11:24:02"}]}
@@ -25,10 +25,11 @@
 {"op":"camera.fade","opacity":1,"duration":650,"text":"下午在电脑城三楼消防通道拐角，一千四收了台九成新联想 G460。","subtext":"穿深灰连帽衫的瘦高个说七天包换，让我把名字、手机号和 402 住址写在了淡黄保修单上。"}
 {"op":"wait","ms":3600}
 
-// ==================== 第一幕：20:15 Win7 登录、刷新两下、切自己账号找王磊显摆 ====================
-{"op":"camera.fade","opacity":0,"duration":900}
+// ==================== 第一幕：20:15 从 BIOS 开机 -> Win7 登录 -> 刷新两下 -> 找王磊显摆 ====================
+{"op":"camera.fade","opacity":0,"duration":350}
+{"op":"subtitle","text":"泡完红烧牛肉面，把新收的联想摆上书桌，按下开机键。","duration":2800}
+{"op":"os.boot","from":"bios","waitFor":"welcome"}
 {"op":"cursor.show","x":680,"y":440}
-{"op":"subtitle","text":"泡完红烧牛肉面，把新收的联想摆上书桌，通电开机。","duration":2800}
 {"op":"camera.focus","target":"win7.welcome.password","zoom":1.42,"duration":780}
 {"op":"type","target":"win7.welcome.password","text":"123456","cps":5.8}
 {"op":"cursor.click","target":"win7.welcome.submit","duration":360}
