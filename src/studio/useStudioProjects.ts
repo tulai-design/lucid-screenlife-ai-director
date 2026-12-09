@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '../director/storyLoader';
 import {
-  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, getProject, listAssets, listChatSummaries, listChats,
-  listEpisodes, listProjects, listResources, saveChatManuscript, saveGeneratedImage, saveProjectResearch, selectEpisodeManuscript,
+  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, getProject, listAssets, listChatSummaries, listChats,
+  listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, selectEpisodeManuscript,
   summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
   type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
 } from './projectStore';
-import type { GeneratedImage, SearchSource } from '../director/agentProtocol';
+import type { GeneratedImage, ManuscriptDraft, SearchSource } from '../director/agentProtocol';
 
 const BLANK: StudioProject = {
   id: '', title: '导演台', description: '', baseUrl: null, bundledAssets: [], updatedAt: 0,
@@ -148,6 +148,13 @@ export function useStudioProjects(report: (message: string) => void) {
     });
   }
 
+  function decideManuscript(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
+    return save(projectId, () => decideManuscriptProposal(projectId, chatId, messageId, status), ({ episode, chat }) => {
+      if (status === 'applied') showEpisode(episode);
+      showChat(chat);
+    });
+  }
+
   function editScript(projectId: string, episodeId: string, script: string, fromImport = false) {
     const before = episodeState.current.find(item => item.id === episodeId && item.projectId === projectId);
     if (!before || script === before.script) return;
@@ -222,8 +229,8 @@ export function useStudioProjects(report: (message: string) => void) {
     return save(projectId, () => selectEpisodeManuscript(projectId, episodeId, resourceId), showEpisode);
   }
 
-  function saveManuscript(projectId: string, chatId: string, messageId: string, title: string) {
-    return save(projectId, () => saveChatManuscript(projectId, chatId, messageId, title), showResource);
+  function saveManuscript(projectId: string, chatId: string, messageId: string, saveId: string, draft: ManuscriptDraft) {
+    return save(projectId, () => saveAgentManuscript(projectId, chatId, messageId, saveId, draft), showResource);
   }
 
   function saveResearch(projectId: string, source: SearchSource) {
@@ -233,6 +240,6 @@ export function useStudioProjects(report: (message: string) => void) {
   return {
     project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create,
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails,
-    selectManuscript, saveManuscript, saveResearch,
+    selectManuscript, saveManuscript, saveResearch, decideManuscript,
   };
 }

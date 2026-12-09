@@ -1,19 +1,77 @@
 import { useState } from 'react';
-import { Plus, Settings2, SlidersHorizontal } from 'lucide-react';
+import { Clock3, Plus, Settings2, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, type ModelProfile, type RoleConfig, type StudioRole } from '../director/agentProtocol';
-import { DIRECTOR_TOOLS, connectionReady, selectedRoleTools, toolsForRole } from '../director/capabilities';
+import {
+  AGENT_TIMING_RANGES, DEFAULT_AGENT_TIMING, DIRECTOR_TOOLS, connectionReady, isAgentTiming, selectedRoleTools, toolsForRole,
+  type AgentTiming,
+} from '../director/capabilities';
 import { MODEL_PROVIDERS, MODEL_PROVIDER_IDS, type ModelProviderId } from '../director/modelProviders';
 import ModelDialog from './ModelDialog';
 import { MemberIcon } from './StudioTeam';
 import type { useDirectorModels } from './useDirectorModels';
 import type { useCapabilities } from './useCapabilities';
+
+const TIMING_FIELDS = [
+  { key: 'modelIdleSeconds', label: '模型无进展时限（秒）', help: '收到正文、思考或工具参数时重新计时。实际执行工具期间，使用工具自身的时限。' },
+  { key: 'memberMaxMinutes', label: '子 Agent 单次派工上限（分钟）', help: '从派工开始计时，涵盖该成员的多次模型请求和工具执行。' },
+  { key: 'roundMaxMinutes', label: '整轮群聊上限（分钟）', help: '从本轮开始计时，涵盖导演和子 Agent。达到上限时停止本轮。' },
+] as const;
+
+function AgentTimingDialog({ timing, onSave, onClose }: {
+  timing: AgentTiming;
+  onSave(timing: AgentTiming): Promise<void>;
+  onClose(): void;
+}) {
+  const [values, setValues] = useState(timing);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save() {
+    if (saving || !isAgentTiming(values)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(values);
+      onClose();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存运行时限'); }
+    finally { setSaving(false); }
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+    <DialogContent className="studio-dialog studio-capability-dialog" showCloseButton={false}>
+      <DialogHeader>
+        <DialogTitle>配置运行时限</DialogTitle>
+        <DialogDescription>导演服务保存这些设置，从下一轮群聊起生效。</DialogDescription>
+      </DialogHeader>
+      <form className="studio-dialog-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+        {TIMING_FIELDS.map(({ key, label, help }) => {
+          const id = `studio-agent-${key}`;
+          return <div className="studio-agent-timing-field" key={key}>
+            <Label htmlFor={id}>{label}</Label>
+            <Input id={id} type="number" step={1} {...AGENT_TIMING_RANGES[key]} value={Number.isFinite(values[key]) ? values[key] : ''}
+              aria-describedby={`${id}-help`} required disabled={saving}
+              onChange={event => { setValues({ ...values, [key]: event.target.valueAsNumber }); setError(''); }} />
+            <p className="studio-config-help" id={`${id}-help`}>{help}</p>
+          </div>;
+        })}
+        {error && <p className="studio-dialog-error" role="alert">{error}</p>}
+        <DialogFooter>
+          <Button variant="ghost" type="button" disabled={saving} onClick={() => { setValues({ ...DEFAULT_AGENT_TIMING }); setError(''); }}>恢复默认值</Button>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving || !isAgentTiming(values)}>{saving ? '正在保存' : '保存配置'}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
 
 function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
   role: StudioRole;
@@ -79,9 +137,12 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
 export default function ModelsPage({ models, capabilities }: { models: ReturnType<typeof useDirectorModels>; capabilities: ReturnType<typeof useCapabilities> }) {
   const [editing, setEditing] = useState<{ profile?: ModelProfile; provider?: ModelProviderId }>();
   const [editingRole, setEditingRole] = useState<StudioRole>();
+  const [editingTiming, setEditingTiming] = useState(false);
+  const [timingSaved, setTimingSaved] = useState(false);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState<string>();
   const fallback = models.profiles.find(profile => profile.configured);
+  const timing = capabilities.settings?.agentTiming;
 
   async function remove(id: string) {
     setRemoving(id);
@@ -100,6 +161,18 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
       {MODEL_PROVIDER_IDS.map(provider => <Button key={provider} variant="outline" disabled={!models.available}
         onClick={() => setEditing({ provider })}><Plus size={14} /> {MODEL_PROVIDERS[provider].name}</Button>)}
     </div>
+    <section className="studio-index-section" aria-label="运行时限">
+      <div className="studio-capability-row">
+        <span className="studio-capability-icon"><Clock3 size={19} aria-hidden="true" /></span>
+        <div className="studio-capability-copy">
+          <h2>运行时限</h2>
+          {timing ? <p>无进展 {timing.modelIdleSeconds} 秒 · 子 Agent {timing.memberMaxMinutes} 分钟 · 整轮 {timing.roundMaxMinutes} 分钟</p>
+            : <p>{capabilities.settings ? '当前导演服务版本尚不支持设置运行时限' : capabilities.toolError || '正在读取运行时限…'}</p>}
+        </div>
+        <Button variant="outline" size="sm" disabled={!timing} onClick={() => { setTimingSaved(false); setEditingTiming(true); }}>配置时限</Button>
+      </div>
+      {timingSaved && <p className="studio-config-help" role="status">已保存，从下一轮群聊起生效。</p>}
+    </section>
     <section className="studio-index-section" aria-label="模型配置">
       <h2>模型配置</h2>
       {!models.available && <p className="studio-index-empty" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
@@ -133,6 +206,10 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
     </section>
     <p className="studio-index-foot">角色分配保存在当前浏览器。模型配置和 API Key 保存在导演服务的配置目录。</p>
     {editing && <ModelDialog initial={editing.profile} preset={editing.provider} profiles={models.profiles} available={models.available} onClose={() => setEditing(undefined)} onChange={models.upsert} />}
+    {editingTiming && timing && <AgentTimingDialog timing={timing} onSave={async value => {
+      await capabilities.updateTools({ type: 'agent-timing', timing: value });
+      setTimingSaved(true);
+    }} onClose={() => setEditingTiming(false)} />}
     {editingRole && <RoleDialog role={editingRole} instructions={models.roles[editingRole]} capabilities={capabilities} onClose={() => setEditingRole(undefined)} onSave={instructions => {
       models.configureRole(editingRole, instructions);
       setEditingRole(undefined);

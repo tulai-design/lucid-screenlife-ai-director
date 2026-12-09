@@ -10,6 +10,7 @@ test('a one-time browser report resumes just its waiting tool call', async () =>
   const events = [];
   const run = checks.runner(event => events.push(event));
   const pending = run('message', { script, throughLine: 1 }, new AbortController().signal);
+  await Promise.resolve();
   assert.equal(events[0].type, 'stage-check');
   const id = events[0].check.checkId;
   assert.equal(checks.accept(id, { status: 'passed' }), 'invalid');
@@ -18,14 +19,20 @@ test('a one-time browser report resumes just its waiting tool call', async () =>
   assert.equal(checks.accept(id, passed), 'missing');
 });
 
-test('cancelling clears the check and a concurrent check cannot replace it', async () => {
+test('parallel requests run in browser order, and cancelled checks release their slot', async () => {
   const checks = stageChecks();
   const controller = new AbortController();
-  let id;
-  const run = checks.runner(event => { id = event.check.checkId; });
+  const events = [];
+  const run = checks.runner(event => events.push(event));
   const pending = run('message', { script }, controller.signal);
-  await assert.rejects(run('another', { script }, controller.signal), /已有场次在试跑/);
+  const next = run('another', { script }, new AbortController().signal);
+  await Promise.resolve();
+  assert.equal(events.length, 1);
+  const firstId = events[0].check.checkId;
   controller.abort();
   await assert.rejects(pending, { name: 'AbortError' });
-  assert.equal(checks.accept(id, passed), 'missing');
+  assert.equal(checks.accept(firstId, passed), 'missing');
+  assert.equal(events[1].id, 'another');
+  assert.equal(checks.accept(events[1].check.checkId, passed), 'ok');
+  assert.deepEqual(await next, passed);
 });

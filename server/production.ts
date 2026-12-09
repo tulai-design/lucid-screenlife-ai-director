@@ -6,6 +6,7 @@ import { AGENT_PATH } from '../src/director/agentProtocol';
 import { EXPORT_PATH, STUDIO_PATH } from '../src/director/stageApi';
 import { STUDIO_AUTH_PATH, STUDIO_LOGIN_PATH, STUDIO_SESSION_PATH, STUDIO_SESSION_REQUIRED, studioLoginUrl, studioReturnPath } from '../src/director/studioAuth';
 import { createDirectorAgentHandler } from './directorAgent';
+import { createDirectorExportService } from './directorExport';
 import { json } from './localHttp';
 import { createStudioAuth, writeAuthError } from './studioAuth';
 
@@ -19,6 +20,8 @@ if (publicOrigin && (!['https:', 'http:'].includes(publicOrigin.protocol) || pub
 const password = process.env.DIRECTOR_STUDIO_PASSWORD;
 const studioAuth = password ? await createStudioAuth(password, publicOrigin) : undefined;
 const handleAgent = createDirectorAgentHandler();
+const exportService = createDirectorExportService({ restricted: true, inContainer: process.env.DIRECTOR_CONTAINER_RENDER === '1' });
+const renderOrigin = `http://${host === '::' || host === '::1' ? '[::1]' : '127.0.0.1'}:${port}`;
 const clientDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const serve = sirv(clientDir, { single: true, etag: true, gzip: true, setHeaders(response, pathname) {
   if (response.hasHeader('Cache-Control')) return;
@@ -89,12 +92,14 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
 
   if (inRoute(path, '/api/director')) {
-    if (path === EXPORT_PATH && request.method === 'GET') {
-      json(response, 200, { available: false, message: '当前部署未提供 MP4 渲染服务' });
+    const exporting = inRoute(path, EXPORT_PATH);
+    if (!exporting && !inRoute(path, AGENT_PATH)) {
+      json(response, 404, { message: '找不到导演服务接口' });
       return;
     }
-    if (!inRoute(path, AGENT_PATH)) {
-      json(response, 404, { message: '找不到导演服务接口' });
+    const subpath = path.slice(exporting ? EXPORT_PATH.length : AGENT_PATH.length) || '/';
+    if (exporting && exportService.canReadRenderAsset(request, subpath)) {
+      exportService.handle(request, response, subpath, renderOrigin);
       return;
     }
     if (!studioAuth) {
@@ -110,8 +115,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       json(response, 401, { code: STUDIO_SESSION_REQUIRED, message: '请登录导演台后再使用此服务。' });
       return;
     }
-    const subpath = path.slice(AGENT_PATH.length) || '/';
-    handleAgent(request, response, subpath + search);
+    if (exporting) exportService.handle(request, response, subpath + search, renderOrigin);
+    else handleAgent(request, response, subpath + search);
     return;
   }
 
@@ -147,6 +152,7 @@ server.listen(port, host, () => {
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => {
+  void exportService.close();
   const timeout = setTimeout(() => server.closeAllConnections(), 5000);
   timeout.unref();
   server.close(() => { clearTimeout(timeout); studioAuth?.close(); });

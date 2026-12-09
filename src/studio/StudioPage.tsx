@@ -554,6 +554,12 @@ export default function StudioPage() {
     : video.error || video.job?.status === 'failed' ? 'error'
       : video.job?.status === 'completed' ? 'success' : 'idle';
   const showScriptStatus = section === 'create' && (view !== 'conversation' || projects.saveError);
+  const exportBlocker = loadingProject ? '正在读取本集剧本' :
+    parsed.errors.length ? '修正 JSONL 错误后才能导出' :
+    !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
+    !video.availability ? '正在检查导出服务' :
+    !video.availability.available ? video.availability.message || '当前部署未提供 MP4 渲染服务' :
+    video.busy ? '已有导出任务在运行' : undefined;
   const projectPicker = (next: StudioSection) => <ProjectPicker project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   return (
@@ -605,6 +611,10 @@ export default function StudioPage() {
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
               project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
+              manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
+                const number = projects.episodes.find(item => item.id === thread.episodeId)?.number;
+                return number === undefined ? [] : [[thread.id, number] as const];
+              }))}
               suggestion={composeSuggestion?.chatId === chat.id ? composeSuggestion : undefined}
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
               framePreset={preset} models={models.profiles} roles={models.roles}
@@ -612,8 +622,7 @@ export default function StudioPage() {
               onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
               onAssets={() => navigate('resources', { resourceTab: 'media' })}
               onImportImage={url => { setImageLink(url); navigate('resources', { resourceTab: 'media' }); }}
-              onManuscripts={() => navigate('episodes')}
-              onSaveManuscript={(id, title) => projects.saveManuscript(project.id, chat.id, id, title)}
+              onSaveManuscript={(messageId, saveId, draft) => projects.saveManuscript(project.id, chat.id, messageId, saveId, draft)}
               onSaveResearch={source => projects.saveResearch(project.id, source)}
               authoring={<div className="studio-composer-tools" role="group" aria-label="本集工作区">
                 <Button variant="ghost" size="sm" disabled={loadingProject} onClick={() => changeView('script')}><RiCodeBoxLine size={16} /> 剧本</Button>
@@ -626,6 +635,7 @@ export default function StudioPage() {
                 <EpisodePicker episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
               onSettings={() => navigate('settings')} onAddFiles={files => projects.addFiles(project.id, files)}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status) => projects.decide(project.id, chat.id, id, status)}
+              onManuscriptDecision={(id, status) => projects.decideManuscript(project.id, chat.id, id, status)}
               onPreview={script => play(undefined, script)} previewBusy={previewBusy} /></Suspense>}
           </div>
 
@@ -657,8 +667,9 @@ export default function StudioPage() {
                 <span className="studio-frame-label">{frame.width} × {frame.height}</span>
                 <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
                   pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
-                  disabled={!valid || !video.availability?.available || video.busy} title={video.availability?.message}
+                  disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
                   onClick={() => void exportVideo()}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
+                {exportBlocker && <p className="studio-export-blocker" id="studio-export-blocker">{exportBlocker}</p>}
               </div>}
             </div>
 
@@ -724,7 +735,6 @@ export default function StudioPage() {
           {showScriptStatus && (parsed.errors.length ? <span className="studio-error-text"><RiErrorWarningLine size={15} /> {parsed.errors.length} 个脚本错误</span> : <span><RiCheckboxCircleLine size={15} /> {valid ? 'JSONL 校验通过' : '等待剧本'}</span>)}
           {notice && <output role="status" title={notice}>{notice}</output>}
           {showScriptStatus && scriptDoc.id && <span className={projects.saveError ? 'studio-error-text' : ''}>{projects.saveError ? '有未保存改动' : projects.saving ? '正在保存' : '已保存到浏览器'}</span>}
-          {stageOpen && <span className="studio-export-availability" title={video.availability?.message}>{video.availability?.available ? '本机导出可用' : video.availability?.message || '正在连接导出服务'}</span>}
         </footer>}
       </div>
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}

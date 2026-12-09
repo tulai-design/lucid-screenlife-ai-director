@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, Check, ExternalLink, FileText, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
+import { Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
 import AIChat, { type ChatStatus } from '@/components/kokonutui/ai-chat';
 import AIComposer, { type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
@@ -7,23 +7,21 @@ import AIReasoning from '@/components/kokonutui/ai-reasoning';
 import AIToolCalls from '@/components/kokonutui/ai-tool-calls';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
-  AGENT_ASSET_CATALOG_LIMIT, EPISODE_TITLE_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
-  type AgentMessage, type AgentToolCall, type GeneratedImage, type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
+  AGENT_ASSET_CATALOG_LIMIT, APIMART_TASK_ID, MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
+  type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult,
+  type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
 import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
-import { loadBundledImage, prepareAgentAsset, requestDirector, submitStageCheck, type DirectorUpdate } from './agentClient';
+import { loadBundledImage, prepareAgentAsset, recoverImage, requestDirector, submitManuscriptSave, submitStageCheck, type DirectorUpdate } from './agentClient';
 import { checkStagePlayback } from './checkStagePlayback';
 import type { FramePreset } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
-  isProposalStale, manuscriptResourceId, MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, sourceUrl,
-  type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type StudioChat, type StudioEpisode, type StudioProject,
+  isProposalStale, MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, sourceUrl,
+  type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
 
@@ -36,6 +34,8 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   inspect_stage: ['正在查询舞台能力', '已查询舞台能力'],
   test_scene: ['正在试跑场次', '场次试跑通过'],
   propose_script_edits: ['正在校验改动', '已校验剧本改动'],
+  save_manuscript: ['正在保存项目原稿', '已保存项目原稿'],
+  propose_manuscript: ['正在评估定稿', '已提出定稿建议'],
   invite_member: ['正在邀请成员', '已邀请成员'],
   delegate_to_member: ['成员正在处理任务', '成员已交付'],
   read_skill: ['正在读取技能', '已读取技能'],
@@ -48,6 +48,7 @@ interface Props {
   episode: StudioEpisode;
   chat: StudioChat;
   resources: ProjectResource[];
+  manuscriptEpisodes: ReadonlyMap<string, number>;
   draft?: { text: string; files: File[] };
   suggestion?: { text: string };
   onSuggestionUsed(): void;
@@ -62,8 +63,7 @@ interface Props {
   onSettings(): void;
   onAssets(): void;
   onImportImage(url: string): void;
-  onManuscripts(): void;
-  onSaveManuscript(id: string, title: string): Promise<unknown>;
+  onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
   onSaveResearch(source: SearchSource): Promise<unknown>;
   onChatList(opener: HTMLButtonElement): void;
   onRename(title: string): Promise<unknown>;
@@ -71,6 +71,7 @@ interface Props {
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
   onDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
+  onManuscriptDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
   onPreview(script: string): void;
   previewBusy: boolean;
   projectPicker: ReactNode;
@@ -89,6 +90,13 @@ function invitedMembers(messages: Iterable<ProjectMessage>) {
 
 function localReference(asset: ProjectAsset) {
   return { ref: `asset:${asset.id}`, name: asset.name, type: asset.type, file: asset.file };
+}
+
+function attachImage(message: ProjectMessage, asset: ProjectAsset) {
+  const { ref, name, type } = localReference(asset);
+  const attachments = message.attachments ?? [];
+  if (attachments.some(item => typeof item !== 'string' && item.ref === ref)) return message;
+  return { ...message, attachments: [...attachments, { ref, name, type }] };
 }
 
 function mergeMessages(stored: ProjectMessage[], live: ReadonlyMap<string, ProjectMessage>) {
@@ -123,9 +131,16 @@ function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[
   });
 }
 
-function ToolTrace({ tools, savedUrls, onSave }: { tools: AgentToolCall[]; savedUrls: ReadonlySet<string>; onSave(source: SearchSource): Promise<unknown> }) {
+function ToolTrace({ tools, savedUrls, onSave, onRecover }: {
+  tools: AgentToolCall[];
+  savedUrls: ReadonlySet<string>;
+  onSave(source: SearchSource): Promise<unknown>;
+  onRecover(tool: AgentToolCall, taskId: string): Promise<void>;
+}) {
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState('');
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryError, setRecoveryError] = useState('');
   const unique = new Map<string, SearchSource>();
   for (const source of tools.flatMap(tool => tool.sources ?? [])) {
     try {
@@ -135,6 +150,8 @@ function ToolTrace({ tools, savedUrls, onSave }: { tools: AgentToolCall[]; saved
   }
   const sources = [...unique.values()];
   const activeImage = tools.find(tool => tool.name === 'generate_image' && tool.state === 'running' && tool.detail);
+  const failedImage = tools.find(tool => tool.name === 'generate_image' && tool.state === 'error' && /APIMart|生图任务/.test(tool.detail ?? ''));
+  const taskId = failedImage?.detail?.split(' · ').at(-1);
   async function save(source: SearchSource) {
     setPending(source.url);
     setError('');
@@ -142,12 +159,27 @@ function ToolTrace({ tools, savedUrls, onSave }: { tools: AgentToolCall[]; saved
     catch (failure) { setError(failure instanceof Error ? failure.message : '资料保存失败'); }
     finally { setPending(undefined); }
   }
+  async function recover(tool: AgentToolCall, id: string) {
+    setRecovering(true);
+    setRecoveryError('');
+    try { await onRecover(tool, id); }
+    catch (failure) { setRecoveryError(failure instanceof Error ? failure.message : '图片取回失败'); }
+    finally { setRecovering(false); }
+  }
   return <><AIToolCalls className="studio-tool-trace" calls={tools.map(tool => {
     const [running, done] = TOOL_LABELS[tool.name] ?? [tool.name, tool.name];
-    return { id: tool.id, tool: tool.name, running, done, result: tool.detail, error: tool.state === 'error' ? tool.detail : undefined,
+    const finished = tool.state !== 'error' ? done : tool.name === 'generate_image' ? '图片任务未入库' : tool.name === 'test_scene' ? '试跑未通过' : '工具执行失败';
+    return { id: tool.id, tool: tool.name, running, done: finished,
+      result: tool.detail, error: tool.state === 'error' ? tool.detail : undefined,
       state: tool.state === 'running' ? 'input-available' : tool.state === 'done' ? 'output-available' : 'output-error' };
   })} />
     {activeImage && <p className="studio-tool-progress" role="status">{activeImage.detail}</p>}
+    {failedImage && taskId?.startsWith('task_') && APIMART_TASK_ID.test(taskId) && <div className="studio-tool-recovery">
+      <Button variant="ghost" size="xs" disabled={recovering} onClick={() => void recover(failedImage, taskId)}>
+        {recovering ? '正在取回图片…' : '取回原图'}
+      </Button>
+      {recoveryError && <p className="studio-member-error" role="status">{recoveryError}</p>}
+    </div>}
     {sources.length > 0 && <ul className="studio-search-sources" aria-label="搜索来源">{sources.map(source => <li key={source.url}>
       <Button variant="ghost" size="xs" asChild><a href={source.url} target="_blank" rel="noreferrer" title={source.snippet || source.url}><ExternalLink size={13} aria-hidden="true" /><span>{source.title}</span></a></Button>
       <Button variant="ghost" size="icon-xs" aria-label={`${savedUrls.has(source.url) ? '已保存资料' : '保存资料'} ${source.title}`}
@@ -158,42 +190,6 @@ function ToolTrace({ tools, savedUrls, onSave }: { tools: AgentToolCall[]; saved
     </li>)}</ul>}
     {error && <p className="studio-member-error" role="status">{error}</p>}
   </>;
-}
-
-function SaveManuscriptDialog({ message, onSave, onClose }: {
-  message: ProjectMessage;
-  onSave(id: string, title: string): Promise<unknown>;
-  onClose(): void;
-}) {
-  const firstLine = message.text.trim().split(/\r?\n/, 1)[0];
-  const [title, setTitle] = useState(firstLine.replace(/^#{1,6}\s+/, '').slice(0, EPISODE_TITLE_LIMIT));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-    <DialogContent className="studio-dialog studio-capability-dialog">
-      <DialogHeader>
-        <DialogTitle>保存为项目原稿</DialogTitle>
-        <DialogDescription>将这条回复以 Markdown 原样保存。你可以在剧集页阅读后选作定稿。</DialogDescription>
-      </DialogHeader>
-      <form className="studio-dialog-form" onSubmit={async event => {
-        event.preventDefault();
-        if (!title.trim() || saving) return;
-        setSaving(true);
-        setError('');
-        try { await onSave(message.id, title.trim()); onClose(); }
-        catch (failure) { setError(failure instanceof Error ? failure.message : '原稿保存失败'); }
-        finally { setSaving(false); }
-      }}>
-        <Label htmlFor="studio-manuscript-title">原稿标题</Label>
-        <Input id="studio-manuscript-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={EPISODE_TITLE_LIMIT} autoFocus required disabled={saving} />
-        {error && <p className="studio-dialog-error" role="alert">{error}</p>}
-        <DialogFooter>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={saving || !title.trim()}>{saving ? '正在保存…' : '保存原稿'}</Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
-  </Dialog>;
 }
 
 function GeneratedPreview({ asset, onAssets }: { asset: ProjectAsset; onAssets(): void }) {
@@ -218,16 +214,16 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  project, episode, chat, resources, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, models, roles, skills,
-  disabledSkills, onDirectorModelChange, onSettings, onAssets, onImportImage, onManuscripts, onSaveManuscript, onSaveResearch, onChatList, onRename,
-  onAddFiles, onGeneratedImage, onCommit, onDecision, onPreview, previewBusy, projectPicker, authoring,
+  project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, models, roles, skills,
+  disabledSkills, onDirectorModelChange, onSettings, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
+  onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, previewBusy, projectPicker, authoring,
 }: Props) {
   const [status, setStatus] = useState<ChatStatus>('ready');
   const [error, setError] = useState('');
   const [liveMessages, setLiveMessages] = useState<ReadonlyMap<string, ProjectMessage> | null>(null);
   const [applying, setApplying] = useState(false);
-  const [savingManuscript, setSavingManuscript] = useState<ProjectMessage>();
   const controller = useRef<AbortController | null>(null);
+  const imageRecovery = useRef<AbortController | null>(null);
   const directorProfile = roles.director?.profileId;
   const model = directorProfile ? models.find(profile => profile.id === directorProfile) : models.find(profile => profile.configured) ?? models[0];
   const modelOptions = models.map(profile => ({ name: profile.id, label: profile.label, description: `${profile.model}${profile.configured ? '' : ' · 待连接'}` }));
@@ -262,12 +258,32 @@ export default function DirectorConversation({
     return [...recentMedia, ...recentResearch, ...crew, ...media.slice(0, -2), ...research.slice(0, -1), ...library];
   }, [assets, bundled, resources]);
   const savedUrls = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'research' ? [resource.url] : [])), [resources]);
-  const manuscriptIds = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'manuscript' ? [resource.id] : [])), [resources]);
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => () => {
+    controller.current?.abort();
+    imageRecovery.current?.abort();
+  }, []);
+
+  async function recoverOriginalImage(messageId: string, tool: AgentToolCall, taskId: string) {
+    if (imageRecovery.current) throw new Error('正在取回另一张图片，请稍后再试');
+    const recovery = new AbortController();
+    imageRecovery.current = recovery;
+    try {
+      const image = await recoverImage(taskId, recovery.signal);
+      recovery.signal.throwIfAborted();
+      const asset = await onGeneratedImage(image);
+      await onCommit(stored => ({
+        ...stored,
+        messages: stored.messages.map(message => message.id === messageId ? {
+          ...attachImage(message, asset),
+          tools: message.tools?.map(call => call.id === tool.id ? { ...call, state: 'done', detail: `已取回原图并保存 · ${taskId}` } : call),
+        } : message),
+      }));
+    } finally { imageRecovery.current = null; }
+  }
 
   async function invite(member: SpecialistRole) {
     await onCommit(stored => stored.members.includes(member) ? stored : {
@@ -336,11 +352,32 @@ export default function DirectorConversation({
             stageLibrary.set(asset.id, asset);
             const reply = run.get(update.id);
             if (!reply) return;
-            const { ref, name, type } = localReference(asset);
-            run.set(update.id, { ...reply, attachments: [...(reply.attachments ?? []), { ref, name, type }] });
+            run.set(update.id, attachImage(reply, asset));
             setLiveMessages(new Map(run));
             void persist().catch(() => {});
           });
+        case 'save-manuscript':
+          return (async () => {
+            let outcome: ManuscriptSaveResult;
+            try {
+              if (!current) throw new Error('当前群聊未收到原稿来源');
+              await persist();
+              signal.throwIfAborted();
+              const resource = await onSaveManuscript(update.id, update.saveId, update.draft);
+              outcome = { saved: true, id: resource.id, title: resource.title, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT), episodeNumber: base.number };
+            } catch (failure) {
+              signal.throwIfAborted();
+              outcome = { saved: false, error: failure instanceof Error && failure.message.trim() ? failure.message.slice(0, 500) : '浏览器保存原稿失败' };
+            }
+            await submitManuscriptSave(update.saveId, outcome, signal);
+          })();
+        case 'manuscript-proposal':
+          if (current?.member === 'director') {
+            run.set(update.id, { ...current, manuscriptProposal: {
+              ...update.proposal, episodeId: base.id, previousId: base.selectedManuscriptId ?? null, status: 'pending',
+            } });
+          }
+          break;
         case 'stage-check':
           return checkStagePlayback(update.check, { baseUrl: project.baseUrl, library: stageLibrary, preset: framePreset }, signal)
             .then(report => submitStageCheck(update.check.checkId, report, signal));
@@ -402,6 +439,11 @@ export default function DirectorConversation({
         return resource;
       });
       const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === base.selectedManuscriptId);
+      const manuscriptCatalog = resources.flatMap(resource => {
+        if (resource.kind !== 'manuscript') return [];
+        return [{ id: resource.id, title: resource.title, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT),
+          episodeNumber: manuscriptEpisodes.get(resource.chatId) }];
+      }).sort((first, second) => Number(second.episodeNumber === base.number) - Number(first.episodeNumber === base.number)).slice(0, MANUSCRIPT_CATALOG_LIMIT);
       const references = await Promise.all(selected.map(async source => {
         const builtin = bundled.get(source.id);
         if (builtin) {
@@ -453,7 +495,7 @@ export default function DirectorConversation({
           manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text } : undefined,
         },
         research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
-        assetCatalog, stageCheck: true,
+        assetCatalog, stageCheck: true, manuscriptStorage: true, manuscriptCatalog,
         team: { members: saved.members, mentions, roles: activeRoles },
         skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
       }, signal, receive);
@@ -495,6 +537,15 @@ export default function DirectorConversation({
     finally { setApplying(false); }
   }
 
+  async function decideManuscript(message: ProjectMessage, status: 'applied' | 'rejected') {
+    if (message.manuscriptProposal?.status !== 'pending' || applying || active) return;
+    setApplying(true);
+    setError('');
+    try { await onManuscriptDecision(message.id, status); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
+    finally { setApplying(false); }
+  }
+
   const active = status === 'submitted' || status === 'streaming';
   const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
@@ -532,8 +583,11 @@ export default function DirectorConversation({
         const item = messages.get(message.id);
         if (!item) return null;
         const proposal = item.proposal;
+        const finalization = item.manuscriptProposal;
+        const draftResource = finalization && resources.find(resource => resource.id === finalization.resourceId && resource.kind === 'manuscript');
+        const staleFinalization = finalization && ((episode.selectedManuscriptId ?? null) !== finalization.previousId &&
+          episode.selectedManuscriptId !== finalization.resourceId || episode.id !== finalization.episodeId);
         const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
-        const savedAsManuscript = manuscriptIds.has(manuscriptResourceId(chat.id, item.id));
         const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
         const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
           ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool) : item.tools;
@@ -553,14 +607,27 @@ export default function DirectorConversation({
             if (resource && resource.kind === 'research') return <a key={`${ref}-${index}`} href={resource.url} target="_blank" rel="noreferrer" title={resource.url}><ExternalLink size={13} /> {name}</a>;
             return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
           })}</div>}
-          {tools && tools.length > 0 && <ToolTrace tools={tools} savedUrls={savedUrls} onSave={onSaveResearch} />}
-          {item.role === 'assistant' && !item.replyStatus && !item.failure && !proposal && item.text.trim() && <div className="studio-manuscript-action">
-            {savedAsManuscript ? <Button variant="ghost" size="xs" onClick={onManuscripts}><Check size={14} /> 已存原稿 · 去剧集选稿</Button>
-              : <Button variant="ghost" size="xs" onClick={() => setSavingManuscript(item)}><FileText size={14} /> 保存为原稿</Button>}
-          </div>}
+          {tools && tools.length > 0 && <ToolTrace tools={tools} savedUrls={savedUrls} onSave={onSaveResearch}
+            onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} />}
           {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
           {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
           {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
+          {finalization && <section className="studio-finalization-card" aria-label="定稿建议">
+            <div className="studio-detail-heading">
+              <div><p className="studio-episode-kicker">定稿建议 · {episode.title}</p><h3>{draftResource?.title ?? '原稿无法读取'}</h3></div>
+            </div>
+            <p className="studio-episode-summary">{finalization.reason}</p>
+            {draftResource?.kind === 'manuscript' && <details className="studio-finalization-preview">
+              <summary>预览原稿</summary>
+              <div className="studio-resource-text"><MessageMarkdown text={draftResource.text} /></div>
+            </details>}
+            {finalization.status === 'pending' ? <div className="studio-proposal-actions">
+              <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
+                onClick={() => void decideManuscript(item, 'applied')}><Check size={15} /> 确认定稿</Button>
+              <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}>暂不采用</Button>
+              {staleFinalization && <p>本集定稿已有变化，请让导演重新建议。</p>}
+            </div> : <p className="studio-review-state">{finalization.status === 'applied' ? '已确认定稿' : '未采用这份建议'}</p>}
+          </section>}
           {proposal && <div className="studio-proposal">
             <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />
             {proposal.status === 'pending' ? <div className="studio-proposal-actions">
@@ -590,6 +657,5 @@ export default function DirectorConversation({
         </div>
       </div>}
     />
-    {savingManuscript && <SaveManuscriptDialog message={savingManuscript} onSave={onSaveManuscript} onClose={() => setSavingManuscript(undefined)} />}
   </section>;
 }

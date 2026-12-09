@@ -36,11 +36,13 @@ export const DIRECTOR_TOOLS = {
   inspect_stage: { name: '查询舞台能力', description: '查询已接入的软件、动作和 JSONL 锚点。', group: 'project' },
   test_scene: { name: '试跑场次', description: '在独立浏览器舞台试跑当前剧本或修改草案，返回错误行号。', group: 'project' },
   propose_script_edits: { name: '提交剧本提案', description: '校验局部 JSONL 修改并交给群主审阅。', group: 'project', directorOnly: true },
+  save_manuscript: { name: '保存项目原稿', description: '把完整原稿保存到当前项目，供群主在剧集页选稿。', group: 'project', roles: ['director', 'writer'] },
+  propose_manuscript: { name: '建议本集定稿', description: '推荐一份已保存的原稿，由群主在群聊确认。', group: 'project', directorOnly: true },
   invite_member: { name: '邀请成员', description: '邀请编剧、视觉或脚本进入群聊。', group: 'team', directorOnly: true },
   delegate_to_member: { name: '成员派工', description: '让指定成员用自己的模型交付草案。', group: 'team', directorOnly: true },
   web_search: { name: '网页搜索', description: '查找公开网页，返回标题、摘要和来源。', group: 'service' },
   generate_image: { name: '生成图片', description: '生成一张图片并保存到当前项目的素材库。', group: 'service' },
-} as const satisfies Record<string, { name: string; description: string; group: string; directorOnly?: boolean }>;
+} as const satisfies Record<string, { name: string; description: string; group: string; directorOnly?: boolean; roles?: readonly StudioRole[] }>;
 
 export type DirectorToolId = keyof typeof DIRECTOR_TOOLS;
 export const TOOL_IDS = Object.keys(DIRECTOR_TOOLS) as DirectorToolId[];
@@ -62,18 +64,47 @@ export interface ImageOptions {
 
 export const DEFAULT_IMAGE_OPTIONS: ImageOptions = { model: 'gpt-image-2.6-ext', version: 'flare', resolution: '1K' };
 
+export interface AgentTiming {
+  modelIdleSeconds: number;
+  memberMaxMinutes: number;
+  roundMaxMinutes: number;
+}
+
+export const DEFAULT_AGENT_TIMING: Readonly<AgentTiming> = {
+  modelIdleSeconds: 180,
+  memberMaxMinutes: 20,
+  roundMaxMinutes: 45,
+};
+
+export const AGENT_TIMING_RANGES = {
+  modelIdleSeconds: { min: 15, max: 300 },
+  memberMaxMinutes: { min: 1, max: 240 },
+  roundMaxMinutes: { min: 1, max: 240 },
+} satisfies Record<keyof AgentTiming, { min: number; max: number }>;
+
+export function isAgentTiming(value: unknown): value is AgentTiming {
+  if (!value || typeof value !== 'object') return false;
+  return (Object.keys(AGENT_TIMING_RANGES) as (keyof AgentTiming)[]).every(key => {
+    const candidate = (value as Partial<AgentTiming>)[key];
+    const { min, max } = AGENT_TIMING_RANGES[key];
+    return typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= min && candidate <= max;
+  });
+}
+
 export interface ToolSettings {
   disabled: DirectorToolId[];
   searchService: SearchService;
   search: Record<SearchService, { configured: boolean; hasKey: boolean; baseUrl: string }>;
   image: ImageOptions & { configured: boolean; hasKey: boolean; baseUrl: string };
+  agentTiming?: AgentTiming;
 }
 
 export type ToolSettingChange =
   | { type: 'toggle'; tool: DirectorToolId; enabled: boolean }
   | { type: 'search-service'; service: SearchService }
   | { type: 'search-config'; service: SearchService; apiKey: string; clearKey?: boolean; baseUrl?: string }
-  | { type: 'image-config'; apiKey: string; clearKey?: boolean; baseUrl: string; options: ImageOptions };
+  | { type: 'image-config'; apiKey: string; clearKey?: boolean; baseUrl: string; options: ImageOptions }
+  | { type: 'agent-timing'; timing: AgentTiming };
 
 export function isDirectorTool(value: unknown): value is DirectorToolId {
   return TOOL_IDS.some(id => id === value);
@@ -90,12 +121,16 @@ export function isImageOptions(value: unknown): value is ImageOptions {
 }
 
 export function toolsForRole(role: StudioRole) {
-  return TOOL_IDS.filter(id => role === 'director' || !('directorOnly' in DIRECTOR_TOOLS[id]));
+  return TOOL_IDS.filter(id => {
+    const tool = DIRECTOR_TOOLS[id];
+    if ('roles' in tool) return tool.roles.some(member => member === role);
+    return role === 'director' || !('directorOnly' in tool);
+  });
 }
 
 const ROLE_DEFAULT_TOOLS: Record<StudioRole, readonly DirectorToolId[]> = {
-  director: ['read_script', 'list_assets', 'inspect_stage', 'test_scene', 'propose_script_edits', 'invite_member', 'delegate_to_member'],
-  writer: ['read_script', 'list_assets', 'inspect_stage'],
+  director: ['read_script', 'list_assets', 'inspect_stage', 'test_scene', 'propose_script_edits', 'save_manuscript', 'propose_manuscript', 'invite_member', 'delegate_to_member'],
+  writer: ['read_script', 'list_assets', 'inspect_stage', 'save_manuscript'],
   visual: ['read_script', 'list_assets', 'inspect_stage'],
   script: ['read_script', 'list_assets', 'inspect_stage', 'test_scene'],
 };

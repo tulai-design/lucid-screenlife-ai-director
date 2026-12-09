@@ -39,7 +39,11 @@ type Chunk = {
   choices?: { index?: number; delta?: MessageDelta; message?: MessageDelta; finish_reason?: string | null }[];
 };
 
-export async function readChatCompletion(response: Response, onDelta: (kind: 'text' | 'reasoning', text: string) => void) {
+export async function readChatCompletion(
+  response: Response,
+  onDelta: (kind: 'text' | 'reasoning', text: string) => void,
+  onProgress?: () => void,
+) {
   const calls = new Map<number, ToolCall>();
   const details = new Map<number | string, ReasoningDetail>();
   let objectDetails: Record<string, unknown> | undefined;
@@ -69,6 +73,7 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
     reasoningContent += native;
     reasoning += plain;
     let described = '';
+    let progressed = Boolean(native || plain);
     const reasoningDetails = delta.reasoning_details;
     if (Array.isArray(reasoningDetails)) {
       for (const [index, detail] of reasoningDetails.entries()) {
@@ -77,8 +82,11 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
         const previous = details.get(key);
         const next = { ...previous, ...detail, id: detail.id ?? previous?.id, type: detail.type ?? previous?.type };
         for (const field of ['text', 'summary', 'data', 'signature'] as const) {
-          if (typeof detail[field] === 'string') next[field] = (previous?.[field] ?? '') + detail[field];
-          else if (previous?.[field]) next[field] = previous[field];
+          const fragment = detail[field];
+          if (typeof fragment === 'string') {
+            next[field] = (previous?.[field] ?? '') + fragment;
+            if (fragment) progressed = true;
+          } else if (previous?.[field]) next[field] = previous[field];
         }
         details.set(key, next);
         if (next.type === 'reasoning.text') described += detail.text ?? '';
@@ -91,6 +99,7 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
         if (fragment == null) continue;
         const previous = objectDetails[field];
         objectDetails[field] = field !== 'type' && typeof fragment === 'string' && typeof previous === 'string' ? previous + fragment : fragment;
+        if (field !== 'type' && typeof fragment === 'string' && fragment.length) progressed = true;
       }
       if (typeof reasoningDetails.thinking === 'string') described = reasoningDetails.thinking;
     }
@@ -99,6 +108,7 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
 
     const text = delta.content ?? delta.refusal;
     if (typeof text === 'string' && text) {
+      progressed = true;
       content += text;
       onDelta('text', text);
     }
@@ -109,11 +119,13 @@ export async function readChatCompletion(response: Response, onDelta: (kind: 'te
       const index = part.index ?? position;
       if (!Number.isInteger(index) || index < 0 || index >= 8 || (part.type && part.type !== 'function')) throw new ChatCompletionError('format', '模型返回了无效的工具请求');
       const call = calls.get(index) ?? { id: '', type: 'function', function: { name: '', arguments: '' } };
+      if ((part.id && part.id !== call.id) || part.function?.name || part.function?.arguments) progressed = true;
       call.id = part.id ?? call.id;
       call.function.name += part.function?.name ?? '';
       call.function.arguments += part.function?.arguments ?? '';
       calls.set(index, call);
     }
+    if (progressed) onProgress?.();
   }
 
   if (response.headers.get('content-type')?.includes('text/event-stream') && response.body) {

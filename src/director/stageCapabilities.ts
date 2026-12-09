@@ -6,6 +6,7 @@ interface StageCapability {
   actions: string;
   anchors: readonly string[];
   limits: string;
+  example?: string;
 }
 
 export const STAGE_CAPABILITIES = {
@@ -20,6 +21,18 @@ export const STAGE_CAPABILITIES = {
     actions: '可设置好友、头像、在线状态和历史消息。先 qq.history 填入指定好友记录，再打开聊天窗口，点击消息记录或打开独立消息管理器 qq-msgmgr。支持收发消息、对方正在输入和窗口抖动。',
     anchors: ['qq.friend:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.chat.typing', 'qq.chat.history-toggle:<好友ID>', 'qq.chat.history-panel:<好友ID>', 'window:qq-msgmgr'],
     limits: '消息记录侧栏仅在聊天窗口打开且启用消息记录后可定位。独立消息管理器可通过 payload.initialTargetId 选择好友。',
+    example: [
+      '// ===== QQ 对话 =====',
+      '{"op":"scene","phase":"desktop","clearWindows":true}',
+      '{"op":"qq.friends","mode":"replace","friends":[{"id":"lin","nickname":"小林"}]}',
+      '{"op":"qq.login"}',
+      '{"op":"wait","ms":600}',
+      '{"op":"cursor.dblclick","target":"qq.friend:lin"}',
+      '{"op":"wait","ms":450}',
+      '{"op":"type","target":"qq.chat.input:lin","text":"在吗？","cps":10,"submit":true}',
+      '{"op":"qq.incoming","from":"lin","text":"怎么了？","instant":true}',
+      '{"op":"wait","ms":1000}',
+    ].join('\n'),
   },
   'meitu-kankan': {
     name: '美图看看', windows: ['meitu-kankan'],

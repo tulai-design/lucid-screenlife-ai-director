@@ -22,14 +22,18 @@ RUN pnpm build && pnpm build:server \
     && find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.json' -o -name '*.svg' \) \
        -size +1024c -exec sh -c 'for asset do gzip -c "$asset" > "$asset.gz"; done' sh {} +
 
-FROM node:22-alpine AS runtime
+FROM node:22-alpine3.24 AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=80 \
-    DIRECTOR_AI_CONFIG_DIR=/home/node/.config/screenlife-ai-director
-RUN install -d -m 700 -o node -g node /home/node/.config/screenlife-ai-director
+    DIRECTOR_AI_CONFIG_DIR=/home/node/.config/screenlife-ai-director \
+    CHROME_BIN=/usr/bin/chromium \
+    FFMPEG_BIN=/usr/bin/ffmpeg \
+    DIRECTOR_CONTAINER_RENDER=1
+RUN apk add --no-cache chromium ffmpeg font-dejavu \
+    && install -d -m 700 -o node -g node /home/node/.config/screenlife-ai-director
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-ssr ./dist-ssr

@@ -38,12 +38,12 @@ jobs:
             type=semver,pattern={{version}}
             type=sha,prefix=sha-
 
-      - name: Build and push linux/amd64 image
+      - name: Build linux/amd64 image
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
-          push: true
+          load: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
@@ -53,3 +53,21 @@ jobs:
             VITE_UMAMI_HOST_URL=${{ vars.VITE_UMAMI_HOST_URL }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify production MP4 export
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          image="${IMAGE_TAGS%%$'\n'*}"
+          container=$(docker run -d --init -e DIRECTOR_STUDIO_PASSWORD=export-test-password "$image")
+          trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
+          docker cp .github/scripts/smoke-mp4.mjs "$container:/tmp/smoke-mp4.mjs"
+          docker exec "$container" node /tmp/smoke-mp4.mjs
+
+      - name: Push verified image to GHCR
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r image; do
+            if [[ -n "$image" ]]; then docker push "$image"; fi
+          done <<< "$IMAGE_TAGS"

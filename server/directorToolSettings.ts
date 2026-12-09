@@ -5,8 +5,8 @@ import { join, resolve } from 'node:path';
 import { APP_NAME } from '../src/branding';
 import { MODEL_PROVIDERS } from '../src/director/modelProviders';
 import {
-  DEFAULT_IMAGE_OPTIONS, SEARCH_SERVICES, isDirectorTool, isImageOptions, isSearchService,
-  type DirectorToolId, type ImageOptions, type SearchService, type ToolSettings,
+  DEFAULT_AGENT_TIMING, DEFAULT_IMAGE_OPTIONS, SEARCH_SERVICES, isAgentTiming, isDirectorTool, isImageOptions, isSearchService,
+  type AgentTiming, type DirectorToolId, type ImageOptions, type SearchService, type ToolSettings,
 } from '../src/director/capabilities';
 import { BodyError } from './localHttp';
 
@@ -23,6 +23,7 @@ export interface ToolConfig {
   searchService: SearchService;
   search: Record<SearchService, SearchConnection>;
   image: ImageOptions & { apiKey: string; baseUrl: string };
+  agentTiming: AgentTiming;
 }
 
 function defaults(): ToolConfig {
@@ -30,6 +31,7 @@ function defaults(): ToolConfig {
     disabled: [], searchService: 'tavily',
     search: Object.fromEntries(SEARCH_SERVICES.map(service => [service, { baseUrl: SEARCH_URLS[service], apiKey: '' }])) as ToolConfig['search'],
     image: { ...DEFAULT_IMAGE_OPTIONS, apiKey: '', baseUrl: MODEL_PROVIDERS.apimart.urls[0] },
+    agentTiming: { ...DEFAULT_AGENT_TIMING },
   };
 }
 
@@ -53,7 +55,10 @@ export function publicTools(settings: ToolConfig): ToolSettings {
     return [service, { baseUrl, hasKey: Boolean(apiKey), configured: Boolean(baseUrl && (service === 'searxng' || apiKey || loopbackUrl(new URL(baseUrl)))) }];
   })) as ToolSettings['search'];
   const { apiKey, ...options } = settings.image;
-  return { disabled: settings.disabled, searchService: settings.searchService, search, image: { ...options, hasKey: Boolean(apiKey), configured: Boolean(apiKey) } };
+  return {
+    disabled: settings.disabled, searchService: settings.searchService, search,
+    image: { ...options, hasKey: Boolean(apiKey), configured: Boolean(apiKey) }, agentTiming: settings.agentTiming,
+  };
 }
 
 function changeKey(value: unknown, clear: unknown, previous: string) {
@@ -71,14 +76,16 @@ export function openToolStore() {
 
   async function load(): Promise<ToolConfig> {
     try {
-      const data = JSON.parse(await readFile(path, 'utf8')) as ToolConfig;
+      const data = JSON.parse(await readFile(path, 'utf8')) as Omit<ToolConfig, 'agentTiming'> & { agentTiming?: unknown };
       if (!data || !Array.isArray(data.disabled) || !data.disabled.every(isDirectorTool) || !isSearchService(data.searchService) ||
           !isImageOptions(data.image) || typeof data.image.apiKey !== 'string' || !MODEL_PROVIDERS.apimart.urls.some(url => url === data.image.baseUrl) ||
           !SEARCH_SERVICES.every(id => typeof data.search?.[id]?.baseUrl === 'string' && typeof data.search[id].apiKey === 'string')) {
         throw new Error('Invalid tool settings');
       }
       for (const id of SEARCH_SERVICES) data.search[id].baseUrl = searchUrl(id, data.search[id].baseUrl);
-      return data;
+      const agentTiming = data.agentTiming === undefined ? { ...DEFAULT_AGENT_TIMING } : data.agentTiming;
+      if (!isAgentTiming(agentTiming)) throw new Error('Invalid agent timing settings');
+      return { ...data, agentTiming };
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return defaults();
       throw new BodyError('无法读取本机工具配置，请检查文件格式和权限', 500);
@@ -116,6 +123,10 @@ export function openToolStore() {
           MODEL_PROVIDERS.apimart.urls.some(url => url === change.baseUrl)) {
         const { model, version, resolution } = change.options;
         settings.image = { model, version, resolution, baseUrl: change.baseUrl, apiKey: changeKey(change.apiKey, change.clearKey, settings.image.apiKey) };
+      } else if (change?.type === 'agent-timing') {
+        if (!isAgentTiming(change.timing)) throw new BodyError('请按允许范围填写运行时限，时长须为整数');
+        const { modelIdleSeconds, memberMaxMinutes, roundMaxMinutes } = change.timing;
+        settings.agentTiming = { modelIdleSeconds, memberMaxMinutes, roundMaxMinutes };
       } else {
         throw new BodyError('工具配置无效');
       }

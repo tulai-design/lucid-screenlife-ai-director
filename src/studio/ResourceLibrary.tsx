@@ -214,7 +214,7 @@ export default function ResourceLibrary({ project, resources, assets, projectPic
             </header>
             <MessageMarkdown text={manuscript.text} />
           </section>
-        </div> : <section className="studio-index-section"><p className="studio-index-empty">在创作群聊中，将满意的回复保存为原稿。</p></section>}
+        </div> : <section className="studio-index-section"><p className="studio-index-empty">在创作群聊中请导演或编剧写原稿。保存后的稿件会出现在这里。</p></section>}
       </TabsContent>
       <TabsContent value="research">
         {research.length ? <ul className="studio-resource-research">{research.map(item => <li key={item.id} className="studio-index-section">

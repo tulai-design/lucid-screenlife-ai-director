@@ -35,7 +35,7 @@ public/stories/
 ## 预览和导出
 
 - 桌面右上角的「导演台」和 `Ctrl/⌘ + Shift + D` 都可进入 `/studio`。对话输入框右下方可以打开剧本或舞台。剧本页提供 JSONL 导入和下载，舞台页提供播放和 MP4 导出。场次列表识别 `// ===== 场次名称 =====` 注释，点击场次可定位，播放按钮会从头回放到该场结束。
-- 本机开发服务和 Vite 预览服务支持 MP4 导出。需要支持 `Page.record()` 的 Chromium（例如 Chrome 或 Edge）以及带 H.264 和 AAC 编码器的 FFmpeg。也可以用 `CHROME_BIN` 和 `FFMPEG_BIN` 指定可执行文件路径。生产镜像提供舞台预览和模型 API，MP4 仍由本机服务导出。
+- 「舞台」支持导出 H.264/AAC MP4。GHCR 镜像包含渲染所需的浏览器和 FFmpeg，登录导演台即可使用。本机从源码启动时，需要安装支持 `Page.record()` 的 Chromium（例如 Chrome 或 Edge）和 FFmpeg，也可以用 `CHROME_BIN` 和 `FFMPEG_BIN` 指定路径。
 - 导出任务在独立浏览器播放提交时的剧本，输出横屏 `1920×1080` 或竖屏 `1080×1920`、30 fps、H.264 + AAC 的 MP4。完成后在导演台下载。静态部署提供预览及 JSONL 编辑与下载。
 
 ## 本地项目与创作群聊

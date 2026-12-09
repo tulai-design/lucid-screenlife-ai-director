@@ -21,7 +21,11 @@ export function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 export class BodyError extends Error {
-  constructor(message: string, readonly status = 400) { super(message); }
+  readonly status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
 }
 
 export async function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {

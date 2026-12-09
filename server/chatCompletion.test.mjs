@@ -35,6 +35,28 @@ test('array reasoning stays compatible with tool calls and with streamed text', 
   assert.equal(reply.continuation.reasoning_details[0].text, 'thinking');
 });
 
+test('only model output and tool-call progress refresh the idle timeout', async () => {
+  let progress = 0;
+  const writer = [
+    ': provider keepalive\n\n',
+    ...[
+      choice({ role: 'assistant', content: '' }),
+      { choices: [], usage: { total_tokens: 5 } },
+      choice({ reasoning_details: [{ index: 0, type: 'reasoning.encrypted', data: 'opaque' }] }),
+      choice({ reasoning_content: 'thinking' }),
+      choice({ tool_calls: [{ index: 0, id: 'call_1', function: { name: 'test_scene', arguments: '{' } }] }),
+      choice({ tool_calls: [{ index: 0, id: 'call_1' }] }),
+      choice({ tool_calls: [{ index: 0, function: { arguments: '}' } }] }),
+      choice({ content: 'paragraph' }),
+      choice({}, 'stop'),
+    ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+    'data: [DONE]\n\n',
+  ].join('');
+  const response = new Response(writer, { headers: { 'Content-Type': 'text/event-stream' } });
+  await readChatCompletion(response, () => {}, () => { progress++; });
+  assert.equal(progress, 5);
+});
+
 test('only an empty interrupted stream is eligible for an automatic retry', async () => {
   for (const [chunks, retryable] of [[[], true], [[choice({ content: 'partial' })], false]]) {
     await assert.rejects(

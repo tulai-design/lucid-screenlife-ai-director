@@ -1,4 +1,6 @@
-import { AGENT_PATH, type AgentAsset, type AgentEvent, type AgentInput, type ModelProfile, type ModelSettings } from '../director/agentProtocol';
+import {
+  AGENT_PATH, type AgentAsset, type AgentEvent, type AgentInput, type GeneratedImage, type ManuscriptSaveResult, type ModelProfile, type ModelSettings,
+} from '../director/agentProtocol';
 import { MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
 import type { ToolSettingChange, ToolSettings } from '../director/capabilities';
 import type { ListedModel, ModelCatalogRequest } from '../director/modelProviders';
@@ -105,6 +107,21 @@ export async function submitStageCheck(checkId: string, report: StageCheckReport
   });
   if (response.status === 410) return;
   await readResponse(response);
+}
+
+export async function submitManuscriptSave(saveId: string, result: ManuscriptSaveResult, signal: AbortSignal) {
+  const response = await fetch(`${AGENT_PATH}/manuscript-save/${encodeURIComponent(saveId)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result), signal,
+  });
+  if (response.status === 410) return;
+  await readResponse(response);
+}
+
+export async function recoverImage(taskId: string, signal: AbortSignal) {
+  const { image } = await readResponse<{ image: GeneratedImage }>(await fetch(`${AGENT_PATH}/image-recovery`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId }), signal,
+  }));
+  return image;
 }
 
 export async function requestDirector(input: AgentInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {

@@ -1,13 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { GeneratedImage, SearchSource } from '../src/director/agentProtocol';
-import { IMAGE_SIZES, SEARCH_NAMES } from '../src/director/capabilities';
-import { MAX_PROJECT_ASSET_BYTES } from '../src/director/projectAssets';
+import { APIMART_TASK_ID, type GeneratedImage, type SearchSource } from '../src/director/agentProtocol.ts';
+import { IMAGE_SIZES, SEARCH_NAMES } from '../src/director/capabilities.ts';
+import { MAX_PROJECT_ASSET_BYTES } from '../src/director/projectAssets.ts';
 import type { ToolConfig } from './directorToolSettings';
-import { readProviderBytes, readProviderJson } from './localHttp';
+import { readProviderBytes, readProviderJson } from './localHttp.ts';
 
-const APIMART_CDN = 'upload.apimart.ai';
-export const IMAGE_POLL_TIMEOUT = 600_000;
+// APIMart task results can use either of these image delivery origins.
+const APIMART_IMAGE_ORIGINS = new Set(['https://upload.apimart.ai', 'https://getapib.org']);
+const IMAGE_POLL_TIMEOUT = 600_000;
 const RESULT_LIMIT = 5;
 
 function record(value: unknown): Record<string, unknown> {
@@ -90,22 +91,52 @@ function imageType(data: Buffer): GeneratedImage['type'] {
   throw new Error('APIMart 返回的文件不是受支持的 PNG、JPEG 或 WebP 图片');
 }
 
-async function downloadImage(task: Record<string, unknown>, signal: AbortSignal): Promise<GeneratedImage> {
+async function downloadImage(taskId: string, task: Record<string, unknown>, signal: AbortSignal): Promise<GeneratedImage> {
   const links = items(record(task.result).images).flatMap(item => {
     const { url } = record(item);
     return Array.isArray(url) ? url : [url];
   });
-  const link = links.map(webUrl).find(url => url?.origin === `https://${APIMART_CDN}`);
-  if (!link) throw new Error('APIMart 未返回有效的图片下载地址');
-  const response = await fetch(link, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]) });
+  const link = links.map(webUrl).find(url => url && APIMART_IMAGE_ORIGINS.has(url.origin));
+  if (!link) {
+    const hosts = [...new Set(links.map(webUrl).flatMap(url => url ? [url.hostname] : []))].slice(0, 3);
+    throw new Error(hosts.length ? `APIMart 已生成图片，但下载域名未获支持（${hosts.join('、')}）` : 'APIMart 已完成任务，但未返回有效的图片下载地址');
+  }
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
+  const response = await fetch(link, { redirect: 'error', signal: deadline }).catch(() => {
+    signal.throwIfAborted();
+    throw new Error(deadline.aborted ? '下载 APIMart 原图超时' : '无法连接 APIMart 图片下载服务');
+  });
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`无法下载 APIMart 图片（HTTP ${response.status}）`);
   }
   const data = await readProviderBytes(response, MAX_PROJECT_ASSET_BYTES);
   const type = imageType(data);
-  const id = randomUUID();
+  const hash = createHash('sha256').update(`apimart-image:${taskId}`).digest('hex');
+  const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
   return { id, type, name: `生图-${id.slice(0, 8)}.${type === 'image/jpeg' ? 'jpg' : type.split('/')[1]}`, base64: data.toString('base64') };
+}
+
+async function getImageTask(response: Response) {
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`APIMart 任务查询失败（HTTP ${response.status}）`);
+  }
+  const data = await readProviderJson(response);
+  return record(data.data ?? data);
+}
+
+export async function recoverGeneratedImage({ image }: ToolConfig, taskId: string, signal: AbortSignal) {
+  if (!APIMART_TASK_ID.test(taskId)) throw new Error('APIMart 任务号无效');
+  const response = await fetch(`${image.baseUrl}/tasks/${encodeURIComponent(taskId)}`, {
+    headers: headers(image.apiKey), redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+  }).catch(() => {
+    signal.throwIfAborted();
+    throw new Error('暂时无法查询该 APIMart 任务');
+  });
+  const task = await getImageTask(response);
+  if (task.status !== 'completed') throw new Error('该 APIMart 任务未生成可下载的图片，请在服务商后台查看状态');
+  return downloadImage(taskId, task, signal);
 }
 
 async function pollImage(taskId: string, { baseUrl, apiKey }: ToolConfig['image'], signal: AbortSignal, onStatus: (detail: string) => void) {
@@ -123,17 +154,12 @@ async function pollImage(taskId: string, { baseUrl, apiKey }: ToolConfig['image'
         if (++retries <= 3) continue;
         throw new Error('暂时无法查询 APIMart 任务状态');
       }
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`APIMart 任务查询失败（HTTP ${response.status}）`);
-      }
       retries = 0;
-      const data = await readProviderJson(response);
-      const task = record(data.data ?? data);
+      const task = await getImageTask(response);
       const status = string(task.status);
       if (status === 'completed') {
         onStatus(`正在保存图片 · ${taskId}`);
-        return await downloadImage(task, signal);
+        return await downloadImage(taskId, task, signal);
       }
       if (status === 'failed' || status === 'cancelled' || status === 'canceled') throw new Error(status === 'failed' ? 'APIMart 生图失败' : 'APIMart 任务已取消');
       if (status !== 'pending' && status !== 'processing' && status !== 'submitted' && status !== 'queued') throw new Error('APIMart 返回未知任务状态');
@@ -169,7 +195,7 @@ export async function generateImage(settings: ToolConfig, args: unknown, signal:
   }
   const data = await readProviderJson(response);
   const taskId = string(record(data.data).id ?? record(items(data.data)[0]).task_id);
-  if (!/^[\w-]{1,160}$/.test(taskId)) throw new Error('APIMart 未返回有效任务号，请先核对服务商后台的任务记录');
+  if (!APIMART_TASK_ID.test(taskId)) throw new Error('APIMart 未返回有效任务号，请先核对服务商后台的任务记录');
   onStatus(`已提交生图任务 · ${taskId}`);
   const image = await pollImage(taskId, settings.image, signal, onStatus);
   return { image, taskId };

@@ -4,10 +4,13 @@ import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 export const AGENT_PATH = '/api/director/agent';
 export const AGENT_ASSET_CATALOG_LIMIT = 200;
 export const MANUSCRIPT_TEXT_LIMIT = 60_000;
+export const MANUSCRIPT_CATALOG_LIMIT = 50;
+export const MANUSCRIPT_REASON_LIMIT = 300;
 export const EPISODE_TITLE_LIMIT = 70;
 export const EPISODE_SUMMARY_LIMIT = 1_000;
 export const RESEARCH_TEXT_LIMIT = 2_000;
 export const RESOURCE_URL_LIMIT = 2_048;
+export const APIMART_TASK_ID = /^[\w-]{1,160}$/;
 
 export const STUDIO_ROLES = {
   director: {
@@ -102,6 +105,48 @@ export interface GeneratedImage {
   base64: string;
 }
 
+export interface ManuscriptDraft {
+  title: string;
+  text: string;
+}
+
+export interface ManuscriptReference {
+  id: string;
+  title: string;
+  excerpt: string;
+  episodeNumber?: number;
+}
+
+export interface ManuscriptProposal {
+  resourceId: string;
+  reason: string;
+}
+
+export type ManuscriptSaveResult =
+  | ({ saved: true } & ManuscriptReference)
+  | { saved: false; error: string };
+
+export function isManuscriptReference(value: unknown): value is ManuscriptReference {
+  const item = value as Partial<ManuscriptReference> | null | undefined;
+  return Boolean(item && typeof item.id === 'string' && /^manuscript:[\w:-]{1,230}$/.test(item.id) &&
+    typeof item.title === 'string' && item.title.trim() && item.title.length <= EPISODE_TITLE_LIMIT &&
+    typeof item.excerpt === 'string' && item.excerpt.length <= MANUSCRIPT_REASON_LIMIT &&
+    (item.episodeNumber === undefined || Number.isSafeInteger(item.episodeNumber) && item.episodeNumber > 0));
+}
+
+export function isManuscriptDraft(value: unknown): value is ManuscriptDraft {
+  const draft = value as Partial<ManuscriptDraft> | null | undefined;
+  return Boolean(draft && typeof draft.title === 'string' && draft.title.trim() && draft.title.length <= EPISODE_TITLE_LIMIT &&
+    typeof draft.text === 'string' && draft.text.trim() && draft.text.length <= MANUSCRIPT_TEXT_LIMIT);
+}
+
+export function isManuscriptSaveResult(value: unknown): value is ManuscriptSaveResult {
+  if (!value || typeof value !== 'object') return false;
+  const result = value as Partial<{ saved: boolean; error: string }>;
+  return result.saved === true ? isManuscriptReference(value)
+    : result.saved === false && typeof result.error === 'string' && Boolean(result.error.trim()) && result.error.length <= 500;
+}
+
 export interface AgentMessage {
   role: 'user' | 'assistant';
   text: string;
@@ -132,6 +177,8 @@ export interface AgentInput {
   assets: AgentAsset[];
   assetCatalog?: Omit<AgentAsset, 'image'>[];
   stageCheck?: boolean;
+  manuscriptStorage?: boolean;
+  manuscriptCatalog?: ManuscriptReference[];
 }
 
 export type AgentEvent =
@@ -142,6 +189,8 @@ export type AgentEvent =
   | { id: string; type: 'reasoning-end'; step: number; durationMs: number }
   | { id: string; type: 'tool'; tool: AgentToolCall }
   | { id: string; type: 'generated-image'; image: GeneratedImage }
+  | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }
+  | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }
   | { id: string; type: 'stage-check'; check: StageCheckRequest }
   | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal }
   | { type: 'done' }

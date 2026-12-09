@@ -150,7 +150,7 @@ export default function EpisodeLibrary({
               <Button size="xs" variant="ghost" disabled={choosing} onClick={() => void select(episode.id)}>取消定稿</Button>
             </div>
             <Button size="sm" disabled={choosing} onClick={onWriteScript}><CodeXml size={16} /> 编排本集 JSONL <ArrowRight size={14} /></Button>
-          </> : <p className="studio-index-empty">{manuscripts.length ? '选择一份原稿，再请导演编排本集 JSONL。' : '在本集群聊写故事，满意的回复可以保存为原稿。'}</p>}
+          </> : <p className="studio-index-empty">{manuscripts.length ? '选择一份原稿，再请导演编排本集 JSONL。' : '在本集群聊请编剧写原稿，存入资源库后可以在这里选稿。'}</p>}
           {manuscripts.length > 0 && <div className="studio-manuscript-choices">
             <h3>项目原稿</h3>
             <ul>{manuscripts.map(item => <li key={item.id}>

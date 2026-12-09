@@ -1,6 +1,6 @@
 import {
-  EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_TEXT_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT,
-  type AgentAsset, type AgentMessage, type AgentToolCall, type GeneratedImage, type ScriptProposal, type SearchSource, type SpecialistRole,
+  EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, isManuscriptDraft,
+  type AgentAsset, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets';
 
@@ -21,6 +21,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   failure?: string;
   thoughts?: MessageThought[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
+  manuscriptProposal?: ManuscriptProposal & { episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected' };
   proposal?: ScriptProposal & {
     baseRevision: number;
     before: string;
@@ -98,7 +99,6 @@ export const NEW_CHAT_TITLE = '新对话';
 export const MAX_CHAT_TITLE_LENGTH = 120;
 export const legacyChatId = (projectId: string) => `legacy:${projectId}`;
 export const defaultEpisodeId = (projectId: string) => `episode:${projectId}:1`;
-export const manuscriptResourceId = (chatId: string, messageId: string) => `manuscript:${chatId}:${messageId}`;
 
 function blankChat(projectId: string, episodeId: string, id: string = crypto.randomUUID(), updatedAt = Date.now()): StudioChat {
   return { projectId, episodeId, id, title: NEW_CHAT_TITLE, messages: [], members: [], updatedAt };
@@ -365,6 +365,33 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
   });
 }
 
+export async function decideManuscriptProposal(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
+  return write(['episodes', 'chats', 'resources'], async tx => {
+    const chats = tx.objectStore('chats');
+    const chat: StudioChat | undefined = await result(chats.get(chatId));
+    if (!chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
+    const episode = await ownedEpisode(tx, projectId, chat.episodeId);
+    const message = chat.messages.find(item => item.id === messageId);
+    const proposal = message?.manuscriptProposal;
+    if (!message || proposal?.status !== 'pending') return { episode, chat };
+    let nextEpisode = episode;
+    if (status === 'applied') {
+      if (proposal.episodeId !== episode.id || ((episode.selectedManuscriptId ?? null) !== proposal.previousId &&
+        episode.selectedManuscriptId !== proposal.resourceId)) throw new Error('本集定稿已有变化，请让导演重新建议');
+      const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(proposal.resourceId));
+      if (resource?.kind !== 'manuscript' || resource.projectId !== projectId) throw new Error('找不到当前项目的这份原稿');
+      nextEpisode = { ...episode, selectedManuscriptId: resource.id, updatedAt: Date.now() };
+      await result(tx.objectStore('episodes').put(nextEpisode));
+    }
+    const nextChat = {
+      ...chat, updatedAt: Date.now(),
+      messages: chat.messages.map(item => item === message ? { ...item, manuscriptProposal: { ...proposal, status } } : item),
+    };
+    await result(chats.put(nextChat));
+    return { episode: nextEpisode, chat: nextChat };
+  });
+}
+
 export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
   return (proposal.episodeId !== undefined && (proposal.episodeId !== episode.id ||
       !episode.selectedManuscriptId && !(episode.allowLegacyScriptEditing && episode.script.trim()))) ||
@@ -390,22 +417,22 @@ export async function listResources(projectId: string): Promise<ProjectResource[
   return resources.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export async function saveChatManuscript(projectId: string, chatId: string, messageId: string, title: string): Promise<ManuscriptResource> {
-  const name = title.trim();
-  if (!name || name.length > EPISODE_TITLE_LIMIT) throw new Error('请填写原稿标题');
+export async function saveAgentManuscript(
+  projectId: string, chatId: string, messageId: string, saveId: string, draft: ManuscriptDraft,
+): Promise<ManuscriptResource> {
+  if (!isManuscriptDraft(draft) || !ASSET_ID.test(saveId) || !ASSET_ID.test(messageId)) throw new Error('原稿标题、正文或来源无效');
+  const id = `manuscript:${chatId}:${saveId}`;
   return write(['chats', 'resources'], async tx => {
     const chat: StudioChat | undefined = await result(tx.objectStore('chats').get(chatId));
     const message = chat?.messages.find(item => item.id === messageId);
-    if (!chat || chat.projectId !== projectId || message?.role !== 'assistant' || message.failure || message.replyStatus || !message.text.trim()) {
-      throw new Error('请等群成员回复完成后再保存原稿');
+    if (!chat || chat.projectId !== projectId || message?.role !== 'assistant' || (message.member !== 'director' && message.member !== 'writer')) {
+      throw new Error('找不到这份原稿在当前群聊中的来源');
     }
-    if (message.text.length > MANUSCRIPT_TEXT_LIMIT) throw new Error('单篇原稿最多 60,000 字符，请让群成员分篇提供原稿');
-    const id = manuscriptResourceId(chatId, messageId);
     const store = tx.objectStore('resources');
     const existing: ManuscriptResource | undefined = await result(store.get(id));
     if (existing) return existing;
     const resource: ManuscriptResource = {
-      id, projectId, title: name, kind: 'manuscript', text: message.text, chatId, messageId, createdAt: Date.now(),
+      id, projectId, title: draft.title.trim(), kind: 'manuscript', text: draft.text, chatId, messageId, createdAt: Date.now(),
     };
     await result(store.add(resource));
     return resource;
