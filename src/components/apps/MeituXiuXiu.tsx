@@ -1609,7 +1609,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
             className="xx3-bot-link"
             onClick={() => flash('已准备分享到腾讯微博')}
           >
-            <img src={`${S}/ico_fore_qq.png`} alt="" width={16} height={16} draggable={false} />
+            <img src={`${S}/ico_fore_weibo.png`} alt="" width={16} height={16} draggable={false} />
             <span>发到微博</span>
           </button>
           <button
