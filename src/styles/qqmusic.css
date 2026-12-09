@@ -59,36 +59,43 @@
 
 .qqm2010-bg-tl {
   position: absolute; left: 0; top: 0; width: 5px; height: 25px;
-  background: url('/qqmusic/skin2010/Common/Window.png') 0 0 no-repeat;
+  background: url('/qqmusic/skin2010/Common/Window_tl.png') 0 0 no-repeat;
 }
 .qqm2010-bg-tm {
   position: absolute; left: 5px; right: 5px; top: 0; height: 25px;
-  background: url('/qqmusic/skin2010/Common/Window.png') -5px 0 repeat-x;
-  background-size: auto 47px;
+  background: url('/qqmusic/skin2010/Common/Window_tm.png') 0 0 repeat-x;
 }
 .qqm2010-bg-tr {
   position: absolute; right: 0; top: 0; width: 5px; height: 25px;
-  background: url('/qqmusic/skin2010/Common/Window.png') -15px 0 no-repeat;
+  background: url('/qqmusic/skin2010/Common/Window_tr.png') 0 0 no-repeat;
 }
 .qqm2010-bg-l {
   position: absolute; left: 0; top: 25px; bottom: 5px; width: 2px;
-  background: url('/qqmusic/skin2010/Common/Window.png') 0 -26px repeat-y;
+  background: url('/qqmusic/skin2010/Common/Window_l2.png') 0 0 repeat-y;
 }
 .qqm2010-bg-r {
   position: absolute; right: 0; top: 25px; bottom: 5px; width: 2px;
-  background: url('/qqmusic/skin2010/Common/Window.png') -18px -26px repeat-y;
+  background: url('/qqmusic/skin2010/Common/Window_r2.png') 0 0 repeat-y;
+}
+.qqm2010-bg-l3 {
+  position: absolute; left: 0; top: 33px; bottom: 22px; width: 3px;
+  background: url('/qqmusic/skin2010/Common/Window_l3.png') 0 0 repeat-y;
+}
+.qqm2010-bg-r3 {
+  position: absolute; right: 0; top: 33px; bottom: 22px; width: 3px;
+  background: url('/qqmusic/skin2010/Common/Window_r3.png') 0 0 repeat-y;
 }
 .qqm2010-bg-bl {
   position: absolute; left: 0; bottom: 0; width: 5px; height: 5px;
-  background: url('/qqmusic/skin2010/Common/Window.png') 0 -42px no-repeat;
+  background: url('/qqmusic/skin2010/Common/Window_bl.png') 0 0 no-repeat;
 }
 .qqm2010-bg-bm {
   position: absolute; left: 5px; right: 5px; bottom: 0; height: 5px;
-  background: url('/qqmusic/skin2010/Common/Window.png') -5px -42px repeat-x;
+  background: url('/qqmusic/skin2010/Common/Window_bm.png') 0 0 repeat-x;
 }
 .qqm2010-bg-br {
   position: absolute; right: 0; bottom: 0; width: 5px; height: 5px;
-  background: url('/qqmusic/skin2010/Common/Window.png') -15px -42px no-repeat;
+  background: url('/qqmusic/skin2010/Common/Window_br.png') 0 0 no-repeat;
 }
 
 /* ==================== TITLEBAR & OFFICIAL COMMON.PNG SYS BUTTONS ==================== */
@@ -219,18 +226,18 @@
   pointer-events: none;
 }
 
-/* Official Search Bar (left=87, top=0, width=204, height=23) */
+/* Official Search Bar (left=87, top=0, width=204, height=23) — cleanly pre-sliced */
 .qqm2010-search-left {
   position: absolute; left: 87px; top: 0; width: 15px; height: 23px; z-index: 3;
-  background: url('/qqmusic/skin2010/Player/Search_BG.png') 0 0 no-repeat;
+  background: url('/qqmusic/skin2010/Player/Search_BG_l.png') 0 0 no-repeat;
 }
 .qqm2010-search-mid {
   position: absolute; left: 102px; top: 0; width: 174px; height: 23px; z-index: 3;
-  background: url('/qqmusic/skin2010/Player/Search_BG.png') -15px 0 repeat-x;
+  background: url('/qqmusic/skin2010/Player/Search_BG_m.png') 0 0 repeat-x;
 }
 .qqm2010-search-right {
   position: absolute; left: 276px; top: 0; width: 15px; height: 23px; z-index: 3;
-  background: url('/qqmusic/skin2010/Player/Search_BG.png') -25px 0 no-repeat;
+  background: url('/qqmusic/skin2010/Player/Search_BG_r.png') 0 0 no-repeat;
 }
 .qqm2010-search-input {
   position: absolute;
@@ -530,14 +537,24 @@
   background: #ffffff;
 }
 
-/* Official PlayList.png top/bottom bars */
+/* Official PlayList.png cleanly pre-sliced top/bottom bars */
 .qqm2010-pl-top {
   position: absolute;
   left: 0;
   top: 0;
   width: 296px;
   height: 29px;
-  background: url('/qqmusic/skin2010/List/PlayList.png') -2px 0 repeat-x;
+  background: url('/qqmusic/skin2010/List/PlayList_tm.png') 0 0 repeat-x;
+}
+.qqm2010-pl-top::before {
+  content: '';
+  position: absolute; left: 0; top: 0; width: 2px; height: 29px;
+  background: url('/qqmusic/skin2010/List/PlayList_tl.png') 0 0 no-repeat;
+}
+.qqm2010-pl-top::after {
+  content: '';
+  position: absolute; right: 0; top: 0; width: 2px; height: 29px;
+  background: url('/qqmusic/skin2010/List/PlayList_tr.png') 0 0 no-repeat;
 }
 .qqm2010-pl-bottom {
   position: absolute;
@@ -545,10 +562,20 @@
   bottom: 0;
   width: 296px;
   height: 24px;
-  background: url('/qqmusic/skin2010/List/PlayList.png') -2px -42px repeat-x;
+  background: url('/qqmusic/skin2010/List/PlayList_bm.png') 0 0 repeat-x;
+}
+.qqm2010-pl-bottom::before {
+  content: '';
+  position: absolute; left: 0; top: 0; width: 2px; height: 24px;
+  background: url('/qqmusic/skin2010/List/PlayList_bl.png') 0 0 no-repeat;
+}
+.qqm2010-pl-bottom::after {
+  content: '';
+  position: absolute; right: 0; top: 0; width: 2px; height: 24px;
+  background: url('/qqmusic/skin2010/List/PlayList_br.png') 0 0 no-repeat;
 }
 
-/* Official List/TabButton.png (122x208) exact XML coords */
+/* Official List/TabButton.png (122x208) — active tab is 121px wide, inactive tabs are 87px wide (121+87+87=295) */
 .qqm2010-pl-tab {
   position: absolute;
   height: 28px;
@@ -563,17 +590,16 @@
   color: #444b50;
   z-index: 3;
 }
-.qqm2010-pl-tab-main { left: 1px; top: 2px; width: 121px; background-position: -1px -30px; }
-.qqm2010-pl-tab-main:hover { background-position: -1px -60px; }
-.qqm2010-pl-tab-main.active { background-position: -1px 0; font-weight: 700; color: #222; }
-
-.qqm2010-pl-tab-fav { left: 121px; top: 1px; width: 87px; background-position: 0 -30px; }
-.qqm2010-pl-tab-fav:hover { background-position: 0 -60px; }
-.qqm2010-pl-tab-fav.active { background-position: 0 0; font-weight: 700; color: #222; }
-
-.qqm2010-pl-tab-radio { left: 208px; top: 1px; width: 87px; background-position: 0 -120px; }
-.qqm2010-pl-tab-radio:hover { background-position: 0 -150px; }
-.qqm2010-pl-tab-radio.active { background-position: 0 0; font-weight: 700; color: #222; }
+.qqm2010-pl-tab.inactive-mid { background-position: 0 -30px; }
+.qqm2010-pl-tab.inactive-mid:hover { background-position: 0 -60px; }
+.qqm2010-pl-tab.inactive-end { background-position: 0 -120px; }
+.qqm2010-pl-tab.inactive-end:hover { background-position: 0 -150px; }
+.qqm2010-pl-tab.active {
+  background-position: -1px 0;
+  font-weight: 700;
+  color: #222222;
+  z-index: 4;
+}
 
 .qqm2010-sort-btn {
   position: absolute;
@@ -709,11 +735,21 @@
 /* ==================== RIGHT PORTAL (515x519, Portal/MiniPortal/config.xml) ==================== */
 .qqm2010-portal-top2 {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 5px;
+  right: 5px;
   top: 25px;
   height: 8px;
-  background: url('/qqmusic/skin2010/Common/Window.png') -5px -18px repeat-x;
+  background: url('/qqmusic/skin2010/Common/Window_tm2.png') 0 0 repeat-x;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-portal-top2-l {
+  position: absolute; left: 0; top: 25px; width: 5px; height: 8px;
+  background: url('/qqmusic/skin2010/Common/Window_tl2.png') 0 0 no-repeat;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-portal-top2-r {
+  position: absolute; right: 0; top: 25px; width: 5px; height: 8px;
+  background: url('/qqmusic/skin2010/Common/Window_tr2.png') 0 0 no-repeat;
   filter: var(--qqm-chrome-filter);
 }
 
@@ -834,12 +870,34 @@
 
 .qqm2010-portal-footer {
   position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 498px;
+  height: 16px;
+  background: url('/qqmusic/skin2010/Common/Window_bbar_m.png') 0 0 repeat-x;
+  background-size: 10px 16px;
+  z-index: 4;
+  filter: var(--qqm-chrome-filter);
+}
+.qqm2010-portal-footer::before {
+  content: '';
+  position: absolute; left: -5px; top: 0; width: 5px; height: 16px;
+  background: url('/qqmusic/skin2010/Common/Window_bbar_l.png') 0 0 no-repeat;
+  background-size: 5px 16px;
+}
+.qqm2010-portal-footer::after {
+  content: '';
+  position: absolute; right: -5px; top: 0; width: 5px; height: 16px;
+  background: url('/qqmusic/skin2010/Common/Window_bbar_r.png') 0 0 no-repeat;
+  background-size: 5px 16px;
+}
+.qqm2010-portal-footer-line {
+  position: absolute;
   left: 0;
   right: 0;
   top: 497px;
-  bottom: 0;
-  background: url('/qqmusic/skin2010/Common/Window.png') -5px -36px repeat-x;
-  background-size: auto 47px;
+  height: 1px;
+  background: url('/qqmusic/skin2010/Common/Window_bline_m.png') 0 0 repeat-x;
   z-index: 4;
   filter: var(--qqm-chrome-filter);
 }
@@ -973,15 +1031,15 @@
 
 .qqm2010-dl-bg-l {
   position: absolute; left: 0; top: 0; width: 5px; height: 29px;
-  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG.png') 0 0 no-repeat;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG_l.png') 0 0 no-repeat;
 }
 .qqm2010-dl-bg-m {
   position: absolute; left: 5px; top: 0; width: 415px; height: 29px;
-  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG.png') -5px 0 repeat-x;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG_m.png') 0 0 repeat-x;
 }
 .qqm2010-dl-bg-r {
   position: absolute; left: 420px; top: 0; width: 5px; height: 29px;
-  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG.png') -384px 0 no-repeat;
+  background: url('/qqmusic/skin2010/Lyric/DesktopLyric/Toolbar_BG_r.png') 0 0 no-repeat;
 }
 
 .qqm2010-dl-btn {

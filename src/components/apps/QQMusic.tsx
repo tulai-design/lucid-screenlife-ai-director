@@ -546,42 +546,81 @@ export const QQMusic: React.FC<QQMusicProps> = ({
           <div className="qqm2010-playlist-panel">
             <div className="qqm2010-pl-top" />
 
-            {/* Official 3 Tabs using List/TabButton.png */}
-            <button
-              type="button"
-              className={`qqm2010-pl-tab qqm2010-pl-tab-main ${leftTab === 'playlist' ? 'active' : ''}`}
-              onClick={() => setLeftTab('playlist')}
-            >
-              <img
-                src="/qqmusic/skin2010/List/PlayingTab.png"
-                alt=""
-                draggable={false}
-                style={{ position: 'absolute', left: 4, top: 6, width: 16, height: 16 }}
-              />
-              <span style={{ position: 'absolute', left: 24, top: 8 }}>播放列表</span>
-            </button>
-            {leftTab === 'playlist' && (
-              <button
-                type="button"
-                className="qqm2010-sort-btn"
-                title="排序"
-                onClick={handleSortPlaylist}
-              />
-            )}
-            <button
-              type="button"
-              className={`qqm2010-pl-tab qqm2010-pl-tab-fav ${leftTab === 'fav' ? 'active' : ''}`}
-              onClick={() => setLeftTab('fav')}
-            >
-              <span style={{ position: 'absolute', left: 19, top: 8 }}>我的收藏</span>
-            </button>
-            <button
-              type="button"
-              className={`qqm2010-pl-tab qqm2010-pl-tab-radio ${leftTab === 'radio' ? 'active' : ''}`}
-              onClick={() => setLeftTab('radio')}
-            >
-              <span style={{ position: 'absolute', left: 19, top: 8 }}>随便听听</span>
-            </button>
+            {/* Official 3 Tabs using List/TabButton.png — dynamic 121px active + 87px + 87px (exact XML!) */}
+            {(() => {
+              const tab1Left = 1;
+              const tab1W = leftTab === 'playlist' ? 121 : 87;
+              const tab2Left = leftTab === 'playlist' ? 121 : 88;
+              const tab2W = leftTab === 'fav' ? 121 : 87;
+              const tab3Left = leftTab === 'radio' ? 175 : 208;
+              const tab3W = leftTab === 'radio' ? 121 : 87;
+              return (
+                <>
+                  <button
+                    type="button"
+                    className={`qqm2010-pl-tab ${leftTab === 'playlist' ? 'active' : 'inactive-mid'}`}
+                    style={{ left: tab1Left, top: leftTab === 'playlist' ? 2 : 1, width: tab1W }}
+                    onClick={() => setLeftTab('playlist')}
+                  >
+                    {leftTab === 'playlist' && (
+                      <img
+                        src="/qqmusic/skin2010/List/PlayingTab.png"
+                        alt=""
+                        draggable={false}
+                        style={{ position: 'absolute', left: 5, top: 6, width: 16, height: 16 }}
+                      />
+                    )}
+                    <span style={{ position: 'absolute', left: leftTab === 'playlist' ? 25 : 19, top: 8 }}>
+                      播放列表
+                    </span>
+                  </button>
+                  {leftTab === 'playlist' && (
+                    <button
+                      type="button"
+                      className="qqm2010-sort-btn"
+                      title="排序"
+                      onClick={handleSortPlaylist}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className={`qqm2010-pl-tab ${leftTab === 'fav' ? 'active' : 'inactive-mid'}`}
+                    style={{ left: tab2Left, top: leftTab === 'fav' ? 2 : 1, width: tab2W }}
+                    onClick={() => setLeftTab('fav')}
+                  >
+                    {leftTab === 'fav' && (
+                      <img
+                        src="/qqmusic/skin2010/List/PlayingTab.png"
+                        alt=""
+                        draggable={false}
+                        style={{ position: 'absolute', left: 8, top: 6, width: 16, height: 16 }}
+                      />
+                    )}
+                    <span style={{ position: 'absolute', left: leftTab === 'fav' ? 30 : 19, top: 8 }}>
+                      我的收藏
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`qqm2010-pl-tab ${leftTab === 'radio' ? 'active' : 'inactive-end'}`}
+                    style={{ left: tab3Left, top: leftTab === 'radio' ? 2 : 1, width: tab3W }}
+                    onClick={() => setLeftTab('radio')}
+                  >
+                    {leftTab === 'radio' && (
+                      <img
+                        src="/qqmusic/skin2010/List/PlayingTab.png"
+                        alt=""
+                        draggable={false}
+                        style={{ position: 'absolute', left: 8, top: 6, width: 16, height: 16 }}
+                      />
+                    )}
+                    <span style={{ position: 'absolute', left: leftTab === 'radio' ? 30 : 19, top: 8 }}>
+                      随便听听
+                    </span>
+                  </button>
+                </>
+              );
+            })()}
 
             {/* Song List Area */}
             <div className="qqm2010-pl-scroll">
@@ -612,10 +651,10 @@ export const QQMusic: React.FC<QQMusicProps> = ({
                         {tr.title} - <span style={{ opacity: 0.78 }}>{tr.artist.split('/')[0].trim()}</span>
                       </span>
                       <img
-                        src={liked ? '/qqmusic/skin2010/List/ilike_icon.png' : '/qqmusic/skin2010/List/unlike_icon.png'}
+                        src={liked ? '/qqmusic/skin2010/Common/Like_normal.png' : '/qqmusic/skin2010/List/ilike_icon.png'}
                         alt=""
                         title={liked ? '取消喜欢' : '喜欢'}
-                        style={{ width: 14, height: 14, flexShrink: 0 }}
+                        style={{ width: 14, height: 14, flexShrink: 0, opacity: liked ? 1 : 0.45 }}
                         onClick={(e) => {
                           e.stopPropagation();
                           musicPlayer.toggleFavorite(tr.id);
@@ -643,7 +682,7 @@ export const QQMusic: React.FC<QQMusicProps> = ({
                         <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {tr.title} - {tr.artist.split('/')[0].trim()}
                         </span>
-                        <img src="/qqmusic/skin2010/List/ilike_icon.png" alt="" style={{ width: 14, height: 14 }} />
+                        <img src="/qqmusic/skin2010/Common/Like_normal.png" alt="" style={{ width: 14, height: 14 }} />
                         <span style={{ fontFamily: 'Tahoma, sans-serif', fontSize: 11, color: '#7b8a99' }}>
                           {formatMusicTime(tr.duration)}
                         </span>
@@ -763,18 +802,20 @@ export const QQMusic: React.FC<QQMusicProps> = ({
       {/* ==================== RIGHT PORTAL (515 x 519, Official Portal/MiniPortal/config.xml) ==================== */}
       {libraryOpen && (
         <div className="qqm2010-win-frame qqm2010-portal">
-          {/* Official Common/Window.png 9-Slice Frame */}
+          {/* Official Common/Window.png 9-Slice Frame (cleanly pre-sliced!) */}
           <div className="qqm2010-chrome-layer">
             <div className="qqm2010-bg-tl" />
             <div className="qqm2010-bg-tm" />
             <div className="qqm2010-bg-tr" />
-            <div className="qqm2010-bg-l" style={{ width: 3 }} />
-            <div className="qqm2010-bg-r" style={{ width: 3 }} />
+            <div className="qqm2010-bg-l3" />
+            <div className="qqm2010-bg-r3" />
             <div className="qqm2010-bg-bl" />
             <div className="qqm2010-bg-bm" />
             <div className="qqm2010-bg-br" />
           </div>
+          <div className="qqm2010-portal-top2-l" />
           <div className="qqm2010-portal-top2" />
+          <div className="qqm2010-portal-top2-r" />
           <div className="qqm2010-portal-frame-line" />
 
           {/* Portal Header Drag Zone */}
@@ -986,20 +1027,20 @@ export const QQMusic: React.FC<QQMusicProps> = ({
                             </span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                               <img
-                                src="/qqmusic/skin2010/List/addto_icon.png"
-                                alt="添加"
-                                title="添加到播放列表"
-                                style={{ width: 14, height: 14, cursor: 'var(--w7-cur-pointer)' }}
+                                src="/qqmusic/skin2010/Common/Download_normal.png"
+                                alt="试听"
+                                title="添加并播放"
+                                style={{ width: 15, height: 15, cursor: 'var(--w7-cur-pointer)' }}
                                 onClick={() => {
                                   musicPlayer.addToPlaylist(tr.id);
                                   flashToast(`已添加《${tr.title}》到播放列表`);
                                 }}
                               />
                               <img
-                                src={liked ? '/qqmusic/skin2010/List/ilike_icon.png' : '/qqmusic/skin2010/List/unlike_icon.png'}
+                                src={liked ? '/qqmusic/skin2010/Common/Like_normal.png' : '/qqmusic/skin2010/List/ilike_icon.png'}
                                 alt="收藏"
                                 title={liked ? '取消收藏' : '收藏'}
-                                style={{ width: 14, height: 14, cursor: 'var(--w7-cur-pointer)' }}
+                                style={{ width: 15, height: 15, cursor: 'var(--w7-cur-pointer)', opacity: liked ? 1 : 0.5 }}
                                 onClick={() => musicPlayer.toggleFavorite(tr.id)}
                               />
                               <img
@@ -1021,6 +1062,7 @@ export const QQMusic: React.FC<QQMusicProps> = ({
           </div>
 
           {/* Official Bottom Bar (CheckBox.png + feedback_normal.png + 论坛) */}
+          <div className="qqm2010-portal-footer-line" />
           <div className="qqm2010-portal-footer" />
           <div className="qqm2010-portal-footer-ui">
             <div
