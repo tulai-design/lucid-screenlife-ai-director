@@ -34,13 +34,15 @@ import {
 import { parseDirectorScript, serializeJsonl } from './parser';
 import { SAMPLE_STORIES } from './sampleStories';
 import { loadStoryProject, loadStoryRegistry, StoryProjectManifest } from './storyLoader';
-import { DirectorStatus } from './types';
+import { CameraAspectRatio, DirectorStatus } from './types';
 import { ActionScriptRecorder, VideoCaptureSession } from './DirectorRecorder';
 import { DirectorEngine } from './DirectorEngine';
 
 interface DirectorStudioProps {
   engineRef: React.RefObject<DirectorEngine | null>;
   status: DirectorStatus;
+  aspectRatio: CameraAspectRatio;
+  onSetAspectRatio: (ratio: CameraAspectRatio) => void;
   activeStepIdx: number;
   totalSteps: number;
   activeLine: number;
@@ -52,24 +54,54 @@ interface DirectorStudioProps {
 
 const SNIPPETS: Array<{ label: string; icon: React.ReactNode; line: string }> = [
   {
-    label: '聚焦镜头',
+    label: '智能构图',
     icon: <RiFocus3Line size={12} />,
-    line: '{"op":"camera.focus","target":"window:qq-chat","zoom":1.35,"duration":800}',
+    line: '{"op":"camera.fit","target":"qq.chat.lastMsg","fill":0.74,"duration":480}',
+  },
+  {
+    label: '白底特写',
+    icon: <RiKeyboardLine size={12} />,
+    line: '{"op":"camera.macro","target":"qq.chat.input","zoom":5.0,"trackCaret":true,"fillBg":true,"duration":450}',
+  },
+  {
+    label: '划词特写',
+    icon: <RiCursorLine size={12} />,
+    line: '{"op":"cursor.select","target":"notepad.textarea","text":"关键线索文本","trackCamera":true,"zoom":3.8,"hold":900}',
+  },
+  {
+    label: '硬切镜头',
+    icon: <RiClapperboardLine size={12} />,
+    line: '{"op":"camera.cut","target":"taskbar.tray.network","zoom":5.2}',
+  },
+  {
+    label: '悬疑慢推',
+    icon: <RiTimeLine size={12} />,
+    line: '{"op":"camera.creep","deltaZoom":0.55,"duration":5200}',
+  },
+  {
+    label: '冲击震动',
+    icon: <RiErrorWarningLine size={12} />,
+    line: '{"op":"camera.shake","intensity":9,"duration":320}',
+  },
+  {
+    label: '聚光移焦',
+    icon: <RiContrastDrop2Line size={12} />,
+    line: '{"op":"camera.spotlight","target":"window:qq-chat","dim":0.58,"padding":12}',
+  },
+  {
+    label: '犹豫重写',
+    icon: <RiChat3Line size={12} />,
+    line: '{"op":"type","target":"qq.chat.input","draft":"我好像见鬼了","hesitateMs":1300,"eraseCps":14,"text":"你别吓我了","submit":true}',
+  },
+  {
+    label: '阻尼跟拍',
+    icon: <RiCrosshair2Line size={12} />,
+    line: '{"op":"camera.follow","enabled":true,"zoom":1.7,"deadzone":0.3,"damping":0.14}',
   },
   {
     label: '重置镜头',
     icon: <RiFullscreenExitLine size={12} />,
     line: '{"op":"camera.reset","duration":800}',
-  },
-  {
-    label: '点击锚点',
-    icon: <RiCursorLine size={12} />,
-    line: '{"op":"cursor.click","target":"qq.chat.send","duration":550}',
-  },
-  {
-    label: '拟人打字',
-    icon: <RiKeyboardLine size={12} />,
-    line: '{"op":"type","target":"qq.chat.input","text":"在吗？","cps":9,"submit":true}',
   },
   {
     label: '好友消息',
@@ -82,24 +114,24 @@ const SNIPPETS: Array<{ label: string; icon: React.ReactNode; line: string }> = 
     line: '{"op":"subtitle","text":"写下你的故事旁白...","duration":2400}',
   },
   {
-    label: '停顿',
-    icon: <RiTimeLine size={12} />,
-    line: '{"op":"wait","ms":800}',
-  },
-  {
     label: '淡出黑幕',
     icon: <RiContrastDrop2Line size={12} />,
     line: '{"op":"camera.fade","opacity":1,"duration":900,"text":"完"}',
   },
   {
-    label: '系统弹框',
-    icon: <RiWindowLine size={12} />,
-    line: '{"op":"os.dialog","icon":"warning","title":"提示","message":"Windows 无法完成此操作。\\n是否重试？","buttons":["是(Y)","否(N)"]}',
-  },
-  {
     label: '从BIOS开机',
     icon: <RiRestartLine size={12} />,
     line: '{"op":"os.boot","from":"bios","waitFor":"welcome"}',
+  },
+  {
+    label: '本地音轨',
+    icon: <RiMusic2Line size={12} />,
+    line: '{"op":"audio.play","src":"./assets/bgm.mp3","id":"bgm","volume":0.5,"loop":true}',
+  },
+  {
+    label: '系统弹框',
+    icon: <RiWindowLine size={12} />,
+    line: '{"op":"os.dialog","icon":"warning","title":"提示","message":"Windows 无法完成此操作。\\n是否重试？","buttons":["是(Y)","否(N)"]}',
   },
   {
     label: '定制QQ资料',
@@ -117,11 +149,6 @@ const SNIPPETS: Array<{ label: string; icon: React.ReactNode; line: string }> = 
     line: '{"op":"qq.history","targetId":"c-1","clear":true,"messages":[{"sender":"friend","text":"昨天的作业抄完了吗？","time":"20:40:12"}]}',
   },
   {
-    label: '本地音轨',
-    icon: <RiMusic2Line size={12} />,
-    line: '{"op":"audio.play","src":"./assets/bgm.mp3","id":"bgm","volume":0.5,"loop":true}',
-  },
-  {
     label: '触发蓝屏',
     icon: <RiSkull2Line size={12} />,
     line: '{"op":"os.bsod","stopName":"IRQL_NOT_LESS_OR_EQUAL","driver":"nvlddmkm.sys"}',
@@ -131,6 +158,8 @@ const SNIPPETS: Array<{ label: string; icon: React.ReactNode; line: string }> = 
 export const DirectorStudio: React.FC<DirectorStudioProps> = ({
   engineRef,
   status,
+  aspectRatio,
+  onSetAspectRatio,
   activeStepIdx,
   totalSteps,
   activeLine,
@@ -536,6 +565,37 @@ export const DirectorStudio: React.FC<DirectorStudioProps> = ({
               <span style={{ color: '#71717A', flexShrink: 0 }}>./assets/ 自动解析</span>
             </div>
           )}
+
+          {/* Aspect Ratio Switcher (Full / 16:9 / 9:16 Portrait) */}
+          <div
+            className="director-studio-section"
+            style={{
+              padding: '6px 12px',
+              justifyContent: 'space-between',
+              background: '#111115',
+            }}
+          >
+            <span style={{ fontSize: 11, color: '#A1A1AA' }}>成片画幅</span>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {(
+                [
+                  { id: 'full' as const, label: '满屏' },
+                  { id: '16:9' as const, label: '16:9 横屏' },
+                  { id: '9:16' as const, label: '9:16 竖屏' },
+                ]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`director-studio-btn ${aspectRatio === opt.id ? 'primary' : ''}`}
+                  style={{ padding: '2px 8px', height: 22, fontSize: 11 }}
+                  onClick={() => onSetAspectRatio(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {/* Playback & Capture Toolbar */}
           <div className="director-studio-section" style={{ flexWrap: 'wrap' }}>

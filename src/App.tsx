@@ -2675,6 +2675,11 @@ export const App: React.FC = () => {
       <DirectorStudio
         engineRef={directorEngineRef}
         status={directorStatus}
+        aspectRatio={cameraState.aspectRatio}
+        onSetAspectRatio={(ratio) => {
+          setCameraState((prev) => ({ ...prev, aspectRatio: ratio }));
+          directorEngineRef.current?.setAspectRatio(ratio);
+        }}
         activeStepIdx={directorStepIdx}
         totalSteps={directorTotalSteps}
         activeLine={directorActiveLine}

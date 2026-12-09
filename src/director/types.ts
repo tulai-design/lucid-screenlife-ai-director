@@ -2,6 +2,18 @@ import { AeroColorId, AppId, BsodConfig, ScreensaverId, SystemDialogIcon, System
 import { QQ2010SkinId, QQFriend, QQStatus } from '../types/qq';
 
 export type CameraEasing = 'smooth' | 'snappy' | 'gentle' | 'linear';
+export type CameraAspectRatio = 'full' | '16:9' | '9:16';
+
+export interface CameraSpotlightRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  dim: number;
+  blur: number;
+  radius: number;
+  durationMs: number;
+}
 
 export interface DirectorFriendConfig {
   id: string;
@@ -297,6 +309,18 @@ export type DirectorStep =
       duration?: number;
     }
   | {
+      op: 'cursor.select';
+      target: string;
+      text?: string; // Exact substring to sweep-select inside textarea/input or DOM element
+      from?: number; // Optional char start index
+      to?: number; // Optional char end index
+      duration?: number; // Sweep duration (ms)
+      hold?: number; // Hold selection after sweep (ms)
+      trackCamera?: boolean; // Zoom & pan smoothly along the swept highlight line
+      zoom?: number; // Camera zoom during sweep (default 3.6)
+      clearAfter?: boolean; // Clear selection after hold
+    }
+  | {
       op: 'type';
       target?: string;
       text: string;
@@ -306,6 +330,10 @@ export type DirectorStep =
       sound?: boolean;
       ime?: boolean; // Show 2010 Sogou Pinyin candidate bar for Chinese text (default true)
       noCursor?: boolean; // Type directly into target without moving/clicking ghost cursor
+      draft?: string; // Screenlife V2: type this inner-thought draft first, hesitate, erase it, then type final `text`
+      hesitateMs?: number; // Pause staring at the blinking caret before deleting `draft` (default 1200)
+      eraseCps?: number; // Backspace speed when deleting `draft` (default 13)
+      afterErasePauseMs?: number; // Quiet beat after deleting `draft` before typing final `text` (default 420)
       typo?: {
         at: number;
         wrong: string;
@@ -332,10 +360,81 @@ export type DirectorStep =
       free?: boolean;
     }
   | {
+      op: 'camera.aspect';
+      ratio: CameraAspectRatio;
+    }
+  | {
+      op: 'camera.fit';
+      target: string;
+      fill?: number; // Fraction of active frame (0.2..0.95, default 0.72)
+      minZoom?: number;
+      maxZoom?: number;
+      duration?: number;
+      easing?: CameraEasing;
+      offsetX?: number;
+      offsetY?: number;
+      free?: boolean;
+    }
+  | {
+      op: 'camera.macro';
+      target: string;
+      zoom?: number; // Default 4.8 (up to 6.5)
+      trackCaret?: boolean; // Follow live typing caret smoothly (default true)
+      anchorX?: number; // Caret horizontal anchor in frame 0..1 (default 0.56)
+      anchorY?: number; // Caret vertical anchor in frame 0..1 (default 0.46)
+      fillBg?: boolean | string; // Sample target bg color (e.g. #fff) to fill frame edges seamlessly
+      duration?: number;
+      easing?: CameraEasing;
+    }
+  | {
+      op: 'camera.cut';
+      target?: string;
+      x?: number;
+      y?: number;
+      zoom?: number;
+      fill?: number;
+      offsetX?: number;
+      offsetY?: number;
+      free?: boolean;
+    }
+  | {
+      op: 'camera.creep';
+      toZoom?: number;
+      deltaZoom?: number;
+      target?: string;
+      duration?: number;
+      easing?: CameraEasing;
+    }
+  | {
+      op: 'camera.shake';
+      intensity?: number; // px amplitude (default 8)
+      duration?: number; // ms (default 320)
+      frequency?: number; // shakes/sec (default 28)
+    }
+  | {
+      op: 'camera.spotlight';
+      target?: string;
+      enabled?: boolean; // false clears spotlight
+      dim?: number; // 0..0.92 (default 0.58)
+      blur?: number; // px backdrop blur outside spotlight (default 1.5)
+      padding?: number; // px around target rect (default 10)
+      radius?: number; // corner radius px (default 6)
+      duration?: number;
+    }
+  | {
+      op: 'camera.drift';
+      enabled?: boolean;
+      amplitude?: number; // px (default 2.5)
+      speed?: number; // Hz-ish multiplier (default 0.4)
+    }
+  | {
       op: 'camera.follow';
       enabled: boolean;
       zoom?: number;
       duration?: number;
+      deadzone?: number; // 0..0.6 central stable zone fraction (default 0.30)
+      damping?: number; // 0.04..0.5 spring smoothness (default 0.14)
+      lead?: number; // px look-ahead in travel direction (default 32)
     }
   | {
       op: 'camera.reset';
@@ -415,8 +514,24 @@ export interface CameraState {
   scale: number;
   durationMs: number;
   easing: CameraEasing;
+  aspectRatio: CameraAspectRatio;
   followCursor: boolean;
   followZoom: number;
+  followDeadzone: number;
+  followDamping: number;
+  followLead: number;
+  macroTarget: string | null;
+  macroTrackCaret: boolean;
+  macroAnchorX: number;
+  macroAnchorY: number;
+  macroZoom: number;
+  macroBgColor: string | null;
+  spotlight: CameraSpotlightRect | null;
+  driftEnabled: boolean;
+  driftAmplitude: number;
+  driftSpeed: number;
+  shakeX: number;
+  shakeY: number;
   vignette: number;
   fadeOpacity: number;
   fadeDurationMs: number;

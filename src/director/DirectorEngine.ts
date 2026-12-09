@@ -1,5 +1,6 @@
 import { soundEngine } from '../utils/sound';
 import {
+  CameraAspectRatio,
   CameraEasing,
   CameraState,
   DirectorBridge,
@@ -21,6 +22,8 @@ import {
   buildSogouFrames,
   hasChinese,
   measureCaretStagePosition,
+  measureInputCharStagePoint,
+  measureInputRangeStageRect,
   segmentForSogouIme,
 } from '../utils/sogouPinyin';
 
@@ -60,10 +63,36 @@ export class DirectorEngine {
   private subtitleTimer: number | null = null;
   private lastHoveredEl: HTMLElement | null = null;
   private storyBaseUrl: string | null = null;
+  private creepRaf: number | null = null;
+  private shakeRaf: number | null = null;
+  private followFocalX = 0;
+  private followFocalY = 0;
+  private followInitialized = false;
+  private prevCursorX = 0;
+  private prevCursorY = 0;
 
   constructor(bridge: DirectorBridge, callbacks: DirectorEngineCallbacks) {
     this.bridge = bridge;
     this.cb = callbacks;
+  }
+
+  public setAspectRatio(ratio: CameraAspectRatio) {
+    this.cb.setCamera((prev) => ({ ...prev, aspectRatio: ratio }));
+  }
+
+  private cancelCreep() {
+    if (this.creepRaf !== null) {
+      cancelAnimationFrame(this.creepRaf);
+      this.creepRaf = null;
+    }
+  }
+
+  private cancelShake() {
+    if (this.shakeRaf !== null) {
+      cancelAnimationFrame(this.shakeRaf);
+      this.shakeRaf = null;
+    }
+    this.cb.setCamera((prev) => (prev.shakeX !== 0 || prev.shakeY !== 0 ? { ...prev, shakeX: 0, shakeY: 0 } : prev));
   }
 
   public setStoryBaseUrl(baseUrl: string | null) {
@@ -94,8 +123,12 @@ export class DirectorEngine {
       window.clearTimeout(this.subtitleTimer);
       this.subtitleTimer = null;
     }
+    this.cancelCreep();
+    this.cancelShake();
+    this.followInitialized = false;
     soundEngine.stopCustomUrl();
-    this.cb.setCamera(() => ({ ...INITIAL_CAMERA_STATE, durationMs: 350 }));
+    const keepRatio = this.cb.getCamera().aspectRatio;
+    this.cb.setCamera(() => ({ ...INITIAL_CAMERA_STATE, aspectRatio: keepRatio, durationMs: 350 }));
     this.cb.setCursor(() => ({ ...INITIAL_CURSOR_STATE }));
     this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
     this.cb.setIme(() => ({ ...INITIAL_IME_STATE }));
@@ -188,7 +221,8 @@ export class DirectorEngine {
       const all = Array.from(document.querySelectorAll<HTMLElement>('button, a, span, div, td'));
       return all.find((el) => el.childElementCount === 0 && el.textContent?.trim() === needle) || null;
     }
-    const esc = CSS.escape(target);
+    const aliasTarget = target === 'taskbar.network' ? 'taskbar.tray.network' : target;
+    const esc = CSS.escape(aliasTarget);
     const exactSub = document.querySelector<HTMLElement>(`[data-director-subid="${esc}"]`);
     if (exactSub) return exactSub;
     const matches = Array.from(document.querySelectorAll<HTMLElement>(`[data-director-id="${esc}"]`));
@@ -197,7 +231,9 @@ export class DirectorEngine {
     let best = matches[0];
     let bestZ = -1;
     for (const el of matches) {
-      const win = el.closest<HTMLElement>('.w7-window, .qq-window');
+      const win = el.closest<HTMLElement>(
+        '.w7-window, .qq-window, .qqmusic-window-host, .s360-window-host, .meitu-window-host'
+      );
       const z = win ? parseInt(win.style.zIndex || '0', 10) || 0 : 0;
       if (z >= bestZ) {
         bestZ = z;
@@ -237,17 +273,82 @@ export class DirectorEngine {
     };
   }
 
-  private computeClampedCamera(cx: number, cy: number, zoom: number, free = false): { tx: number; ty: number; scale: number } {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const scale = Math.max(0.5, Math.min(3.5, zoom));
-    let tx = vw / 2 - cx * scale;
-    let ty = vh / 2 - cy * scale;
+  private getFrameViewport(): { fw: number; fh: number; sw: number; sh: number } {
+    const frameEl = document.querySelector<HTMLElement>('[data-director-frame="true"]');
+    const stageEl = this.cb.getStageEl();
+    const fw = frameEl?.clientWidth || window.innerWidth;
+    const fh = frameEl?.clientHeight || window.innerHeight;
+    const sw = stageEl?.offsetWidth || window.innerWidth;
+    const sh = stageEl?.offsetHeight || window.innerHeight;
+    return { fw, fh, sw, sh };
+  }
+
+  private computeClampedCamera(
+    cx: number,
+    cy: number,
+    zoom: number,
+    free = false,
+    anchorX = 0.5,
+    anchorY = 0.5
+  ): { tx: number; ty: number; scale: number } {
+    const { fw, fh, sw, sh } = this.getFrameViewport();
+    const scale = Math.max(0.4, Math.min(6.8, zoom));
+    let tx = fw * anchorX - cx * scale;
+    let ty = fh * anchorY - cy * scale;
     if (!free && scale >= 1) {
-      tx = Math.min(0, Math.max(vw - vw * scale, tx));
-      ty = Math.min(0, Math.max(vh - vh * scale, ty));
+      const minTx = Math.min(0, fw - sw * scale);
+      const minTy = Math.min(0, fh - sh * scale);
+      tx = Math.min(0, Math.max(minTx, tx));
+      ty = Math.min(0, Math.max(minTy, ty));
     }
     return { tx, ty, scale };
+  }
+
+  private async resolveTargetRect(
+    target: string,
+    myRun: number
+  ): Promise<{ rect: { x: number; y: number; width: number; height: number }; el: HTMLElement | null } | null> {
+    // Special semantic target: notepad.line:N (1-based line inside Notepad textarea)
+    const lineMatch = /^notepad\.line:(\d+)$/.exec(target);
+    if (lineMatch) {
+      const lineNum = Math.max(1, parseInt(lineMatch[1], 10));
+      const el = await this.resolveTarget('notepad.textarea', myRun);
+      if (el instanceof HTMLTextAreaElement) {
+        const lines = el.value.split('\n');
+        const idx = Math.min(lines.length - 1, lineNum - 1);
+        let start = 0;
+        for (let i = 0; i < idx; i++) start += lines[i].length + 1;
+        const end = start + Math.max(1, lines[idx].length);
+        const r = measureInputRangeStageRect(el, this.cb.getStageEl(), start, end);
+        return { rect: r, el };
+      }
+    }
+
+    const el = await this.resolveTarget(target, myRun);
+    if (!el) return null;
+    return { rect: this.getStageRect(el), el };
+  }
+
+  private syncMacroCaret(el: HTMLElement, durationMs = 200) {
+    const cam = this.cb.getCamera();
+    if (!cam.macroTrackCaret) return;
+    const pt = measureInputCharStagePoint(el, this.cb.getStageEl());
+    const next = this.computeClampedCamera(
+      pt.x,
+      pt.y,
+      cam.macroZoom,
+      true,
+      cam.macroAnchorX,
+      cam.macroAnchorY
+    );
+    this.cb.setCamera((prev) => ({
+      ...prev,
+      tx: next.tx,
+      ty: next.ty,
+      scale: next.scale,
+      durationMs,
+      easing: 'smooth',
+    }));
   }
 
   private detectCursorVariant(el: HTMLElement | null): GhostCursorState['variant'] {
@@ -308,13 +409,47 @@ export class DirectorEngine {
 
         const cam = this.cb.getCamera();
         if (cam.followCursor) {
-          const nextCam = this.computeClampedCamera(x, y, cam.followZoom);
+          const { fw, fh } = this.getFrameViewport();
+          if (!this.followInitialized) {
+            this.followFocalX = (fw / 2 - cam.tx) / (cam.scale || 1);
+            this.followFocalY = (fh / 2 - cam.ty) / (cam.scale || 1);
+            this.prevCursorX = x;
+            this.prevCursorY = y;
+            this.followInitialized = true;
+          }
+          const vx = x - this.prevCursorX;
+          const vy = y - this.prevCursorY;
+          this.prevCursorX = x;
+          this.prevCursorY = y;
+
+          const speed = Math.hypot(vx, vy);
+          const leadScale = speed > 0.5 ? Math.min(1, speed / 12) * cam.followLead : 0;
+          const targetX = x + (speed > 0.5 ? (vx / speed) * leadScale : 0);
+          const targetY = y + (speed > 0.5 ? (vy / speed) * leadScale : 0);
+
+          // Central deadzone in stage coordinates: camera stays rock-steady while cursor works inside central box
+          const halfDeadW = (fw * cam.followDeadzone) / (2 * cam.followZoom);
+          const halfDeadH = (fh * cam.followDeadzone) / (2 * cam.followZoom);
+          let desiredX = this.followFocalX;
+          let desiredY = this.followFocalY;
+          if (Math.abs(targetX - this.followFocalX) > halfDeadW) {
+            desiredX = targetX - Math.sign(targetX - this.followFocalX) * halfDeadW;
+          }
+          if (Math.abs(targetY - this.followFocalY) > halfDeadH) {
+            desiredY = targetY - Math.sign(targetY - this.followFocalY) * halfDeadH;
+          }
+
+          const damp = Math.max(0.04, Math.min(0.45, cam.followDamping));
+          this.followFocalX += (desiredX - this.followFocalX) * damp;
+          this.followFocalY += (desiredY - this.followFocalY) * damp;
+
+          const nextCam = this.computeClampedCamera(this.followFocalX, this.followFocalY, cam.followZoom);
           this.cb.setCamera((prev) => ({
             ...prev,
             tx: nextCam.tx,
             ty: nextCam.ty,
             scale: nextCam.scale,
-            durationMs: 140,
+            durationMs: 0,
             easing: 'linear',
           }));
         }
@@ -413,12 +548,22 @@ export class DirectorEngine {
         if (step.aeroTransparent !== undefined) this.bridge.setAeroTransparent(step.aeroTransparent);
         if (step.qqSkin) this.bridge.setQQSkin(step.qqSkin);
         if (step.resetCamera !== false) {
+          this.cancelCreep();
+          this.cancelShake();
+          this.followInitialized = false;
           this.cb.setCamera((prev) => ({
             ...prev,
             tx: 0,
             ty: 0,
             scale: 1,
             followCursor: false,
+            macroTarget: null,
+            macroTrackCaret: false,
+            macroBgColor: null,
+            spotlight: null,
+            driftEnabled: false,
+            shakeX: 0,
+            shakeY: 0,
             durationMs: 0,
           }));
         }
@@ -833,6 +978,220 @@ export class DirectorEngine {
         return;
       }
 
+      case 'cursor.select': {
+        const el = await this.resolveTarget(step.target, myRun);
+        if (!el) {
+          this.cb.onLog?.(`cursor.select 未找到目标: ${step.target}`);
+          return;
+        }
+        const dur = Math.max(160, step.duration ?? 950);
+        const holdMs = step.hold ?? 850;
+        const trackCamera = step.trackCamera !== false;
+        const camZoom = step.zoom ?? 3.6;
+
+        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+          const val = el.value;
+          let startIdx = step.from ?? 0;
+          let endIdx = step.to ?? val.length;
+          if (step.text) {
+            const found = val.indexOf(step.text);
+            if (found >= 0) {
+              startIdx = found;
+              endIdx = found + step.text.length;
+            }
+          }
+          startIdx = Math.max(0, Math.min(val.length, startIdx));
+          endIdx = Math.max(startIdx, Math.min(val.length, endIdx));
+          if (endIdx <= startIdx) return;
+
+          const startPt = measureInputCharStagePoint(el, this.cb.getStageEl(), startIdx);
+          if (trackCamera) {
+            this.cancelCreep();
+            const preCam = this.computeClampedCamera(startPt.x, startPt.y, camZoom, true, 0.3, 0.5);
+            this.cb.setCamera((prev) => ({
+              ...prev,
+              tx: preCam.tx,
+              ty: preCam.ty,
+              scale: preCam.scale,
+              durationMs: 420,
+              easing: 'smooth',
+              followCursor: false,
+              macroTrackCaret: false,
+              macroBgColor: null,
+            }));
+          }
+
+          await this.animateCursorTo(startPt.x, startPt.y, 400, undefined, myRun, el);
+          el.focus();
+          el.setSelectionRange(startIdx, startIdx);
+          this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
+          soundEngine.playMouseClick();
+
+          const totalChars = endIdx - startIdx;
+          const t0 = performance.now();
+          let lastChar = startIdx;
+          await new Promise<void>((resolve, reject) => {
+            const tick = () => {
+              if (this.runId !== myRun) {
+                reject(new Error('__DIRECTOR_ABORT__'));
+                return;
+              }
+              const rawT = Math.min(1, (performance.now() - t0) / dur);
+              const curChar = startIdx + Math.max(1, Math.round(totalChars * rawT));
+              if (curChar !== lastChar) {
+                lastChar = curChar;
+                el.setSelectionRange(startIdx, curChar);
+                const pt = measureInputCharStagePoint(el, this.cb.getStageEl(), curChar);
+                this.cb.setCursor((p) => ({ ...p, x: pt.x, y: pt.y, variant: 'text' }));
+                if (trackCamera) {
+                  const anchorX = 0.3 + 0.36 * rawT;
+                  const nextCam = this.computeClampedCamera(pt.x, pt.y, camZoom, true, anchorX, 0.5);
+                  this.cb.setCamera((prev) => ({
+                    ...prev,
+                    tx: nextCam.tx,
+                    ty: nextCam.ty,
+                    scale: nextCam.scale,
+                    durationMs: 120,
+                    easing: 'linear',
+                  }));
+                }
+              }
+              if (rawT < 1) requestAnimationFrame(tick);
+              else resolve();
+            };
+            requestAnimationFrame(tick);
+          });
+
+          this.cb.setCursor((p) => ({ ...p, clicking: false, variant: 'text' }));
+          if (holdMs > 0) await this.sleep(holdMs, myRun);
+          if (step.clearAfter) el.setSelectionRange(endIdx, endIdx);
+          return;
+        }
+
+        // Regular DOM text node selection (e.g., QQ chat bubbles!)
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const textNodes: Text[] = [];
+        let node: Node | null;
+        while ((node = walker.nextNode())) {
+          if (node.textContent && node.textContent.length > 0) textNodes.push(node as Text);
+        }
+        const fullText = textNodes.map((n) => n.textContent || '').join('');
+        if (!fullText) return;
+
+        let startGlobal = step.from ?? 0;
+        let endGlobal = step.to ?? fullText.length;
+        if (step.text) {
+          const idx = fullText.indexOf(step.text);
+          if (idx >= 0) {
+            startGlobal = idx;
+            endGlobal = idx + step.text.length;
+          }
+        }
+        startGlobal = Math.max(0, Math.min(fullText.length, startGlobal));
+        endGlobal = Math.max(startGlobal + 1, Math.min(fullText.length, endGlobal));
+
+        const locateOffset = (globalIdx: number): { node: Text; offset: number } => {
+          let acc = 0;
+          for (const tn of textNodes) {
+            const len = tn.textContent?.length || 0;
+            if (globalIdx <= acc + len) {
+              return { node: tn, offset: Math.max(0, globalIdx - acc) };
+            }
+            acc += len;
+          }
+          const last = textNodes[textNodes.length - 1];
+          return { node: last, offset: last.textContent?.length || 0 };
+        };
+
+        const stageEl = this.cb.getStageEl();
+        const clientToStage = (cx: number, cy: number) => {
+          const sRect = stageEl?.getBoundingClientRect();
+          const curScale = stageEl && sRect ? sRect.width / (stageEl.offsetWidth || window.innerWidth || 1) : 1;
+          return {
+            x: sRect ? (cx - sRect.left) / curScale : cx,
+            y: sRect ? (cy - sRect.top) / curScale : cy,
+          };
+        };
+
+        const startLoc = locateOffset(startGlobal);
+        const probeRange = document.createRange();
+        probeRange.setStart(startLoc.node, startLoc.offset);
+        const firstEnd = locateOffset(Math.min(endGlobal, startGlobal + 1));
+        probeRange.setEnd(firstEnd.node, firstEnd.offset);
+        const firstRect = probeRange.getBoundingClientRect();
+        const startStage = clientToStage(firstRect.left, firstRect.top + firstRect.height / 2);
+
+        if (trackCamera) {
+          this.cancelCreep();
+          const preCam = this.computeClampedCamera(startStage.x, startStage.y, camZoom, true, 0.3, 0.5);
+          this.cb.setCamera((prev) => ({
+            ...prev,
+            tx: preCam.tx,
+            ty: preCam.ty,
+            scale: preCam.scale,
+            durationMs: 420,
+            easing: 'smooth',
+            followCursor: false,
+            macroTrackCaret: false,
+            macroBgColor: null,
+          }));
+        }
+
+        await this.animateCursorTo(startStage.x, startStage.y, 400, undefined, myRun, el);
+        this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
+        soundEngine.playMouseClick();
+
+        const sel = window.getSelection();
+        const totalChars = endGlobal - startGlobal;
+        const t0 = performance.now();
+        let lastOffset = startGlobal;
+
+        await new Promise<void>((resolve, reject) => {
+          const tick = () => {
+            if (this.runId !== myRun) {
+              reject(new Error('__DIRECTOR_ABORT__'));
+              return;
+            }
+            const rawT = Math.min(1, (performance.now() - t0) / dur);
+            const cur = startGlobal + Math.max(1, Math.round(totalChars * rawT));
+            if (cur !== lastOffset) {
+              lastOffset = cur;
+              const endLoc = locateOffset(cur);
+              const range = document.createRange();
+              range.setStart(startLoc.node, startLoc.offset);
+              range.setEnd(endLoc.node, endLoc.offset);
+              sel?.removeAllRanges();
+              sel?.addRange(range);
+
+              const rects = range.getClientRects();
+              const tail = rects.length > 0 ? rects[rects.length - 1] : range.getBoundingClientRect();
+              const pt = clientToStage(tail.right, tail.top + tail.height / 2);
+              this.cb.setCursor((p) => ({ ...p, x: pt.x, y: pt.y, variant: 'text' }));
+              if (trackCamera) {
+                const anchorX = 0.3 + 0.36 * rawT;
+                const nextCam = this.computeClampedCamera(pt.x, pt.y, camZoom, true, anchorX, 0.5);
+                this.cb.setCamera((prev) => ({
+                  ...prev,
+                  tx: nextCam.tx,
+                  ty: nextCam.ty,
+                  scale: nextCam.scale,
+                  durationMs: 120,
+                  easing: 'linear',
+                }));
+              }
+            }
+            if (rawT < 1) requestAnimationFrame(tick);
+            else resolve();
+          };
+          requestAnimationFrame(tick);
+        });
+
+        this.cb.setCursor((p) => ({ ...p, clicking: false, variant: 'text' }));
+        if (holdMs > 0) await this.sleep(holdMs, myRun);
+        if (step.clearAfter) sel?.removeAllRanges();
+        return;
+      }
+
       case 'type': {
         let el: HTMLElement | null = null;
         if (step.target) {
@@ -892,6 +1251,7 @@ export class DirectorEngine {
             el!.textContent = currentVal;
             el!.dispatchEvent(new Event('input', { bubbles: true }));
           }
+          this.syncMacroCaret(el!, 190);
         };
 
         const appendChar = async (ch: string) => {
@@ -902,7 +1262,7 @@ export class DirectorEngine {
           await this.sleep(jitter + punctExtra, myRun);
         };
 
-        const backspaceOne = async () => {
+        const backspaceOne = async (delayOverride?: number) => {
           const arr = Array.from(currentVal);
           arr.pop();
           currentVal = arr.join('');
@@ -914,14 +1274,14 @@ export class DirectorEngine {
             el!.textContent = currentVal;
             el!.dispatchEvent(new Event('input', { bubbles: true }));
           }
+          this.syncMacroCaret(el!, 120);
           if (playSound) soundEngine.playKeystroke('backspace');
-          await this.sleep(baseDelay * 0.72, myRun);
+          await this.sleep(delayOverride ?? baseDelay * 0.72, myRun);
         };
 
         const isPasswordField =
           Boolean(step.target?.includes('password')) ||
           (el instanceof HTMLInputElement && el.type === 'password');
-        const useSogouIme = step.ime !== false && !isPasswordField && hasChinese(step.text);
 
         const typeWithSogou = async (segmentText: string) => {
           const tokens = segmentForSogouIme(segmentText);
@@ -962,35 +1322,62 @@ export class DirectorEngine {
           }
         };
 
-        try {
-          if (useSogouIme) {
-            if (typo && typo.at >= 0 && typo.at <= chars.length) {
-              const before = chars.slice(0, typo.at).join('');
-              const after = chars.slice(typo.at).join('');
-              if (before) await typeWithSogou(before);
-              await typeWithSogou(typo.wrong);
-              await this.sleep(typo.pause ?? 380, myRun);
-              for (let b = 0; b < Array.from(typo.wrong).length; b++) {
-                await backspaceOne();
-              }
-              await this.sleep(170, myRun);
-              if (after) await typeWithSogou(after);
-            } else {
-              await typeWithSogou(step.text);
-            }
+        const typeSegment = async (seg: string) => {
+          if (!seg) return;
+          const useSogou = step.ime !== false && !isPasswordField && hasChinese(seg);
+          if (useSogou) {
+            await typeWithSogou(seg);
           } else {
-            for (let idx = 0; idx < chars.length; idx++) {
-              if (typo && idx === typo.at) {
-                for (const wch of Array.from(typo.wrong)) {
-                  await appendChar(wch);
-                }
-                await this.sleep(typo.pause ?? 340, myRun);
+            for (const ch of Array.from(seg)) {
+              await appendChar(ch);
+            }
+          }
+        };
+
+        try {
+          // Screenlife V2 Psychological Acting: type inner-thought `draft` -> hesitate -> backspace all -> type final `text`!
+          if (step.draft) {
+            await typeSegment(step.draft);
+            await this.sleep(step.hesitateMs ?? 1200, myRun);
+            const eraseDelay = Math.max(38, Math.round(1000 / Math.max(3, step.eraseCps ?? 13)));
+            const draftLen = Array.from(step.draft).length;
+            for (let b = 0; b < draftLen; b++) {
+              await backspaceOne(eraseDelay);
+            }
+            await this.sleep(step.afterErasePauseMs ?? 420, myRun);
+          }
+
+          const useSogouIme = step.ime !== false && !isPasswordField && hasChinese(step.text);
+          if (step.text) {
+            if (useSogouIme) {
+              if (typo && typo.at >= 0 && typo.at <= chars.length) {
+                const before = chars.slice(0, typo.at).join('');
+                const after = chars.slice(typo.at).join('');
+                if (before) await typeWithSogou(before);
+                await typeWithSogou(typo.wrong);
+                await this.sleep(typo.pause ?? 380, myRun);
                 for (let b = 0; b < Array.from(typo.wrong).length; b++) {
                   await backspaceOne();
                 }
-                await this.sleep(160, myRun);
+                await this.sleep(170, myRun);
+                if (after) await typeWithSogou(after);
+              } else {
+                await typeWithSogou(step.text);
               }
-              await appendChar(chars[idx]);
+            } else {
+              for (let idx = 0; idx < chars.length; idx++) {
+                if (typo && idx === typo.at) {
+                  for (const wch of Array.from(typo.wrong)) {
+                    await appendChar(wch);
+                  }
+                  await this.sleep(typo.pause ?? 340, myRun);
+                  for (let b = 0; b < Array.from(typo.wrong).length; b++) {
+                    await backspaceOne();
+                  }
+                  await this.sleep(160, myRun);
+                }
+                await appendChar(chars[idx]);
+              }
             }
           }
         } finally {
@@ -1031,7 +1418,15 @@ export class DirectorEngine {
         return;
       }
 
+      case 'camera.aspect': {
+        this.cb.setCamera((prev) => ({ ...prev, aspectRatio: step.ratio }));
+        await this.sleep(60, myRun);
+        return;
+      }
+
       case 'camera.focus': {
+        this.cancelCreep();
+        this.followInitialized = false;
         const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
         const zoom = step.zoom ?? 1.45;
         const durationMs = step.duration ?? 820;
@@ -1045,16 +1440,277 @@ export class DirectorEngine {
           durationMs,
           easing,
           followCursor: false,
+          macroTarget: null,
+          macroTrackCaret: false,
+          macroBgColor: null,
         }));
         await this.sleep(durationMs, myRun);
         return;
       }
 
+      case 'camera.fit': {
+        this.cancelCreep();
+        this.followInitialized = false;
+        const resolved = await this.resolveTargetRect(step.target, myRun);
+        if (!resolved) {
+          this.cb.onLog?.(`camera.fit 未找到目标: ${step.target}`);
+          return;
+        }
+        const { rect } = resolved;
+        const { fw, fh } = this.getFrameViewport();
+        const fill = Math.max(0.2, Math.min(0.95, step.fill ?? 0.72));
+        const scaleW = (fw * fill) / Math.max(12, rect.width);
+        const scaleH = (fh * fill) / Math.max(12, rect.height);
+        const rawScale = Math.min(scaleW, scaleH);
+        const minZ = step.minZoom ?? 1.0;
+        const maxZ = step.maxZoom ?? 6.2;
+        const zoom = Math.max(minZ, Math.min(maxZ, rawScale));
+        const cx = rect.x + rect.width / 2 + (step.offsetX ?? 0);
+        const cy = rect.y + rect.height / 2 + (step.offsetY ?? 0);
+        const durationMs = step.duration ?? 620;
+        const easing: CameraEasing = step.easing ?? 'smooth';
+        const nextCam = this.computeClampedCamera(cx, cy, zoom, step.free ?? zoom > 2.6);
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          tx: nextCam.tx,
+          ty: nextCam.ty,
+          scale: nextCam.scale,
+          durationMs,
+          easing,
+          followCursor: false,
+          macroTarget: null,
+          macroTrackCaret: false,
+          macroBgColor: null,
+        }));
+        await this.sleep(durationMs, myRun);
+        return;
+      }
+
+      case 'camera.macro': {
+        this.cancelCreep();
+        this.followInitialized = false;
+        const el = await this.resolveTarget(step.target, myRun);
+        if (!el) {
+          this.cb.onLog?.(`camera.macro 未找到目标: ${step.target}`);
+          return;
+        }
+        const zoom = Math.max(2.0, Math.min(6.8, step.zoom ?? 4.8));
+        const anchorX = step.anchorX ?? 0.54;
+        const anchorY = step.anchorY ?? 0.44;
+        const trackCaret = step.trackCaret !== false;
+        const durationMs = step.duration ?? 480;
+        const easing: CameraEasing = step.easing ?? 'snappy';
+
+        let bgColor: string | null = null;
+        if (typeof step.fillBg === 'string') {
+          bgColor = step.fillBg;
+        } else if (step.fillBg !== false) {
+          const csBg = window.getComputedStyle(el).backgroundColor;
+          bgColor = csBg && csBg !== 'rgba(0, 0, 0, 0)' && csBg !== 'transparent' ? csBg : '#FFFFFF';
+        }
+
+        const pt = measureInputCharStagePoint(el, this.cb.getStageEl());
+        const nextCam = this.computeClampedCamera(pt.x, pt.y, zoom, true, anchorX, anchorY);
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          tx: nextCam.tx,
+          ty: nextCam.ty,
+          scale: nextCam.scale,
+          durationMs,
+          easing,
+          followCursor: false,
+          macroTarget: step.target,
+          macroTrackCaret: trackCaret,
+          macroAnchorX: anchorX,
+          macroAnchorY: anchorY,
+          macroZoom: zoom,
+          macroBgColor: bgColor,
+        }));
+        await this.sleep(durationMs, myRun);
+        return;
+      }
+
+      case 'camera.cut': {
+        this.cancelCreep();
+        this.followInitialized = false;
+        let cx = step.x ?? window.innerWidth / 2;
+        let cy = step.y ?? window.innerHeight / 2;
+        let zoom = step.zoom ?? 1.8;
+
+        if (step.target) {
+          const resolved = await this.resolveTargetRect(step.target, myRun);
+          if (resolved) {
+            const { rect } = resolved;
+            cx = rect.x + rect.width / 2 + (step.offsetX ?? 0);
+            cy = rect.y + rect.height / 2 + (step.offsetY ?? 0);
+            if (step.fill && step.zoom === undefined) {
+              const { fw, fh } = this.getFrameViewport();
+              const fill = Math.max(0.2, Math.min(0.95, step.fill));
+              zoom = Math.max(
+                1.0,
+                Math.min(6.2, Math.min((fw * fill) / Math.max(12, rect.width), (fh * fill) / Math.max(12, rect.height)))
+              );
+            }
+          }
+        } else {
+          cx += step.offsetX ?? 0;
+          cy += step.offsetY ?? 0;
+        }
+
+        const nextCam = this.computeClampedCamera(cx, cy, zoom, step.free ?? zoom > 2.6);
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          tx: nextCam.tx,
+          ty: nextCam.ty,
+          scale: nextCam.scale,
+          durationMs: 0,
+          easing: 'linear',
+          followCursor: false,
+          macroTarget: null,
+          macroTrackCaret: false,
+          macroBgColor: null,
+        }));
+        await this.sleep(24, myRun);
+        return;
+      }
+
+      case 'camera.creep': {
+        this.cancelCreep();
+        const curCam = this.cb.getCamera();
+        const { fw, fh } = this.getFrameViewport();
+        const startScale = curCam.scale || 1;
+        const targetScale = Math.max(
+          0.5,
+          Math.min(6.5, step.toZoom ?? startScale + (step.deltaZoom ?? 0.35))
+        );
+        const startCx = (fw / 2 - curCam.tx) / startScale;
+        const startCy = (fh / 2 - curCam.ty) / startScale;
+        let endCx = startCx;
+        let endCy = startCy;
+        if (step.target) {
+          const resolved = await this.resolveTargetRect(step.target, myRun);
+          if (resolved) {
+            endCx = resolved.rect.x + resolved.rect.width / 2;
+            endCy = resolved.rect.y + resolved.rect.height / 2;
+          }
+        }
+        const dur = Math.max(400, step.duration ?? 5000);
+        const free = startScale > 2.6 || targetScale > 2.6;
+        const t0 = performance.now();
+
+        const tick = () => {
+          if (this.runId !== myRun) {
+            this.creepRaf = null;
+            return;
+          }
+          const rawT = Math.min(1, (performance.now() - t0) / dur);
+          const t = step.easing === 'smooth' ? easeOutCubic(rawT) : rawT;
+          const s = startScale + (targetScale - startScale) * t;
+          const cx = startCx + (endCx - startCx) * t;
+          const cy = startCy + (endCy - startCy) * t;
+          const next = this.computeClampedCamera(cx, cy, s, free);
+          this.cb.setCamera((prev) => ({
+            ...prev,
+            tx: next.tx,
+            ty: next.ty,
+            scale: next.scale,
+            durationMs: 0,
+            easing: 'linear',
+          }));
+          if (rawT < 1) {
+            this.creepRaf = requestAnimationFrame(tick);
+          } else {
+            this.creepRaf = null;
+          }
+        };
+        this.creepRaf = requestAnimationFrame(tick);
+        // Non-blocking background creep!
+        return;
+      }
+
+      case 'camera.shake': {
+        this.cancelShake();
+        const intensity = Math.max(1, Math.min(28, step.intensity ?? 8));
+        const dur = Math.max(80, step.duration ?? 320);
+        const freq = step.frequency ?? 30;
+        const t0 = performance.now();
+
+        const tick = () => {
+          if (this.runId !== myRun) {
+            this.cancelShake();
+            return;
+          }
+          const elapsed = performance.now() - t0;
+          const p = Math.min(1, elapsed / dur);
+          if (p >= 1) {
+            this.shakeRaf = null;
+            this.cb.setCamera((prev) => ({ ...prev, shakeX: 0, shakeY: 0 }));
+            return;
+          }
+          const decay = Math.pow(1 - p, 1.8);
+          const angle = (elapsed / 1000) * freq * Math.PI * 2;
+          const sx = Math.sin(angle) * intensity * decay;
+          const sy = Math.cos(angle * 1.37) * intensity * 0.72 * decay;
+          this.cb.setCamera((prev) => ({ ...prev, shakeX: sx, shakeY: sy }));
+          this.shakeRaf = requestAnimationFrame(tick);
+        };
+        this.shakeRaf = requestAnimationFrame(tick);
+        return;
+      }
+
+      case 'camera.spotlight': {
+        if (step.enabled === false || !step.target) {
+          this.cb.setCamera((prev) => ({ ...prev, spotlight: null }));
+          return;
+        }
+        const resolved = await this.resolveTargetRect(step.target, myRun);
+        if (!resolved) {
+          this.cb.onLog?.(`camera.spotlight 未找到目标: ${step.target}`);
+          return;
+        }
+        const pad = step.padding ?? 10;
+        const { rect } = resolved;
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          spotlight: {
+            x: rect.x - pad,
+            y: rect.y - pad,
+            width: rect.width + pad * 2,
+            height: rect.height + pad * 2,
+            dim: Math.max(0, Math.min(0.92, step.dim ?? 0.56)),
+            blur: step.blur ?? 1.5,
+            radius: step.radius ?? 6,
+            durationMs: step.duration ?? 380,
+          },
+        }));
+        return;
+      }
+
+      case 'camera.drift': {
+        const enabled = step.enabled ?? (step.amplitude === undefined || step.amplitude > 0);
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          driftEnabled: enabled,
+          driftAmplitude: step.amplitude ?? prev.driftAmplitude,
+          driftSpeed: step.speed ?? prev.driftSpeed,
+        }));
+        return;
+      }
+
       case 'camera.follow': {
-        const zoom = step.zoom ?? 1.4;
+        this.cancelCreep();
+        const zoom = step.zoom ?? 1.5;
         const durationMs = step.duration ?? 450;
+        const deadzone = step.deadzone ?? 0.3;
+        const damping = step.damping ?? 0.14;
+        const lead = step.lead ?? 32;
         if (step.enabled) {
           const cur = this.cb.getCursor();
+          this.followFocalX = cur.x;
+          this.followFocalY = cur.y;
+          this.prevCursorX = cur.x;
+          this.prevCursorY = cur.y;
+          this.followInitialized = true;
           const nextCam = this.computeClampedCamera(cur.x, cur.y, zoom);
           this.cb.setCamera((prev) => ({
             ...prev,
@@ -1065,14 +1721,24 @@ export class DirectorEngine {
             easing: 'smooth',
             followCursor: true,
             followZoom: zoom,
+            followDeadzone: deadzone,
+            followDamping: damping,
+            followLead: lead,
+            macroTarget: null,
+            macroTrackCaret: false,
+            macroBgColor: null,
           }));
         } else {
+          this.followInitialized = false;
           this.cb.setCamera((prev) => ({ ...prev, followCursor: false }));
         }
         return;
       }
 
       case 'camera.reset': {
+        this.cancelCreep();
+        this.cancelShake();
+        this.followInitialized = false;
         const durationMs = step.duration ?? 800;
         const easing: CameraEasing = step.easing ?? 'smooth';
         this.cb.setCamera((prev) => ({
@@ -1083,6 +1749,13 @@ export class DirectorEngine {
           durationMs,
           easing,
           followCursor: false,
+          macroTarget: null,
+          macroTrackCaret: false,
+          macroBgColor: null,
+          spotlight: null,
+          driftEnabled: false,
+          shakeX: 0,
+          shakeY: 0,
         }));
         await this.sleep(durationMs, myRun);
         return;

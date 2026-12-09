@@ -669,3 +669,105 @@ export function measureCaretStagePosition(
     y: Math.max(4, Math.min(maxH - 122, rawY)),
   };
 }
+
+/**
+ * Measures the exact stage-space (x, y, height) of an <input>/<textarea> caret at charIndex
+ * without clamping to Sogou popup bounds — used for Screenlife V2 macro caret tracking & selection sweeps.
+ */
+export function measureInputCharStagePoint(
+  el: HTMLElement,
+  stageEl: HTMLDivElement | null,
+  charIndex?: number
+): { x: number; y: number; lineHeight: number } {
+  const rect = el.getBoundingClientRect();
+  const sRect = stageEl?.getBoundingClientRect();
+  const curScale = stageEl && sRect ? sRect.width / (stageEl.offsetWidth || window.innerWidth || 1) : 1;
+
+  const stageLeft = sRect ? (rect.left - sRect.left) / curScale : rect.left;
+  const stageTop = sRect ? (rect.top - sRect.top) / curScale : rect.top;
+
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+    return {
+      x: stageLeft + rect.width / (2 * curScale),
+      y: stageTop + rect.height / (2 * curScale),
+      lineHeight: 16,
+    };
+  }
+
+  const cs = window.getComputedStyle(el);
+  const mirror = document.createElement('div');
+  const styleProps = [
+    'boxSizing',
+    'width',
+    'paddingTop',
+    'paddingRight',
+    'paddingBottom',
+    'paddingLeft',
+    'borderTopWidth',
+    'borderRightWidth',
+    'borderBottomWidth',
+    'borderLeftWidth',
+    'fontFamily',
+    'fontSize',
+    'fontWeight',
+    'fontStyle',
+    'letterSpacing',
+    'lineHeight',
+    'textTransform',
+    'wordBreak',
+    'overflowWrap',
+  ] as const;
+
+  mirror.style.position = 'fixed';
+  mirror.style.visibility = 'hidden';
+  mirror.style.pointerEvents = 'none';
+  mirror.style.left = '-9999px';
+  mirror.style.top = '0';
+  mirror.style.whiteSpace = el instanceof HTMLTextAreaElement ? 'pre-wrap' : 'pre';
+
+  for (const prop of styleProps) {
+    mirror.style[prop] = cs[prop];
+  }
+
+  const idx = charIndex !== undefined ? Math.max(0, Math.min(el.value.length, charIndex)) : (el.selectionEnd ?? el.value.length);
+  mirror.textContent = el.value.slice(0, idx);
+
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.appendChild(marker);
+
+  document.body.appendChild(mirror);
+  const markerLeft = marker.offsetLeft;
+  const markerTop = marker.offsetTop;
+  const lineHeight = marker.offsetHeight || parseFloat(cs.lineHeight) || 16;
+  document.body.removeChild(mirror);
+
+  return {
+    x: stageLeft + markerLeft - el.scrollLeft,
+    y: stageTop + markerTop - el.scrollTop + lineHeight / 2,
+    lineHeight,
+  };
+}
+
+/**
+ * Measures the bounding box (in stage coordinates) of a character range [start, end] inside an <input>/<textarea>.
+ */
+export function measureInputRangeStageRect(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  stageEl: HTMLDivElement | null,
+  start: number,
+  end: number
+): { x: number; y: number; width: number; height: number } {
+  const p1 = measureInputCharStagePoint(el, stageEl, start);
+  const p2 = measureInputCharStagePoint(el, stageEl, end);
+  const minX = Math.min(p1.x, p2.x);
+  const maxX = Math.max(p1.x, p2.x);
+  const minY = Math.min(p1.y - p1.lineHeight / 2, p2.y - p2.lineHeight / 2);
+  const maxY = Math.max(p1.y + p1.lineHeight / 2, p2.y + p2.lineHeight / 2);
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(16, maxX - minX),
+    height: Math.max(p1.lineHeight, maxY - minY),
+  };
+}

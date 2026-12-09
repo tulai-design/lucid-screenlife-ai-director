@@ -110,6 +110,12 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
     >
       {/* ==================== Integrated ProfileFrame (Top-left on skin, flush beside SysButtons!) ==================== */}
       <div
+        data-director-id="qq.chat.header"
+        data-director-subid={
+          (targetType === 'friend' ? friend?.id : group?.id)
+            ? `qq.chat.header:${targetType === 'friend' ? friend?.id : group?.id}`
+            : undefined
+        }
         style={{
           height: 44,
           padding: '6px 96px 2px 8px',
@@ -170,7 +176,10 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                 : `${group?.name} (${group?.groupNumber})`}
             </span>
             {isTyping && (
-              <span style={{ fontSize: 11, color: '#0F4F8F', fontStyle: 'italic', textShadow: '0 1px 1px rgba(255,255,255,0.85)' }}>
+              <span
+                data-director-id="qq.chat.typing"
+                style={{ fontSize: 11, color: '#0F4F8F', fontStyle: 'italic', textShadow: '0 1px 1px rgba(255,255,255,0.85)' }}
+              >
                 对方正在输入...
               </span>
             )}
@@ -302,6 +311,12 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
           {/* ShowMsgEditFrame + Docked FontSetFrame (height=32px) */}
           <div className="qq-chat-msg-wrap">
             <div
+              data-director-id="qq.chat.messages"
+              data-director-subid={
+                (targetType === 'friend' ? friend?.id : group?.id)
+                  ? `qq.chat.messages:${targetType === 'friend' ? friend?.id : group?.id}`
+                  : undefined
+              }
               className="qq-chat-messages"
               onClick={() => setShowEmoticons(false)}
             >
@@ -310,10 +325,17 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                   您与 {targetType === 'friend' ? friend?.nickname : group?.name} 正在使用腾讯 QQ 2010 聊天
                 </div>
               )}
-              {messages.map((m) => {
+              {messages.map((m, msgIndex) => {
+                const isLastMsg = msgIndex === messages.length - 1;
+                const activePeerId = targetType === 'friend' ? friend?.id : group?.id;
                 if (m.type === 'system' || m.type === 'nudge') {
                   return (
-                    <div key={m.id} className="qq-msg-system">
+                    <div
+                      key={m.id}
+                      data-director-id={isLastMsg ? 'qq.chat.lastMsg' : undefined}
+                      data-director-subid={isLastMsg && activePeerId ? `qq.chat.lastMsg:${activePeerId}` : undefined}
+                      className="qq-msg-system"
+                    >
                       {m.type === 'nudge' && (
                         <img
                           src="/qq2010/ui/chat/aio_quickbar_twitter.png"
@@ -328,7 +350,12 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                 const isMe = m.senderId === 'me';
                 const fs = m.fontStyle;
                 return (
-                  <div key={m.id} className="qq-msg-block">
+                  <div
+                    key={m.id}
+                    data-director-id={isLastMsg ? 'qq.chat.lastMsg' : undefined}
+                    data-director-subid={isLastMsg && activePeerId ? `qq.chat.lastMsg:${activePeerId}` : undefined}
+                    className="qq-msg-block"
+                  >
                     <div className={`qq-msg-header ${isMe ? 'me' : 'friend'}`}>
                       {m.senderName} &nbsp;{m.timestamp}
                     </div>
