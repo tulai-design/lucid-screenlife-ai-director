@@ -662,6 +662,7 @@ export const QQMusic: React.FC<QQMusicProps> = ({
                   return (
                     <div
                       key={tr.id}
+                      data-director-id={`qqmusic.track:${tr.id}`}
                       className={`qqm2010-pl-row ${isPlayingRow ? 'playing' : ''} ${isSelected && !isPlayingRow ? 'selected' : ''}`}
                       onClick={() => setSelectedRowId(tr.id)}
                       onDoubleClick={() => musicPlayer.playTrack(tr.id, false)}

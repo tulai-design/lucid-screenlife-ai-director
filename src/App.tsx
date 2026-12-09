@@ -2514,6 +2514,7 @@ export const App: React.FC = () => {
               initialPhotoUrl={win.payload?.photoUrl}
               initialPhotoName={win.payload?.photoName}
               initialTab={win.payload?.initialTab}
+              initialBrightness={win.payload?.initialBrightness}
               onOpenApp={openApp}
               onMinimize={() => minimizeWindow(win.id)}
               onClose={() => closeWindow(win.id)}
@@ -2521,6 +2522,7 @@ export const App: React.FC = () => {
           )}
           {win.appId === 'meitu-kankan' && (
             <MeituKanKan
+              initialPhoto={win.payload?.initialPhoto}
               onOpenApp={openApp}
               onMinimize={() => minimizeWindow(win.id)}
               onClose={() => closeWindow(win.id)}

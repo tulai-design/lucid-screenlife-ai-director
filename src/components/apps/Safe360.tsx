@@ -308,6 +308,7 @@ export const Safe360: React.FC<Safe360Props> = ({ onOpenApp, onMinimize, onClose
               <button
                 key={t}
                 type="button"
+                data-director-id={`safe360.tab:${t}`}
                 className={`s360-subtab ${topSection === '常用' && subTab === t ? 'active' : ''}`}
                 onClick={() => {
                   setTopSection('常用');
@@ -585,7 +586,7 @@ export const Safe360: React.FC<Safe360Props> = ({ onOpenApp, onMinimize, onClose
                   推荐您对电脑进行一次木马快速扫描。仅需数秒，即可查出电脑是否安全。
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-                  <button type="button" className="s360-win-btn" onClick={() => startTrojanScan('快速扫描')}>
+                  <button type="button" data-director-id="safe360.quickscan-sidebar" className="s360-win-btn" onClick={() => startTrojanScan('快速扫描')}>
                     立即扫描
                   </button>
                 </div>
@@ -654,7 +655,7 @@ export const Safe360: React.FC<Safe360Props> = ({ onOpenApp, onMinimize, onClose
         ) : subTab === '查杀木马' ? (
           /* ==================== TAB 2: 查杀木马 (1:1 Screenshot #3) ==================== */
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <div style={{ height: 32, padding: '0 14px', background: '#fffcf2', borderBottom: '1px solid #ebdcb0', display: 'flex', alignItems: 'center', gap: 7, color: '#4a3d1e' }}>
+            <div data-director-id="safe360.trojan-banner" style={{ height: 32, padding: '0 14px', background: '#fffcf2', borderBottom: '1px solid #ebdcb0', display: 'flex', alignItems: 'center', gap: 7, color: '#4a3d1e' }}>
               <img src="/360safe/default/Common/msg_icon_warning.png" alt="" style={{ width: 16, height: 16 }} />
               <span>
                 {trojanMode === 'done'
@@ -698,6 +699,7 @@ export const Safe360: React.FC<Safe360Props> = ({ onOpenApp, onMinimize, onClose
                   <>
                     <button
                       type="button"
+                      data-director-id="safe360.quickscan"
                       className="s360-scan-card s360-scan-quick"
                       onClick={() => startTrojanScan('快速扫描')}
                     >

@@ -572,7 +572,20 @@ export class DirectorEngine {
       }
 
       case 'os.open': {
-        this.bridge.openApp(step.appId, step.payload);
+        let payload = step.payload;
+        if (payload && typeof payload === 'object') {
+          payload = { ...payload };
+          if (typeof payload.photoUrl === 'string') {
+            payload.photoUrl = this.resolveAsset(payload.photoUrl);
+          }
+          if (payload.initialPhoto && typeof payload.initialPhoto.url === 'string') {
+            payload.initialPhoto = {
+              ...payload.initialPhoto,
+              url: this.resolveAsset(payload.initialPhoto.url),
+            };
+          }
+        }
+        this.bridge.openApp(step.appId, payload);
         await this.sleep(120, myRun);
         return;
       }

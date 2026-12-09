@@ -5,6 +5,7 @@ interface MeituXiuXiuProps {
   initialPhotoUrl?: string;
   initialPhotoName?: string;
   initialTab?: string;
+  initialBrightness?: number;
   onOpenApp?: (appId: AppId, payload?: Record<string, any>) => void;
   onMinimize: () => void;
   onClose: () => void;
@@ -177,6 +178,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
   initialPhotoUrl,
   initialPhotoName,
   initialTab,
+  initialBrightness,
   onOpenApp,
   onMinimize,
   onClose,
@@ -207,7 +209,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
   const [filterId, setFilterId] = useState('none');
   const [frameId, setFrameId] = useState('none');
   const [sceneId, setSceneId] = useState('none');
-  const [brightness, setBrightness] = useState(100);
+  const [brightness, setBrightness] = useState(initialBrightness ?? 100);
   const [contrast, setContrast] = useState(100);
   const [saturation, setSaturation] = useState(100);
   const [sharpness, setSharpness] = useState(0);
@@ -885,6 +887,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
                   {/* Official 124x33 一键美化 Button (btn_left_general_a/b/c.png + ico_fore_onekeybeauty.png) */}
                   <button
                     type="button"
+                    data-director-id="xiuxiu.onekey"
                     className="xx3-onekey-btn"
                     onClick={() => {
                       pushHistory();
@@ -1168,6 +1171,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
                 />
                 <button
                   type="button"
+                  data-director-id="xiuxiu.zoomin"
                   className="xx3-zoomin-btn"
                   title="放大"
                   onClick={() => setZoom((z) => Math.min(200, z + 15))}
@@ -1278,6 +1282,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
                 </div>
               ) : (
                 <div
+                  data-director-id="xiuxiu.canvas"
                   className={`xx3-photo-box ${activeFrameCls} ${sceneId !== 'none' ? `xx3-scene-${sceneId}` : ''}`}
                   style={{ transform: `scale(${zoom / 100})` }}
                 >
@@ -1288,6 +1293,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
                     draggable={false}
                     style={{
                       filter: computedFilter,
+                      transition: 'filter 680ms ease',
                       transform: `rotate(${rotateDeg}deg) scaleX(${flipH ? -1 : 1})`,
                     }}
                   />

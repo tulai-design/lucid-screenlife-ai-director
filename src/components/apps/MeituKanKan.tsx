@@ -1,7 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppId } from '../../types/os';
 
+interface MeituKanKanInitialPhoto {
+  url: string;
+  name?: string;
+  dimLabel?: string;
+  sizeLabel?: string;
+  date?: string;
+  camera?: string;
+  iso?: string;
+  aperture?: string;
+  baseBrightness?: number;
+}
+
 interface MeituKanKanProps {
+  initialPhoto?: MeituKanKanInitialPhoto;
   onOpenApp: (appId: AppId, payload?: Record<string, any>) => void;
   onMinimize: () => void;
   onClose: () => void;
@@ -19,6 +32,7 @@ interface GalleryPhoto {
   camera: string;
   iso: string;
   aperture: string;
+  baseBrightness?: number;
 }
 
 const KK = '/meitu/kankan';
@@ -102,6 +116,7 @@ interface SpriteImgBtnProps {
   title?: string;
   onClick?: () => void;
   className?: string;
+  dataDirectorId?: string;
 }
 
 const SpriteImgBtn: React.FC<SpriteImgBtnProps> = ({
@@ -115,6 +130,7 @@ const SpriteImgBtn: React.FC<SpriteImgBtnProps> = ({
   title,
   onClick,
   className,
+  dataDirectorId,
 }) => {
   const [st, setSt] = useState<'n' | 'h' | 'p'>('n');
   const src = disabled
@@ -128,6 +144,7 @@ const SpriteImgBtn: React.FC<SpriteImgBtnProps> = ({
   return (
     <button
       type="button"
+      data-director-id={dataDirectorId}
       className={`kk-sprite-btn ${className || ''}`}
       style={{ width, height }}
       title={title}
@@ -144,11 +161,29 @@ const SpriteImgBtn: React.FC<SpriteImgBtnProps> = ({
 };
 
 export const MeituKanKan: React.FC<MeituKanKanProps> = ({
+  initialPhoto,
   onOpenApp,
   onMinimize,
   onClose,
 }) => {
-  const [photos, setPhotos] = useState<GalleryPhoto[]>(INITIAL_GALLERY);
+  const [photos, setPhotos] = useState<GalleryPhoto[]>(() => {
+    if (!initialPhoto?.url) return INITIAL_GALLERY;
+    const custom: GalleryPhoto = {
+      id: 'story-custom-0',
+      folder: 'mypic',
+      name: initialPhoto.name || 'IMG_0814.JPG',
+      fmt: initialPhoto.url.toLowerCase().endsWith('.png') ? 'png' : 'jpg',
+      url: initialPhoto.url,
+      sizeLabel: initialPhoto.sizeLabel || '312.4 KB',
+      dimLabel: initialPhoto.dimLabel || '960 × 720',
+      date: initialPhoto.date || '2010-09-12 18:42',
+      camera: initialPhoto.camera || 'Canon PowerShot G11',
+      iso: initialPhoto.iso || 'ISO 400',
+      aperture: initialPhoto.aperture || 'F2.8  1/60s',
+      baseBrightness: initialPhoto.baseBrightness,
+    };
+    return [custom, ...INITIAL_GALLERY];
+  });
   const [mode, setMode] = useState<'see' | 'browse'>('see');
   const [activeFolder, setActiveFolder] = useState<'all' | 'mypic' | 'samples' | 'wallpapers'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -248,7 +283,12 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
 
   const handleSendToXiuXiu = () => {
     if (!cur) return;
-    onOpenApp('meitu-xiuxiu', { photoUrl: cur.url, photoName: cur.name, initialTab: '美化' });
+    onOpenApp('meitu-xiuxiu', {
+      photoUrl: cur.url,
+      photoName: cur.name,
+      initialTab: '美化',
+      initialBrightness: cur.baseBrightness ? Math.round(cur.baseBrightness * 100) : 100,
+    });
   };
 
   const folderLabelMap: Record<typeof activeFolder, string> = {
@@ -453,7 +493,7 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
             </div>
 
             {cur && (
-              <div className="kk2-img-wrap">
+              <div className="kk2-img-wrap" data-director-id="kankan.canvas">
                 <img
                   src={cur.url}
                   alt={cur.name}
@@ -461,6 +501,7 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
                   className={fitMode === 'fit' ? 'kk2-img kk2-img-fit' : 'kk2-img'}
                   style={{
                     transform: `scale(${zoom / 100}) rotate(${rotateDeg}deg)`,
+                    filter: cur.baseBrightness ? `brightness(${cur.baseBrightness}) contrast(1.16)` : undefined,
                   }}
                 />
               </div>
@@ -479,7 +520,7 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
 
             {/* Official EXIF Popup Box (control/camera.png) */}
             {showExif && cur && (
-              <div className="kk2-exif-card">
+              <div className="kk2-exif-card" data-director-id="kankan.exif-panel">
                 <div className="kk2-exif-hdr">
                   <img src={`${KK}/control/camera.png`} alt="" width={16} height={16} />
                   <span>图片属性与 EXIF 信息</span>
@@ -593,6 +634,7 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
                     width={40}
                     height={16}
                     title="查看 EXIF 拍摄信息"
+                    dataDirectorId="kankan.exif-btn"
                     onClick={() => setShowExif((v) => !v)}
                   />
                 </div>
@@ -606,6 +648,7 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
                   width={55}
                   height={38}
                   title="放大"
+                  dataDirectorId="kankan.zoomin"
                   onClick={() => {
                     setFitMode('actual');
                     setZoom((z) => Math.min(400, z + 20));
@@ -696,6 +739,7 @@ export const MeituKanKan: React.FC<MeituKanKanProps> = ({
                   width={68}
                   height={38}
                   title="用美图秀秀美化此图"
+                  dataDirectorId="kankan.to-xiuxiu"
                   onClick={handleSendToXiuXiu}
                 />
                 <SpriteImgBtn
