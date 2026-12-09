@@ -33,7 +33,7 @@ ENV NODE_ENV=production \
     FFMPEG_BIN=/usr/bin/ffmpeg \
     DIRECTOR_CONTAINER_RENDER=1
 RUN apk add --no-cache chromium ffmpeg font-dejavu \
-    && install -d -m 700 -o node -g node /home/node/.config/screenlife-ai-director
+    && install -d -m 700 -o node -g node /home/node/.config /home/node/.cache /home/node/.config/screenlife-ai-director
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-ssr ./dist-ssr
