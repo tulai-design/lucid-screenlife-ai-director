@@ -6,15 +6,19 @@ import type { ListedModel, ModelCatalogRequest } from '../director/modelProvider
 export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
 
 async function readResponse<T>(response: Response): Promise<T> {
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('请通过本机开发或预览服务连接模型');
-  const data = await response.json();
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    if (response.status === 401 || response.status === 403) throw new Error('导演服务拒绝访问。请重新打开导演台登录，或检查反向代理权限。');
+    if (response.status >= 500) throw new Error(`导演服务暂时无法连接（HTTP ${response.status}）。请检查服务器和反向代理。`);
+    throw new Error('当前站点未运行导演 API。请部署带 Node.js 后端的镜像，或检查 /api/director 的转发。');
+  }
+  const data = await response.json().catch(() => { throw new Error('导演服务返回了无效的 JSON。'); });
   if (!response.ok) throw new Error(data.message ?? '导演服务没有响应');
   return data as T;
 }
 
 export async function getModelSettings(signal?: AbortSignal) {
   const settings = await readResponse<ModelSettings>(await fetch(`${AGENT_PATH}/config`, { signal, cache: 'no-store' }));
-  if (!Array.isArray(settings.profiles)) throw new Error('请重新启动本机导演服务以加载多模型配置');
+  if (!Array.isArray(settings.profiles)) throw new Error('导演服务版本与当前页面不一致。请更新服务后刷新页面。');
   return settings;
 }
 
@@ -22,7 +26,7 @@ export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label'
   const profile = await readResponse<ModelProfile>(await fetch(`${AGENT_PATH}/config`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config),
   }));
-  if (profile.id !== config.id) throw new Error('请重新启动本机导演服务以加载多模型配置');
+  if (profile.id !== config.id) throw new Error('导演服务版本与当前页面不一致。请更新服务后刷新页面。');
   return profile;
 }
 

@@ -44,7 +44,7 @@ export function useDirectorModels(report: (message: string) => void) {
       setAvailable(settings.available);
       setProfiles([...settings.profiles, ...cachedProfiles().filter(item => !settings.profiles.some(profile => profile.id === item.id))]);
     }, (failure: unknown) => {
-      if (!controller.signal.aborted) setConnectionError(failure instanceof Error ? failure.message : '无法加载本机模型配置');
+      if (!controller.signal.aborted) setConnectionError(failure instanceof Error ? failure.message : '无法加载导演服务的模型配置');
     });
     return () => controller.abort();
   }, []);

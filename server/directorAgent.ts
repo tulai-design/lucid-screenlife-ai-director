@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import {
   AGENT_PATH, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
@@ -489,46 +489,53 @@ async function runAgent(provider: Provider, providers: Map<string, Provider>, co
   throw new Error(lastProblem || '本次工具调用达到上限，请缩小编排范围');
 }
 
+export function createDirectorAgentHandler() {
+  const models = openModelStore();
+  const tools = openToolStore();
+  const settings = async (): Promise<ModelSettings> => ({ available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
+
+  return (request: IncomingMessage, response: ServerResponse, pathAndQuery: string) => {
+    void (async () => {
+      const { pathname: path, searchParams } = new URL(`http://localhost${pathAndQuery}`);
+      if (path === '/config' && request.method === 'GET') { json(response, 200, await settings()); return; }
+      if (path === '/config' && request.method === 'PUT') {
+        json(response, 200, publicProfile(await models.save(await readJson(request, 12000))));
+        return;
+      }
+      if (path === '/config' && request.method === 'DELETE') {
+        await models.remove(searchParams.get('id'));
+        json(response, 200, await settings());
+        return;
+      }
+      if (path === '/tools' && request.method === 'GET') { json(response, 200, publicTools(await tools.load())); return; }
+      if (path === '/tools' && request.method === 'PUT') { json(response, 200, await tools.save(await readJson(request, 12000))); return; }
+      if (path === '/models' && request.method === 'POST') { json(response, 200, { models: await models.catalog(await readJson(request, 12000)) }); return; }
+      if (path !== '/run' || request.method !== 'POST') { json(response, 404, { message: '找不到导演服务接口' }); return; }
+      const input = parseInput(await readJson(request, 10 * 1024 * 1024));
+      const [providers, toolConfig] = await Promise.all([models.load(), tools.load()]);
+      const provider = providers.get(input.profileId);
+      if (!provider || !providerReady(provider)) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }
+      const controller = new AbortController();
+      response.once('close', () => controller.abort());
+      const canGenerate = (['director', ...SPECIALIST_ROLES] as const).some(role => capabilitiesFor(role, input, toolConfig).names.has('generate_image'));
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(canGenerate ? IMAGE_POLL_TIMEOUT + 180000 : 180000)]);
+      response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      response.flushHeaders();
+      const emit = (event: AgentEvent) => { if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`); };
+      try { await runAgent(provider, providers, toolConfig, input, emit, signal); }
+      catch (error) {
+        if (!controller.signal.aborted) emit({ type: 'error', message: signal.aborted ? '模型请求超时' : error instanceof Error ? error.message : '模型调用失败' });
+      } finally { response.end(); }
+    })().catch((error: unknown) => sendRequestError(response, error));
+  };
+}
+
 export function directorAgent(): Plugin {
   function install(server: ViteDevServer | PreviewServer) {
-    const models = openModelStore();
-    const tools = openToolStore();
-    const settings = async (): Promise<ModelSettings> => ({ available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
-
+    const handle = createDirectorAgentHandler();
     server.middlewares.use(AGENT_PATH, (request, response) => {
-      void (async () => {
-        if (!localOrigin(request)) { json(response, 403, { message: '请从本机导演台连接模型' }); return; }
-        const { pathname: path, searchParams } = new URL(request.url ?? '/', 'http://localhost');
-        if (path === '/config' && request.method === 'GET') { json(response, 200, await settings()); return; }
-        if (path === '/config' && request.method === 'PUT') {
-          json(response, 200, publicProfile(await models.save(await readJson(request, 12000))));
-          return;
-        }
-        if (path === '/config' && request.method === 'DELETE') {
-          await models.remove(searchParams.get('id'));
-          json(response, 200, await settings());
-          return;
-        }
-        if (path === '/tools' && request.method === 'GET') { json(response, 200, publicTools(await tools.load())); return; }
-        if (path === '/tools' && request.method === 'PUT') { json(response, 200, await tools.save(await readJson(request, 12000))); return; }
-        if (path === '/models' && request.method === 'POST') { json(response, 200, { models: await models.catalog(await readJson(request, 12000)) }); return; }
-        if (path !== '/run' || request.method !== 'POST') { json(response, 404, { message: '找不到导演服务接口' }); return; }
-        const input = parseInput(await readJson(request, 10 * 1024 * 1024));
-        const [providers, toolConfig] = await Promise.all([models.load(), tools.load()]);
-        const provider = providers.get(input.profileId);
-        if (!provider || !providerReady(provider)) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }
-        const controller = new AbortController();
-        response.once('close', () => controller.abort());
-        const canGenerate = (['director', ...SPECIALIST_ROLES] as const).some(role => capabilitiesFor(role, input, toolConfig).names.has('generate_image'));
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(canGenerate ? IMAGE_POLL_TIMEOUT + 180000 : 180000)]);
-        response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-        response.flushHeaders();
-        const emit = (event: AgentEvent) => { if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`); };
-        try { await runAgent(provider, providers, toolConfig, input, emit, signal); }
-        catch (error) {
-          if (!controller.signal.aborted) emit({ type: 'error', message: signal.aborted ? '模型请求超时' : error instanceof Error ? error.message : '模型调用失败' });
-        } finally { response.end(); }
-      })().catch((error: unknown) => sendRequestError(response, error));
+      if (!localOrigin(request)) { json(response, 403, { message: 'Vite 开发和预览服务只接受本机请求；远程访问请使用生产服务。' }); return; }
+      handle(request, response, request.url ?? '/');
     });
   }
   return { name: `${APP_NAME}:agent`, configureServer: install, configurePreviewServer: install };

@@ -18,14 +18,23 @@ ENV VITE_UMAMI_WEBSITE_ID=${VITE_UMAMI_WEBSITE_ID}
 ENV VITE_UMAMI_DOMAINS=${VITE_UMAMI_DOMAINS}
 ENV VITE_UMAMI_HOST_URL=${VITE_UMAMI_HOST_URL}
 
-RUN pnpm build
+RUN pnpm build && pnpm build:server \
+    && find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.json' -o -name '*.svg' \) \
+       -size +1024c -exec sh -c 'for asset do gzip -c "$asset" > "$asset.gz"; done' sh {} +
 
-FROM nginx:1.27-alpine AS runtime
+FROM node:22-alpine AS runtime
+WORKDIR /app
 
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
-COPY docker/40-inject-umami.sh /docker-entrypoint.d/40-inject-umami.sh
-RUN chmod +x /docker-entrypoint.d/40-inject-umami.sh
-COPY --from=builder /app/dist /usr/share/nginx/html
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=80 \
+    DIRECTOR_AI_CONFIG_DIR=/home/node/.config/screenlife-ai-director
+RUN install -d -m 700 -o node -g node /home/node/.config/screenlife-ai-director
 
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist-ssr ./dist-ssr
+COPY --from=builder /app/package.json ./
+
+USER node
 EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["node", "dist-ssr/production.js"]

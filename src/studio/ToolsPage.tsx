@@ -141,7 +141,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
       <div><h1>工具</h1><p>连接外部服务，管理群聊角色可调用的工具。</p></div>
     </header>
     {(toolError || error) && <p className="studio-dialog-error studio-capability-error" role="alert">{error || toolError}</p>}
-    {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取本机工具配置…</p>}
+    {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取工具配置…</p>}
     <div className="studio-service-grid">
       {(['web_search', 'generate_image'] as const).map(id => {
         const info = DIRECTOR_TOOLS[id];
@@ -189,7 +189,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
         </li>;
       })}</ul>
     </section>
-    <p className="studio-index-foot">工具配置和 API Key 保存在本机。角色授权可在模型设置里调整。</p>
+    <p className="studio-index-foot">工具配置和 API Key 保存在导演服务的配置目录。角色授权可在模型设置里调整。</p>
     {editing && settings && <ServiceDialog tool={editing} settings={settings} update={updateTools} onClose={() => setEditing(undefined)} />}
   </section>;
 }

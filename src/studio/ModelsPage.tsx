@@ -102,7 +102,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
     </div>
     <section className="studio-index-section" aria-label="模型配置">
       <h2>模型配置</h2>
-      {!models.available && <p className="studio-index-empty">{models.connectionError || '正在读取本机模型配置…'}</p>}
+      {!models.available && <p className="studio-index-empty" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
       {!models.profiles.length && models.available && <p className="studio-index-empty">添加 Chat Completions 模型。使用工具的角色需要支持工具调用，视觉读取图片需要图像输入能力。</p>}
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
       {models.profiles.map(profile => <div className="studio-profile-row" key={profile.id}>
@@ -131,7 +131,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
         </div>;
       })}
     </section>
-    <p className="studio-index-foot">角色分配保存在当前浏览器。模型配置和 API Key 保存在本机，开发服务重启后会自动加载。</p>
+    <p className="studio-index-foot">角色分配保存在当前浏览器。模型配置和 API Key 保存在导演服务的配置目录。</p>
     {editing && <ModelDialog initial={editing.profile} preset={editing.provider} profiles={models.profiles} available={models.available} onClose={() => setEditing(undefined)} onChange={models.upsert} />}
     {editingRole && <RoleDialog role={editingRole} instructions={models.roles[editingRole]} capabilities={capabilities} onClose={() => setEditingRole(undefined)} onSave={instructions => {
       models.configureRole(editingRole, instructions);

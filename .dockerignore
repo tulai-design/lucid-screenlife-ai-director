@@ -1,10 +1,11 @@
 node_modules
 .pnpm-store
 dist
+dist-ssr
 .git
 .github
 .idea
 .vscode
 *.log
 .env
-.env.local
+.env.*

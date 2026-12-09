@@ -1,4 +1,2 @@
-// Runtime environment config placeholder for local dev.
-// In Docker (nginx:alpine), /docker-entrypoint.d/40-inject-umami.sh overwrites
-// this file at container startup from UMAMI_* environment variables.
+// Fallback for Vite and static hosting. The production server serves runtime settings at this URL.
 window.__ENV__ = window.__ENV__ || {};

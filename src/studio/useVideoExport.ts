@@ -42,8 +42,8 @@ export function useVideoExport() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest<Availability>(EXPORT_PATH, { signal: controller.signal }).then(setAvailability, () => {
-      if (!controller.signal.aborted) setAvailability({ available: false, message: '请在本机开发或预览服务中导出 MP4' });
+    void apiRequest<Availability>(EXPORT_PATH, { signal: controller.signal }).then(setAvailability, (failure: unknown) => {
+      if (!controller.signal.aborted) setAvailability({ available: false, message: failure instanceof Error ? failure.message : '导出服务未连接' });
     });
     return () => controller.abort();
   }, []);

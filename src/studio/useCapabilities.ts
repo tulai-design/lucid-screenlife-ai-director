@@ -27,7 +27,7 @@ export function useCapabilities() {
   useEffect(() => {
     const controller = new AbortController();
     void getToolSettings(controller.signal).then(setSettings, (error: unknown) => {
-      if (!controller.signal.aborted) setToolError(error instanceof Error ? error.message : '无法读取本机工具配置');
+      if (!controller.signal.aborted) setToolError(error instanceof Error ? error.message : '无法读取导演服务的工具配置');
     });
     return () => controller.abort();
   }, []);

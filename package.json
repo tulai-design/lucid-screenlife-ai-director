@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:server": "vite build --config vite.server.config.ts",
+    "start": "node dist-ssr/production.js",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -41,6 +43,7 @@
     "eventsource-parser": "^3.1.1",
     "puppeteer-core": "26.0.0",
     "shadcn": "^4.24.1",
+    "sirv": "^3.0.2",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.7.2",
     "vite": "^6.2.0"

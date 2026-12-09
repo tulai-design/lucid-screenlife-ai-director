@@ -1,0 +1,27 @@
+services:
+  screenlife-ai-director:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    expose:
+      - "80"
+    environment:
+      DIRECTOR_STUDIO_PASSWORD: "${DIRECTOR_STUDIO_PASSWORD:-}"
+      DIRECTOR_PUBLIC_ORIGIN: "${DIRECTOR_PUBLIC_ORIGIN:-}"
+      UMAMI_SCRIPT_URL: "${UMAMI_SCRIPT_URL:-}"
+      UMAMI_WEBSITE_ID: "${UMAMI_WEBSITE_ID:-}"
+      UMAMI_DOMAINS: "${UMAMI_DOMAINS:-}"
+      UMAMI_HOST_URL: "${UMAMI_HOST_URL:-}"
+      METING_API_URL: "${METING_API_URL:-}"
+    volumes:
+      - director-config:/home/node/.config/screenlife-ai-director
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/healthz').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+volumes:
+  director-config:

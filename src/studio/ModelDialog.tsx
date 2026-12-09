@@ -93,7 +93,7 @@ export default function ModelDialog({ initial, preset, profiles, available, onCl
     <DialogContent className="studio-dialog studio-capability-dialog studio-model-dialog" showCloseButton={false}>
       <DialogHeader>
         <DialogTitle>{initial ? '编辑模型' : '添加模型'}</DialogTitle>
-        <DialogDescription>使用自己的 Chat Completions 兼容服务。密钥保存在这台电脑的用户目录。</DialogDescription>
+        <DialogDescription>使用自己的 Chat Completions 兼容服务。密钥由当前导演服务保存。</DialogDescription>
       </DialogHeader>
       <form className="studio-dialog-form" onSubmit={event => void save(event)}>
         <Label htmlFor="director-model-provider">供应商</Label>
@@ -154,7 +154,7 @@ export default function ModelDialog({ initial, preset, profiles, available, onCl
           </li>)}</ul> : <p className="studio-config-help">{catalog.length ? '没有匹配的模型。' : '服务商未返回模型，可以手动填写 ID。'}</p>}
         </section>}
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
-        {!available && <p className="studio-dialog-error">请通过本机开发或预览服务连接模型。</p>}
+        {!available && <p className="studio-dialog-error">导演服务未连接，请检查模型设置页的连接状态。</p>}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={saving} onClick={onClose}>取消</Button>
           <Button type="submit" disabled={saving || !available}>{saving ? '正在保存' : '保存模型'}</Button>
