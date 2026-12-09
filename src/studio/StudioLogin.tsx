@@ -4,7 +4,7 @@ import { RiClapperboardLine } from '@remixicon/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { APP_NAME } from '../branding';
+import { STUDIO_NAME } from '../branding';
 import { STUDIO_PASSWORD_LIMIT, STUDIO_SESSION_PATH, STUDIO_USERNAME, studioReturnPath } from '../director/studioAuth';
 import { studioAuthClient, studioAuthenticationRequired } from './studioAuthClient';
 import './theme.css';
@@ -18,7 +18,7 @@ export default function StudioLogin() {
   const next = studioReturnPath(new URLSearchParams(location.search).get('next'));
 
   useEffect(() => {
-    document.title = `登录导演台 · ${APP_NAME}`;
+    document.title = `登录 · ${STUDIO_NAME}`;
     if (!studioAuthenticationRequired) location.replace(next);
   }, [next]);
 
@@ -52,7 +52,7 @@ export default function StudioLogin() {
     <main className="studio studio-login">
       <header className="studio-login-brand">
         <span className="studio-brand-icon"><RiClapperboardLine size={18} aria-hidden="true" /></span>
-        <span>{APP_NAME}</span>
+        <span>{STUDIO_NAME}</span>
       </header>
       <section className="studio-login-area" aria-labelledby="studio-login-title">
         <form className="studio-login-form" onSubmit={event => void signIn(event)}>

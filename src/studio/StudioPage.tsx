@@ -1,12 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
-  RiArrowLeftLine, RiCheckboxCircleLine, RiClapperboardLine, RiCloseLine, RiCodeBoxLine,
-  RiComputerLine, RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
-  RiFilmLine, RiFolder3Line, RiImage2Line, RiPauseFill, RiPlayFill, RiSettings3Line,
-  RiSidebarUnfoldLine, RiSpeakAiLine, RiStopFill, RiUpload2Line, RiEditBoxLine,
-  RiFolderAddLine,
+  RiArrowLeftLine, RiCheckboxCircleLine, RiCloseLine, RiCodeBoxLine,
+  RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
+  RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { BookOpen, Layers, ListChecks, LogOut, Wrench } from 'lucide-react';
+import { ListChecks } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -34,9 +32,9 @@ import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
 import ResourceLibrary from './ResourceLibrary';
 import { useDirectorModels } from './useDirectorModels';
 import { assetsForScript, type StudioChatSummary, type StudioEpisode } from './projectStore';
-import { APP_NAME } from '../branding';
+import { STUDIO_NAME } from '../branding';
 import { ChatPicker, EpisodePicker, ProjectPicker } from './StudioChats';
-import StudioProjectTree from './StudioProjectTree';
+import StudioNavigation, { type StudioSection } from './StudioNavigation';
 import { useCapabilities } from './useCapabilities';
 import { checkStagePlayback } from './checkStagePlayback';
 import { studioAuthenticationRequired } from './studioAuthClient';
@@ -48,7 +46,6 @@ const SkillsPage = lazy(() => import('./SkillsPage'));
 const ToolsPage = lazy(() => import('./ToolsPage'));
 const COMPACT_WORKSPACE = '(max-width: 960px)';
 
-type Section = 'projects' | 'create' | 'episodes' | 'resources' | 'skills' | 'tools' | 'settings';
 type View = 'conversation' | 'script' | 'stage';
 type ResourceTab = 'manuscripts' | 'research' | 'media';
 
@@ -67,22 +64,12 @@ const EMPTY_EPISODE: StudioEpisode = {
 const SECTION_PATH = {
   projects: `${STUDIO_PATH}/projects`, create: STUDIO_PATH, episodes: `${STUDIO_PATH}/episodes`, resources: `${STUDIO_PATH}/resources`,
   skills: `${STUDIO_PATH}/skills`, tools: `${STUDIO_PATH}/tools`, settings: `${STUDIO_PATH}/settings`,
-} satisfies Record<Section, string>;
+} satisfies Record<StudioSection, string>;
 
-const NAVIGATION = [
-  { section: 'create', label: '创作', Icon: RiSpeakAiLine },
-  { section: 'projects', label: '项目', Icon: RiFolder3Line },
-  { section: 'episodes', label: '剧集', Icon: Layers },
-  { section: 'resources', label: '资源库', Icon: RiImage2Line },
-  { section: 'skills', label: '技能', Icon: BookOpen },
-  { section: 'tools', label: '工具', Icon: Wrench },
-  { section: 'settings', label: '模型', Icon: RiSettings3Line },
-] as const;
-
-function readSection(): Section {
+function readSection(): StudioSection {
   const path = location.pathname.replace(/\/$/, '');
   if (path === `${STUDIO_PATH}/assets`) return 'resources';
-  return (Object.keys(SECTION_PATH) as Section[]).find(section => SECTION_PATH[section] === path) ?? 'create';
+  return (Object.keys(SECTION_PATH) as StudioSection[]).find(section => SECTION_PATH[section] === path) ?? 'create';
 }
 
 function readLocation(): StudioLocation {
@@ -98,7 +85,7 @@ function readLocation(): StudioLocation {
   };
 }
 
-function sectionUrl(section: Section, { projectId, episodeId, chatId, view, resourceTab }: StudioLocation) {
+function sectionUrl(section: StudioSection, { projectId, episodeId, chatId, view, resourceTab }: StudioLocation) {
   const params = new URLSearchParams();
   if (projectId) params.set('story', projectId);
   if (episodeId) params.set('episode', episodeId);
@@ -106,12 +93,6 @@ function sectionUrl(section: Section, { projectId, episodeId, chatId, view, reso
   if (section === 'create' && view !== 'conversation') params.set('view', view);
   if (section === 'resources' && resourceTab) params.set('resource', resourceTab);
   return `${SECTION_PATH[section]}${params.size ? `?${params}` : ''}`;
-}
-
-function followLink(event: MouseEvent<HTMLAnchorElement>, open: () => void) {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-  event.preventDefault();
-  open();
 }
 
 const EXPORT_LABELS = {
@@ -261,7 +242,7 @@ export default function StudioPage() {
   }
 
   useEffect(() => {
-    document.title = APP_NAME;
+    document.title = STUDIO_NAME;
     const onBack = () => handlePop.current();
     window.addEventListener('popstate', onBack);
     return () => {
@@ -309,7 +290,7 @@ export default function StudioPage() {
     return () => compact.removeEventListener('change', onCompact);
   }, [view, stageOpen]);
 
-  function navigationTarget(next: Section, destination: Partial<StudioLocation> = {}): StudioLocation {
+  function navigationTarget(next: StudioSection, destination: Partial<StudioLocation> = {}): StudioLocation {
     const scope = destination.projectId && destination.projectId !== project.id ? { projectId: destination.projectId }
       : { projectId: project.id, episodeId: episode?.id, chatId: chat?.id };
     const target: StudioLocation = { ...scope, view: 'conversation', ...destination };
@@ -317,7 +298,7 @@ export default function StudioPage() {
     return target;
   }
 
-  function navigate(next: Section, destination: Partial<StudioLocation> = {}) {
+  function navigate(next: StudioSection, destination: Partial<StudioLocation> = {}) {
     if (loadingProject && !destination.projectId) return;
     const target = navigationTarget(next, destination);
     const url = sectionUrl(next, target);
@@ -332,7 +313,7 @@ export default function StudioPage() {
     showSection(next);
   }
 
-  function showSection(next: Section) {
+  function showSection(next: StudioSection) {
     if (next === 'create') setWorkspaceOpened(true);
     else if (stageOpen) closeStage();
     setSection(next);
@@ -350,7 +331,7 @@ export default function StudioPage() {
     if (editorRef.current) editorRef.current.scrollTop = 0;
   }
 
-  async function chooseProject(id: string, next: Section = 'create', requestedChat?: string) {
+  async function chooseProject(id: string, next: StudioSection = 'create', requestedChat?: string) {
     setNotice('');
     if (id === project.id) {
       if (requestedChat) chooseChat(requestedChat);
@@ -372,7 +353,7 @@ export default function StudioPage() {
     navigate('create', { projectId: created.id });
   }
 
-  function chooseEpisode(id: string, next: Section = 'create', chatId?: string) {
+  function chooseEpisode(id: string, next: StudioSection = 'create', chatId?: string) {
     if (id !== episode?.id) resetEpisodeControls();
     const threadId = chatId ?? (id === episode?.id ? chat?.id : projects.chats.find(item => item.episodeId === id)?.id);
     navigate(next, { episodeId: id, chatId: threadId });
@@ -573,35 +554,16 @@ export default function StudioPage() {
     : video.error || video.job?.status === 'failed' ? 'error'
       : video.job?.status === 'completed' ? 'success' : 'idle';
   const showScriptStatus = section === 'create' && (view !== 'conversation' || projects.saveError);
-  const projectPicker = (next: Section) => <ProjectPicker project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
+  const projectPicker = (next: StudioSection) => <ProjectPicker project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   return (
     <main className="studio">
-      <aside className="studio-sidebar" aria-label="工作区">
-        <div className="studio-brand" title={APP_NAME}><span className="studio-brand-icon"><RiClapperboardLine size={18} /></span><span>{APP_NAME}</span></div>
-        <div className="studio-create-actions">
-          <Button variant="outline" className="studio-new-chat" disabled={loadingProject || !scriptDoc.id || creatingChat} onClick={() => void createConversation()}><RiEditBoxLine size={17} /> 新建对话</Button>
-          <Button variant="ghost" size="icon-sm" className="studio-new-project" aria-label="新建项目" title="新建项目" disabled={loadingProject} onClick={() => setNewProjectOpen(true)}><RiFolderAddLine size={17} /></Button>
-        </div>
-        <nav className="studio-main-nav" aria-label="导演台导航">
-          {NAVIGATION.map(({ section: item, label, Icon }) => {
-            const content = <><Icon size={17} aria-hidden="true" /><span>{label}</span></>;
-            const current = section === item ? 'page' : undefined;
-            return !loadingProject
-              ? <Button asChild key={item} size="sm" variant="ghost" className="studio-nav-link">
-                <a href={sectionUrl(item, navigationTarget(item))} aria-current={current}
-                  onClick={event => followLink(event, () => navigate(item))}>{content}</a>
-              </Button>
-              : <Button key={item} disabled aria-current={current} size="sm" variant="ghost" className="studio-nav-link">{content}</Button>;
-          })}
-        </nav>
-        <StudioProjectTree projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes} loading={loadingProject}
-          onOpen={(id, threadId) => void chooseProject(id, 'create', threadId)} onPin={item => void pinChat(item)} />
-        <div className="studio-sidebar-footer">
-          <Button asChild variant="ghost" className="studio-desktop-link"><a href="/" title="返回 Win7 桌面" aria-label="返回 Win7 桌面"><RiComputerLine size={17} /> <span>返回桌面</span></a></Button>
-          {studioAuthenticationRequired && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" /></Button>}
-        </div>
-      </aside>
+      <StudioNavigation section={section} pageTitle={section === 'create' && view !== 'conversation' ? (view === 'script' ? '剧本' : '舞台') : undefined}
+        projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
+        loading={loadingProject} canCreateChat={!loadingProject && Boolean(episode) && !creatingChat} signingOut={signingOut}
+        href={item => sectionUrl(item, navigationTarget(item))} onNavigate={navigate}
+        onOpenProject={(id, threadId) => void chooseProject(id, 'create', threadId)} onPin={item => void pinChat(item)}
+        onNewChat={() => void createConversation()} onNewProject={() => setNewProjectOpen(true)} onSignOut={studioAuthenticationRequired ? () => void signOut() : undefined} />
 
       <div className="studio-main">
         {section === 'create' && view !== 'conversation' && <header className="studio-workbench-header">

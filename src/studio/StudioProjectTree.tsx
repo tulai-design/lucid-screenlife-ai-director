@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ChevronRight, Folder, FolderOpen, Pin, PinOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -11,12 +10,13 @@ interface Props {
   chats: StudioChatSummary[];
   episodes: StudioEpisode[];
   loading: boolean;
+  expanded: Record<string, boolean>;
+  onExpand(projectId: string, open: boolean): void;
   onOpen(projectId: string, chatId?: string): void;
   onPin(chat: StudioChatSummary): void;
 }
 
-export default function StudioProjectTree({ projectId, chatId, projects, chats, episodes, loading, onOpen, onPin }: Props) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+export default function StudioProjectTree({ projectId, chatId, projects, chats, episodes, loading, expanded, onExpand, onOpen, onPin }: Props) {
   const sorted = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
   const pinned = sorted.filter(chat => chat.pinned);
 
@@ -59,7 +59,7 @@ export default function StudioProjectTree({ projectId, chatId, projects, chats, 
             <TooltipTrigger asChild>
               <Button variant="ghost" className="studio-tree-folder" data-current={current} disabled={loading}
                 aria-expanded={open} aria-controls={childId} onClick={() => {
-                  setExpanded(items => ({ ...items, [project.id]: !open }));
+                  onExpand(project.id, !open);
                   if (!children.length) onOpen(project.id);
                 }}>
                 <Icon size={16} aria-hidden="true" /><span>{project.title.split('（')[0]}</span><ChevronRight className="studio-tree-chevron" size={13} aria-hidden="true" />

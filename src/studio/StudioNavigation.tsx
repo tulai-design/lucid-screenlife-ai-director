@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import {
+  RiClapperboardLine, RiCloseLine, RiComputerLine, RiEditBoxLine, RiFolder3Line, RiFolderAddLine,
+  RiImage2Line, RiMenuLine, RiSettings3Line, RiSpeakAiLine,
+} from '@remixicon/react';
+import { BookOpen, Layers, LogOut, Wrench } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { STUDIO_NAME } from '../branding';
+import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
+import StudioProjectTree from './StudioProjectTree';
+
+const MOBILE_NAVIGATION = '(max-width: 810px)';
+
+const NAVIGATION = [
+  { section: 'create', label: '创作', Icon: RiSpeakAiLine },
+  { section: 'projects', label: '项目', Icon: RiFolder3Line },
+  { section: 'episodes', label: '剧集', Icon: Layers },
+  { section: 'resources', label: '资源库', Icon: RiImage2Line },
+  { section: 'skills', label: '技能', Icon: BookOpen },
+  { section: 'tools', label: '工具', Icon: Wrench },
+  { section: 'settings', label: '模型', Icon: RiSettings3Line },
+] as const;
+
+export type StudioSection = (typeof NAVIGATION)[number]['section'];
+
+interface Props {
+  section: StudioSection;
+  pageTitle?: string;
+  projectId: string;
+  chatId?: string;
+  projects: Pick<ProjectSummary, 'id' | 'title'>[];
+  chats: StudioChatSummary[];
+  episodes: StudioEpisode[];
+  loading: boolean;
+  canCreateChat: boolean;
+  signingOut: boolean;
+  href(section: StudioSection): string;
+  onNavigate(section: StudioSection): void;
+  onOpenProject(projectId: string, chatId?: string): void;
+  onPin(chat: StudioChatSummary): void;
+  onNewChat(): void;
+  onNewProject(): void;
+  onSignOut?: () => void;
+}
+
+export default function StudioNavigation({
+  section, pageTitle, projectId, chatId, projects, chats, episodes, loading, canCreateChat, signingOut,
+  href, onNavigate, onOpenProject, onPin, onNewChat, onNewProject, onSignOut,
+}: Props) {
+  const [mobile, setMobile] = useState(() => matchMedia(MOBILE_NAVIGATION).matches);
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const openProjectAfterClose = useRef(false);
+  const title = pageTitle ?? (section === 'create' ? STUDIO_NAME : NAVIGATION.find(item => item.section === section)?.label);
+
+  useEffect(() => {
+    const media = matchMedia(MOBILE_NAVIGATION);
+    function onResize() {
+      setMobile(media.matches);
+      if (!media.matches) setOpen(false);
+    }
+    function onBack() { setOpen(false); }
+    media.addEventListener('change', onResize);
+    window.addEventListener('popstate', onBack);
+    onResize();
+    return () => {
+      media.removeEventListener('change', onResize);
+      window.removeEventListener('popstate', onBack);
+    };
+  }, []);
+
+  function choose(next: StudioSection, event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    setOpen(false);
+    onNavigate(next);
+  }
+
+  function newProject() {
+    if (!mobile) {
+      onNewProject();
+      return;
+    }
+    openProjectAfterClose.current = true;
+    setOpen(false);
+  }
+
+  const brand = <>
+    <span className="studio-brand-icon"><RiClapperboardLine size={18} aria-hidden="true" /></span>
+    <span>{STUDIO_NAME}</span>
+  </>;
+  const content = <>
+    <div className="studio-sidebar-body">
+      <div className="studio-create-actions">
+        <Button variant="outline" className="studio-new-chat" disabled={!canCreateChat} onClick={() => { setOpen(false); onNewChat(); }}>
+          <RiEditBoxLine size={17} aria-hidden="true" /> 新建对话
+        </Button>
+        <Button variant="ghost" size="icon-sm" className="studio-new-project" aria-label="新建项目" title="新建项目" disabled={loading}
+          onClick={newProject}><RiFolderAddLine size={17} aria-hidden="true" /></Button>
+      </div>
+      <nav className="studio-main-nav" aria-label="导演台导航">
+        {NAVIGATION.map(({ section: item, label, Icon }) => {
+          const iconLabel = <><Icon size={17} aria-hidden="true" /><span>{label}</span></>;
+          const current = section === item ? 'page' : undefined;
+          return loading
+            ? <Button key={item} disabled aria-current={current} size="sm" variant="ghost" className="studio-nav-link">{iconLabel}</Button>
+            : <Button asChild key={item} size="sm" variant="ghost" className="studio-nav-link">
+              <a href={href(item)} aria-current={current} onClick={event => choose(item, event)}>{iconLabel}</a>
+            </Button>;
+        })}
+      </nav>
+      <StudioProjectTree projectId={projectId} chatId={chatId} projects={projects} chats={chats} episodes={episodes} loading={loading} expanded={expanded}
+        onExpand={(id, next) => setExpanded(items => ({ ...items, [id]: next }))}
+        onOpen={(id, threadId) => { setOpen(false); onOpenProject(id, threadId); }} onPin={onPin} />
+    </div>
+    <div className="studio-sidebar-footer">
+      <Button asChild variant="ghost" className="studio-desktop-link"><a href="/" title="返回 Win7 桌面">
+        <RiComputerLine size={17} aria-hidden="true" /> <span>返回桌面</span>
+      </a></Button>
+      {onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut}
+        onClick={() => { setOpen(false); onSignOut(); }}><LogOut size={16} aria-hidden="true" /></Button>}
+    </div>
+  </>;
+
+  if (!mobile) return <aside className="studio-sidebar" aria-label="工作区">
+    <div className="studio-brand">{brand}</div>
+    {content}
+  </aside>;
+
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <header className="studio-mobile-bar" aria-label={STUDIO_NAME}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="icon-lg" className="studio-mobile-menu" aria-label="打开工作区菜单"><RiMenuLine size={21} aria-hidden="true" /></Button>
+      </DialogTrigger>
+      <span className="studio-mobile-title">{title}</span>
+    </header>
+    <DialogContent className="studio-sidebar studio-navigation-drawer" overlayClassName="studio-navigation-overlay" showCloseButton={false} aria-describedby={undefined}
+      onCloseAutoFocus={() => {
+        if (!openProjectAfterClose.current) return;
+        openProjectAfterClose.current = false;
+        onNewProject();
+      }}>
+      <div className="studio-drawer-heading">
+        <DialogTitle className="studio-brand">{brand}</DialogTitle>
+        <DialogClose asChild>
+          <Button variant="ghost" size="icon-lg" className="studio-drawer-close" aria-label="关闭工作区菜单"><RiCloseLine size={20} aria-hidden="true" /></Button>
+        </DialogClose>
+      </div>
+      {content}
+    </DialogContent>
+  </Dialog>;
+}

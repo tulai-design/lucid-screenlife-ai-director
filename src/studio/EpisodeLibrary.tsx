@@ -106,7 +106,7 @@ export default function EpisodeLibrary({
     finally { setChoosing(false); }
   }
 
-  return <section className="studio-index" aria-label="剧集管理">
+  return <section className="studio-index studio-episode-page" aria-label="剧集管理">
     <header className="studio-index-heading">
       <div><Clapperboard size={22} /><h1>剧集</h1>{projectPicker}</div>
       <Button disabled={loading || !project.id} onClick={() => setEditor('new')}><Plus size={17} /> 新建剧集</Button>
