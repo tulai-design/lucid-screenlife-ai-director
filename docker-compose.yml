@@ -1,0 +1,17 @@
+services:
+  win7-stage:
+    image: ghcr.io/royians/win7-stage:latest
+    container_name: win7-stage
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      UMAMI_SCRIPT_URL: "${UMAMI_SCRIPT_URL:-}"
+      UMAMI_WEBSITE_ID: "${UMAMI_WEBSITE_ID:-}"
+      UMAMI_DOMAINS: "${UMAMI_DOMAINS:-}"
+      UMAMI_HOST_URL: "${UMAMI_HOST_URL:-}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
