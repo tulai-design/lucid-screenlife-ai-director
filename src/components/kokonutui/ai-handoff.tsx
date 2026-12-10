@@ -186,8 +186,9 @@ export default function AIHandoff({ transfer, ...props }: AIHandoffProps) {
     return <button type="button" className={cn("studio-handoff", props.className)} onClick={transfer.onOpen}
       aria-label={`查看${transfer.from}交给${transfer.to}的内容`} title={transfer.task}>
       {transfer.avatar}
-      <span>{transfer.from}</span><ArrowRight size={12} aria-hidden="true" /><span>{transfer.to}</span>
-      <span className="studio-handoff-task">{transfer.task}</span>
+      <span className="studio-handoff-member">{transfer.from}</span><ArrowRight size={12} aria-hidden="true" />
+      <span className="studio-handoff-member">{transfer.to}</span>
+      {transfer.task && <span className="studio-handoff-task">{transfer.task}</span>}
     </button>;
   }
   return <QueueHandoff {...props} />;

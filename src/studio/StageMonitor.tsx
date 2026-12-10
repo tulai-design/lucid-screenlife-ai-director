@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import Loader from '@/components/kokonutui/loader';
-import { FRAME_PRESETS, STAGE_PATH, STAGE_READY, type DirectorStageApi, type FramePreset } from '../director/stageApi';
+import { STAGE_PATH, STAGE_READY, stageViewport, type DirectorStageApi, type StageFraming } from '../director/stageApi';
 
 interface Props {
-  preset: FramePreset;
+  framing: StageFraming;
   picking: boolean;
   onReady(api: DirectorStageApi): void;
   onPick(target: string): void;
 }
 
-export default function StageMonitor({ preset, picking, onReady, onPick }: Props) {
+export default function StageMonitor({ framing, picking, onReady, onPick }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const monitorRef = useRef<HTMLDivElement>(null);
   const callbacks = useRef({ onReady, onPick });
@@ -17,7 +17,7 @@ export default function StageMonitor({ preset, picking, onReady, onPick }: Props
   const [api, setApi] = useState<DirectorStageApi | null>(null);
   const [hovered, setHovered] = useState('');
   const [scale, setScale] = useState(0.25);
-  const { width, height } = FRAME_PRESETS[preset];
+  const { width, height } = stageViewport(framing.preset, framing.stageScale);
 
   const acceptApi = () => {
     const instance = frameRef.current?.contentWindow?.__SIM_DIRECTOR__;

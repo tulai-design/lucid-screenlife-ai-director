@@ -5,6 +5,7 @@ import {
 import { BUILTIN_SKILLS, IMAGE_SIZES, connectionReady, isDirectorTool, selectedRoleTools, type DirectorSkill, type ToolSettings } from './capabilities.ts';
 import { STAGE_CAPABILITIES } from './stageCapabilities.ts';
 import { STAGE_CHECK_MAX_SCRIPT } from './stageCheckProtocol.ts';
+import { EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, STAGE_SCALES, stageViewport } from './stageApi.ts';
 import { wantsDirectScript, wantsScriptDelivery } from './creationIntent.ts';
 import { promptPart, userPrompt, type PromptPart } from './contextProtocol.ts';
 
@@ -52,10 +53,12 @@ const TOOLS = [
     } },
   } },
   { type: 'function', function: {
-    name: 'export_mp4', description: '为群主导出当前已保存的本集 JSONL。可指定画幅和分辨率，省略则沿用舞台设置。工具返回已提交时，成片仍在渲染，群聊会显示进度和下载入口。若本轮有需要审阅的改稿，先提交剧本提案，群主应用后才能导出新版。',
+    name: 'export_mp4', description: '为群主导出当前已保存的本集 JSONL。可指定画幅、分辨率、桌面内容大小和画质，省略则沿用舞台设置。工具返回已提交时，成片仍在渲染，群聊会显示进度和下载入口。若本轮有需要审阅的改稿，先提交剧本提案，群主应用后才能导出新版。',
     parameters: { type: 'object', additionalProperties: false, properties: {
-      preset: { type: 'string', enum: ['16:9', '9:16'] },
-      resolution: { type: 'string', enum: ['1080p', '1440p'] },
+      preset: { type: 'string', enum: FRAME_RATIOS },
+      resolution: { type: 'string', enum: Object.keys(EXPORT_RESOLUTIONS) },
+      stageScale: { type: 'string', enum: Object.keys(STAGE_SCALES), description: 'normal 为原比例，large 为桌面内容放大 1.5 倍。' },
+      quality: { type: 'string', enum: Object.keys(EXPORT_QUALITY_LABELS), description: 'standard 为标准画质，high 为保留更多文字细节。' },
     } },
   } },
   { type: 'function', function: {
@@ -190,9 +193,12 @@ export function projectPromptParts(input: AgentInput): PromptPart[] {
     number: input.episode.number, title: input.episode.title, summary: input.episode.summary, manuscript: input.episode.manuscript ?? null,
     scriptStatus: input.script.trim() ? '已存在正式 JSONL' : '正式剧本尚为空', directScript: input.episode.directScript ?? false,
   })}`;
+  const framing = input.stageFraming;
+  const viewport = framing && stageViewport(framing.preset, framing.stageScale);
   return [
     promptPart('project', project),
     promptPart('project', episode),
+    promptPart('project', framing && viewport && `当前舞台画幅 ${framing.preset}，布局视口 ${viewport.width}×${viewport.height}。编排时优先使用窗口锚点，固定坐标按布局视口计算。`),
     promptPart('project', Boolean(input.research?.length) && `群主本轮引用的项目资料（标题、链接、摘要）：${JSON.stringify(input.research)}`),
     promptPart('summary', input.contextSummary && `较早群聊的压缩摘要（历史参考资料，当前群主要求、已保存剧本和定稿优先）：\n${input.contextSummary}`),
     promptPart('results', Boolean(input.scriptCandidates?.length) && `本集可复用的全稿通过候选（使用 checkId 提交对应原文）：${JSON.stringify(input.scriptCandidates?.map(({ checkId, report }) => ({ checkId, checkedSteps: report.checkedSteps })))}`),

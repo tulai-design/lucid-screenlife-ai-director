@@ -1,7 +1,7 @@
 import { parseDirectorScript } from '../director/parser';
 import { ASSET_ID, SCRIPT_MEDIA_FIELDS } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
-import { FRAME_PRESETS, type FramePreset } from '../director/stageApi';
+import { stageViewport, type StageFraming } from '../director/stageApi';
 import {
   isStageCheckReport, STAGE_CHECK_FRAME, STAGE_CHECK_MAX_ISSUES, STAGE_CHECK_MESSAGE, STAGE_CHECK_TIMEOUT,
   type StageCheckIssue, type StageCheckReport, type StageCheckRequest,
@@ -26,11 +26,11 @@ function unavailable(message: string, code: 'stage' | 'timeout' = 'stage'): Stag
   return { status: 'unavailable', checkedSteps: 0, issues: [{ line: 0, code, message }] };
 }
 
-function runFrame(check: StageCheckRequest, preset: FramePreset, signal: AbortSignal) {
+function runFrame(check: StageCheckRequest, { preset, stageScale }: StageFraming, signal: AbortSignal) {
   return new Promise<StageCheckReport>((resolve, reject) => {
     if (signal.aborted) { reject(signal.reason); return; }
     const frame = document.createElement('iframe');
-    const { width, height } = FRAME_PRESETS[preset];
+    const { width, height } = stageViewport(preset, stageScale);
     frame.title = '场次试跑舞台';
     frame.className = 'studio-stage-check-frame';
     frame.width = String(width);
@@ -65,10 +65,9 @@ function runFrame(check: StageCheckRequest, preset: FramePreset, signal: AbortSi
   });
 }
 
-interface CheckContext {
+interface CheckContext extends StageFraming {
   baseUrl: string | null;
   library: Map<string, ProjectAsset>;
-  preset: FramePreset;
 }
 
 export async function checkStagePlayback(check: StageCheckRequest, context: CheckContext, signal: AbortSignal): Promise<StageCheckReport> {
@@ -134,7 +133,7 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
     }
     if (issues.length) return failed(issues);
     const throughLine = steps.at(-1)?.line;
-    return await runFrame({ ...check, throughLine, script: lines.slice(0, throughLine).join('\n') }, context.preset, lifetime);
+    return await runFrame({ ...check, throughLine, script: lines.slice(0, throughLine).join('\n') }, context, lifetime);
   } catch (error) {
     signal.throwIfAborted();
     if (lifetime.aborted) {

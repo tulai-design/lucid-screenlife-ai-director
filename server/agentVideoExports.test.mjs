@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { agentVideoExports } from './agentVideoExports.ts';
 import { requestedExport, requestsScriptRevision, requiresPassedStageCheck } from './exportIntent.ts';
+import { exportFrame, exportGeometry, FRAME_RATIOS, isVideoExportOptions, stageViewport } from '../src/director/stageApi.ts';
+import { passedCandidates } from '../src/studio/projectStore.ts';
 
 const defaults = { preset: '16:9', resolution: '1080p' };
 
@@ -16,6 +18,55 @@ test('an explicit export uses the owner’s requested format and asks about ambi
   assert.equal(requestsScriptRevision('请修改本集剧本，再导出 1440p 竖屏 MP4。'), true);
   assert.equal(requestsScriptRevision('请先调整到 1440p，再导出本集。'), false);
   assert.equal(requestsScriptRevision('先不修改剧本，直接导出 MP4。'), false);
+});
+
+test('a chat export uses the selected canvas and preserves framing defaults for unspecified choices', () => {
+  const desktop = { ...defaults, stageScale: 'large', quality: 'high' };
+  assert.deepEqual(requestedExport('请导出横屏 4：3 的 1440p MP4，使用原比例和标准画质。', desktop), {
+    preset: '4:3', resolution: '1440p', stageScale: 'normal', quality: 'standard',
+  });
+  assert.deepEqual(requestedExport('把这个剧本导出成方形 MP4。', desktop), { ...desktop, preset: '1:1' });
+  assert.deepEqual(requestedExport('请导出成 16:10，内容放大 1.5 倍，用高清文字。', defaults), {
+    ...defaults, preset: '16:10', stageScale: 'large', quality: 'high',
+  });
+  for (const text of ['请导出 4:3 或 16:10 的 MP4', '请导出 4:3 竖屏 MP4', '请导出标准画质或高码率 MP4']) {
+    assert.equal(requestedExport(text, defaults), undefined, text);
+  }
+});
+
+test('stage magnification keeps output pixels and high quality oversamples at the same composition', () => {
+  assert.deepEqual(stageViewport('16:9'), { width: 1920, height: 1080 });
+  assert.deepEqual(stageViewport('16:9', 'large'), { width: 1280, height: 720 });
+  assert.deepEqual(stageViewport('4:3', 'large'), { width: 960, height: 720 });
+  assert.deepEqual(exportGeometry({ ...defaults, stageScale: 'large', quality: 'high' }), {
+    viewport: { width: 1280, height: 720, deviceScaleFactor: 2 }, capture: { width: 2560, height: 1440 }, output: { width: 1920, height: 1080 },
+  });
+  assert.deepEqual(exportFrame('4:3', '1440p'), { width: 1920, height: 1440 });
+  for (const preset of FRAME_RATIOS) for (const resolution of ['1080p', '1440p']) for (const quality of ['standard', 'high']) {
+    const { viewport, capture, output } = exportGeometry({ preset, resolution, quality, stageScale: 'large' });
+    assert.equal(capture.width % 2 + capture.height % 2, 0);
+    assert.equal(Math.round(viewport.width * viewport.deviceScaleFactor), capture.width);
+    assert.equal(Math.round(viewport.height * viewport.deviceScaleFactor), capture.height);
+    assert.equal(capture.width * output.height, capture.height * output.width);
+  }
+  assert.equal(isVideoExportOptions(defaults), true);
+  for (const invalid of [{ preset: 'constructor' }, { stageScale: 'huge' }, { quality: 'unbounded' }]) {
+    assert.equal(isVideoExportOptions({ ...defaults, ...invalid }), false);
+  }
+});
+
+test('a failing run on one framing does not invalidate an already verified candidate on another', () => {
+  const script = '{"op":"scene","phase":"desktop"}';
+  const passed = { status: 'passed', checkedSteps: 1, throughLine: 1, issues: [] };
+  const failed = { status: 'failed', checkedSteps: 0, throughLine: 1, issues: [{ line: 1, code: 'anchor', message: '目标在画面外' }] };
+  const tool = (stageCheck, framing, stageCheckId) => ({ name: 'test_scene', state: stageCheck.status === 'passed' ? 'done' : 'error',
+    stageCheckId, stageCheck, stageCheckSnapshot: { script, framing } });
+  const classic = { preset: '4:3', stageScale: 'large' };
+  const checked = tool(passed, classic, 'a275b192-caf5-4d53-9c2e-e56a98cfb654');
+  const movies = { messages: [{ tools: [checked, tool(failed, { preset: '9:16', stageScale: 'large' })] }] };
+  assert.deepEqual(passedCandidates(movies)[0]?.framing, classic);
+  movies.messages[0].tools.push(tool(failed, classic));
+  assert.equal(passedCandidates(movies).length, 0);
 });
 
 test('a direct export returns only the browser receipt and accepts it once', async () => {

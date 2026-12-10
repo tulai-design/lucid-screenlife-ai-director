@@ -1,3 +1,5 @@
+import type { StageFraming } from './stageApi.ts';
+
 export const STAGE_CHECK_TIMEOUT = 55000;
 export const STAGE_CHECK_MAX_ISSUES = 10;
 export const STAGE_CHECK_MAX_SCRIPT = 140000;
@@ -8,6 +10,7 @@ export const STAGE_CHECK_FRAME = '/stage?mode=check';
 export interface StageCheckRequest {
   checkId: string;
   script: string;
+  framing?: StageFraming;
   throughLine?: number;
   scene?: string;
 }

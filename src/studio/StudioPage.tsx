@@ -13,14 +13,14 @@ import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { parseDirectorScript, serializeJsonl } from '../director/parser';
 import { resolveProjectAssets } from '../director/projectAssets';
 import { sceneMarkers } from '../director/scriptScenes';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
-  EXPORT_RESOLUTIONS, INITIAL_STAGE_PROGRESS, STUDIO_PATH, exportFrame,
-  type DirectorStageApi, type ExportResolution, type FramePreset, type StageRunOptions,
+  DEFAULT_VIDEO_OPTIONS, EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, INITIAL_STAGE_PROGRESS, STAGE_SCALE_LABELS, STUDIO_PATH,
+  exportFrame, isExportQuality, isExportResolution, isFramePreset, isStageScale,
+  type DirectorStageApi, type StageFraming, type StageRunOptions, type VideoExportOptions,
 } from '../director/stageApi';
 import type { ParsedDirectorStep } from '../director/types';
 import { STUDIO_SESSION_EXPIRED, studioLoginUrl } from '../director/studioAuth';
@@ -41,7 +41,7 @@ import { assetsForScript, type ProjectVideoExport, type StageCheckSnapshot, type
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { EXPORT_LABELS, exportSize } from './videoExportClient';
 import { selectedRoleTools } from '../director/capabilities';
-import { STUDIO_NAME } from '../branding';
+import { APP_NAME, STUDIO_NAME } from '../branding';
 import { ChatPicker, EpisodePicker, ProjectPicker } from './StudioChats';
 import StudioNavigation, { type StudioSection } from './StudioNavigation';
 import { useCapabilities } from './useCapabilities';
@@ -69,6 +69,21 @@ interface StudioLocation {
 const EMPTY_EPISODE: StudioEpisode = {
   id: '', projectId: '', number: 1, title: '第 1 集', summary: '', scriptFile: 'episode-01.jsonl', script: '', revision: 0, updatedAt: 0,
 };
+
+const VIDEO_SETTINGS_KEY = `${APP_NAME}:studio:video-settings`;
+
+function readVideoSettings(): VideoExportOptions {
+  const defaults = DEFAULT_VIDEO_OPTIONS;
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIDEO_SETTINGS_KEY) ?? 'null') as Partial<VideoExportOptions> | null;
+    return {
+      preset: isFramePreset(saved?.preset) ? saved.preset : defaults.preset,
+      resolution: isExportResolution(saved?.resolution) ? saved.resolution : defaults.resolution,
+      stageScale: isStageScale(saved?.stageScale) ? saved.stageScale : defaults.stageScale,
+      quality: isExportQuality(saved?.quality) ? saved.quality : defaults.quality,
+    };
+  } catch { return defaults; }
+}
 
 const SECTION_PATH = {
   projects: `${STUDIO_PATH}/projects`, create: STUDIO_PATH, episodes: `${STUDIO_PATH}/episodes`, resources: `${STUDIO_PATH}/resources`,
@@ -186,8 +201,9 @@ export default function StudioPage() {
   const [section, setSection] = useState(readSection);
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
   const [previewingProposal, setPreviewingProposal] = useState(false);
-  const [preset, setPreset] = useState<FramePreset>('16:9');
-  const [resolution, setResolution] = useState<ExportResolution>('1080p');
+  const [videoSettings, setVideoSettings] = useState(readVideoSettings);
+  const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
+  const framing = useMemo(() => ({ preset, stageScale }), [preset, stageScale]);
   const [panel, setPanel] = useState<'scenes' | 'steps' | 'logs'>('scenes');
   const [selectedLine, setSelectedLine] = useState(1);
   const [progress, setProgress] = useState(INITIAL_STAGE_PROGRESS);
@@ -231,6 +247,15 @@ export default function StudioPage() {
   const valid = parsed.steps.length > 0 && parsed.errors.length === 0 && !loadingProject;
   const previewBusy = startingPreview || progress.status !== 'idle';
   const frame = exportFrame(preset, resolution);
+
+  useEffect(() => {
+    try { localStorage.setItem(VIDEO_SETTINGS_KEY, JSON.stringify(videoSettings)); } catch { /* Playback also works without storage. */ }
+  }, [videoSettings]);
+
+  function changeFraming(change: Partial<StageFraming>) {
+    setVideoSettings(settings => ({ ...settings, ...change }));
+    resetStage();
+  }
 
   function resetStage(next?: { script: string; options: StageRunOptions }) {
     sceneCheck.current?.abort();
@@ -476,8 +501,8 @@ export default function StudioPage() {
     try {
       const report = await checkStagePlayback({
         checkId: crypto.randomUUID(), script: scriptDoc.script, throughLine: scene.throughLine,
-      }, { baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), preset }, controller.signal);
-      if (!controller.signal.aborted) setSceneResult({ script: scriptDoc.script, scene: scene.label, report });
+      }, { baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), ...framing }, controller.signal);
+      if (!controller.signal.aborted) setSceneResult({ script: scriptDoc.script, scene: scene.label, report, framing });
     } catch (error) {
       if (!controller.signal.aborted) setNotice(error instanceof Error ? error.message : '无法试跑场次');
     } finally {
@@ -518,7 +543,7 @@ export default function StudioPage() {
 
   async function exportVideo() {
     try {
-      await video.start({ script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle, preset, resolution }, assetsForScript(scriptDoc.script, projects.assets));
+      await video.start({ ...videoSettings, script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle }, assetsForScript(scriptDoc.script, projects.assets));
     } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法准备导出素材'); }
   }
 
@@ -673,7 +698,7 @@ export default function StudioPage() {
               }))}
               suggestion={composeSuggestion?.chatId === chat.id ? composeSuggestion : undefined}
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
-              framePreset={preset} videoExport={video.availability?.available ? { preset, resolution } : undefined}
+              framing={framing} videoExport={video.availability?.available ? videoSettings : undefined}
               isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
               models={models.profiles} roles={models.roles} toolSettings={capabilities.settings}
               skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(project.id, image)}
@@ -705,14 +730,23 @@ export default function StudioPage() {
             <div className="studio-preview-panel">
               <div className="studio-panel-head studio-preview-head">
                 <h2>{previewingProposal ? '提案预览' : '舞台预览'}</h2>
-                <ToggleGroup type="single" value={preset} disabled={previewBusy} className="studio-ratios" aria-label="画幅" onValueChange={(ratio) => {
-                  if (ratio === '16:9' || ratio === '9:16') { setPreset(ratio); resetStage(); }
-                }}>
-                  {(['16:9', '9:16'] as const).map((ratio) => <ToggleGroupItem value={ratio} key={ratio}>{ratio}</ToggleGroupItem>)}
-                </ToggleGroup>
+                <div className="studio-framing-controls">
+                  <Select value={preset} disabled={previewBusy} onValueChange={ratio => { if (isFramePreset(ratio)) changeFraming({ preset: ratio }); }}>
+                    <SelectTrigger className="studio-render-select" aria-label="画幅" title="画幅"><SelectValue /></SelectTrigger>
+                    <SelectContent align="end" position="popper">
+                      {FRAME_RATIOS.map(ratio => <SelectItem key={ratio} value={ratio}>{ratio}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={stageScale} disabled={previewBusy} onValueChange={scale => { if (isStageScale(scale)) changeFraming({ stageScale: scale }); }}>
+                    <SelectTrigger className="studio-render-select" aria-label="桌面内容大小"><SelectValue /></SelectTrigger>
+                    <SelectContent align="end" position="popper">
+                      {Object.entries(STAGE_SCALE_LABELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
                 {view === 'script' && <Button variant="ghost" size="icon-sm" className="studio-monitor-close" aria-label="收起舞台" onClick={closeStage}><RiCloseLine size={15} /></Button>}
               </div>
-              <StageMonitor key={stageVersion} preset={preset} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
+              <StageMonitor key={stageVersion} framing={framing} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
               <div className="studio-transport">
                 <Button className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid || startingPreview)} onClick={() => {
                   if (progress.status === 'playing') stageRef.current?.pause();
@@ -728,11 +762,19 @@ export default function StudioPage() {
               {view === 'stage' && <div className="studio-render-actions">
                 <div className="studio-render-resolution">
                   <Select value={resolution} onValueChange={value => {
-                    if (value === '1080p' || value === '1440p') setResolution(value);
+                    if (isExportResolution(value)) setVideoSettings(settings => ({ ...settings, resolution: value }));
                   }} disabled={video.busy}>
                     <SelectTrigger className="studio-render-select" aria-label="导出分辨率"><SelectValue /></SelectTrigger>
                     <SelectContent align="start" position="popper">
                       {Object.keys(EXPORT_RESOLUTIONS).map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={quality} disabled={video.busy} onValueChange={value => {
+                    if (isExportQuality(value)) setVideoSettings(settings => ({ ...settings, quality: value }));
+                  }}>
+                    <SelectTrigger className="studio-render-select" aria-label="导出画质"><SelectValue /></SelectTrigger>
+                    <SelectContent align="start" position="popper">
+                      {Object.entries(EXPORT_QUALITY_LABELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
                     </SelectContent>
                   </Select>
                   <span className="studio-frame-label">{frame.width} × {frame.height}</span>
@@ -757,7 +799,7 @@ export default function StudioPage() {
                   <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="检查本场运行路径" aria-label={`试跑${scene.label}`} aria-busy={checkingScene === scene.throughLine} disabled={previewBusy || !valid || checkingScene !== undefined} onClick={() => void checkScene(scene)}><ListChecks size={16} /></Button>
                   <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !valid} onClick={() => play(scene.throughLine)}><RiPlayFill size={17} /></Button>
                 </div>) : <p className="studio-empty">暂无可用场次</p>}
-                {sceneResult?.report && <StageCheckResult id={sceneResult.scene ?? scriptDoc.id} report={sceneResult.report}
+                {sceneResult?.report && <StageCheckResult id={sceneResult.scene ?? scriptDoc.id} report={sceneResult.report} framing={sceneResult.framing}
                   label={sceneResult.scene} onOpenLine={line => openCheckLine(sceneResult, line)} />}
               </TabsContent>
               <TabsContent value="steps" className="studio-outline-content">

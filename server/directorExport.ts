@@ -12,7 +12,8 @@ import { promisify } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import type { HTTPRequest } from 'puppeteer-core';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
-import { EXPORT_PATH, FRAME_PRESETS, STAGE_PATH, exportFrame, type ExportJobState, type ExportRequest } from '../src/director/stageApi';
+import { EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_PATH, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
+  type ExportJobState, type ExportRequest } from '../src/director/stageApi';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets, resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../src/director/projectAssets';
 import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './localHttp';
 import { APP_NAME } from '../src/branding';
@@ -81,15 +82,16 @@ function getTools() {
 function parseExport(body: unknown): ExportRequest {
   const value = body as Partial<ExportRequest> | null;
   if (!value || typeof value.script !== 'string' || !value.script.trim() || Buffer.byteLength(value.script) > MAX_SCRIPT_BYTES ||
-      (value.preset !== '16:9' && value.preset !== '9:16') ||
-      (value.resolution !== undefined && value.resolution !== '1080p' && value.resolution !== '1440p') ||
+      !isFramePreset(value.preset) || (value.stageScale !== undefined && !isStageScale(value.stageScale)) ||
+      (value.resolution !== undefined && !isExportResolution(value.resolution)) ||
+      (value.quality !== undefined && !isExportQuality(value.quality)) ||
       (value.baseUrl !== null && (typeof value.baseUrl !== 'string' || !/^\/stories\/[\w-]+\/$/.test(value.baseUrl)))) {
     throw new BodyError('导出参数无效，JSONL 上限为 2 MB');
   }
   const parsed = parseDirectorScript(value.script);
   if (parsed.errors.length || !parsed.steps.length) throw new BodyError('有错误或没有可播放的 JSONL 步骤');
   return {
-    script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution,
+    script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale: value.stageScale, quality: value.quality,
     title: typeof value.title === 'string' ? value.title.slice(0, 100) : APP_NAME,
   };
 }
@@ -182,8 +184,8 @@ async function renderVideo(
   job: Job, origin: string, executablePath: string, ffmpeg: string, files: Map<string, Blob>,
   { restricted, inContainer, signal }: { restricted: boolean; inContainer: boolean; signal: AbortSignal },
 ) {
-  const { width, height } = FRAME_PRESETS[job.request.preset];
-  const frame = exportFrame(job.request.preset, job.request.resolution);
+  const { viewport, capture, output } = exportGeometry(job.request);
+  const highQuality = job.request.quality === 'high';
   const directory = await mkdtemp(join(WORKSPACE, 'job-'));
   job.directory = directory;
   const capturePath = join(directory, 'capture.mp4');
@@ -214,7 +216,7 @@ async function renderVideo(
     args: [
       '--autoplay-policy=no-user-gesture-required',
       // The recorder uses the compositor's native pixel scale, not just the emulated viewport.
-      `--force-device-scale-factor=${frame.deviceScaleFactor}`,
+      `--force-device-scale-factor=${viewport.deviceScaleFactor}`,
       ...(inContainer ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : []),
     ],
   });
@@ -233,7 +235,7 @@ async function renderVideo(
         void Promise.resolve().then(() => restrictPageRequest(request, origin, job)).catch(() => request.abort().catch(() => {}));
       });
     }
-    await page.setViewport({ width, height, deviceScaleFactor: frame.deviceScaleFactor });
+    await page.setViewport(viewport);
     await page.goto(`${origin}${STAGE_PATH}`, { waitUntil: 'load' });
     await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
     await page.evaluate(async () => {
@@ -254,13 +256,13 @@ async function renderVideo(
       Object.assign(job.state, progress);
       if (log) reportExport(job, log.message, log.line);
     });
-    const recorder = await page.record({ audio: true, frameRate: FRAME_RATE, maxWidth: frame.width, maxHeight: frame.height });
+    const recorder = await page.record({ audio: true, frameRate: FRAME_RATE, maxWidth: capture.width, maxHeight: capture.height });
     // Puppeteer uses the DOM typings for the same Web Streams used by Node.
     const captureStream = Writable.toWeb(createWriteStream(capturePath)) as unknown as WritableStream<Uint8Array>;
     captured = recorder.pipeTo(captureStream, { signal });
     void captured.catch(() => {});
     job.state.status = 'rendering';
-    reportExport(job, '正在回放剧本并录制画面');
+    reportExport(job, `正在回放剧本并录制画面 · 视口 ${viewport.width}×${viewport.height} · 采样 ${capture.width}×${capture.height}`);
     const result = await page.evaluate(async ({ script, baseUrl }) => {
       const director = window.__SIM_DIRECTOR__!;
       const report = (window as Window & {
@@ -295,22 +297,26 @@ async function renderVideo(
 
   signal.throwIfAborted();
   job.state.status = 'encoding';
-  reportExport(job, '录制完成，正在编码 MP4');
+  reportExport(job, `录制完成，正在编码 MP4 · ${output.width}×${output.height} · ${EXPORT_QUALITY_LABELS[job.request.quality ?? 'standard']}`);
   await rm(browserDirectory, { recursive: true, force: true, maxRetries: 3 });
   for (const id of job.assets.keys()) await rm(join(directory, id), { force: true });
   job.assets.clear();
   const highResolution = job.request.resolution === '1440p';
+  const bitrateLimit = highQuality ? (highResolution ? 28 : 18) : (highResolution ? 16 : 10);
+  // Crop requires a source at least as large as the requested capture, before any downsampling.
+  const filters = [`crop=${capture.width}:${capture.height}:0:0`];
+  if (highQuality) filters.push(`scale=${output.width}:${output.height}:flags=lanczos`);
+  filters.push('setsar=1');
   await runFile(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2', '-i', capturePath,
-    // Reject undersized captures rather than silently stretching them to the requested size.
-    '-vf', `crop=${frame.width}:${frame.height}`,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', String(FRAME_RATE),
-    '-threads:v', highResolution ? '3' : '2', '-maxrate', highResolution ? '16M' : '10M', '-bufsize', highResolution ? '32M' : '20M',
+    '-filter_threads', '2', '-vf', filters.join(','),
+    '-c:v', 'libx264', '-preset', highQuality ? 'faster' : 'veryfast', '-crf', highQuality ? '13' : '16', '-pix_fmt', 'yuv420p', '-r', String(FRAME_RATE),
+    '-threads:v', highResolution ? '3' : '2', '-maxrate', `${bitrateLimit}M`, '-bufsize', `${bitrateLimit * 2}M`,
     '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputPath,
   ], { signal }).catch((error: unknown) => {
     signal.throwIfAborted();
     console.error('MP4 encoding failed:', error);
-    throw new Error('FFmpeg 编码失败，或浏览器录制尺寸低于所选分辨率。请检查服务日志。');
+    throw new Error('FFmpeg 编码失败，或浏览器录制尺寸低于所需采样尺寸。可用标准画质重试，详情见服务日志。');
   });
   await rm(capturePath, { force: true });
   job.state.sizeBytes = (await stat(outputPath)).size;
@@ -397,7 +403,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         }
         const job: Job = {
           state: { id: randomUUID(), title: data.title, status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0,
-            logs: [{ message: `已收到导出任务 · ${data.preset} · ${data.resolution ?? '1080p'}` }] },
+            logs: [{ message: `已收到导出任务 · ${data.preset} · ${data.resolution ?? '1080p'} · ${EXPORT_QUALITY_LABELS[data.quality ?? 'standard']}` }] },
           request: data,
           controller: new AbortController(),
           assets: new Map(),

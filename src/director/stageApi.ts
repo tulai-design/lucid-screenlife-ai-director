@@ -8,33 +8,90 @@ export const EXPORT_PATH = '/api/director/export';
 
 export const FRAME_PRESETS = {
   '16:9': { width: 1920, height: 1080 },
+  '16:10': { width: 1728, height: 1080 },
+  '4:3': { width: 1440, height: 1080 },
+  '1:1': { width: 1080, height: 1080 },
   '9:16': { width: 1080, height: 1920 },
 } as const;
 
 export type FramePreset = keyof typeof FRAME_PRESETS;
+export const FRAME_RATIOS = Object.keys(FRAME_PRESETS) as FramePreset[];
+export const DEFAULT_FRAME_PRESET: FramePreset = '16:9';
+
+export const STAGE_SCALES = { normal: 1, large: 1.5 } as const;
+export type StageScale = keyof typeof STAGE_SCALES;
+export const STAGE_SCALE_LABELS: Record<StageScale, string> = { normal: '原比例', large: '内容放大 1.5×' };
 
 export const EXPORT_RESOLUTIONS = { '1080p': 1, '1440p': 4 / 3 } as const;
 export type ExportResolution = keyof typeof EXPORT_RESOLUTIONS;
+export const EXPORT_QUALITY_LABELS = { standard: '标准画质', high: '高清文字' } as const;
+export type ExportQuality = keyof typeof EXPORT_QUALITY_LABELS;
 
-export interface VideoExportOptions {
+export interface StageFraming {
   preset: FramePreset;
+  stageScale?: StageScale;
+}
+
+export interface VideoExportOptions extends StageFraming {
   resolution: ExportResolution;
+  quality?: ExportQuality;
+}
+
+export const DEFAULT_VIDEO_OPTIONS = { preset: DEFAULT_FRAME_PRESET, resolution: '1080p', stageScale: 'large', quality: 'high' } as const satisfies VideoExportOptions;
+
+export function isFramePreset(value: unknown): value is FramePreset {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(FRAME_PRESETS, value);
+}
+
+export function isExportResolution(value: unknown): value is ExportResolution {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(EXPORT_RESOLUTIONS, value);
+}
+
+export function isStageScale(value: unknown): value is StageScale {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(STAGE_SCALES, value);
+}
+
+export function isExportQuality(value: unknown): value is ExportQuality {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(EXPORT_QUALITY_LABELS, value);
+}
+
+export function isStageFraming(value: unknown): value is StageFraming {
+  const framing = value as Partial<StageFraming> | null | undefined;
+  return Boolean(framing && isFramePreset(framing.preset) && (framing.stageScale === undefined || isStageScale(framing.stageScale)));
+}
+
+export function sameStageFraming(first: StageFraming, second: StageFraming) {
+  return first.preset === second.preset && (first.stageScale ?? 'normal') === (second.stageScale ?? 'normal');
 }
 
 export function isVideoExportOptions(value: unknown): value is VideoExportOptions {
-  const options = value as Partial<VideoExportOptions> | undefined;
-  return Boolean(options && (options.preset === '16:9' || options.preset === '9:16') &&
-    (options.resolution === '1080p' || options.resolution === '1440p'));
+  if (!isStageFraming(value)) return false;
+  const { resolution, quality } = value as StageFraming & Partial<VideoExportOptions>;
+  return isExportResolution(resolution) && (quality === undefined || isExportQuality(quality));
+}
+
+export function stageViewport(preset: FramePreset, scale: StageScale = 'normal') {
+  const { width, height } = FRAME_PRESETS[preset];
+  const ratio = STAGE_SCALES[scale];
+  return { width: width / ratio, height: height / ratio };
 }
 
 export function exportFrame(preset: FramePreset, resolution: ExportResolution = '1080p') {
   const { width, height } = FRAME_PRESETS[preset];
-  const deviceScaleFactor = EXPORT_RESOLUTIONS[resolution];
+  const scale = EXPORT_RESOLUTIONS[resolution];
   return {
-    width: Math.round(width * deviceScaleFactor),
-    height: Math.round(height * deviceScaleFactor),
-    deviceScaleFactor,
+    width: Math.round(width * scale),
+    height: Math.round(height * scale),
   };
+}
+
+export function exportGeometry({ preset, resolution = '1080p', stageScale, quality }: Omit<VideoExportOptions, 'resolution'> & { resolution?: ExportResolution }) {
+  const layout = stageViewport(preset, stageScale);
+  const output = exportFrame(preset, resolution);
+  const sampling = quality === 'high' ? (resolution === '1440p' ? 5 / 4 : 4 / 3) : 1;
+  const capture = { width: Math.round(output.width * sampling), height: Math.round(output.height * sampling) };
+  const viewport = { ...layout, deviceScaleFactor: capture.width / layout.width };
+  return { viewport, capture, output };
 }
 
 export type DirectorRunResult =
@@ -71,11 +128,10 @@ export interface DirectorStageApi {
   openStudio(visible: boolean): void;
 }
 
-export interface ExportRequest {
+export interface ExportRequest extends Omit<VideoExportOptions, 'resolution'> {
   script: string;
   baseUrl: string | null;
   title: string;
-  preset: FramePreset;
   resolution?: ExportResolution;
 }
 

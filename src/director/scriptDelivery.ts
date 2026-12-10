@@ -2,11 +2,13 @@ import { parseDirectorScript } from './parser.ts';
 import { isStageCheckReport, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from './stageCheckProtocol.ts';
 import { referencedAssets } from './projectAssets.ts';
 import type { AgentAsset, ScriptProposal } from './agentProtocol.ts';
+import type { StageFraming } from './stageApi.ts';
 
 export interface ScriptCandidate {
   checkId: string;
   script: string;
   report: StageCheckReport;
+  framing?: StageFraming;
 }
 
 export function completeStageCheck(script: string, report: StageCheckReport) {
@@ -39,5 +41,6 @@ export function proposalFromCandidate(base: string, candidate: ScriptCandidate, 
     edits: [{ startLine: 1, deleteCount: base ? base.split(/\r?\n/).length : 0, replacement: candidate.script }],
     checkId: candidate.checkId,
     checkReport: candidate.report,
+    ...(candidate.framing && { checkFraming: candidate.framing }),
   };
 }

@@ -1,4 +1,4 @@
-import type { VideoExportOptions } from '../src/director/stageApi.ts';
+import { FRAME_RATIOS, type VideoExportOptions } from '../src/director/stageApi.ts';
 export { requestsScriptRevision } from '../src/director/creationIntent.ts';
 
 const COMMAND = /(?:^|[，。；,;\n]|请|帮我|直接|继续|再|就|开始|后)\s*(?:导出|渲染|出片)|(?:把|将)[^，。；？\n]{1,36}(?:导出|渲染|出片)|(?:导出|渲染)(?:成|为|吧|这一集|本集|一下|一份|当前)|^(?:please\s+)?(?:export|render)\b/i;
@@ -13,13 +13,25 @@ export function requiresPassedStageCheck(text: string) {
 export function requestedExport(text: string, defaults: VideoExportOptions): VideoExportOptions | undefined {
   const request = text.trim();
   if (DENIED_EXPORT.test(request) || !COMMAND.test(request) || DISCUSSION.test(request) || OTHER_EXPORT_FORMAT.test(request)) return;
-  const vertical = /竖屏|竖版|9\s*[：:]\s*16|\bportrait\b/i.test(request);
-  const horizontal = /横屏|横版|16\s*[：:]\s*9|\blandscape\b/i.test(request);
+  const ratios = new Set([...request.matchAll(/(?<!\d)(16|9|4|1)\s*[:：]\s*(10|16|9|3|1)(?!\d)/g)].map(([, width, height]) => `${width}:${height}`));
+  if (/方形|正方形|\bsquare\b/i.test(request)) ratios.add('1:1');
+  const presets = FRAME_RATIOS.filter(ratio => ratios.has(ratio));
+  const vertical = /竖屏|竖版|\bportrait\b/i.test(request);
+  const horizontal = /横屏|横版|\blandscape\b/i.test(request);
   const hd = /\b1440p\b|\b2k\b/i.test(request);
   const standard = /\b1080p\b/i.test(request);
-  if (vertical && horizontal || hd && standard) return;
+  const large = /放大(?:桌面|内容|界面|窗口)|(?:内容|界面|窗口|桌面)\s*(?:放大|变大|大一点)|1[.．]5\s*[×x倍]/i.test(request);
+  const normal = /原(?:始)?比例|原尺寸|(?<![.\d])1\s*[×x倍](?!\d)/i.test(request);
+  const highQuality = /高清文字|高画质|高码率|文字更清晰|更清晰|\bhigh[- ]quality\b/i.test(request);
+  const standardQuality = /标准画质|标准码率|省空间|\bstandard[- ]quality\b/i.test(request);
+  if (presets.length > 1 || vertical && horizontal || hd && standard || large && normal || highQuality && standardQuality) return;
+  const specified = presets[0];
+  if (specified && (vertical && specified !== '9:16' || horizontal && (specified === '9:16' || specified === '1:1'))) return;
   return {
-    preset: vertical ? '9:16' : horizontal ? '16:9' : defaults.preset,
+    ...defaults,
+    preset: specified ?? (vertical ? '9:16' : horizontal ? '16:9' : defaults.preset),
     resolution: hd ? '1440p' : standard ? '1080p' : defaults.resolution,
+    ...(large || normal ? { stageScale: large ? 'large' : 'normal' } : {}),
+    ...(highQuality || standardQuality ? { quality: highQuality ? 'high' : 'standard' } : {}),
   };
 }

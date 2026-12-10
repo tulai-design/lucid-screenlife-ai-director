@@ -1,6 +1,6 @@
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
-import type { VideoExportOptions } from './stageApi';
+import type { StageFraming, VideoExportOptions } from './stageApi';
 import type { CompactionResult, ContextUsage } from './contextProtocol';
 import type { ScriptCandidate } from './scriptDelivery';
 
@@ -77,6 +77,7 @@ export interface ScriptProposal {
   edits: ScriptEdit[];
   checkId?: string;
   checkReport?: StageCheckReport;
+  checkFraming?: StageFraming;
 }
 
 export interface AgentToolCall {
@@ -206,6 +207,7 @@ export interface AgentInput {
   assets: AgentAsset[];
   assetCatalog?: Omit<AgentAsset, 'image'>[];
   stageCheck?: boolean;
+  stageFraming?: StageFraming;
   manuscriptStorage?: boolean;
   manuscriptCatalog?: ManuscriptReference[];
   manuscriptCandidate?: ManuscriptDraft;
@@ -225,7 +227,7 @@ export type AgentEvent =
   | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }
   | { id: string; type: 'stage-check'; check: StageCheckRequest }
-  | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string }
+  | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string; framing?: StageFraming }
   | { type: 'video-export'; id: string; requestId: string; options: VideoExportOptions; autoStart: boolean }
   | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: VideoExportOptions }
   | { type: 'done' }

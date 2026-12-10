@@ -18,7 +18,7 @@ import { ASSET_ID, bundledAssetType, isSupportedAsset, referencedAssets } from '
 import { STAGE_CAPABILITIES } from '../src/director/stageCapabilities';
 import { sceneMarkers } from '../src/director/scriptScenes';
 import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from '../src/director/stageCheckProtocol';
-import { isVideoExportOptions, type VideoExportOptions } from '../src/director/stageApi';
+import { DEFAULT_FRAME_PRESET, isStageFraming, isVideoExportOptions, sameStageFraming, type VideoExportOptions } from '../src/director/stageApi';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline';
 import { BodyError, json, localOrigin, readJson } from './localHttp';
 import { ChatCompletionError, readChatCompletion, type ProviderReasoning, type ToolCall } from './chatCompletion';
@@ -125,6 +125,10 @@ function parseInput(value: unknown): AgentInput {
       !Array.isArray(input.messages) || !input.messages.length || input.messages.length > MAX_CONTEXT_MESSAGES ||
       !Array.isArray(input.assets) || input.assets.length > 6) throw new BodyError('项目上下文无效，或剧本超过 AI 编排大小上限');
   if (input.contextSummary !== undefined && (typeof input.contextSummary !== 'string' || input.contextSummary.length > MAX_CONTEXT_SUMMARY_CHARS)) throw new BodyError('对话摘要无效');
+  const framing = input.stageFraming;
+  if (framing !== undefined && !isStageFraming(framing)) {
+    throw new BodyError('舞台画幅或内容大小无效');
+  }
   if (input.messages.some(item => !item || (item.role !== 'user' && item.role !== 'assistant') || typeof item.text !== 'string' || item.text.length > MAX_CONTEXT_HISTORY_CHARS ||
         (item.member !== undefined && (item.role !== 'assistant' || (item.member !== 'director' && !isSpecialistRole(item.member))))) ||
       input.messages.at(-1)?.role !== 'user') throw new BodyError('对话内容无效');
@@ -143,7 +147,7 @@ function parseInput(value: unknown): AgentInput {
   const scriptCandidates = input.scriptCandidates;
   if (scriptCandidates !== undefined && (!Array.isArray(scriptCandidates) || scriptCandidates.length > 4 || scriptCandidates.some(candidate =>
     !candidate || typeof candidate.checkId !== 'string' || !ASSET_ID.test(candidate.checkId) || typeof candidate.script !== 'string' || candidate.script.length > MAX_SCRIPT_LENGTH ||
-    !completeStageCheck(candidate.script, candidate.report)))) {
+    !completeStageCheck(candidate.script, candidate.report) || (candidate.framing !== undefined && !isStageFraming(candidate.framing))))) {
     throw new BodyError('剧本候选版本或试跑回执无效');
   }
   if (projectDescription !== undefined && (typeof projectDescription !== 'string' || projectDescription.length > EPISODE_SUMMARY_LIMIT)) {
@@ -166,6 +170,7 @@ function parseInput(value: unknown): AgentInput {
     research: research?.map(({ title, url, snippet }) => ({ title, url, snippet })),
     assetCatalog: catalog?.map(({ ref, name, type }) => ({ ref, name, type })),
     stageCheck: input.stageCheck === true, manuscriptStorage: input.manuscriptStorage === true,
+    stageFraming: framing && { preset: framing.preset, stageScale: framing.stageScale },
     scriptCandidates,
     manuscriptCatalog: manuscriptCatalog?.map(({ id, title, excerpt, episodeNumber }) => ({ id, title, excerpt, episodeNumber })),
     manuscriptCandidate: input.manuscriptCandidate,
@@ -397,8 +402,8 @@ function exportOptions(raw: string, defaults: VideoExportOptions) {
   const args: unknown = JSON.parse(raw || '{}');
   if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error('导出参数无效');
   const options = { ...defaults, ...args };
-  if (!isVideoExportOptions(options)) throw new Error('请选择横屏或竖屏，以及 1080p 或 1440p');
-  return { preset: options.preset, resolution: options.resolution };
+  if (!isVideoExportOptions(options)) throw new Error('请选择支持的画幅、分辨率、内容大小和画质');
+  return { preset: options.preset, resolution: options.resolution, stageScale: options.stageScale, quality: options.quality };
 }
 
 async function runAgent(
@@ -422,9 +427,12 @@ async function runAgent(
   const recentDeliveries = new Map<SpecialistRole, string>();
   const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
   const exportIntent = videoDefaults && requestedExport(ownerRequest, videoDefaults);
-  const requestedVideo = requestedExport(ownerRequest, input.videoExport ?? { preset: '16:9', resolution: '1080p' });
+  const requestedVideo = requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
   const scriptRequested = wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest);
   const checkBeforeExport = requiresPassedStageCheck(ownerRequest);
+  const stageFraming = exportIntent ?? input.stageFraming ?? input.videoExport ?? { preset: DEFAULT_FRAME_PRESET };
+  const checkFraming = { preset: stageFraming.preset, stageScale: stageFraming.stageScale };
+  input = { ...input, stageFraming: checkFraming };
   const checkBeforeProposal = checkBeforeExport || /(?:完整试跑|全稿试跑|试跑通过)[^。；\n]{0,20}(?:再|后)?(?:提交|交付|保存|确认)/.test(ownerRequest);
   const reviseBeforeExport = Boolean(exportIntent && scriptRequested);
   const passedScripts = new Set<string>();
@@ -464,6 +472,9 @@ async function runAgent(
     emit({ type: 'done' });
   }
 
+  const checkedForExport = (candidate: ScriptCandidate) => !checkBeforeExport ||
+    Boolean(candidate.framing && sameStageFraming(candidate.framing, checkFraming));
+
   function finishWithReason(failure: string) {
     emit({ type: 'message-end', id: startDirectorMessage(), failure });
     emit({ type: 'done' });
@@ -476,7 +487,7 @@ async function runAgent(
 
   const previousCandidate = candidates.values().next().value;
   const adoptPrevious = wantsExistingScript(ownerRequest) || !input.script.trim() && (directRequested || requestedVideo) && wantsLatestCandidate(ownerRequest);
-  if (canProposeScript && !finalizingStory && previousCandidate && previousCandidate.script !== input.script && adoptPrevious) {
+  if (canProposeScript && !finalizingStory && previousCandidate && previousCandidate.script !== input.script && adoptPrevious && checkedForExport(previousCandidate)) {
     try {
       const checked = checkedProposal(previousCandidate);
       publishProposal(startDirectorMessage(), checked, requestedVideo && !exportIntent
@@ -687,27 +698,29 @@ async function runAgent(
           ({ line, code: 'syntax' as const, message: message.slice(0, 500) }));
         if (issues.length) {
           stageCheckId = randomUUID();
-          emit({ type: 'stage-check-script', id: messageId, checkId: stageCheckId, script, scene: sceneMatch?.label });
+          emit({ type: 'stage-check-script', id: messageId, checkId: stageCheckId, script, scene: sceneMatch?.label, framing: checkFraming });
           stageCheck = { status: 'failed', checkedSteps: 0, throughLine: end, failedAtLine: issues[0].line, issues };
         } else {
           if (scene && !sceneMatch) throw new Error('候选稿没有这个场次标题，可省略 scene 来试跑完整候选稿');
           if (!steps.some(item => item.line <= (end ?? Infinity))) throw new Error('候选范围没有可执行的 JSONL 指令');
           stageCheckId = randomUUID();
-          stageCheck = await checkStage(messageId, { script, scene: sceneMatch?.label, throughLine: end }, toolSignal, stageCheckId);
+          stageCheck = await checkStage(messageId, { script, scene: sceneMatch?.label, throughLine: end, framing: checkFraming }, toolSignal, stageCheckId);
         }
         const complete = completeStageCheck(script, stageCheck);
         if (complete) {
-          const candidate = { checkId: stageCheckId, script, report: stageCheck };
+          const candidate = { checkId: stageCheckId, script, report: stageCheck, framing: checkFraming };
           passedScripts.add(script);
           candidates.set(stageCheckId, candidate);
           checksByMessage.delete(messageId);
           checksByMessage.set(messageId, candidate);
         } else if (stageCheck.status === 'failed') {
           passedScripts.delete(script);
-          for (const [id, candidate] of candidates) if (candidate.script === script) candidates.delete(id);
+          for (const [id, candidate] of candidates) {
+            if (candidate.script === script && (!candidate.framing || sameStageFraming(candidate.framing, checkFraming))) candidates.delete(id);
+          }
           if (checksByMessage.get(messageId)?.script === script) checksByMessage.delete(messageId);
         }
-        output = { ...stageCheck, checkId: stageCheckId, complete };
+        output = { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming };
         detail = stageCheckSummary(stageCheck);
         if (stageCheck.status !== 'passed') failure = detail;
       } else if (name === 'invite_member') {
@@ -727,10 +740,12 @@ async function runAgent(
         if (exportRequested) throw new Error('本轮已有一项导出请求，请在聊天里查看');
         if (DENIED_EXPORT.test(ownerRequest)) throw new Error('群主本轮要求暂缓导出');
         if (OTHER_EXPORT_FORMAT.test(ownerRequest)) throw new Error('舞台 MP4 支持 1080p 或 1440p，请先和群主确认规格');
-        if (checkBeforeExport && !passedScripts.has(input.script)) throw new Error('群主要求试跑通过后再导出，请先完整试跑当前保存的剧本');
         const script = parseDirectorScript(input.script);
         if (!script.steps.length || script.errors.length) throw new Error('本集需要先保存一份可以播放的 JSONL');
         const options = exportIntent ?? exportOptions(args, videoDefaults);
+        if (checkBeforeExport && (!passedScripts.has(input.script) || !sameStageFraming(options, checkFraming))) {
+          throw new Error('请按导出的画幅和内容大小完整试跑当前剧本，再提交导出');
+        }
         exportRequested = true;
         const receipt = await requestVideoExport(messageId, options, Boolean(exportIntent), toolSignal);
         output = receipt;
@@ -745,10 +760,13 @@ async function runAgent(
         if (value.checkId !== undefined && (!checked || value.edits !== undefined)) throw new Error('请选择一个全稿试跑通过的 checkId，或提供 edits');
         const candidate = checked ? checkedProposal(checked, value.summary) : validatedProposal(args, input, [...catalog.values()]);
         if (!candidate.checkReport) {
-          const exact = [...candidates.values()].find(item => item.script === candidate.script);
-          if (exact) { candidate.checkId = exact.checkId; candidate.checkReport = exact.report; }
+          const exact = [...candidates.values()].find(item => item.script === candidate.script && checkedForExport(item));
+          if (exact) { candidate.checkId = exact.checkId; candidate.checkReport = exact.report; candidate.checkFraming = exact.framing; }
         }
         if (checkBeforeProposal && !candidate.checkReport) throw new Error('群主要求全稿试跑通过，请完整试跑这份候选剧本，再提交提案');
+        if (checkBeforeExport && (!candidate.checkFraming || !sameStageFraming(candidate.checkFraming, checkFraming))) {
+          throw new Error('请按本轮指定的画幅和内容大小试跑这份剧本，再提交提案');
+        }
         if (finalizingStory) throw new Error('群主正在确认故事大纲，请先将原稿保存并提出定稿建议');
         proposal = candidate;
         output = { valid: true, changes: proposal.edits.length };

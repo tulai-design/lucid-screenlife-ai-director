@@ -22,7 +22,7 @@ import { compactChat, contextHistory, historyTooLarge } from './chatContext';
 import { validateDeliveredScript, type ScriptCandidate } from '../director/scriptDelivery';
 import { attachImage, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation, type BundledAgentAsset } from './directorRun';
 import type { useDirectorRuns } from './useDirectorRuns';
-import type { FramePreset, VideoExportOptions } from '../director/stageApi';
+import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
   isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
@@ -62,7 +62,7 @@ interface Props {
   onSuggestionUsed(): void;
   onDraftChange(draft: ContextDraft): void;
   assets: ProjectAsset[];
-  framePreset: FramePreset;
+  framing: StageFraming;
   videoExport?: VideoExportOptions;
   isExportSubmitting(requestId: string): boolean;
   onExportDecision(messageId: string, record: ProjectVideoExport, approved: boolean): Promise<void>;
@@ -182,7 +182,7 @@ function ToolTrace({ tools, savedUrls, onSave, onRecover, onOpenCheckLine, onCan
       if (!report) return null;
       const check = tool.stageCheckSnapshot;
       const candidate = stageCandidateForTool(tool);
-      return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene}
+      return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene} framing={check?.framing}
         onOpenLine={check ? line => onOpenCheckLine(check, line) : undefined}
         onReview={candidate && candidate.script !== currentScript ? () => onCandidate(candidate) : undefined} reviewDisabled={candidateDisabled} />;
     })}
@@ -212,7 +212,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  runs, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, videoExport,
+  runs, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
   onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
@@ -262,8 +262,8 @@ export default function DirectorConversation({
     const recentResearch = research.slice(-1);
     return [...recentMedia, ...recentResearch, ...crew, ...media.slice(0, -2), ...research.slice(0, -1), ...library];
   }, [assets, bundled, resources]);
-  const context = useMemo(() => ({ project, episode, assets, bundled, resources, manuscriptEpisodes, framePreset,
-    videoExport, roles, skills, disabledSkills }), [project, episode, assets, bundled, resources, manuscriptEpisodes, framePreset,
+  const context = useMemo(() => ({ project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
+    videoExport, roles, skills, disabledSkills }), [project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
     videoExport, roles, skills, disabledSkills]);
   const savedUrls = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'research' ? [resource.url] : [])), [resources]);
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);

@@ -4,7 +4,7 @@ import { AGENT_ASSET_CATALOG_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_CATALOG_LIMI
 import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities.ts';
 import { MAX_COMPACTION_BATCH_CHARS, MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, estimateTokens, compactionBudget,
   type ContextSummary, type CompactionInput, type CompactionResult, MAX_CONTEXT_SUMMARY_CHARS } from '../director/contextProtocol.ts';
-import type { VideoExportOptions } from '../director/stageApi.ts';
+import type { StageFraming, VideoExportOptions } from '../director/stageApi.ts';
 import type { ProjectAsset, ProjectMessage, ProjectResource, StudioChat, StudioEpisode, StudioProject } from './projectStore.ts';
 import { passedCandidates } from './projectStore.ts';
 import { wantsDirectScript, wantsManuscriptFinalization } from '../director/creationIntent.ts';
@@ -18,6 +18,7 @@ interface InputContext {
   bundled: ReadonlyMap<string, BundledAgentAsset>;
   resources: ProjectResource[];
   manuscriptEpisodes: ReadonlyMap<string, number>;
+  framing?: StageFraming;
   videoExport?: VideoExportOptions;
   roles: RoleSettings;
   skills: DirectorSkill[];
@@ -163,7 +164,7 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
       manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text } : undefined,
     },
     research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
-    assetCatalog, stageCheck: true, manuscriptStorage: true, manuscriptCatalog, videoExport,
+    assetCatalog, stageCheck: true, stageFraming: context.framing, manuscriptStorage: true, manuscriptCatalog, videoExport,
     manuscriptCandidate: !manuscriptCatalog.length && wantsManuscriptFinalization(request) ? manuscriptCandidate(chat, episode.title) : undefined,
     team: { members: chat.members, mentions: mentions.filter(isSpecialistRole), roles: activeRoles },
     skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),

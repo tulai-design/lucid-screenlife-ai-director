@@ -3,13 +3,14 @@ import {
   type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol.ts';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
-import type { ExportJobState, VideoExportOptions } from '../director/stageApi';
+import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExportOptions } from '../director/stageApi.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
 
 export interface StageCheckSnapshot {
   script: string;
   scene?: string;
+  framing?: StageFraming;
 }
 
 export type ProjectToolCall = AgentToolCall & { stageCheckSnapshot?: StageCheckSnapshot; startedAt?: number; endedAt?: number };
@@ -441,13 +442,19 @@ export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<Pr
 export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
   const accepted: ScriptCandidate[] = [];
   const seen = new Set<string>();
+  const failed = new Map<string, (StageFraming | undefined)[]>();
   for (const message of [...chat.messages].reverse()) {
     for (const tool of [...(message.tools ?? [])].reverse()) {
       const script = tool.stageCheckSnapshot?.script;
       if (!script || seen.has(script)) continue;
-      if (tool.stageCheck?.status === 'failed') { seen.add(script); continue; }
+      if (tool.stageCheck?.status === 'failed') {
+        failed.set(script, [...(failed.get(script) ?? []), tool.stageCheckSnapshot?.framing]);
+        continue;
+      }
       const candidate = stageCandidateForTool(tool);
       if (!candidate) continue;
+      const framing = candidate.framing;
+      if (failed.get(script)?.some(check => !check || !framing || sameStageFraming(check, framing))) continue;
       accepted.push(candidate);
       seen.add(script);
       if (accepted.length === 4) return accepted;
@@ -467,7 +474,8 @@ export function stageCandidateForTool(tool: ProjectToolCall): ScriptCandidate | 
   const script = tool.stageCheckSnapshot?.script;
   if (script && tool.name === 'test_scene' && tool.state === 'done' && tool.stageCheckId && ASSET_ID.test(tool.stageCheckId) &&
       tool.stageCheck && completeStageCheck(script, tool.stageCheck)) {
-    return { checkId: tool.stageCheckId, script, report: tool.stageCheck };
+    return { checkId: tool.stageCheckId, script, report: tool.stageCheck,
+      ...(tool.stageCheckSnapshot?.framing && { framing: tool.stageCheckSnapshot.framing }) };
   }
 }
 

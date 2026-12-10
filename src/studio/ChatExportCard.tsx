@@ -4,7 +4,7 @@ import AITerminal from '@/components/kokonutui/ai-terminal';
 import AIToolApproval from '@/components/kokonutui/ai-tool-approval';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { EXPORT_PATH, type ExportJobState } from '../director/stageApi';
+import { EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_SCALE_LABELS, exportFrame, type ExportJobState } from '../director/stageApi';
 import type { ProjectVideoExport } from './projectStore';
 import { EXPORT_LABELS, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
 
@@ -72,14 +72,17 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
   const ready = record.status === 'submitted' && job?.status === 'completed' && !expired;
   const active = record.status === 'submitted' && job && exportActive(job) && !expired;
   const needsApproval = record.status === 'approval' || (record.status === 'submitting' && !submissionActive && !job);
-  const format = `${record.options.preset} · ${record.options.resolution}`;
+  const { preset, resolution, stageScale = 'normal', quality = 'standard' } = record.options;
+  const frame = exportFrame(preset, resolution);
+  const dimensions = `${frame.width}×${frame.height}`;
+  const format = `${preset} · ${dimensions} · ${EXPORT_QUALITY_LABELS[quality]}`;
   const status = record.status === 'released' ? '已清理服务器成片' : expired ? '成片已过期'
     : record.status === 'declined' ? '已跳过导出' : record.status === 'failed' ? '导出失败'
       : record.status === 'submitting' ? '正在提交导出' : job ? EXPORT_LABELS[job.status] : '等待导出';
 
   if (needsApproval) return <div className="studio-chat-export">
     <AIToolApproval className="studio-export-approval" allowAlways={false} labels={{ allow: '确认导出', deny: '暂不导出' }}
-      calls={[{ id: record.requestId, tool: 'export_mp4', title: '导出本集 MP4', input: { 画幅: record.options.preset, 分辨率: record.options.resolution },
+      calls={[{ id: record.requestId, tool: 'export_mp4', title: '导出本集 MP4', input: { 画幅: preset, 分辨率: dimensions, 内容: STAGE_SCALE_LABELS[stageScale], 画质: EXPORT_QUALITY_LABELS[quality] },
         icon: <Film size={16} />, state: 'approval-requested', disabled: busy }]}
       onRespond={(_id, approved) => void action(() => onDecision(approved))} />
     {error && <p role="alert" className="studio-member-error">{error}</p>}

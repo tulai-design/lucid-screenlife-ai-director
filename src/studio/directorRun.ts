@@ -5,7 +5,7 @@ import {
 } from '../director/agentProtocol';
 import type { ContextUsage } from '../director/contextProtocol';
 import { contextHistory, historyTooLarge, prepareContextInput } from './chatContext';
-import type { FramePreset } from '../director/stageApi';
+import type { StageFraming } from '../director/stageApi';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
@@ -21,7 +21,7 @@ const STREAM_SAVE_INTERVAL = 550;
 export type { BundledAgentAsset } from './chatContext';
 
 type DirectorRunContext = Parameters<typeof prepareContextInput>[0] & {
-  framePreset: FramePreset;
+  framing: StageFraming;
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
@@ -66,7 +66,7 @@ export function mergeMessages(stored: ProjectMessage[], live: ReadonlyMap<string
 
 export async function runDirectorConversation(message: ComposerMessage, context: DirectorRunContext, stopSignal: AbortSignal, publish: (progress: DirectorRunProgress) => void) {
   const {
-    project, episode, assets, bundled, resources, framePreset,
+    project, episode, assets, bundled, resources, framing,
     onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
   } = context;
   const browserTools = new AbortController();
@@ -160,12 +160,13 @@ export async function runDirectorConversation(message: ComposerMessage, context:
         }
         break;
       case 'stage-check-script':
-        checkScripts.set(update.checkId, { script: update.script, scene: update.scene });
+        checkScripts.set(update.checkId, { script: update.script, scene: update.scene, framing: update.framing });
         break;
       case 'stage-check': {
         const { script, scene, checkId } = update.check;
-        checkScripts.set(checkId, { script, scene });
-        return checkStagePlayback(update.check, { baseUrl: project.baseUrl, library: stageLibrary, preset: framePreset }, signal)
+        const checkedFraming = update.check.framing ?? framing;
+        checkScripts.set(checkId, { script, scene, framing: checkedFraming });
+        return checkStagePlayback(update.check, { baseUrl: project.baseUrl, library: stageLibrary, ...checkedFraming }, signal)
           .then(report => submitStageCheck(checkId, report, signal));
       }
       case 'video-export': {
