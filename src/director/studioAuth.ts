@@ -1,4 +1,4 @@
-import { STUDIO_PATH } from './stageApi';
+import { STUDIO_PATH } from './stageApi.ts';
 
 export const STUDIO_LOGIN_PATH = `${STUDIO_PATH}/login`;
 export const STUDIO_AUTH_PATH = '/api/auth';

@@ -92,6 +92,8 @@ interface AIComposerProps {
   defaultValue?: string;
   defaultFiles?: File[];
   onDraftChange?(draft: { text: string; files: File[] }): void;
+  restoreDraft?: { text: string; files: File[] };
+  onDraftRestored?(): void;
   suggestion?: string;
   onSuggestionUsed?(): void;
   placeholder?: string;
@@ -111,6 +113,7 @@ interface AIComposerProps {
    * "ready" finishes the run, and "error" puts the message back.
    */
   status?: ComposerStatus;
+  runStartedAt?: number;
   /** Called on Stop (the key, or Esc) during a run. */
   onStop?: () => void;
   /** File types to take, as in an input's accept: "image/*,.pdf". */
@@ -979,12 +982,14 @@ function BarStatus({
   over,
   totalTokens,
   startedAt,
+  active,
 }: {
   notice: Notice | null;
   run: Run | null;
   over: number;
   totalTokens: number;
   startedAt: number;
+  active: boolean;
 }) {
   if (notice) {
     return (
@@ -1001,6 +1006,7 @@ function BarStatus({
   if (run) {
     return <RunStatus run={run} startedAt={startedAt} />;
   }
+  if (active) return <>正在生成 · <Elapsed since={startedAt} /></>;
   if (over > 0) {
     return (
       <span className="text-rose-600 dark:text-rose-400">
@@ -1018,6 +1024,7 @@ function ContextBar({
   run,
   items,
   startedAt,
+  active,
   onFind,
   onHover,
   onRemoveSource,
@@ -1031,6 +1038,7 @@ function ContextBar({
   run: Run | null;
   items: ContextItem[];
   startedAt: number;
+  active: boolean;
   /** Sources, files and the message itself. */
   totalTokens: number;
   tokenLimit?: number;
@@ -1047,8 +1055,8 @@ function ContextBar({
   let statusKey = "draft";
   if (notice) {
     statusKey = `notice-${notice.id}`;
-  } else if (run) {
-    statusKey = run.phase;
+  } else if (run || active) {
+    statusKey = run?.phase ?? "writing";
   } else if (over > 0) {
     statusKey = "over";
   }
@@ -1070,7 +1078,7 @@ function ContextBar({
   let barMode: "hint" | "items" | "status" = "hint";
   if (barItems.length > 0) {
     barMode = "items";
-  } else if (run) {
+  } else if (run || active) {
     barMode = "status";
   }
 
@@ -1153,6 +1161,7 @@ function ContextBar({
               notice={notice}
               over={over}
               run={run}
+              active={active}
               startedAt={startedAt}
               totalTokens={totalTokens}
             />
@@ -1293,11 +1302,14 @@ export default function AIComposer({
   defaultValue = DEFAULT_VALUE,
   defaultFiles,
   onDraftChange,
+  restoreDraft,
+  onDraftRestored,
   suggestion,
   onSuggestionUsed,
   placeholder = "Ask anything. Type @ to add context",
   onSubmit,
   status,
+  runStartedAt,
   onStop,
   accept,
   maxFiles = 8,
@@ -1362,6 +1374,14 @@ export default function AIComposer({
   useEffect(() => {
     draftListener.current?.({ text: value, files: uploads.map(upload => upload.file) });
   }, [uploads, value]);
+
+  useEffect(() => {
+    if (!restoreDraft) return;
+    setRun(null);
+    setValue(draft => draft.trim() ? `${restoreDraft.text}\n\n${draft}` : restoreDraft.text);
+    addFiles(restoreDraft.files);
+    onDraftRestored?.();
+  }, [restoreDraft]);
 
   useEffect(() => {
     if (!suggestion) return;
@@ -1728,7 +1748,8 @@ export default function AIComposer({
               setUploads((current) => current.filter((u) => u.id !== id))
             }
             run={run}
-            startedAt={startedAtRef.current}
+            active={busy}
+            startedAt={runStartedAt ?? startedAtRef.current}
             tokenLimit={tokenLimit}
             totalTokens={totalTokens}
           />}

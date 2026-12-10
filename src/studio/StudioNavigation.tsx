@@ -31,6 +31,7 @@ interface Props {
   chatId?: string;
   projects: Pick<ProjectSummary, 'id' | 'title'>[];
   chats: StudioChatSummary[];
+  activeChats: ReadonlySet<string>;
   episodes: StudioEpisode[];
   loading: boolean;
   canCreateChat: boolean;
@@ -45,7 +46,7 @@ interface Props {
 }
 
 export default function StudioNavigation({
-  section, pageTitle, projectId, chatId, projects, chats, episodes, loading, canCreateChat, signingOut,
+  section, pageTitle, projectId, chatId, projects, chats, activeChats, episodes, loading, canCreateChat, signingOut,
   href, onNavigate, onOpenProject, onPin, onNewChat, onNewProject, onSignOut,
 }: Props) {
   const [mobile, setMobile] = useState(() => matchMedia(MOBILE_NAVIGATION).matches);
@@ -111,6 +112,7 @@ export default function StudioNavigation({
         })}
       </nav>
       <StudioProjectTree projectId={projectId} chatId={chatId} projects={projects} chats={chats} episodes={episodes} loading={loading} expanded={expanded}
+        activeChats={activeChats}
         onExpand={(id, next) => setExpanded(items => ({ ...items, [id]: next }))}
         onOpen={(id, threadId) => { setOpen(false); onOpenProject(id, threadId); }} onPin={onPin} />
     </div>

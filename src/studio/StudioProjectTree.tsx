@@ -8,6 +8,7 @@ interface Props {
   chatId?: string;
   projects: Pick<ProjectSummary, 'id' | 'title'>[];
   chats: StudioChatSummary[];
+  activeChats: ReadonlySet<string>;
   episodes: StudioEpisode[];
   loading: boolean;
   expanded: Record<string, boolean>;
@@ -16,7 +17,7 @@ interface Props {
   onPin(chat: StudioChatSummary): void;
 }
 
-export default function StudioProjectTree({ projectId, chatId, projects, chats, episodes, loading, expanded, onExpand, onOpen, onPin }: Props) {
+export default function StudioProjectTree({ projectId, chatId, projects, chats, activeChats, episodes, loading, expanded, onExpand, onOpen, onPin }: Props) {
   const sorted = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
   const pinned = sorted.filter(chat => chat.pinned);
 
@@ -24,15 +25,20 @@ export default function StudioProjectTree({ projectId, chatId, projects, chats, 
     const label = chat.pinned ? '取消置顶' : '置顶';
     const Icon = chat.pinned ? PinOff : Pin;
     const episode = episodes.find(item => item.id === chat.episodeId);
+    const working = activeChats.has(chat.id);
     const title = [
       chat.title, episode && `第 ${episode.number} 集`,
       showProject && projects.find(project => project.id === chat.projectId)?.title,
+      working && '正在生成',
     ].filter(Boolean).join(' · ');
     return <li key={chat.id} className="studio-tree-chat" data-pinned={chat.pinned || undefined}>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" className="studio-tree-chat-link" aria-current={chat.id === chatId ? 'page' : undefined}
-            disabled={loading} onClick={() => onOpen(chat.projectId, chat.id)}><span>{chat.title}</span></Button>
+            aria-label={working ? `${chat.title}，正在生成` : undefined}
+            disabled={loading} onClick={() => onOpen(chat.projectId, chat.id)}><span>{chat.title}</span>
+              {working && <i className="studio-chat-running-dot" aria-hidden="true" />}
+            </Button>
         </TooltipTrigger>
         <TooltipContent side="right" sideOffset={8}>{title}</TooltipContent>
       </Tooltip>

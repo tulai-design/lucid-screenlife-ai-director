@@ -1,32 +1,35 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
-import AIChat, { type ChatStatus } from '@/components/kokonutui/ai-chat';
+import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
+import AIHandoff from '@/components/kokonutui/ai-handoff';
 import AIReasoning from '@/components/kokonutui/ai-reasoning';
+import AISources from '@/components/kokonutui/ai-sources';
 import AIToolCalls from '@/components/kokonutui/ai-tool-calls';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
-  AGENT_ASSET_CATALOG_LIMIT, APIMART_TASK_ID, MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
-  type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult,
+  APIMART_TASK_ID, SPECIALIST_ROLES, STUDIO_ROLES,
+  type AgentToolCall, type GeneratedImage, type ManuscriptDraft,
   type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
-import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities';
+import type { DirectorSkill } from '../director/capabilities';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
-import { loadBundledImage, prepareAgentAsset, recoverImage, requestDirector, submitManuscriptSave, submitStageCheck, type DirectorUpdate } from './agentClient';
-import { checkStagePlayback } from './checkStagePlayback';
-import type { FramePreset } from '../director/stageApi';
+import { recoverImage } from './agentClient';
+import { attachImage, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation, type BundledAgentAsset } from './directorRun';
+import type { useDirectorRuns } from './useDirectorRuns';
+import type { FramePreset, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
-  isProposalStale, MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, sourceUrl,
-  type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type StudioChat, type StudioEpisode, type StudioProject,
+  isProposalStale, sourceUrl, type ProjectToolCall, type StageCheckSnapshot,
+  type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
-
-const STREAM_PAINT_INTERVAL = 32;
-const STREAM_SAVE_INTERVAL = 550;
+import StageCheckResult from './StageCheckResult';
+import ChatExportCard from './ChatExportCard';
+import StudioLiveSession from './StudioLiveSession';
 
 const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
@@ -41,9 +44,11 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   read_skill: ['正在读取技能', '已读取技能'],
   web_search: ['正在搜索网页', '已返回搜索来源'],
   generate_image: ['正在生成图片', '已生成图片'],
+  export_mp4: ['正在请求导出', '已发送导出请求'],
 };
 
 interface Props {
+  runs: ReturnType<typeof useDirectorRuns>;
   project: StudioProject;
   episode: StudioEpisode;
   chat: StudioChat;
@@ -55,6 +60,9 @@ interface Props {
   onDraftChange(draft: { text: string; files: File[] }): void;
   assets: ProjectAsset[];
   framePreset: FramePreset;
+  videoExport?: VideoExportOptions;
+  isExportSubmitting(requestId: string): boolean;
+  onExportDecision(messageId: string, record: ProjectVideoExport, approved: boolean): Promise<void>;
   models: ModelProfile[];
   roles: RoleSettings;
   skills: DirectorSkill[];
@@ -73,45 +81,10 @@ interface Props {
   onDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
   onManuscriptDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
   onPreview(script: string): void;
+  onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   previewBusy: boolean;
   projectPicker: ReactNode;
   authoring: ReactNode;
-}
-
-function joinedMessage(id: string, member: SpecialistRole, invitedBy: 'owner' | 'director'): ProjectMessage {
-  return { id, role: 'system', member, text: `${invitedBy === 'owner' ? '你' : '导演'}邀请了${STUDIO_ROLES[member].name}加入群聊` };
-}
-
-function invitedMembers(messages: Iterable<ProjectMessage>) {
-  const members: SpecialistRole[] = [];
-  for (const message of messages) if (message.role === 'system' && isSpecialistRole(message.member)) members.push(message.member);
-  return members;
-}
-
-function localReference(asset: ProjectAsset) {
-  return { ref: `asset:${asset.id}`, name: asset.name, type: asset.type, file: asset.file };
-}
-
-function attachImage(message: ProjectMessage, asset: ProjectAsset) {
-  const { ref, name, type } = localReference(asset);
-  const attachments = message.attachments ?? [];
-  if (attachments.some(item => typeof item !== 'string' && item.ref === ref)) return message;
-  return { ...message, attachments: [...attachments, { ref, name, type }] };
-}
-
-function mergeMessages(stored: ProjectMessage[], live: ReadonlyMap<string, ProjectMessage>) {
-  const known = new Set(stored.map(message => message.id));
-  const invited = new Set(invitedMembers(stored));
-  const messages = stored.map(message => message.replyStatus === 'streaming' ? live.get(message.id) ?? message : message);
-  for (const message of live.values()) {
-    if (known.has(message.id)) continue;
-    if (message.role === 'system' && isSpecialistRole(message.member)) {
-      if (invited.has(message.member)) continue;
-      invited.add(message.member);
-    }
-    messages.push(message);
-  }
-  return messages;
 }
 
 function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[] {
@@ -131,11 +104,12 @@ function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[
   });
 }
 
-function ToolTrace({ tools, savedUrls, onSave, onRecover }: {
-  tools: AgentToolCall[];
+function ToolTrace({ tools, savedUrls, onSave, onRecover, onOpenCheckLine }: {
+  tools: ProjectToolCall[];
   savedUrls: ReadonlySet<string>;
   onSave(source: SearchSource): Promise<unknown>;
   onRecover(tool: AgentToolCall, taskId: string): Promise<void>;
+  onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
 }) {
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState('');
@@ -166,13 +140,13 @@ function ToolTrace({ tools, savedUrls, onSave, onRecover }: {
     catch (failure) { setRecoveryError(failure instanceof Error ? failure.message : '图片取回失败'); }
     finally { setRecovering(false); }
   }
-  return <><AIToolCalls className="studio-tool-trace" calls={tools.map(tool => {
+  return <>{tools.length > 0 && <AIToolCalls className="studio-tool-trace" calls={tools.map(tool => {
     const [running, done] = TOOL_LABELS[tool.name] ?? [tool.name, tool.name];
     const finished = tool.state !== 'error' ? done : tool.name === 'generate_image' ? '图片任务未入库' : tool.name === 'test_scene' ? '试跑未通过' : '工具执行失败';
     return { id: tool.id, tool: tool.name, running, done: finished,
       result: tool.detail, error: tool.state === 'error' ? tool.detail : undefined,
       state: tool.state === 'running' ? 'input-available' : tool.state === 'done' ? 'output-available' : 'output-error' };
-  })} />
+  })} />}
     {activeImage && <p className="studio-tool-progress" role="status">{activeImage.detail}</p>}
     {failedImage && taskId?.startsWith('task_') && APIMART_TASK_ID.test(taskId) && <div className="studio-tool-recovery">
       <Button variant="ghost" size="xs" disabled={recovering} onClick={() => void recover(failedImage, taskId)}>
@@ -180,14 +154,26 @@ function ToolTrace({ tools, savedUrls, onSave, onRecover }: {
       </Button>
       {recoveryError && <p className="studio-member-error" role="status">{recoveryError}</p>}
     </div>}
-    {sources.length > 0 && <ul className="studio-search-sources" aria-label="搜索来源">{sources.map(source => <li key={source.url}>
-      <Button variant="ghost" size="xs" asChild><a href={source.url} target="_blank" rel="noreferrer" title={source.snippet || source.url}><ExternalLink size={13} aria-hidden="true" /><span>{source.title}</span></a></Button>
-      <Button variant="ghost" size="icon-xs" aria-label={`${savedUrls.has(source.url) ? '已保存资料' : '保存资料'} ${source.title}`}
-        title={savedUrls.has(source.url) ? '已存入项目资源库' : '存入项目资源库'}
-        disabled={Boolean(pending) || savedUrls.has(source.url)} onClick={() => void save(source)}>
-        {savedUrls.has(source.url) ? <Check size={13} /> : <Bookmark size={13} />}
-      </Button>
-    </li>)}</ul>}
+    {sources.length > 0 && <AISources label={`搜索来源 · ${sources.length} 条`} className="studio-search-panel"
+      sources={sources.map(source => ({ ...source, id: source.url }))}
+      renderAction={({ id, title }) => {
+        const source = unique.get(id);
+        if (!source) return null;
+        const saved = savedUrls.has(source.url);
+        const label = saved ? '已存入项目' : pending === id ? '正在保存' : '存入项目';
+        return <Button variant="ghost" size="sm" className="studio-source-save" aria-label={`${label} ${title ?? source.url}`} title={label}
+          disabled={Boolean(pending) || saved} onClick={() => void save(source)}>
+          {saved ? <Check size={14} aria-hidden="true" /> : <Bookmark size={14} aria-hidden="true" />}
+          <span>{label}</span>
+        </Button>;
+      }} />}
+    {tools.map(tool => {
+      const report = tool.stageCheck;
+      if (!report) return null;
+      const check = tool.stageCheckSnapshot;
+      return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene}
+        onOpenLine={check ? line => onOpenCheckLine(check, line) : undefined} />;
+    })}
     {error && <p className="studio-member-error" role="status">{error}</p>}
   </>;
 }
@@ -214,20 +200,24 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, models, roles, skills,
+  runs, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, videoExport,
+  isExportSubmitting, onExportDecision, models, roles, skills,
   disabledSkills, onDirectorModelChange, onSettings, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
-  onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, previewBusy, projectPicker, authoring,
+  onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
-  const [status, setStatus] = useState<ChatStatus>('ready');
+  const active = runs.activeChats.has(chat.id);
+  const liveMessages = runs.current?.liveMessages;
+  const status = active ? (liveMessages?.size ? 'streaming' : 'submitted') : 'ready';
   const [error, setError] = useState('');
-  const [liveMessages, setLiveMessages] = useState<ReadonlyMap<string, ProjectMessage> | null>(null);
   const [applying, setApplying] = useState(false);
-  const controller = useRef<AbortController | null>(null);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [compact, setCompact] = useState(() => matchMedia('(max-width: 1040px)').matches);
+  const conversationRef = useRef<HTMLElement>(null);
   const imageRecovery = useRef<AbortController | null>(null);
   const directorProfile = roles.director?.profileId;
   const model = directorProfile ? models.find(profile => profile.id === directorProfile) : models.find(profile => profile.configured) ?? models[0];
   const modelOptions = models.map(profile => ({ name: profile.id, label: profile.label, description: `${profile.model}${profile.configured ? '' : ' · 待连接'}` }));
-  const bundled = useMemo(() => new Map<string, { ref: string; src: string; type: string; name: string }>(project.bundledAssets.flatMap(path => {
+  const bundled = useMemo(() => new Map<string, BundledAgentAsset>(project.bundledAssets.flatMap(path => {
     const type = bundledAssetType(path);
     const src = project.baseUrl && /^\/stories\/[\w-]+\/$/.test(project.baseUrl) && resolveStoryAssetUrl(path, project.baseUrl);
     if (!type || !src) return [];
@@ -262,9 +252,12 @@ export default function DirectorConversation({
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
 
-  useEffect(() => () => {
-    controller.current?.abort();
-    imageRecovery.current?.abort();
+  useEffect(() => () => imageRecovery.current?.abort(), []);
+  useEffect(() => {
+    const media = matchMedia('(max-width: 1040px)');
+    const resize = () => setCompact(media.matches);
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
   }, []);
 
   async function recoverOriginalImage(messageId: string, tool: AgentToolCall, taskId: string) {
@@ -293,237 +286,22 @@ export default function DirectorConversation({
     });
   }
 
-  async function send(message: ComposerMessage, composerSignal: AbortSignal) {
-    if (controller.current) {
-      setError('正在结束上一轮会话，请稍后再发。');
-      throw new Error('上一轮会话尚未结束');
-    }
+  function send(message: ComposerMessage) {
     setError('');
-    const chosen = models.find(profile => profile.id === message.model);
-    if (!chosen?.configured) {
-      setError('所选模型尚未连接，请打开模型设置。');
-      throw new Error('所选模型尚未连接');
-    }
-    if (message.text.trim().length > 12000) {
-      setError('每条群聊消息最多 12000 字符。');
-      throw new Error('群聊消息过长');
-    }
-    const attempt = new AbortController();
-    controller.current = attempt;
-    const signal = AbortSignal.any([attempt.signal, composerSignal]);
-    const run = new Map<string, ProjectMessage>();
-    const stageLibrary = new Map(assets.map(asset => [asset.id, asset]));
-    let paintTimer: number | undefined;
-    let saveTimer: number | undefined;
-    let checkpointed = false;
-    let finished = false;
-    const base = episode;
-
-    function persist() {
-      const snapshot = new Map(run);
-      return onCommit(stored => ({
-        ...stored,
-        messages: mergeMessages(stored.messages, snapshot),
-        members: [...new Set([...stored.members, ...invitedMembers(snapshot.values())])],
-      }));
-    }
-
-    function receive(update: DirectorUpdate) {
-      const current = run.get(update.id);
-      switch (update.type) {
-        case 'member-joined':
-          run.set(update.id, joinedMessage(update.id, update.member, update.invitedBy));
-          break;
-        case 'message-start':
-          run.set(update.id, { id: update.id, member: update.member, role: 'assistant', modelLabel: update.modelLabel, task: update.task, assignedBy: update.assignedBy, text: '', replyStatus: 'streaming' });
-          break;
-        case 'text-delta':
-          if (current) run.set(update.id, { ...current, text: current.text + update.delta });
-          break;
-        case 'tool': {
-          if (!current) break;
-          const tools = new Map(current.tools?.map(tool => [tool.id, tool]));
-          tools.set(update.tool.id, update.tool);
-          run.set(update.id, { ...current, tools: [...tools.values()] });
-          break;
-        }
-        case 'generated-image':
-          return onGeneratedImage(update.image).then(asset => {
-            stageLibrary.set(asset.id, asset);
-            const reply = run.get(update.id);
-            if (!reply) return;
-            run.set(update.id, attachImage(reply, asset));
-            setLiveMessages(new Map(run));
-            void persist().catch(() => {});
-          });
-        case 'save-manuscript':
-          return (async () => {
-            let outcome: ManuscriptSaveResult;
-            try {
-              if (!current) throw new Error('当前群聊未收到原稿来源');
-              await persist();
-              signal.throwIfAborted();
-              const resource = await onSaveManuscript(update.id, update.saveId, update.draft);
-              outcome = { saved: true, id: resource.id, title: resource.title, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT), episodeNumber: base.number };
-            } catch (failure) {
-              signal.throwIfAborted();
-              outcome = { saved: false, error: failure instanceof Error && failure.message.trim() ? failure.message.slice(0, 500) : '浏览器保存原稿失败' };
-            }
-            await submitManuscriptSave(update.saveId, outcome, signal);
-          })();
-        case 'manuscript-proposal':
-          if (current?.member === 'director') {
-            run.set(update.id, { ...current, manuscriptProposal: {
-              ...update.proposal, episodeId: base.id, previousId: base.selectedManuscriptId ?? null, status: 'pending',
-            } });
-          }
-          break;
-        case 'stage-check':
-          return checkStagePlayback(update.check, { baseUrl: project.baseUrl, library: stageLibrary, preset: framePreset }, signal)
-            .then(report => submitStageCheck(update.check.checkId, report, signal));
-        case 'reasoning-delta':
-        case 'reasoning-end': {
-          if (!current) break;
-          const thoughts = new Map(current.thoughts?.map(thought => [thought.step, thought]));
-          const previous = thoughts.get(update.step);
-          if (update.type === 'reasoning-delta') {
-            thoughts.set(update.step, { step: update.step, text: (previous?.text ?? '') + update.delta });
-          } else if (previous) {
-            thoughts.set(update.step, { ...previous, durationMs: update.durationMs });
-          }
-          run.set(update.id, { ...current, thoughts: [...thoughts.values()] });
-          break;
-        }
-        case 'message-end':
-          if (current) run.set(update.id, { ...current, replyStatus: undefined, text: update.text ?? current.text, failure: update.failure,
-            proposal: update.proposal && {
-              ...update.proposal, before: base.script, baseRevision: base.revision, episodeId: base.id,
-              manuscriptId: base.selectedManuscriptId ?? null, status: 'pending',
-            } });
-          break;
+    runs.start(chat.id, async (signal, publish) => {
+      if (!models.find(profile => profile.id === message.model)?.configured) {
+        publish({ error: '所选模型尚未连接，请打开模型设置。', unsent: { text: message.text, files: message.files } });
+        return;
       }
-      if (paintTimer === undefined) paintTimer = window.setTimeout(() => {
-        paintTimer = undefined;
-        setStatus('streaming');
-        setLiveMessages(new Map(run));
-      }, STREAM_PAINT_INTERVAL);
-      if (!checkpointed || update.type === 'member-joined' || update.type === 'message-end') {
-        checkpointed = true;
-        window.clearTimeout(saveTimer);
-        saveTimer = undefined;
-        void persist().catch(() => {});
-      } else if (saveTimer === undefined) saveTimer = window.setTimeout(() => {
-        saveTimer = undefined;
-        void persist().catch(() => {});
-      }, STREAM_SAVE_INTERVAL);
-    }
-
-    function cancelTimers() {
-      window.clearTimeout(paintTimer);
-      window.clearTimeout(saveTimer);
-    }
-
-    setStatus('submitted');
-    setLiveMessages(null);
-    try {
-      const mentions = message.sources.flatMap(source => {
-        const member = source.id.startsWith('member:') ? source.id.slice('member:'.length) : undefined;
-        return isSpecialistRole(member) ? [member] : [];
-      });
-      const selected = message.sources.filter(source => source.kind === 'file');
-      const selectedResearch = message.sources.filter(source => source.kind === 'web');
-      if (selected.length + selectedResearch.length + message.files.length > 6) throw new Error('一条消息最多引用 6 项项目资源');
-      const research = selectedResearch.map(source => {
-        const resource = resources.find(resource => resource.kind === 'research' && resource.id === source.id);
-        if (resource?.kind !== 'research') throw new Error(`找不到 ${source.label}，请重新选择资料。`);
-        return resource;
-      });
-      const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === base.selectedManuscriptId);
-      const manuscriptCatalog = resources.flatMap(resource => {
-        if (resource.kind !== 'manuscript') return [];
-        return [{ id: resource.id, title: resource.title, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT),
-          episodeNumber: manuscriptEpisodes.get(resource.chatId) }];
-      }).sort((first, second) => Number(second.episodeNumber === base.number) - Number(first.episodeNumber === base.number)).slice(0, MANUSCRIPT_CATALOG_LIMIT);
-      const references = await Promise.all(selected.map(async source => {
-        const builtin = bundled.get(source.id);
-        if (builtin) {
-          const { src, ...asset } = builtin;
-          const file = asset.type.startsWith('image/') ? await loadBundledImage(src, asset.name, signal) : undefined;
-          return prepareAgentAsset(asset, file, signal);
-        }
-        const asset = assets.find(candidate => candidate.id === source.id);
-        if (!asset) throw new Error(`找不到 ${source.label}，请重新选择素材。`);
-        const { file, ...metadata } = localReference(asset);
-        return prepareAgentAsset(metadata, file, signal);
-      }));
-      const attachments = await Promise.all(message.files.map(async file => {
-        const { image } = await prepareAgentAsset({ ref: '', name: file.name, type: file.type }, file, signal);
-        return image;
-      }));
-      signal.throwIfAborted();
-      const added = await onAddFiles(message.files);
-      for (const asset of added) stageLibrary.set(asset.id, asset);
-      const preparedAssets = [...references, ...added.map((asset, index) => ({ ref: `asset:${asset.id}`, name: asset.name, type: asset.type, image: attachments[index] }))];
-      const user: ProjectMessage = {
-        id: crypto.randomUUID(), role: 'user', text: message.text.trim() || '请查看我引用的资源。',
-        attachments: [
-          ...preparedAssets.map(({ ref, name, type }) => ({ ref, name, type })),
-          ...research.map(resource => ({ ref: resource.id, name: resource.title, type: 'text/uri-list' })),
-        ],
-      };
-      signal.throwIfAborted();
-      const firstLine = user.text.trim().split(/\r?\n/, 1)[0];
-      const title = [...firstLine].slice(0, MAX_CHAT_TITLE_LENGTH).join('');
-      const saved = await onCommit(stored => ({ ...stored, title: stored.title === NEW_CHAT_TITLE && !stored.messages.some(item => item.role === 'user') ? title : stored.title,
-        messages: [...stored.messages, user] }));
-      const history = saved.messages.flatMap<AgentMessage>(item => item.role !== 'system' && item.text.trim() ? [{
-        role: item.role, member: item.member, text: item.id === user.id ? item.text : item.text.slice(0, 12000),
-      }] : []).slice(-20);
-      const enabled = new Set(skills.filter(skill => !disabledSkills.includes(skill.id)).map(skill => skill.id));
-      const activeRoles: RoleSettings = Object.fromEntries((['director', ...SPECIALIST_ROLES] as const).map(role => [
-        role, { ...roles[role], skillIds: roles[role]?.skillIds?.filter(id => enabled.has(id)) },
-      ]));
-      const assigned = new Set(Object.values(activeRoles).flatMap(role => role.skillIds ?? []));
-      const assetCatalog = [
-        ...[...bundled.values()].map(({ ref, name, type }) => ({ ref, name, type })),
-        ...assets.map(({ id, name, type }) => ({ ref: `asset:${id}`, name: name.slice(0, 255), type })),
-      ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
-      await requestDirector({
-        profileId: chosen.id, title: project.title, projectDescription: project.description, script: base.script, messages: history, assets: preparedAssets,
-        episode: {
-          number: base.number, title: base.title, summary: base.summary, allowLegacyScriptEditing: base.allowLegacyScriptEditing,
-          manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text } : undefined,
-        },
-        research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
-        assetCatalog, stageCheck: true, manuscriptStorage: true, manuscriptCatalog,
-        team: { members: saved.members, mentions, roles: activeRoles },
-        skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
-      }, signal, receive);
-      signal.throwIfAborted();
-      cancelTimers();
-      await persist();
-      finished = true;
-    } catch (failure) {
-      cancelTimers();
-      if (run.size) {
-        for (const [id, reply] of run) if (reply.replyStatus === 'streaming') {
-          const tools = reply.tools?.map(tool => tool.state === 'running'
-            ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool);
-          run.set(id, { ...reply, tools, replyStatus: signal.aborted ? 'stopped' : 'interrupted' });
-        }
-        setLiveMessages(new Map(run));
-        try { await persist(); finished = true; }
-        catch { setError('当前回复尚未保存到浏览器。'); }
+      if (message.text.trim().length > 12000) {
+        publish({ error: '每条群聊消息最多 12000 字符。', unsent: { text: message.text, files: message.files } });
+        return;
       }
-      if (signal.aborted) return;
-      setError(previous => previous || (failure instanceof Error ? failure.message : '导演请求失败'));
-      throw failure;
-    } finally {
-      cancelTimers();
-      if (controller.current === attempt) controller.current = null;
-      setStatus('ready');
-      if (finished) setLiveMessages(null);
-    }
+      await runDirectorConversation(message, {
+        project, episode, assets, bundled, resources, manuscriptEpisodes, framePreset, videoExport, roles, skills, disabledSkills,
+        onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
+      }, signal, publish);
+    });
   }
 
   async function decide(message: ProjectMessage, status: 'applied' | 'rejected') {
@@ -546,15 +324,20 @@ export default function DirectorConversation({
     finally { setApplying(false); }
   }
 
-  const active = status === 'submitted' || status === 'streaming';
   const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
-  return <section className="studio-conversation" aria-label="创作群聊">
+  function jumpToDelivery(id: string) {
+    const message = conversationRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+    message?.focus({ preventScroll: true });
+    message?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+  return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam title={chat.title} members={members} roles={roles} profiles={models} director={model} working={working} busy={active}
+      liveOpen={liveOpen} onToggleLive={() => setLiveOpen(open => !open)}
       onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} />
     <AIChat
       messages={conversation}
-      status={active ? status : 'ready'}
+      status={status}
       className="studio-thread"
       empty={<div className="studio-chat-welcome">
         <div className="studio-welcome-avatar"><MemberIcon member="director" /></div>
@@ -572,6 +355,10 @@ export default function DirectorConversation({
         return <>
           <p className="studio-message-model" data-author={member}><MemberIcon member={member} working={streaming} /><strong>{STUDIO_ROLES[member].name}</strong>{item.modelLabel && <span>{item.modelLabel}</span>}</p>
           {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : <>导演派工 · {item.task}</>}</p>}
+          {item.receives?.length ? <div className="studio-message-handoffs">{item.receives.map(delivery => <AIHandoff key={delivery.id}
+            transfer={{ from: STUDIO_ROLES[delivery.member].name, to: STUDIO_ROLES[member].name,
+              avatar: <MemberIcon member={delivery.member} />, task: messages.get(delivery.id)?.task,
+              onOpen: () => jumpToDelivery(delivery.id) }} />)}</div> : null}
           {item.thoughts?.length ? <ReasoningPanel thoughts={item.thoughts} streaming={streaming} /> : null}
           {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && <p className="studio-review-state" role="status">正在接收回复…</p>}
         </>;
@@ -607,8 +394,18 @@ export default function DirectorConversation({
             if (resource && resource.kind === 'research') return <a key={`${ref}-${index}`} href={resource.url} target="_blank" rel="noreferrer" title={resource.url}><ExternalLink size={13} /> {name}</a>;
             return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
           })}</div>}
-          {tools && tools.length > 0 && <ToolTrace tools={tools} savedUrls={savedUrls} onSave={onSaveResearch}
-            onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} />}
+          {tools && tools.length > 0 && <ToolTrace tools={item.videoExport ? tools.filter(tool => tool.name !== 'export_mp4') : tools} savedUrls={savedUrls} onSave={onSaveResearch}
+            onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine} />}
+          {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
+            submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
+            onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}
+            onUpdate={result => onCommit(stored => ({ ...stored, messages: stored.messages.map(message => {
+              if (message.id !== item.id || message.videoExport?.requestId !== item.videoExport?.requestId) return message;
+              if (result.status === 'approval') return { ...message, videoExport: result };
+              const status = message.videoExport?.status;
+              return status === 'submitted' || status === 'expired' && result.status === 'released'
+                ? { ...message, videoExport: result } : message;
+            }) }))} />}
           {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
           {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
           {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
@@ -634,13 +431,14 @@ export default function DirectorConversation({
               <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={15} /> 预览改动</Button>
               <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
               <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
+              {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
               {stale && <p>本集定稿或剧本已更新，可以请导演重新提议。</p>}
             </div> : <p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>}
           </div>}
         </>;
       }}
       composer={<div className="studio-conversation-footer">
-        {error && <Alert variant="destructive" className="studio-agent-error">{error}</Alert>}
+        {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={onDraftChange}
           suggestion={suggestion?.text} onSuggestionUsed={onSuggestionUsed}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources} selectedModel={model?.id ?? '选择导演模型'}
@@ -650,12 +448,15 @@ export default function DirectorConversation({
           placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事…'}
           onModelChange={id => { if (models.some(profile => profile.id === id)) onDirectorModelChange(id); }}
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
-          onSubmit={(message, { signal }) => send(message, signal)} onStop={() => controller.current?.abort()} />
+          status={status} runStartedAt={runs.current?.startedAt}
+          restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}
+          onSubmit={send} onStop={() => runs.stop(chat.id)} />
         <div className="studio-conversation-context">
           {!model?.configured && <Button variant="ghost" size="sm" className="studio-connect-model" onClick={onSettings}><Settings2 size={14} /> 连接导演模型</Button>}
           <p className="studio-context-note" title="发送消息时，当前集定稿和引用的参考资料会发给执行任务的模型">对话保存在此浏览器</p>
         </div>
       </div>}
     />
+    {liveOpen && <StudioLiveSession messages={conversation} active={active} roundId={runs.current?.roundId} compact={compact} onClose={() => setLiveOpen(false)} />}
   </section>;
 }

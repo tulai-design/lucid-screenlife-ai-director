@@ -3,7 +3,7 @@ import type { AgentEvent } from '../src/director/agentProtocol';
 import { isStageCheckReport, STAGE_CHECK_LIMIT, STAGE_CHECK_TIMEOUT, type StageCheckReport, type StageCheckRequest } from '../src/director/stageCheckProtocol.ts';
 
 type PendingCheck = (report: StageCheckReport) => void;
-export type RequestStageCheck = (messageId: string, request: Omit<StageCheckRequest, 'checkId'>, signal: AbortSignal) => Promise<StageCheckReport>;
+export type RequestStageCheck = (messageId: string, request: Omit<StageCheckRequest, 'checkId'>, signal: AbortSignal, checkId?: string) => Promise<StageCheckReport>;
 
 export function stageChecks() {
   const pending = new Map<string, PendingCheck>();
@@ -19,11 +19,10 @@ export function stageChecks() {
   function runner(emit: (event: AgentEvent) => void): RequestStageCheck {
     let attempts = 0;
     let queue = Promise.resolve();
-    function start(messageId: string, request: Omit<StageCheckRequest, 'checkId'>, signal: AbortSignal) {
+    function start(messageId: string, request: Omit<StageCheckRequest, 'checkId'>, signal: AbortSignal, checkId: string) {
       signal.throwIfAborted();
       if (attempts >= STAGE_CHECK_LIMIT) throw new Error(`本轮实际回放次数已达 ${STAGE_CHECK_LIMIT} 次，请汇报已核验的结果`);
       attempts++;
-      const checkId = randomUUID();
       return new Promise<StageCheckReport>((resolve, reject) => {
         function release() {
           clearTimeout(timeout);
@@ -41,9 +40,9 @@ export function stageChecks() {
         catch (error) { release(); reject(error); }
       });
     }
-    return (messageId, request, signal) => {
+    return (messageId, request, signal, checkId = randomUUID()) => {
       signal.throwIfAborted();
-      const result = queue.then(() => start(messageId, request, signal));
+      const result = queue.then(() => start(messageId, request, signal, checkId));
       queue = result.then(() => {}, () => {});
       return result;
     };

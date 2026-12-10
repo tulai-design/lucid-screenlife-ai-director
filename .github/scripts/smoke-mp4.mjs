@@ -69,10 +69,14 @@ form.set('request', JSON.stringify({
   ].map(step => JSON.stringify(step)).join('\n'),
 }));
 form.set(`asset:${assetId}`, new Blob([fixture], { type: 'image/png' }), 'fixture.png');
-const submitted = await fetch(exportPath, { method: 'POST', headers: auth, body: form });
+const submissionHeaders = { ...auth, 'x-screenlife-export-request': 'a275b192-caf5-4d53-9c2e-e56a98cfb654' };
+const submitted = await fetch(exportPath, { method: 'POST', headers: submissionHeaders, body: form });
 const submission = await submitted.json();
 assert.equal(submitted.status, 202, JSON.stringify(submission));
 const { id } = submission;
+const duplicate = await fetch(exportPath, { method: 'POST', headers: submissionHeaders, body: form });
+assert.equal(duplicate.status, 202);
+assert.equal((await duplicate.json()).id, id, 'A retry must return the original render job');
 const jobUrl = `${exportPath}/${id}`;
 assert.equal((await fetch(`${jobUrl}/asset/${assetId}`)).status, 401);
 assert.equal((await fetch(`${jobUrl}/file`)).status, 401);
@@ -82,6 +86,7 @@ const completedDirectories = await readdir(exportRoot);
 assert.equal(completedDirectories.length, 1);
 assert.deepEqual(await readdir(`${exportRoot}/${completedDirectories[0]}`), ['video.mp4'], 'Intermediate files must be removed after rendering');
 const path = '/tmp/screenlife-export-ci.mp4';
+assert.ok(job.logs?.some(log => log.message.includes('编码 MP4')), 'The export job must expose real rendering and encoding logs');
 await downloadFile(jobUrl, path, job, 1920, 1080);
 const downloaded = await (await fetch(jobUrl, { headers: auth })).json();
 assert.ok(downloaded.expiresAt < job.expiresAt);

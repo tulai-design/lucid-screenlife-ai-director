@@ -8,8 +8,18 @@ interface Props {
   errors: ReadonlySet<number>;
   editorRef: RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
-  onChange(script: string): void;
+  readOnly?: boolean;
+  onChange?(script: string): void;
   onSelectLine(line: number): void;
+}
+
+export function focusScriptLine(editor: HTMLTextAreaElement, line: number) {
+  const lines = editor.value.split('\n');
+  const start = lines.slice(0, line - 1).reduce((offset, text) => offset + text.length + 1, 0);
+  editor.focus({ preventScroll: true });
+  editor.setSelectionRange(start, start);
+  editor.scrollTop = Math.max(0, (line - 2) * parseFloat(getComputedStyle(editor).lineHeight));
+  editor.scrollLeft = 0;
 }
 
 const tokenPattern = /("(?:[^"\\]|\\.)*"\s*:)|("(?:[^"\\]|\\.)*")|\b(true|false|null)\b|(-?\b\d+(?:\.\d+)?\b)/g;
@@ -29,7 +39,7 @@ function highlight(line: string) {
   return tokens;
 }
 
-export default function ScriptEditor({ script, selectedLine, activeLine, errors, editorRef, disabled, onChange, onSelectLine }: Props) {
+export default function ScriptEditor({ script, selectedLine, activeLine, errors, editorRef, disabled, readOnly, onChange, onSelectLine }: Props) {
   const gutterRef = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLPreElement>(null);
   const lines = useMemo(() => script.split('\n'), [script]);
@@ -66,15 +76,16 @@ export default function ScriptEditor({ script, selectedLine, activeLine, errors,
         </pre>
         <Textarea
           ref={editorRef}
-          aria-label="JSONL 剧本编辑器"
+          aria-label={readOnly ? '试跑剧本快照' : 'JSONL 剧本编辑器'}
           aria-invalid={errors.size > 0 || undefined}
           disabled={disabled}
+          readOnly={readOnly}
           value={script}
           wrap="off"
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
-          onChange={(event) => onChange(event.currentTarget.value)}
+          onChange={(event) => onChange?.(event.currentTarget.value)}
           onScroll={syncScroll}
           onSelect={(event) => onSelectLine(event.currentTarget.value.slice(0, event.currentTarget.selectionStart).split('\n').length)}
         />

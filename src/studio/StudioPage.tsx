@@ -17,14 +17,16 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { parseDirectorScript, serializeJsonl } from '../director/parser';
 import { resolveProjectAssets } from '../director/projectAssets';
 import { sceneMarkers } from '../director/scriptScenes';
-import { stageCheckSummary } from '../director/stageCheckProtocol';
+import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
   EXPORT_RESOLUTIONS, INITIAL_STAGE_PROGRESS, STUDIO_PATH, exportFrame,
   type DirectorStageApi, type ExportResolution, type FramePreset, type StageRunOptions,
 } from '../director/stageApi';
 import type { ParsedDirectorStep } from '../director/types';
 import { STUDIO_SESSION_EXPIRED, studioLoginUrl } from '../director/studioAuth';
-import ScriptEditor from './ScriptEditor';
+import ScriptEditor, { focusScriptLine } from './ScriptEditor';
+import StageCheckResult from './StageCheckResult';
+import StageCheckScriptDialog, { type StageCheckLineTarget } from './StageCheckScriptDialog';
 import StageMonitor from './StageMonitor';
 import { useVideoExport } from './useVideoExport';
 import { useStudioProjects } from './useStudioProjects';
@@ -33,7 +35,11 @@ import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
 import ResourceLibrary from './ResourceLibrary';
 import { useDirectorModels } from './useDirectorModels';
-import { assetsForScript, type StudioChatSummary, type StudioEpisode } from './projectStore';
+import { useDirectorRuns } from './useDirectorRuns';
+import { assetsForScript, type ProjectVideoExport, type StageCheckSnapshot, type StudioChatSummary, type StudioEpisode } from './projectStore';
+import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
+import { EXPORT_LABELS, exportSize } from './videoExportClient';
+import { selectedRoleTools } from '../director/capabilities';
 import { STUDIO_NAME } from '../branding';
 import { ChatPicker, EpisodePicker, ProjectPicker } from './StudioChats';
 import StudioNavigation, { type StudioSection } from './StudioNavigation';
@@ -97,15 +103,6 @@ function sectionUrl(section: StudioSection, { projectId, episodeId, chatId, view
   return `${SECTION_PATH[section]}${params.size ? `?${params}` : ''}`;
 }
 
-const EXPORT_LABELS = {
-  preparing: '正在准备独立舞台', rendering: '正在回放剧本', encoding: '正在编码 MP4',
-  completed: 'MP4 已就绪', failed: '导出失败', cancelled: '已取消导出',
-};
-
-function exportSize(bytes: number) {
-  return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
-
 function stepSummary(step: ParsedDirectorStep['step']) {
   if ('text' in step && typeof step.text === 'string') return step.text;
   if ('target' in step && typeof step.target === 'string') return step.target;
@@ -132,6 +129,8 @@ export default function StudioPage() {
   const [notice, setNotice] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const [checkingScene, setCheckingScene] = useState<number>();
+  const [sceneResult, setSceneResult] = useState<StageCheckSnapshot & { report: StageCheckReport }>();
+  const [checkLineTarget, setCheckLineTarget] = useState<StageCheckLineTarget>();
   const sceneCheck = useRef<AbortController | null>(null);
   const projects = useStudioProjects(setNotice);
   const { project, loading: loadingProject } = projects;
@@ -148,6 +147,7 @@ export default function StudioPage() {
   const scriptDoc = episode ?? EMPTY_EPISODE;
   const episodeChats = projects.chats.filter(item => item.episodeId === episode?.id);
   const chat = episodeChats.find(item => item.id === route.chatId) ?? episodeChats[0];
+  const runs = useDirectorRuns(chat?.id);
   const manuscripts = projects.resources.filter(item => item.kind === 'manuscript');
   const projectOptions = [...projects.library, ...projects.builtIns.filter(item => !projects.library.some(project => project.id === item.id))];
   const { view } = route;
@@ -219,6 +219,7 @@ export default function StudioPage() {
     } else show();
   };
   const video = useVideoExport();
+  const exportSubmissions = useRef(new Set<string>());
 
   const parsed = useMemo(() => parseDirectorScript(scriptDoc.script), [scriptDoc.script]);
   const scenes = useMemo(() => sceneMarkers(scriptDoc.script, parsed.steps), [scriptDoc.script, parsed.steps]);
@@ -333,6 +334,8 @@ export default function StudioPage() {
 
   function resetEpisodeControls() {
     importId.current++;
+    setSceneResult(undefined);
+    setCheckLineTarget(undefined);
     setSelectedLine(1);
     setPanel('scenes');
     if (editorRef.current) editorRef.current.scrollTop = 0;
@@ -419,15 +422,26 @@ export default function StudioPage() {
     if (line <= 0) return;
     setSelectedLine(line);
     changeView('script');
-    const start = scriptDoc.script.split('\n').slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0);
     requestAnimationFrame(() => {
-      const textarea = editorRef.current;
-      if (!textarea) return;
-      textarea.focus({ preventScroll: true });
-      textarea.setSelectionRange(start, start);
-      textarea.scrollTop = Math.max(0, (line - 2) * parseFloat(getComputedStyle(textarea).lineHeight));
-      textarea.scrollLeft = 0;
+      if (editorRef.current) focusScriptLine(editorRef.current, line);
     });
+  }
+
+  function openCheckLine(check: StageCheckSnapshot, line: number) {
+    if (line < 1) return;
+    const arrayScript = check.script.trimStart().startsWith('[');
+    if (arrayScript || check.script !== scriptDoc.script) {
+      let source = check.script;
+      if (arrayScript) {
+        try {
+          const steps: unknown = JSON.parse(source);
+          if (Array.isArray(steps)) source = steps.map(step => JSON.stringify(step)).join('\n');
+        } catch { /* Keep the original text for JSON syntax errors. */ }
+      }
+      if (line <= source.split('\n').length) setCheckLineTarget({ script: source, line, scene: check.scene });
+      return;
+    }
+    if (line <= scriptDoc.script.split('\n').length) selectLine(line);
   }
 
   function play(throughLine?: number, proposal?: string) {
@@ -454,12 +468,13 @@ export default function StudioPage() {
     const controller = new AbortController();
     sceneCheck.current = controller;
     setCheckingScene(scene.throughLine);
+    setSceneResult(undefined);
     setNotice('');
     try {
       const report = await checkStagePlayback({
         checkId: crypto.randomUUID(), script: scriptDoc.script, throughLine: scene.throughLine,
       }, { baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), preset }, controller.signal);
-      if (!controller.signal.aborted) setNotice(`${scene.label} · ${stageCheckSummary(report)}`);
+      if (!controller.signal.aborted) setSceneResult({ script: scriptDoc.script, scene: scene.label, report });
     } catch (error) {
       if (!controller.signal.aborted) setNotice(error instanceof Error ? error.message : '无法试跑场次');
     } finally {
@@ -502,6 +517,31 @@ export default function StudioPage() {
     try {
       await video.start({ script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle, preset, resolution }, assetsForScript(scriptDoc.script, projects.assets));
     } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法准备导出素材'); }
+  }
+
+  async function decideChatExport(messageId: string, record: ProjectVideoExport, approved: boolean) {
+    if (!chat || !episode || exportSubmissions.current.has(record.requestId)) return;
+    if (approved && (!video.availability?.available || capabilities.settings?.disabled.includes('export_mp4') ||
+        !selectedRoleTools('director', models.roles.director?.toolIds).includes('export_mp4'))) {
+      throw new Error('导出服务不可用，或导演未获授权。请检查工具和角色设置。');
+    }
+    const save = (result: ProjectVideoExport) => projects.commitChat(project.id, chat.id, stored => ({
+      ...stored, messages: stored.messages.map(message => {
+        if (message.id !== messageId || message.videoExport?.requestId !== record.requestId) return message;
+        if (message.videoExport.status === 'declined' || message.videoExport.status === 'released' ||
+            message.videoExport.status === 'submitted') return message;
+        return updateChatVideoExport(message, record.requestId, result);
+      }),
+    }));
+    exportSubmissions.current.add(record.requestId);
+    try {
+      if (!approved) { await save({ ...record, status: 'declined' }); return; }
+      const submitting: ProjectVideoExport = { ...record, status: 'submitting', error: undefined };
+      const saved = await save(submitting);
+      if (!saved.messages.some(message => message.id === messageId && message.videoExport?.requestId === record.requestId &&
+          message.videoExport?.status === 'submitting')) return;
+      await startChatVideoExport(project, episode, submitting, save);
+    } finally { exportSubmissions.current.delete(record.requestId); }
   }
 
   function changeStepField(field: string, value: string | number) {
@@ -573,6 +613,7 @@ export default function StudioPage() {
     <main className="studio">
       <StudioNavigation section={section} pageTitle={section === 'create' && view !== 'conversation' ? (view === 'script' ? '剧本' : '舞台') : undefined}
         projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
+        activeChats={runs.activeChats}
         loading={loadingProject} canCreateChat={!loadingProject && Boolean(episode) && !creatingChat} signingOut={signingOut}
         href={item => sectionUrl(item, navigationTarget(item))} onNavigate={navigate}
         onOpenProject={(id, threadId) => void chooseProject(id, 'create', threadId)} onPin={item => void pinChat(item)}
@@ -622,14 +663,16 @@ export default function StudioPage() {
         {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
-              project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
+              runs={runs} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
                 const number = projects.episodes.find(item => item.id === thread.episodeId)?.number;
                 return number === undefined ? [] : [[thread.id, number] as const];
               }))}
               suggestion={composeSuggestion?.chatId === chat.id ? composeSuggestion : undefined}
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
-              framePreset={preset} models={models.profiles} roles={models.roles}
+              framePreset={preset} videoExport={video.availability?.available ? { preset, resolution } : undefined}
+              isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
+              models={models.profiles} roles={models.roles}
               skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(project.id, image)}
               onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
               onAssets={() => navigate('resources', { resourceTab: 'media' })}
@@ -648,7 +691,7 @@ export default function StudioPage() {
               onSettings={() => navigate('settings')} onAddFiles={files => projects.addFiles(project.id, files)}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status) => projects.decide(project.id, chat.id, id, status)}
               onManuscriptDecision={(id, status) => projects.decideManuscript(project.id, chat.id, id, status)}
-              onPreview={script => play(undefined, script)} previewBusy={previewBusy} /></Suspense>}
+              onPreview={script => play(undefined, script)} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>
 
           {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>
@@ -707,6 +750,8 @@ export default function StudioPage() {
                   <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="检查本场运行路径" aria-label={`试跑${scene.label}`} aria-busy={checkingScene === scene.throughLine} disabled={previewBusy || !valid || checkingScene !== undefined} onClick={() => void checkScene(scene)}><ListChecks size={16} /></Button>
                   <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !valid} onClick={() => play(scene.throughLine)}><RiPlayFill size={17} /></Button>
                 </div>) : <p className="studio-empty">暂无可用场次</p>}
+                {sceneResult?.report && <StageCheckResult id={sceneResult.scene ?? scriptDoc.id} report={sceneResult.report}
+                  label={sceneResult.scene} onOpenLine={line => openCheckLine(sceneResult, line)} />}
               </TabsContent>
               <TabsContent value="steps" className="studio-outline-content">
                 {parsed.steps.map((step) => <Button variant="ghost" className="studio-row-button studio-step-row" key={step.line} data-active={step.line === progress.line && progress.status !== 'idle'} onClick={() => selectLine(step.line)}>
@@ -760,8 +805,9 @@ export default function StudioPage() {
         </footer>}
       </div>
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}
-        opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()} onClose={() => setChatListOpen(false)} />
+        activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()} onClose={() => setChatListOpen(false)} />
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
+      {checkLineTarget && <StageCheckScriptDialog target={checkLineTarget} onClose={() => setCheckLineTarget(undefined)} />}
     </main>
   );
 }

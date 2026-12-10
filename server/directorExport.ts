@@ -39,6 +39,11 @@ interface Job {
   expiry?: ReturnType<typeof setTimeout>;
   completion?: Promise<void>;
   downloads: number;
+  submissionId?: string;
+}
+
+function reportExport(job: Job, message: string, line?: number) {
+  job.state.logs = [...(job.state.logs ?? []).slice(-39), { message: message.slice(0, 500), line }];
 }
 
 function findOnPath(...names: string[]) {
@@ -190,6 +195,7 @@ async function renderVideo(
     job.assets.set(id, { type: file.type, size: file.size });
   }
   files.clear();
+  reportExport(job, '素材准备完成，正在加载舞台字体');
 
   signal.throwIfAborted();
   // Chromium's Unix socket paths are length-limited, including its own subdirectories.
@@ -242,8 +248,11 @@ async function renderVideo(
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     });
 
-    await page.exposeFunction('reportDirectorProgress', (progress: Pick<ExportJobState, 'stepIndex' | 'totalSteps' | 'line'>) => {
+    await page.exposeFunction('reportDirectorProgress', (
+      progress: Pick<ExportJobState, 'stepIndex' | 'totalSteps' | 'line'>, log?: { line: number; message: string },
+    ) => {
       Object.assign(job.state, progress);
+      if (log) reportExport(job, log.message, log.line);
     });
     const recorder = await page.record({ audio: true, frameRate: FRAME_RATE, maxWidth: frame.width, maxHeight: frame.height });
     // Puppeteer uses the DOM typings for the same Web Streams used by Node.
@@ -251,16 +260,21 @@ async function renderVideo(
     captured = recorder.pipeTo(captureStream, { signal });
     void captured.catch(() => {});
     job.state.status = 'rendering';
+    reportExport(job, '正在回放剧本并录制画面');
     const result = await page.evaluate(async ({ script, baseUrl }) => {
       const director = window.__SIM_DIRECTOR__!;
       const report = (window as Window & {
-        reportDirectorProgress?(progress: Pick<ExportJobState, 'stepIndex' | 'totalSteps' | 'line'>): Promise<void>;
+        reportDirectorProgress?(progress: Pick<ExportJobState, 'stepIndex' | 'totalSteps' | 'line'>, log?: { line: number; message: string }): Promise<void>;
       }).reportDirectorProgress;
       let lastIndex = -2;
-      const unsubscribe = director.subscribe(({ stepIndex, totalSteps, line }) => {
-        if (lastIndex === stepIndex) return;
+      let lastLog: object | undefined;
+      const unsubscribe = director.subscribe(({ stepIndex, totalSteps, line, logs }) => {
+        const log = logs.at(-1);
+        if (lastIndex === stepIndex && lastLog === log) return;
+        const newLog = log === lastLog ? undefined : log;
         lastIndex = stepIndex;
-        void report?.({ stepIndex, totalSteps, line }).catch(() => {});
+        lastLog = log;
+        void report?.({ stepIndex, totalSteps, line }, newLog).catch(() => {});
       });
       try {
         return await director.run(script, { baseUrl });
@@ -281,6 +295,7 @@ async function renderVideo(
 
   signal.throwIfAborted();
   job.state.status = 'encoding';
+  reportExport(job, '录制完成，正在编码 MP4');
   await rm(browserDirectory, { recursive: true, force: true, maxRetries: 3 });
   for (const id of job.assets.keys()) await rm(join(directory, id), { force: true });
   job.assets.clear();
@@ -303,6 +318,7 @@ async function renderVideo(
 
 export function createDirectorExportService({ restricted = false, inContainer = false }: { restricted?: boolean; inContainer?: boolean } = {}) {
   const jobs = new Map<string, Job>();
+  const submitted = new Map<string, Job>();
   const workspaceReady = prepareWorkspace(inContainer);
   void workspaceReady.catch(error => console.error('Could not prepare the MP4 export directory:', error));
   let active: Job | null = null;
@@ -317,6 +333,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
   async function removeJob(job: Job) {
     clearTimeout(job.expiry);
     jobs.delete(job.state.id);
+    if (job.submissionId) submitted.delete(job.submissionId);
     await clearJobDirectory(job);
   }
 
@@ -351,6 +368,12 @@ export function createDirectorExportService({ restricted = false, inContainer = 
       }
 
       if (!id && request.method === 'POST') {
+        const submissionId = request.headers['x-screenlife-export-request'];
+        if (submissionId !== undefined && (typeof submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(submissionId))) {
+          throw new BodyError('无效的导出请求编号');
+        }
+        const existing = submissionId && submitted.get(submissionId);
+        if (existing) { json(response, 202, existing.state); return; }
         if (closing) { json(response, 503, { message: '导出服务正在关闭' }); return; }
         const { browser, ffmpeg } = getTools();
         if (!browser || !ffmpeg) {
@@ -365,20 +388,25 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         if (restricted) validateHostedMedia(data.script, data.baseUrl, origin);
         await workspaceReady;
         await checkDiskSpace([...files.values()].reduce((bytes, file) => bytes + file.size, 0));
+        const repeated = submissionId && submitted.get(submissionId);
+        if (repeated) { json(response, 202, repeated.state); return; }
         if (closing) { json(response, 503, { message: '导出服务正在关闭' }); return; }
         if (active) {
           json(response, 409, { message: '已有导出任务在运行' });
           return;
         }
         const job: Job = {
-          state: { id: randomUUID(), title: data.title, status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0 },
+          state: { id: randomUUID(), title: data.title, status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0,
+            logs: [{ message: `已收到导出任务 · ${data.preset} · ${data.resolution ?? '1080p'}` }] },
           request: data,
           controller: new AbortController(),
           assets: new Map(),
           renderKey: randomUUID(),
           downloads: 0,
+          submissionId,
         };
         jobs.set(job.state.id, job);
+        if (submissionId) submitted.set(submissionId, job);
         active = job;
         json(response, 202, job.state);
         const disk = new AbortController();
@@ -390,6 +418,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         job.completion = renderVideo(job, origin, browser, ffmpeg, files, { restricted, inContainer, signal }).then(() => {
           signal.throwIfAborted();
           job.state.status = 'completed';
+          reportExport(job, 'MP4 已就绪，可以下载');
         }).catch(async (error: unknown) => {
           const failure: unknown = signal.aborted ? signal.reason : error;
           job.assets.clear();
@@ -399,6 +428,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
             job.state.message = jobTimeout.aborted ? '导出超过 20 分钟，已停止。' :
               (failure instanceof Error ? failure.message : String(failure)).slice(0, 500);
           }
+          reportExport(job, job.state.message ?? '已取消导出', job.state.line || undefined);
         }).finally(() => {
           clearInterval(diskCheck);
           files.clear();

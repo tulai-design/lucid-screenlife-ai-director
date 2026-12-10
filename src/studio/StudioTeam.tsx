@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import Avatar from 'boring-avatars';
-import { ChevronDown, Pencil, Settings2, UserRoundPlus, UsersRound } from 'lucide-react';
+import { Activity, ChevronDown, Pencil, Settings2, UserRoundPlus, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -33,13 +33,15 @@ interface Props {
   director: ModelProfile | undefined;
   working: ReadonlySet<StudioRole>;
   busy: boolean;
+  liveOpen: boolean;
+  onToggleLive(): void;
   onInvite(member: SpecialistRole): Promise<void>;
   onSettings(): void;
   onChatList(opener: HTMLButtonElement): void;
   onRename(title: string): Promise<unknown>;
 }
 
-export default function StudioTeam({ title, members, profiles, roles, director, working, busy, onInvite, onSettings, onChatList, onRename }: Props) {
+export default function StudioTeam({ title, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename }: Props) {
   const [open, setOpen] = useState(false);
   const [inviting, setInviting] = useState<SpecialistRole>();
   const [error, setError] = useState('');
@@ -89,6 +91,9 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
         <DialogTrigger asChild><Button variant="ghost" size="icon-sm" className="studio-team-trigger" aria-label={waiting.length ? '管理和邀请群成员' : '管理群成员'} title="管理群成员">
           {waiting.length ? <UserRoundPlus size={17} /> : <UsersRound size={17} />}
         </Button></DialogTrigger>
+        <Button variant="ghost" size="sm" className="studio-live-trigger" title="本轮进度" aria-label="本轮进度" aria-expanded={liveOpen} onClick={onToggleLive}>
+          <Activity size={16} aria-hidden="true" /><span>本轮进度</span>
+        </Button>
       </div>
       <DialogContent className="studio-dialog studio-members-dialog">
         <DialogHeader>

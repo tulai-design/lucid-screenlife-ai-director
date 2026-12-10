@@ -50,17 +50,21 @@ export function EpisodePicker({ episode, episodes, loading, onSelect }: {
 interface ChatListProps {
   chats: StudioChat[];
   chatId?: string;
+  activeChats: ReadonlySet<string>;
   onSelect(id: string): void;
 }
 
-export function ChatList({ chats, chatId, onSelect }: ChatListProps) {
+export function ChatList({ chats, chatId, activeChats, onSelect }: ChatListProps) {
   return <div className="studio-chat-links">
     {chats.map(chat => <Button key={chat.id} variant="ghost" className="studio-chat-link" aria-current={chat.id === chatId ? 'true' : undefined}
-      title={chat.title} onClick={() => onSelect(chat.id)}><MessageCircle size={15} aria-hidden="true" /><span>{chat.title}</span></Button>)}
+      title={chat.title} aria-label={activeChats.has(chat.id) ? `${chat.title}，正在生成` : undefined}
+      onClick={() => onSelect(chat.id)}><MessageCircle size={15} aria-hidden="true" /><span>{chat.title}</span>
+      {activeChats.has(chat.id) && <i className="studio-chat-running-dot" aria-hidden="true" />}
+    </Button>)}
   </div>;
 }
 
-export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, onSelect, projectTitle, opener }: ChatListProps & {
+export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, activeChats, onSelect, projectTitle, opener }: ChatListProps & {
   open: boolean;
   onClose(): void;
   onCreate(): void;
@@ -78,7 +82,7 @@ export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, on
         <DialogDescription>{projectTitle}</DialogDescription>
       </DialogHeader>
       <Button disabled={loading} variant="outline" onClick={onCreate}><MessageSquarePlus size={16} /> 新建对话</Button>
-      <ChatList chats={chats} chatId={chatId} onSelect={onSelect} />
+      <ChatList chats={chats} chatId={chatId} activeChats={activeChats} onSelect={onSelect} />
     </DialogContent>
   </Dialog>;
 }

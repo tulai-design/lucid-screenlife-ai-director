@@ -6,7 +6,7 @@ import {
   AGENT_ASSET_CATALOG_LIMIT, AGENT_PATH, APIMART_TASK_ID, EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT,
   MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, isManuscriptDraft, isManuscriptReference,
   RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
-  type AgentEpisode, type AgentEvent, type AgentInput, type ModelSettings, type RoleSettings,
+  type AgentDelivery, type AgentEpisode, type AgentEvent, type AgentInput, type ModelSettings, type RoleSettings,
   type ScriptEdit, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../src/director/agentProtocol';
 import {
@@ -18,6 +18,7 @@ import { ASSET_ID, bundledAssetType, isSupportedAsset, referencedAssets } from '
 import { STAGE_CAPABILITIES } from '../src/director/stageCapabilities';
 import { sceneMarkers } from '../src/director/scriptScenes';
 import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from '../src/director/stageCheckProtocol';
+import { isVideoExportOptions, type VideoExportOptions } from '../src/director/stageApi';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline';
 import { BodyError, json, localOrigin, readJson } from './localHttp';
 import { ChatCompletionError, readChatCompletion, type ProviderReasoning, type ToolCall } from './chatCompletion';
@@ -26,6 +27,8 @@ import { openToolStore, publicTools, type ToolConfig } from './directorToolSetti
 import { generateImage, recoverGeneratedImage, searchWeb } from './directorToolServices';
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
 import { stageChecks, type RequestStageCheck } from './stageChecks';
+import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
+import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, requestedExport, requestsScriptRevision, requiresPassedStageCheck } from './exportIntent';
 import { APP_NAME } from '../src/branding';
 
 const MAX_SCRIPT_LENGTH = STAGE_CHECK_MAX_SCRIPT;
@@ -36,7 +39,7 @@ const RETRYABLE_MODEL_STATUS = new Set([408, 500, 502, 503, 504, 529]);
 const CONTINUE_MESSAGE = '群主要求动手制作。对照群主的要求和工具结果，完成本轮仍能推进的步骤。需要交付 JSONL 时请提交可审阅提案。已完成时交付结果；确实需要群主决定或提供素材时，指出具体问题。';
 const CONTINUE_MANUSCRIPT = '群主要求交付或保存原稿。正文完成时，调用 save_manuscript 保存完整正文和标题。若已保存，简要交付结果；确实需要群主决定时，请说明阻塞。';
 const CONTINUE_FINALIZATION = '群主希望在群聊确认定稿。根据已有原稿或刚保存的原稿调用 propose_manuscript。稿件不足时，说明需要补什么。';
-const PROPOSAL_REQUEST = /(?:把|将)[^\n，。；]{0,45}(?:改成|转成|编成|写成)\s*(?:可回放的\s*)?JSONL|(?:生成|编写|重写|改写|修改|交付|直接写|提交|产出)[^\n，。；]{0,12}(?:JSONL|脚本|剧本提案)/i;
+const PROPOSAL_REQUEST = /(?:把|将)[^\n，。；]{0,45}(?:改成|转成|编成|写成)\s*(?:可回放的\s*)?JSONL|(?:生成|编写|重写|改写|修改|交付|直接写|提交|产出)[^\n，。；]{0,12}(?:JSONL|脚本(?!\s*(?:成员|同事|角色|Agent|试跑))|剧本提案)/i;
 const MANUSCRIPT_REQUEST = /(?:写|创作|交付|生成|完成|修订|润色|保存|存为|存入|存到|整理)[^\n，。；]{0,16}(?:原稿|文稿|故事正文|小说正文)/;
 const ACTION_REQUEST = /开始(?:任务|制作|重做|改写)|开工|直接(?:开始|推进|做)|继续(?:往下|推进|制作|改写|把|做)/;
 const DEFERRED_HANDOFF = /(?:之后|接下来|下一步).{0,45}(?:交给|交由|让|请|派给|交)(?:.{0,12})(?:编剧|视觉|脚本)|等.{0,22}(?:收到|拿到|确认).{0,30}(?:再|才)/;
@@ -46,7 +49,7 @@ const INSTRUCTIONS = `你是 Win7 屏幕电影项目群聊的导演和管理员�
 当群主要求开工、改写或继续时，把已经确定的约束和最新草案当作输入。本轮能推进的步骤直接做完，尤其不要在工具已返回结果时说稍后继续。遇到成员失败，使用可重试信息恢复，或根据已交付内容继续独立步骤。仅在需要群主决定、权限不足或必须的素材缺失而影响交付时停下说明。
 先用 inspect_stage 核实实际舞台能力，只使用群主允许的软件。需要判断项目有没有素材时查询 list_assets，区分素材目录和本轮引用。软件外观或剧情描述本身不能证明相应操作可以回放。
 已授权 test_scene 时，请让脚本成员实际试跑改变的场次，按错误行号修正后重试。试跑只验证执行路径，不表示画面和节奏已审阅。
-需要修改时先读取剧本，再用已授权的提案工具提交可审阅的建议。提案只会放进审阅区，用户决定是否应用。`;
+需要修改时先读取剧本，再用已授权的提案工具提交可审阅的建议。提案只会放进审阅区，用户决定是否应用。成员交接、工具进度和保存回执已经由界面呈现，回复正文用于交付内容、解释有用的发现或提出具体问题。`;
 
 const PROJECT_SYNTAX = `
 常用指令示例（独立的 JSONL 行）：
@@ -80,6 +83,13 @@ const TOOLS = [
     parameters: { type: 'object', additionalProperties: false, required: ['resourceId', 'reason'], properties: {
       resourceId: { type: 'string', description: '已保存原稿的完整 ID。' },
       reason: { type: 'string', maxLength: MANUSCRIPT_REASON_LIMIT, description: '简述推荐这份原稿的理由。' },
+    } },
+  } },
+  { type: 'function', function: {
+    name: 'export_mp4', description: '为群主导出当前已保存的本集 JSONL。可指定画幅和分辨率，省略则沿用舞台设置。工具返回已提交时，成片仍在渲染，群聊会显示进度和下载入口。若本轮有需要审阅的改稿，先提交剧本提案，群主应用后才能导出新版。',
+    parameters: { type: 'object', additionalProperties: false, properties: {
+      preset: { type: 'string', enum: ['16:9', '9:16'] },
+      resolution: { type: 'string', enum: ['1080p', '1440p'] },
     } },
   } },
   { type: 'function', function: {
@@ -269,6 +279,7 @@ function parseInput(value: unknown): AgentInput {
     stageCheck: input.stageCheck === true, manuscriptStorage: input.manuscriptStorage === true,
     manuscriptCatalog: manuscriptCatalog?.map(({ id, title, excerpt, episodeNumber }) => ({ id, title, excerpt, episodeNumber })),
     team: parseTeam(input.team), skills: parseSkills(input.skills),
+    videoExport: isVideoExportOptions(input.videoExport) ? input.videoExport : undefined,
   };
 }
 
@@ -468,12 +479,21 @@ function awaitingManuscript(input: AgentInput) {
   return Boolean(input.episode && !input.episode.manuscript && !(input.episode.allowLegacyScriptEditing && input.script.trim()));
 }
 
+function exportOptions(raw: string, defaults: VideoExportOptions) {
+  const args: unknown = JSON.parse(raw || '{}');
+  if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error('导出参数无效');
+  const options = { ...defaults, ...args };
+  if (!isVideoExportOptions(options)) throw new Error('请选择横屏或竖屏，以及 1080p 或 1440p');
+  return { preset: options.preset, resolution: options.resolution };
+}
+
 function capabilitiesFor(member: StudioRole, input: AgentInput, config: ToolConfig) {
   const role = input.team?.roles[member];
   const settings = publicTools(config);
   const canSaveManuscript = input.manuscriptStorage && !declinesManuscriptSave(input.messages.at(-1)?.text ?? '');
   const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !config.disabled.includes(id) && connectionReady(settings, id) &&
     (id !== 'test_scene' || input.stageCheck) && (id !== 'save_manuscript' || canSaveManuscript) &&
+    (id !== 'export_mp4' || input.videoExport !== undefined) &&
     (id !== 'propose_manuscript' || (input.episode && input.manuscriptCatalog !== undefined)) &&
     (id !== 'propose_script_edits' || !awaitingManuscript(input)));
   const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS]
@@ -490,7 +510,7 @@ function capabilitiesFor(member: StudioRole, input: AgentInput, config: ToolConf
 
 async function runAgent(
   provider: Provider, providers: Map<string, Provider>, config: ToolConfig, input: AgentInput, emit: Emit, signal: AbortSignal,
-  checkStage: RequestStageCheck, saveManuscript: RequestManuscriptSave,
+  checkStage: RequestStageCheck, saveManuscript: RequestManuscriptSave, requestVideoExport: RequestVideoExport,
 ) {
   const { memberMaxMinutes, modelIdleSeconds } = config.agentTiming;
   const assets = input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
@@ -520,7 +540,14 @@ async function runAgent(
     : '';
   const members = new Set(input.team?.members);
   const assignments = new Map<SpecialistRole, { active?: { task: string; result: Promise<MemberDelivery> }; attempts: Map<string, { count: number; delivery?: MemberDelivery }> }>();
-  const drafts = new Map<SpecialistRole, string>();
+  const drafts = new Map<SpecialistRole, { id: string; text: string }>();
+  const recentDeliveries = new Map<SpecialistRole, string>();
+  const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
+  const exportIntent = videoDefaults && requestedExport(ownerRequest, videoDefaults);
+  const checkBeforeExport = requiresPassedStageCheck(ownerRequest);
+  const reviseBeforeExport = Boolean(exportIntent && (wantsScriptProposal(ownerRequest) || requestsScriptRevision(ownerRequest)));
+  const passedScripts = new Set<string>();
+  let exportRequested = false;
   const userContext = input.messages.slice(0, -1).filter(message => message.role === 'user').slice(-6).map(message => message.text.slice(0, 1800)).join('\n');
   const latestWriterDraft = input.messages.slice(0, -1).findLast(message => message.member === 'writer')?.text.slice(0, 7000);
   let proposal: ScriptProposal | undefined;
@@ -578,9 +605,10 @@ async function runAgent(
     const deadline = startAgentDeadline(signal, memberMaxMinutes * 60_000, `成员派工达到 ${memberMaxMinutes} 分钟的总时限`);
     const memberSignal = deadline.signal;
     try {
-      emit({ type: 'message-start', id, member, task, assignedBy: invitedBy, modelLabel: label });
+      const receives: AgentDelivery[] = [...drafts].map(([role, draft]) => ({ id: draft.id, member: role }));
+      emit({ type: 'message-start', id, member, task, assignedBy: invitedBy, modelLabel: label, receives });
       if (!model || !providerReady(model)) throw new Error(`${STUDIO_ROLES[member].name}的模型待连接，请前往模型设置`);
-      const priorDrafts = [...drafts].map(([role, draft]) => `【${STUDIO_ROLES[role].name}】${draft}`).join('\n');
+      const priorDrafts = [...drafts].map(([role, draft]) => `【${STUDIO_ROLES[role].name}】${draft.text}`).join('\n');
       const recentContext = input.messages.slice(0, -1).filter(message => message.role === 'assistant' && message.member !== 'writer').slice(-4).map(message => {
         const role = STUDIO_ROLES[message.member ?? 'director'].name;
         return `【${role}】${message.text.slice(0, message.member === member ? 4000 : 2400)}`;
@@ -617,8 +645,9 @@ async function runAgent(
           const answer = text.trim() || (saved ? `已保存原稿「${saved.join('」「')}」。` : '');
           if (!answer) throw new Error(problem || '成员没有返回草案');
           const draft = answer.slice(0, 8000);
-          drafts.set(member, draft);
-          emit({ type: 'message-end', id, text: answer });
+          drafts.set(member, { id, text: draft });
+          recentDeliveries.set(member, id);
+          emit({ type: 'message-end', id, text: text.trim() });
           return { member: STUDIO_ROLES[member].name, draft, ...(saved && { savedManuscripts: saved }) };
         }
         conversation.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.toolCalls, ...reply.continuation });
@@ -646,6 +675,7 @@ async function runAgent(
     let detail: string;
     let sources: SearchSource[] | undefined;
     let stageCheck: StageCheckReport | undefined;
+    let stageCheckId: string | undefined;
     let output: unknown;
     let failure: string | undefined;
     try {
@@ -685,11 +715,18 @@ async function runAgent(
         const issues = errors.filter(item => item.line <= (end ?? Infinity)).slice(0, 4).map(({ line, message }) =>
           ({ line, code: 'syntax' as const, message: message.slice(0, 500) }));
         if (issues.length) {
+          stageCheckId = randomUUID();
+          emit({ type: 'stage-check-script', id: messageId, checkId: stageCheckId, script, scene: sceneMatch?.label });
           stageCheck = { status: 'failed', checkedSteps: 0, throughLine: end, failedAtLine: issues[0].line, issues };
         } else {
           if (scene && !sceneMatch) throw new Error('候选稿没有这个场次标题，可省略 scene 来试跑完整候选稿');
           if (!steps.some(item => item.line <= (end ?? Infinity))) throw new Error('候选范围没有可执行的 JSONL 指令');
-          stageCheck = await checkStage(messageId, { script, scene: sceneMatch?.label, throughLine: end }, toolSignal);
+          stageCheckId = randomUUID();
+          stageCheck = await checkStage(messageId, { script, scene: sceneMatch?.label, throughLine: end }, toolSignal, stageCheckId);
+        }
+        if (checkBeforeExport && (end === undefined || end >= Math.max(steps.at(-1)?.line ?? 0, errors.at(-1)?.line ?? 0))) {
+          if (stageCheck.status === 'passed') passedScripts.add(script);
+          else passedScripts.delete(script);
         }
         output = stageCheck;
         detail = stageCheckSummary(stageCheck);
@@ -703,10 +740,30 @@ async function runAgent(
         const { member, task } = teamRequest(args);
         output = await delegate(member, task, 'director');
         detail = `${STUDIO_ROLES[member].name}已交付草案`;
+      } else if (name === 'export_mp4') {
+        if (!videoDefaults) throw new Error('本轮没有可用的导出服务');
+        if (waitingOnTools) throw new Error('请等本步的成员、素材和试跑交付后再提交导出');
+        if (reviseBeforeExport || proposal || finalizationProposed) throw new Error('请先提交改稿提案，应用到本集后再导出新版');
+        if (exportRequested) throw new Error('本轮已有一项导出请求，请在聊天里查看');
+        if (DENIED_EXPORT.test(ownerRequest)) throw new Error('群主本轮要求暂缓导出');
+        if (OTHER_EXPORT_FORMAT.test(ownerRequest)) throw new Error('舞台 MP4 支持 1080p 或 1440p，请先和群主确认规格');
+        if (checkBeforeExport && !passedScripts.has(input.script)) throw new Error('群主要求试跑通过后再导出，请先完整试跑当前保存的剧本');
+        const script = parseDirectorScript(input.script);
+        if (!script.steps.length || script.errors.length) throw new Error('本集需要先保存一份可以播放的 JSONL');
+        const options = exportIntent ?? exportOptions(args, videoDefaults);
+        exportRequested = true;
+        const receipt = await requestVideoExport(messageId, options, Boolean(exportIntent), toolSignal);
+        output = receipt;
+        if (receipt.status === 'failed') failure = receipt.reason;
+        detail = receipt.status === 'queued' ? '导出任务已提交' : receipt.reason;
       } else if (name === 'propose_script_edits') {
         if (waitingOnTools) throw new Error('等成员和素材任务交付后，单独提交合稿提案');
         if (proposal) throw new Error('每轮可以提交一份提案');
-        proposal = validatedProposal(args, input, [...catalog.values()]);
+        const candidate = validatedProposal(args, input, [...catalog.values()]);
+        if (exportIntent && checkBeforeExport && !passedScripts.has(candidate.script)) {
+          throw new Error('群主要求试跑通过后再导出，请让这一版候选剧本完整通过试跑，再提交提案');
+        }
+        proposal = candidate;
         output = { valid: true, changes: proposal.edits.length };
         detail = `${proposal.edits.length} 处改动，JSONL 校验通过`;
       } else if (name === 'save_manuscript') {
@@ -768,7 +825,7 @@ async function runAgent(
       failure = detail;
       output = { error: detail };
     }
-    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck } });
+    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId } });
     return { message: { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify(output) }, error: failure };
   }
 
@@ -789,17 +846,20 @@ async function runAgent(
   ].filter(Boolean).join('\n') });
 
   let lastProblem = '';
+  let toolCompleted = false;
   let text = '';
   let id: string | undefined;
   let nudgedForDelivery = false;
-  const deliverScript = director.names.has('propose_script_edits') && wantsScriptProposal(ownerRequest);
+  const deliverScript = director.names.has('propose_script_edits') && (wantsScriptProposal(ownerRequest) || reviseBeforeExport);
   const deliverFinalization = canProposeFinalization && (wantsFinalization(ownerRequest) ||
-    awaitingManuscript(input) && wantsScriptProposal(ownerRequest));
+    awaitingManuscript(input) && (wantsScriptProposal(ownerRequest) || reviseBeforeExport));
   const deliverManuscript = !deliverScript && director.names.has('save_manuscript') && saveRequested;
   for (let step = 0; step < MAX_AGENT_STEPS; step++) {
     if (!id) {
       id = randomUUID();
-      emit({ type: 'message-start', id, member: 'director', modelLabel: provider.label });
+      const receives: AgentDelivery[] = [...recentDeliveries].map(([member, id]) => ({ member, id }));
+      recentDeliveries.clear();
+      emit({ type: 'message-start', id, member: 'director', modelLabel: provider.label, receives });
     }
     const messageId = id;
     const reply = await streamReply(provider, messages, signal, { id: messageId, emit, step, idleSeconds: modelIdleSeconds }, text, director.tools);
@@ -809,20 +869,25 @@ async function runAgent(
       const unfinishedHandoff = ACTION_REQUEST.test(ownerRequest) && DEFERRED_HANDOFF.test(reply.content);
       const missingManuscript = deliverManuscript && !savedManuscripts.size;
       const missingFinalization = deliverFinalization && !finalizationProposed && manuscriptCatalog.size > 0;
-      if ((deliverScript || missingManuscript || missingFinalization || unfinishedHandoff) && !finalizationProposed && !nudgedForDelivery && step + 1 < MAX_AGENT_STEPS) {
+      const missingExport = exportIntent && !reviseBeforeExport && !exportRequested && input.script.trim();
+      if ((deliverScript || missingManuscript || missingFinalization || unfinishedHandoff || missingExport) && !finalizationProposed && !nudgedForDelivery && step + 1 < MAX_AGENT_STEPS) {
         nudgedForDelivery = true;
         messages.push({ role: 'assistant', content: reply.content || null },
-          { role: 'user', content: missingFinalization ? CONTINUE_FINALIZATION : missingManuscript ? CONTINUE_MANUSCRIPT : CONTINUE_MESSAGE });
+          { role: 'user', content: missingFinalization ? CONTINUE_FINALIZATION : missingManuscript ? CONTINUE_MANUSCRIPT :
+            missingExport ? '群主已明确要求导出当前剧集。请在可以导出时调用 export_mp4，并以工具回执为准。' : CONTINUE_MESSAGE });
         emit({ type: 'message-end', id: messageId, text: text.trim() });
         id = undefined;
         text = '';
         continue;
       }
+      const answer = text.trim();
       const failure = deliverScript && !finalizationProposed ? '本轮尚未生成可审阅的 JSONL 提案'
         : missingFinalization ? lastProblem || '本轮尚未提交定稿建议'
         : missingManuscript ? lastProblem || '本轮原稿尚未保存到资源库'
-        : unfinishedHandoff ? '本轮仍有制作步骤尚未交付' : undefined;
-      emit({ type: 'message-end', id: messageId, text: text.trim() || lastProblem || (failure ? '' : '本轮已完成。'), failure });
+        : missingExport ? lastProblem || '本轮尚未提交 MP4 导出'
+        : unfinishedHandoff ? '本轮仍有制作步骤尚未交付'
+        : !answer && !toolCompleted && !drafts.size && !exportRequested ? lastProblem || '模型没有返回可显示的回复' : undefined;
+      emit({ type: 'message-end', id: messageId, text: answer, failure });
       emit({ type: 'done' });
       return;
     }
@@ -830,15 +895,19 @@ async function runAgent(
     const authorized = calls.map(call => call.function.name).filter(name => director.names.has(name));
     const handingOff = authorized.includes('invite_member') || authorized.includes('delegate_to_member');
     const waitingOnTools = handingOff || authorized.includes('generate_image');
-    const outputs = await Promise.all(calls.map(call => executeTool(call, messageId, step, director, signal, waitingOnTools)));
+    const changesPending = authorized.some(name => name === 'test_scene' || name === 'propose_script_edits' || name === 'propose_manuscript');
+    const outputs = await Promise.all(calls.map(call => executeTool(call, messageId, step, director, signal, waitingOnTools ||
+      call.function.name === 'export_mp4' && changesPending)));
     for (const { message, error } of outputs) {
       messages.push(message);
       if (error) lastProblem = error;
+      else toolCompleted = true;
     }
     if (proposal || finalizationProposed) {
       const answer = text.trim();
       const summary = proposal?.summary ?? '定稿建议已提交，请在群聊确认。';
-      emit({ type: 'message-end', id: messageId, text: !answer || answer === summary ? summary : `${answer}\n\n${summary}`, proposal });
+      emit({ type: 'message-end', id: messageId, text: answer === summary ? '' : answer, proposal,
+        exportAfterApply: proposal ? exportIntent : undefined });
       emit({ type: 'done' });
       return;
     }
@@ -864,6 +933,7 @@ export function createDirectorAgentHandler() {
   const tools = openToolStore();
   const checks = stageChecks();
   const manuscripts = manuscriptSaves();
+  const videoExports = agentVideoExports();
   const settings = async (): Promise<ModelSettings> => ({ available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
 
   return (request: IncomingMessage, response: ServerResponse, pathAndQuery: string) => {
@@ -894,6 +964,12 @@ export function createDirectorAgentHandler() {
         json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
         return;
       }
+      const exportId = /^\/video-export\/([a-f0-9-]{36})$/.exec(path)?.[1];
+      if (exportId && request.method === 'POST') {
+        const accepted = videoExports.accept(exportId, await readJson(request, 4000));
+        json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
+        return;
+      }
       if (path === '/image-recovery' && request.method === 'POST') {
         const input = await readJson(request, 1000) as { taskId?: unknown } | null;
         if (typeof input?.taskId !== 'string' || !APIMART_TASK_ID.test(input.taskId)) throw new BodyError('APIMart 任务号无效');
@@ -920,7 +996,7 @@ export function createDirectorAgentHandler() {
       const emit = (event: AgentEvent) => { if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`); };
       const { roundMaxMinutes } = toolConfig.agentTiming;
       const deadline = startAgentDeadline(controller.signal, roundMaxMinutes * 60_000, `本轮群聊达到 ${roundMaxMinutes} 分钟的总时限`);
-      try { await runAgent(provider, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit)); }
+      try { await runAgent(provider, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit)); }
       catch (error) {
         if (!controller.signal.aborted) emit({ type: 'error', message: error instanceof Error ? error.message : '模型调用失败' });
       } finally {

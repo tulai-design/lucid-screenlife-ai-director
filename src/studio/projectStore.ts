@@ -1,8 +1,25 @@
 import {
   EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, isManuscriptDraft,
-  type AgentAsset, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole,
+  type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets';
+import type { ExportJobState, VideoExportOptions } from '../director/stageApi';
+
+export interface StageCheckSnapshot {
+  script: string;
+  scene?: string;
+}
+
+export type ProjectToolCall = AgentToolCall & { stageCheckSnapshot?: StageCheckSnapshot; startedAt?: number; endedAt?: number };
+
+export interface ProjectVideoExport {
+  requestId: string;
+  options: VideoExportOptions;
+  revision: number;
+  status: 'approval' | 'submitting' | 'submitted' | 'failed' | 'declined' | 'expired' | 'released';
+  job?: ExportJobState;
+  error?: string;
+}
 
 export interface MessageThought {
   step: number;
@@ -13,11 +30,16 @@ export interface MessageThought {
 export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   id: string;
   role: AgentMessage['role'] | 'system';
-  tools?: AgentToolCall[];
+  tools?: ProjectToolCall[];
   attachments?: (string | Omit<AgentAsset, 'image'>)[];
   modelLabel?: string;
   task?: string;
   assignedBy?: 'director' | 'owner';
+  receives?: AgentDelivery[];
+  roundId?: string;
+  startedAt?: number;
+  endedAt?: number;
+  videoExport?: ProjectVideoExport;
   failure?: string;
   thoughts?: MessageThought[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
@@ -27,6 +49,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
     before: string;
     episodeId?: string;
     manuscriptId?: string | null;
+    exportAfterApply?: VideoExportOptions;
     status: 'pending' | 'applied' | 'rejected';
   };
 }
@@ -283,6 +306,11 @@ export async function updateEpisode(projectId: string, id: string, change: (epis
   });
 }
 
+export async function getEpisodeForExport(projectId: string, episodeId: string) {
+  const db = await database();
+  return ownedEpisode(db.transaction('episodes'), projectId, episodeId);
+}
+
 export function updateEpisodeInfo(projectId: string, id: string, title: string, summary: string) {
   const fields = episodeFields(title, summary);
   return updateEpisode(projectId, id, episode => ({ ...episode, ...fields }));
@@ -355,7 +383,12 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
       throw new Error('本集定稿或剧本已更新，请让导演重新提出改动');
     }
     const updatedAt = Date.now();
-    const nextChat = { ...chat, updatedAt, messages: chat.messages.map(message => message.id === messageId ? { ...message, proposal: { ...proposal, status } } : message) };
+    const nextChat: StudioChat = { ...chat, updatedAt, messages: chat.messages.map(message => message.id === messageId ? {
+      ...message, proposal: { ...proposal, status },
+      ...(applied && proposal.exportAfterApply && { videoExport: {
+        requestId: crypto.randomUUID(), options: proposal.exportAfterApply, revision: episode.revision + 1, status: 'approval',
+      } }),
+    } : message) };
     const nextEpisode = applied ? {
       ...episode, script: proposal.script, revision: episode.revision + 1,
       scriptManuscriptId: episode.selectedManuscriptId, updatedAt,

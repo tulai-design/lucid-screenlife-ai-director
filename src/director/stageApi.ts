@@ -16,6 +16,17 @@ export type FramePreset = keyof typeof FRAME_PRESETS;
 export const EXPORT_RESOLUTIONS = { '1080p': 1, '1440p': 4 / 3 } as const;
 export type ExportResolution = keyof typeof EXPORT_RESOLUTIONS;
 
+export interface VideoExportOptions {
+  preset: FramePreset;
+  resolution: ExportResolution;
+}
+
+export function isVideoExportOptions(value: unknown): value is VideoExportOptions {
+  const options = value as Partial<VideoExportOptions> | undefined;
+  return Boolean(options && (options.preset === '16:9' || options.preset === '9:16') &&
+    (options.resolution === '1080p' || options.resolution === '1440p'));
+}
+
 export function exportFrame(preset: FramePreset, resolution: ExportResolution = '1080p') {
   const { width, height } = FRAME_PRESETS[preset];
   const deviceScaleFactor = EXPORT_RESOLUTIONS[resolution];
@@ -78,6 +89,7 @@ export interface ExportJobState {
   message?: string;
   sizeBytes?: number;
   expiresAt?: number;
+  logs?: { message: string; line?: number }[];
 }
 
 declare global {

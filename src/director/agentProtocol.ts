@@ -1,5 +1,6 @@
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
+import type { VideoExportOptions } from './stageApi';
 
 export const AGENT_PATH = '/api/director/agent';
 export const AGENT_ASSET_CATALOG_LIMIT = 200;
@@ -80,6 +81,25 @@ export interface AgentToolCall {
   detail?: string;
   sources?: SearchSource[];
   stageCheck?: StageCheckReport;
+  stageCheckId?: string;
+}
+
+export interface AgentDelivery {
+  id: string;
+  member: SpecialistRole;
+}
+
+export type VideoExportReceipt =
+  | { status: 'queued'; jobId: string }
+  | { status: 'approval-required'; reason: string }
+  | { status: 'failed'; reason: string };
+
+export function isVideoExportReceipt(value: unknown): value is VideoExportReceipt {
+  if (!value || typeof value !== 'object') return false;
+  const receipt = value as Partial<{ status: string; jobId: unknown; reason: unknown }>;
+  if (receipt.status === 'queued') return typeof receipt.jobId === 'string' && /^[a-f0-9-]{36}$/.test(receipt.jobId);
+  return (receipt.status === 'approval-required' || receipt.status === 'failed') &&
+    typeof receipt.reason === 'string' && Boolean(receipt.reason.trim()) && receipt.reason.length <= 500;
 }
 
 export interface SearchSource {
@@ -179,10 +199,11 @@ export interface AgentInput {
   stageCheck?: boolean;
   manuscriptStorage?: boolean;
   manuscriptCatalog?: ManuscriptReference[];
+  videoExport?: VideoExportOptions;
 }
 
 export type AgentEvent =
-  | { type: 'message-start'; id: string; member: StudioRole; modelLabel: string; task?: string; assignedBy?: 'director' | 'owner' }
+  | { type: 'message-start'; id: string; member: StudioRole; modelLabel: string; task?: string; assignedBy?: 'director' | 'owner'; receives?: AgentDelivery[] }
   | { type: 'member-joined'; id: string; member: SpecialistRole; invitedBy: 'director' | 'owner' }
   | { id: string; type: 'text-delta'; delta: string }
   | { id: string; type: 'reasoning-delta'; step: number; delta: string }
@@ -192,6 +213,8 @@ export type AgentEvent =
   | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }
   | { id: string; type: 'stage-check'; check: StageCheckRequest }
-  | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal }
+  | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string }
+  | { type: 'video-export'; id: string; requestId: string; options: VideoExportOptions; autoStart: boolean }
+  | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: VideoExportOptions }
   | { type: 'done' }
   | { type: 'error'; message: string };

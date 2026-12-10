@@ -166,6 +166,17 @@ export function useStudioProjects(report: (message: string) => void) {
     })), showEpisode).catch(() => report('浏览器保存失败，当前剧本仍可下载'));
   }
 
+  function showOpenedProject(project: StudioProject) {
+    // Writes from chats running in the background must land before the snapshot or after show().
+    const opening = writes.current.then(async () => {
+      const [contents, library] = await Promise.all([loadContents(project.id), listProjects()]);
+      setLibrary(library);
+      show(project, contents);
+    });
+    writes.current = opening.then(() => {}, () => {});
+    return opening;
+  }
+
   async function open(id: string) {
     if (id === current.current || loading || switching.current) return false;
     switching.current = true;
@@ -173,9 +184,7 @@ export function useStudioProjects(report: (message: string) => void) {
     try {
       await writes.current;
       const opened = await loadProject(id);
-      const [contents, library] = await Promise.all([loadContents(id), listProjects()]);
-      setLibrary(library);
-      show(opened, contents);
+      await showOpenedProject(opened);
       return true;
     } catch (failure) {
       report(failure instanceof Error ? failure.message : '无法加载项目');
@@ -190,9 +199,7 @@ export function useStudioProjects(report: (message: string) => void) {
     try {
       await writes.current;
       const created = await createProject({ ...BLANK, id: `local-${crypto.randomUUID()}`, title, description, updatedAt: Date.now() });
-      const [contents, library] = await Promise.all([loadContents(created.id), listProjects()]);
-      setLibrary(library);
-      show(created, contents);
+      await showOpenedProject(created);
       return created;
     } finally { switching.current = false; setLoading(false); }
   }

@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Download, Film } from 'lucide-react';
+import AITerminal from '@/components/kokonutui/ai-terminal';
+import AIToolApproval from '@/components/kokonutui/ai-tool-approval';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
+import { EXPORT_PATH, type ExportJobState } from '../director/stageApi';
+import type { ProjectVideoExport } from './projectStore';
+import { EXPORT_LABELS, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
+
+export default function ChatExportCard({ record, submissionActive, onDecision, onUpdate }: {
+  record: ProjectVideoExport;
+  submissionActive: boolean;
+  onDecision(approved: boolean): Promise<void>;
+  onUpdate(result: ProjectVideoExport): Promise<unknown>;
+}) {
+  const [latest, setLatest] = useState<ExportJobState>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showLog, setShowLog] = useState(false);
+  const [expiryObserved, setExpiryObserved] = useState(false);
+  const saveResult = useRef(onUpdate);
+  saveResult.current = onUpdate;
+  const job = latest ?? record.job;
+  const expiry = job?.expiresAt;
+  const jobId = job?.id;
+
+  useEffect(() => {
+    if (!jobId || record.status !== 'submitted' || record.job?.status === 'failed' || record.job?.status === 'cancelled') return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function poll() {
+      try {
+        const next = await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${jobId}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setLatest(next);
+        setError('');
+        if (!exportActive(next) && (next.status !== 'completed' || next.status !== record.job?.status)) {
+          await saveResult.current({ ...record, job: next });
+        }
+        if (controller.signal.aborted) return;
+        if (exportActive(next) || next.status === 'completed') {
+          const delay = exportActive(next) ? 700 : Math.min(20_000, Math.max(1_000, (next.expiresAt ?? Infinity) - Date.now()));
+          timer = window.setTimeout(poll, delay);
+        }
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        if (exportErrorStatus(failure) === 404) {
+          setExpiryObserved(true);
+          void saveResult.current({ ...record, status: 'expired' }).catch(() => {});
+        }
+        else {
+          setError('暂时无法读取导出状态，正在重试');
+          timer = window.setTimeout(poll, 5000);
+        }
+      }
+    }
+    void poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [jobId, record.status, record.job?.status]);
+
+  async function action(run: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try { await run(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : '导出操作失败'); }
+    finally { setBusy(false); }
+  }
+
+  const expired = record.status === 'expired' || expiryObserved || Boolean(expiry && expiry <= Date.now());
+  const ready = record.status === 'submitted' && job?.status === 'completed' && !expired;
+  const active = record.status === 'submitted' && job && exportActive(job) && !expired;
+  const needsApproval = record.status === 'approval' || (record.status === 'submitting' && !submissionActive && !job);
+  const format = `${record.options.preset} · ${record.options.resolution}`;
+  const status = record.status === 'released' ? '已清理服务器成片' : expired ? '成片已过期'
+    : record.status === 'declined' ? '已跳过导出' : record.status === 'failed' ? '导出失败'
+      : record.status === 'submitting' ? '正在提交导出' : job ? EXPORT_LABELS[job.status] : '等待导出';
+
+  if (needsApproval) return <div className="studio-chat-export">
+    <AIToolApproval className="studio-export-approval" allowAlways={false} labels={{ allow: '确认导出', deny: '暂不导出' }}
+      calls={[{ id: record.requestId, tool: 'export_mp4', title: '导出本集 MP4', input: { 画幅: record.options.preset, 分辨率: record.options.resolution },
+        icon: <Film size={16} />, state: 'approval-requested', disabled: busy }]}
+      onRespond={(_id, approved) => void action(() => onDecision(approved))} />
+    {error && <p role="alert" className="studio-member-error">{error}</p>}
+  </div>;
+
+  const logs = (job?.logs ?? []).map(log => `${log.line ? `L${log.line} · ` : ''}${log.message}`).join('\n');
+  return <section className="studio-chat-export" aria-label="MP4 导出">
+    <div className="studio-chat-export-heading">
+      <Film size={16} aria-hidden="true" /><strong>导出 MP4</strong><span>{format}</span>
+    </div>
+    <p className="studio-chat-export-status" role="status">
+      {status}{active && job.status === 'rendering' && job.totalSteps > 0 && ` · ${Math.max(0, job.stepIndex + 1)} / ${job.totalSteps} 步`}
+      {ready && job.sizeBytes !== undefined && ` · ${exportSize(job.sizeBytes)}`}
+    </p>
+    {active && job.status === 'rendering' && job.totalSteps > 0 && <Progress aria-label="回放进度"
+      value={100 * Math.max(0, job.stepIndex + 1) / job.totalSteps} />}
+    {(record.error || job?.message || error) && <p role="alert" className="studio-member-error">{error || record.error || job?.message}</p>}
+    <div className="studio-chat-export-actions">
+      {ready && <Button size="sm" asChild><a href={`${EXPORT_PATH}/${jobId}/file`}><Download size={15} /> 下载 MP4</a></Button>}
+      {active && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(async () => {
+        const next = await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
+        setLatest(next);
+      })}>取消导出</Button>}
+      {ready && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(async () => {
+        await exportApiRequest(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
+        await onUpdate({ ...record, status: 'released', job });
+      })}>清理成片</Button>}
+      {logs && <Button variant="ghost" size="sm" aria-expanded={showLog} onClick={() => setShowLog(open => !open)}>
+        {showLog ? <ChevronUp size={14} /> : <ChevronDown size={14} />} 日志
+      </Button>}
+      {(expired || record.status === 'failed' || job?.status === 'failed' || job?.status === 'cancelled') &&
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(() => onUpdate({
+          ...record, status: 'approval', requestId: crypto.randomUUID(), job: undefined, error: undefined,
+        }))}>重新导出</Button>}
+    </div>
+    {ready && expiry !== undefined && <p className="studio-chat-export-status">
+      下载有效至 <time dateTime={new Date(expiry).toISOString()}>{new Date(expiry).toLocaleTimeString('zh-CN')}</time>
+    </p>}
+    {logs && showLog && <AITerminal className="studio-export-terminal" command="MP4 渲染日志" output={logs}
+      label={status} state={active ? 'input-available' : job?.status === 'failed' || job?.status === 'cancelled' ? 'output-error' : 'output-available'} tailLines={8} />}
+  </section>;
+}

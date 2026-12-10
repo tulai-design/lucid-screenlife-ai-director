@@ -1,10 +1,11 @@
 import {
   AGENT_PATH, type AgentAsset, type AgentEvent, type AgentInput, type GeneratedImage, type ManuscriptSaveResult, type ModelProfile, type ModelSettings,
-} from '../director/agentProtocol';
-import { MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
+  type VideoExportReceipt,
+} from '../director/agentProtocol.ts';
+import { MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets.ts';
 import type { ToolSettingChange, ToolSettings } from '../director/capabilities';
 import type { ListedModel, ModelCatalogRequest } from '../director/modelProviders';
-import { STUDIO_SESSION_EXPIRED, STUDIO_SESSION_REQUIRED } from '../director/studioAuth';
+import { STUDIO_SESSION_EXPIRED, STUDIO_SESSION_REQUIRED } from '../director/studioAuth.ts';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
 
 export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
@@ -117,6 +118,13 @@ export async function submitManuscriptSave(saveId: string, result: ManuscriptSav
   await readResponse(response);
 }
 
+export async function submitVideoExportReceipt(requestId: string, result: VideoExportReceipt, signal: AbortSignal) {
+  const response = await fetch(`${AGENT_PATH}/video-export/${encodeURIComponent(requestId)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result), signal,
+  });
+  if (response.status !== 410) await readResponse(response);
+}
+
 export async function recoverImage(taskId: string, signal: AbortSignal) {
   const { image } = await readResponse<{ image: GeneratedImage }>(await fetch(`${AGENT_PATH}/image-recovery`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId }), signal,
@@ -131,6 +139,9 @@ export async function requestDirector(input: AgentInput, signal: AbortSignal, on
     throw new Error('导演服务返回了未知格式');
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const pending = new Set<Promise<void>>();
+  let updateFailed = false;
+  let updateError: unknown;
   let partial: string[] = [];
   try {
     while (true) {
@@ -149,13 +160,29 @@ export async function requestDirector(input: AgentInput, signal: AbortSignal, on
       partial = remainder ? [remainder] : [];
       for (const line of lines) {
         if (!line) continue;
+        if (updateFailed) throw updateError;
         const event: AgentEvent = JSON.parse(line);
-        if (event.type === 'done') return;
+        if (event.type === 'done') {
+          await Promise.all(pending);
+          if (updateFailed) throw updateError;
+          return;
+        }
         if (event.type === 'error') throw new Error(event.message);
         const completion = onUpdate(event);
-        if (completion) await completion;
+        if (completion && (event.type === 'stage-check' || event.type === 'save-manuscript' || event.type === 'video-export')) {
+          // Browser tools acknowledge their own events while the stream stays open for other members.
+          const task = completion.catch(error => {
+            if (!updateFailed) {
+              updateFailed = true;
+              updateError = error;
+            }
+            void reader.cancel().catch(() => {});
+          }).finally(() => pending.delete(task));
+          pending.add(task);
+        } else if (completion) await completion;
       }
     }
   } finally { await reader.cancel().catch(() => {}); }
+  if (updateFailed) throw updateError;
   throw new Error('模型连接中断，请重试');
 }

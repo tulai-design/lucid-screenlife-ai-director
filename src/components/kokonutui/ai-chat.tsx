@@ -365,7 +365,8 @@ export default function AIChat({
                   >
                     {turn.map((message) => message.role === "system" ? (
                       <div key={message.id} data-chat-message="system">{renderSystem?.(message) ?? message.text}</div>
-                    ) : <div className="flex min-w-0 flex-col gap-2" data-chat-message={message.role} key={message.id}>
+                    ) : <div className="flex min-w-0 flex-col gap-2" data-chat-message={message.role} data-message-id={message.id}
+                      tabIndex={-1} key={message.id}>
                       {beforeMessage?.(message)}
                       {message.role === "user" ? (
                         <UserBubble
