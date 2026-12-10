@@ -4,21 +4,32 @@ import {
   type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol';
 import type { ContextUsage } from '../director/contextProtocol';
-import { contextHistory, historyTooLarge, prepareContextInput } from './chatContext';
+import { bundledAssetType } from '../director/projectAssets';
+import { resolveStoryAssetUrl } from '../director/storyLoader';
+import { contextHistory, historyTooLarge, prepareContextInput, type BundledAgentAsset } from './chatContext';
 import type { StageFraming } from '../director/stageApi';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
 import {
   MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type ManuscriptResource, type ProjectAsset, type ProjectMessage, type ProjectVideoExport,
-  type StageCheckSnapshot, type StudioChat,
+  type sendQueuedMessage, type StageCheckSnapshot, type StudioChat,
 } from './projectStore';
-import type { DirectorRunProgress } from './useDirectorRuns';
+import type { QueuedChatMessage } from './messageQueue';
+import type { DirectorRunOutcome, DirectorRunProgress } from './useDirectorRuns';
 
 const STREAM_PAINT_INTERVAL = 32;
 const STREAM_SAVE_INTERVAL = 550;
 
-export type { BundledAgentAsset } from './chatContext';
+export function bundledAgentAssets({ baseUrl, bundledAssets }: Pick<Parameters<typeof prepareContextInput>[0]['project'], 'baseUrl' | 'bundledAssets'>): ReadonlyMap<string, BundledAgentAsset> {
+  return new Map(bundledAssets.flatMap(path => {
+    const type = bundledAssetType(path);
+    const src = baseUrl && /^\/stories\/[\w-]+\/$/.test(baseUrl) && resolveStoryAssetUrl(path, baseUrl);
+    if (!type || !src) return [];
+    const asset = { ref: path, src, type, name: path.split('/').pop() ?? path };
+    return [[`bundled:${path}`, asset] as const];
+  }));
+}
 
 type DirectorRunContext = Parameters<typeof prepareContextInput>[0] & {
   framing: StageFraming;
@@ -64,7 +75,13 @@ export function mergeMessages(stored: ProjectMessage[], live: ReadonlyMap<string
   return messages;
 }
 
-export async function runDirectorConversation(message: ComposerMessage, context: DirectorRunContext, stopSignal: AbortSignal, publish: (progress: DirectorRunProgress) => void) {
+interface QueueSubmission {
+  entry: QueuedChatMessage;
+  begin(prepare: Parameters<typeof sendQueuedMessage>[4], signal: AbortSignal): ReturnType<typeof sendQueuedMessage>;
+}
+
+export async function runDirectorConversation(message: ComposerMessage, context: DirectorRunContext, stopSignal: AbortSignal,
+  publish: (progress: DirectorRunProgress) => void, queued?: QueueSubmission): Promise<DirectorRunOutcome> {
   const {
     project, episode, assets, bundled, resources, framing,
     onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
@@ -80,9 +97,10 @@ export async function runDirectorConversation(message: ComposerMessage, context:
   let checkpointed = false;
   let finished = false;
   const base = episode;
-  const roundId = crypto.randomUUID();
+  const roundId = queued?.entry.id ?? crypto.randomUUID();
   let sent = false;
   let error = '';
+  let status: DirectorRunOutcome['status'] = 'completed';
 
   function showRun() {
     if (!signal.aborted) publish({ roundId, liveMessages: new Map(run), contextUsage: { ...contextUsage } });
@@ -268,26 +286,30 @@ export async function runDirectorConversation(message: ComposerMessage, context:
       return image;
     }));
     signal.throwIfAborted();
-    const added = await onAddFiles(message.files);
-    for (const asset of added) stageLibrary.set(asset.id, asset);
-    const preparedAssets = [...references, ...added.map((asset, index) => ({ ref: `asset:${asset.id}`, name: asset.name, type: asset.type, image: attachments[index] }))];
+    let preparedAssets = references;
     const user: ProjectMessage = {
       id: roundId, roundId, startedAt: Date.now(), role: 'user', text: message.text.trim() || '请查看我引用的资源。',
-      attachments: [
-        ...preparedAssets.map(({ ref, name, type }) => ({ ref, name, type })),
-        ...research.map(resource => ({ ref: resource.id, name: resource.title, type: 'text/uri-list' })),
-      ],
     };
-    signal.throwIfAborted();
     const firstLine = user.text.trim().split(/\r?\n/, 1)[0];
     const title = [...firstLine].slice(0, MAX_CHAT_TITLE_LENGTH).join('');
-    const saved = await onCommit(stored => {
+    const append = (stored: StudioChat, added: ProjectAsset[]) => {
+      signal.throwIfAborted();
+      for (const asset of added) stageLibrary.set(asset.id, asset);
+      preparedAssets = [...references, ...added.map((asset, index) => ({ ref: `asset:${asset.id}`, name: asset.name, type: asset.type, image: attachments[index] }))];
+      const entry = { ...user, attachments: [
+        ...preparedAssets.map(({ ref, name, type }) => ({ ref, name, type })),
+        ...research.map(resource => ({ ref: resource.id, name: resource.title, type: 'text/uri-list' })),
+      ] };
       const next = { ...stored, title: stored.title === NEW_CHAT_TITLE && !stored.messages.some(item => item.role === 'user') ? title : stored.title,
-        messages: [...stored.messages, user] };
+        messages: [...stored.messages, entry] };
       if (historyTooLarge(contextHistory(next))) throw new Error('待发送的对话内容过长，请先压缩上下文，再继续创作');
       return next;
-    });
+    };
+    signal.throwIfAborted();
+    const saved = queued ? (await queued.begin(append, signal))?.chat : await onAddFiles(message.files).then(added => onCommit(stored => append(stored, added)));
+    if (!saved) return { sent: false, status: 'completed' };
     sent = true;
+    signal.throwIfAborted();
     showRun();
     const history = contextHistory(saved);
     // Current attachments already travel in the dedicated assets/research fields.
@@ -297,6 +319,8 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     cancelTimers();
     await persist();
     finished = true;
+    const directorReply = [...run.values()].reverse().find(message => message.member === 'director' && message.role === 'assistant');
+    if (directorReply?.failure) status = 'failed';
   } catch (failure) {
     browserTools.abort();
     cancelTimers();
@@ -310,6 +334,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
       try { await persist(); finished = true; }
       catch { error = '当前回复尚未保存到浏览器。'; }
     }
+    status = stopSignal.aborted ? 'stopped' : 'failed';
     if (!stopSignal.aborted) error ||= failure instanceof Error ? failure.message : '导演请求失败';
   } finally {
     cancelTimers();
@@ -317,7 +342,8 @@ export async function runDirectorConversation(message: ComposerMessage, context:
       roundId,
       liveMessages: !finished && run.size ? new Map(run) : undefined,
       error: error || undefined,
-      unsent: !sent && (error || stopSignal.aborted) ? { text: message.text, files: message.files } : undefined,
+      unsent: !queued && !sent && (error || stopSignal.aborted) ? { text: message.text, files: message.files } : undefined,
     });
   }
+  return { sent, status };
 }

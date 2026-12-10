@@ -7,6 +7,9 @@ import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExp
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
 import { normalizeSourceUrl } from '../director/citations.ts';
+import { beginQueuedMessage, EMPTY_QUEUE, finishQueuedMessage, isProposalStale, type ChatMessageQueue, type QueuePause, type QueuedChatMessage } from './messageQueue.ts';
+
+export { isProposalStale } from './messageQueue.ts';
 
 export interface StageCheckSnapshot {
   script: string;
@@ -115,9 +118,10 @@ export interface StudioChat {
   pinned?: boolean;
   contextSummary?: ContextSummary;
   contextUsage?: Partial<Record<StudioRole, ContextUsage>>;
+  messageQueue?: ChatMessageQueue;
 }
 
-export type StudioChatSummary = Omit<StudioChat, 'messages' | 'members' | 'contextSummary' | 'contextUsage'>;
+export type StudioChatSummary = Omit<StudioChat, 'messages' | 'members' | 'contextSummary' | 'contextUsage' | 'messageQueue'>;
 
 export function summarizeChat({ id, projectId, episodeId, title, updatedAt, pinned }: StudioChat): StudioChatSummary {
   return { id, projectId, episodeId, title, updatedAt, pinned };
@@ -343,6 +347,17 @@ export async function listChats(projectId: string): Promise<StudioChat[]> {
   return chats.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+export async function getChat(projectId: string, id: string) {
+  const db = await database();
+  return ownedChat(db.transaction('chats'), projectId, id);
+}
+
+async function ownedChat(tx: IDBTransaction, projectId: string, id: string): Promise<StudioChat> {
+  const chat: StudioChat | undefined = await result(tx.objectStore('chats').get(id));
+  if (!chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
+  return chat;
+}
+
 export async function listChatSummaries(): Promise<StudioChatSummary[]> {
   const db = await database();
   const cursor = db.transaction('chats').objectStore('chats').openCursor();
@@ -370,11 +385,38 @@ export async function createChat(projectId: string, episodeId: string): Promise<
 export async function updateChat(projectId: string, id: string, change: (stored: StudioChat) => StudioChat): Promise<StudioChat> {
   return write('chats', async tx => {
     const chats = tx.objectStore('chats');
-    const stored: StudioChat | undefined = await result(chats.get(id));
-    if (!stored || stored.projectId !== projectId) throw new Error('找不到这条对话');
+    const stored = await ownedChat(tx, projectId, id);
     const next = { ...change(stored), updatedAt: Date.now() };
     await result(chats.put(next));
     return next;
+  });
+}
+
+export function sendQueuedMessage(projectId: string, id: string, entry: QueuedChatMessage, preparedEpisode: StudioEpisode,
+  prepare: (stored: StudioChat, files: ProjectAsset[]) => StudioChat, signal: AbortSignal) {
+  // Remove the pending entry, append its user message, and register any attachments in one transaction.
+  return write(['chats', 'episodes', 'assets'], async tx => {
+    const chat = await ownedChat(tx, projectId, id);
+    const episode = await ownedEpisode(tx, projectId, chat.episodeId);
+    const queue = beginQueuedMessage(chat, episode, entry);
+    if (!queue || episode.id !== preparedEpisode.id || episode.revision !== preparedEpisode.revision ||
+      episode.script !== preparedEpisode.script || episode.selectedManuscriptId !== preparedEpisode.selectedManuscriptId) return;
+    signal.throwIfAborted();
+    const assets = projectFiles(projectId, entry.files);
+    const next = { ...prepare(chat, assets), messageQueue: queue, updatedAt: Date.now() };
+    await Promise.all([result(tx.objectStore('chats').put(next)), ...assets.map(asset => result(tx.objectStore('assets').add(asset)))]);
+    return { chat: next, assets };
+  });
+}
+
+export function settleQueuedMessage(projectId: string, id: string, entryId: string, pause?: QueuePause) {
+  return updateChat(projectId, id, chat => {
+    const current = chat.messageQueue ?? EMPTY_QUEUE;
+    const queue = finishQueuedMessage(current, entryId, pause);
+    if (pause !== 'interrupted') return { ...chat, messageQueue: queue };
+    const messages = chat.messages.map(message => message.roundId === entryId && message.replyStatus === 'streaming'
+      ? { ...message, replyStatus: 'interrupted' as const, endedAt: Date.now() } : message);
+    return { ...chat, messages, messageQueue: { ...queue, paused: queue.immediateId || !queue.items.length ? undefined : 'interrupted' } };
   });
 }
 
@@ -431,12 +473,6 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
     await result(chats.put(nextChat));
     return { episode: nextEpisode, chat: nextChat };
   });
-}
-
-export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
-  return (proposal.episodeId !== undefined && proposal.episodeId !== episode.id) ||
-    (episode.selectedManuscriptId ?? null) !== (proposal.manuscriptId ?? null) ||
-    episode.revision !== proposal.baseRevision || episode.script !== proposal.before;
 }
 
 // Earlier studio versions already persisted the exact input of every stage
@@ -551,12 +587,16 @@ export async function listAssets(projectId: string): Promise<ProjectAsset[]> {
   return result(db.transaction('assets').objectStore('assets').index('project').getAll(projectId));
 }
 
-export async function addProjectFiles(projectId: string, files: File[], source?: ProjectAsset['source']): Promise<ProjectAsset[]> {
-  const assets = files.map(file => {
+function projectFiles(projectId: string, files: File[], source?: ProjectAsset['source']): ProjectAsset[] {
+  return files.map(file => {
     if (!isSupportedAsset(file.type)) throw new Error(`暂不支持 ${file.name} 的文件格式`);
     if (!file.size || file.size > MAX_PROJECT_ASSET_BYTES) throw new Error(`${file.name} 须小于或等于 25 MB`);
     return { id: crypto.randomUUID(), projectId, name: file.name, type: file.type, file, addedAt: Date.now(), source };
   });
+}
+
+export async function addProjectFiles(projectId: string, files: File[], source?: ProjectAsset['source']): Promise<ProjectAsset[]> {
+  const assets = projectFiles(projectId, files, source);
   return write(['projects', 'assets'], async tx => {
     if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
     const store = tx.objectStore('assets');

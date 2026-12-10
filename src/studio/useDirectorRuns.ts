@@ -13,15 +13,21 @@ export interface DirectorRunProgress {
   contextUsage?: Partial<Record<StudioRole, ContextUsage>>;
 }
 
+export interface DirectorRunOutcome {
+  sent: boolean;
+  status: 'completed' | 'stopped' | 'failed';
+}
+
 interface ChatRun {
   active: boolean;
   progress: DirectorRunProgress;
 }
 
-type Run = (signal: AbortSignal, publish: (progress: DirectorRunProgress) => void) => Promise<void>;
+type Run = (signal: AbortSignal, publish: (progress: DirectorRunProgress) => void) => Promise<DirectorRunOutcome | void>;
 
 export function useDirectorRuns(chatId?: string) {
   const controllers = useRef(new Map<string, AbortController>());
+  const flights = useRef(new Map<string, Promise<DirectorRunOutcome | void>>());
   const [runs, setRuns] = useState<ReadonlyMap<string, ChatRun>>(() => new Map());
 
   useEffect(() => {
@@ -29,11 +35,12 @@ export function useDirectorRuns(chatId?: string) {
     return () => {
       for (const controller of running.values()) controller.abort();
       running.clear();
+      flights.current.clear();
     };
   }, []);
 
   function start(id: string, run: Run) {
-    if (controllers.current.has(id)) return;
+    if (flights.current.has(id)) return;
     const controller = new AbortController();
     controllers.current.set(id, controller);
     const startedAt = performance.now();
@@ -44,11 +51,16 @@ export function useDirectorRuns(chatId?: string) {
     };
     publish({});
 
-    void run(controller.signal, publish).catch((failure: unknown) => {
+    const flight = Promise.resolve().then(() => {
+      controller.signal.throwIfAborted();
+      return run(controller.signal, publish);
+    }).catch((failure: unknown): DirectorRunOutcome => {
       if (!controller.signal.aborted) publish({ error: failure instanceof Error ? failure.message : '导演请求失败' });
+      return { sent: false, status: controller.signal.aborted ? 'stopped' : 'failed' };
     }).finally(() => {
       if (controllers.current.get(id) !== controller) return;
       controllers.current.delete(id);
+      flights.current.delete(id);
       setRuns(current => {
         const entry = current.get(id);
         if (!entry) return current;
@@ -59,6 +71,8 @@ export function useDirectorRuns(chatId?: string) {
         return next;
       });
     });
+    flights.current.set(id, flight);
+    return flight;
   }
 
   const activeChats = useMemo(() => new Set([...runs].filter(([, run]) => run.active).map(([id]) => id)), [runs]);
@@ -67,7 +81,13 @@ export function useDirectorRuns(chatId?: string) {
     current: chatId ? runs.get(chatId)?.progress : undefined,
     isRunning: (id: string) => controllers.current.has(id),
     start,
-    stop: (id: string) => controllers.current.get(id)?.abort(),
+    stop(id: string, flight?: Promise<DirectorRunOutcome | void>) {
+      if (!flight || flights.current.get(id) === flight) controllers.current.get(id)?.abort();
+    },
+    wait: (id: string) => flights.current.get(id),
+    reportError(id: string, error: string, unsent?: DirectorRunProgress['unsent']) {
+      setRuns(current => new Map(current).set(id, { active: controllers.current.has(id), progress: { ...current.get(id)?.progress, error, unsent } }));
+    },
     clearUnsent: (id: string) => setRuns(current => {
       const entry = current.get(id);
       if (!entry?.progress.unsent) return current;

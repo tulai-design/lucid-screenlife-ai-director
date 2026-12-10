@@ -23,6 +23,7 @@ import {
   MessageSquare,
   Paperclip,
   Plus,
+  Square,
   X,
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
@@ -107,6 +108,7 @@ interface AIComposerProps {
     message: ComposerMessage,
     options: { signal: AbortSignal }
   ) => unknown;
+  onQueue?(message: ComposerMessage, mode: 'next' | 'immediate'): Promise<void>;
   /**
    * Drives the run from your chat instead of from `onSubmit`'s promise:
    * pass `useChat().status`. "submitted" and "streaming" show Stop, back to
@@ -134,6 +136,7 @@ interface AIComposerProps {
   inputLabel?: string;
   modelIcon?: ReactNode;
   modelControl?: ReactNode;
+  queuePending?: boolean;
   footer?: ReactNode;
   className?: string;
 }
@@ -351,6 +354,10 @@ function uniqueSources(tokens: Token[]) {
     }
   }
   return mentioned;
+}
+
+export function composerMentions(text: string, sources: ComposerSource[]) {
+  return uniqueSources(findTokens(text, mentionPattern(sources), new Map(sources.map(source => [source.label, source]))));
 }
 
 /** The context bar: the sources mentioned, then the files. */
@@ -754,10 +761,11 @@ function RunStatus({ run, startedAt }: { run: Run; startedAt: number }) {
   );
 }
 
-type KeyFace = "send" | "newline" | "stop";
+type KeyFace = "send" | "queue" | "newline" | "stop";
 
 const KEY_FACES: { face: KeyFace; label: string; key: string }[] = [
   { face: "send", label: "发送", key: "↵" },
+  { face: "queue", label: "排队", key: "↵" },
   { face: "stop", label: "停止", key: "esc" },
   { face: "newline", label: "换行", key: "⇧↵" },
 ];
@@ -801,7 +809,8 @@ function SendKey({
   return (
     <button
       aria-keyshortcuts={face === "stop" ? "Escape" : "Enter"}
-      aria-label={face === "stop" ? "停止回复" : "发送消息"}
+      aria-label={face === "stop" ? "停止回复" : face === "queue" ? "排到下一轮" : "发送消息"}
+      title={face === "queue" ? "排到下一轮（Enter）" : undefined}
       className={cn(
         "relative h-8 shrink-0 rounded-full pr-1 pl-3 font-medium text-xs outline-hidden [@media(pointer:coarse)]:px-3.5",
         "focus-visible:ring-2 focus-visible:ring-violet-500/50",
@@ -1309,6 +1318,7 @@ export default function AIComposer({
   onSuggestionUsed,
   placeholder = "Ask anything. Type @ to add context",
   onSubmit,
+  onQueue,
   status,
   runStartedAt,
   onStop,
@@ -1322,6 +1332,7 @@ export default function AIComposer({
   inputLabel = "导演消息",
   modelIcon,
   modelControl,
+  queuePending = false,
   footer,
   className,
 }: AIComposerProps) {
@@ -1333,6 +1344,9 @@ export default function AIComposer({
   const [isDragging, setIsDragging] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [pending, setPending] = useState(false);
+  const [queueSaving, setQueueSaving] = useState(false);
+  const queueSavingRef = useRef(false);
+  const queueDraft = useRef(value);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [shiftHeld, setShiftHeld] = useState(false);
   const [keyDown, setKeyDown] = useState(false);
@@ -1370,6 +1384,7 @@ export default function AIComposer({
     onError,
     notify,
   });
+  queueDraft.current = value;
 
   const draftListener = useRef(onDraftChange);
   draftListener.current = onDraftChange;
@@ -1416,8 +1431,10 @@ export default function AIComposer({
   const busy = status
     ? status === "submitted" || status === "streaming"
     : pending;
-  const canSend =
-    (value.trim().length > 0 || uploads.length > 0) && !busy && !overLimit;
+  const hasInput = value.trim().length > 0 || uploads.length > 0;
+  const queueMode = Boolean(onQueue) && (busy || queuePending);
+  const canQueue = queueMode && hasInput && !overLimit && !queueSaving;
+  const canSend = hasInput && !busy && !overLimit && !queueSaving && !queueMode;
 
   useLayoutEffect(() => {
     const next = pendingCaretRef.current;
@@ -1614,6 +1631,25 @@ export default function AIComposer({
     runOnPromise(message, controller, items.length);
   };
 
+  const queueMessage = async (mode: 'next' | 'immediate') => {
+    if (!onQueue || !canQueue || queueSavingRef.current) return;
+    queueSavingRef.current = true;
+    setQueueSaving(true);
+    const message = { text: value, model, sources: mentioned, files: uploads.map(upload => upload.file) };
+    try {
+      await onQueue(message, mode);
+      setValue(latest => latest === message.text ? '' : latest);
+      setUploads(latest => latest.filter(upload => !message.files.includes(upload.file)));
+      setMenuDismissed(true);
+      if (queueDraft.current === message.text) setCaret(0);
+    } catch (failure) {
+      notify(failure instanceof Error ? failure.message : '待发消息保存失败。', 'error');
+    } finally {
+      queueSavingRef.current = false;
+      setQueueSaving(false);
+    }
+  };
+
   const stop = () => {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -1631,7 +1667,7 @@ export default function AIComposer({
       setMenuIndex((activeIndex + step + options.length) % options.length);
       return true;
     }
-    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+    if ((e.key === "Enter" && !e.shiftKey && !(canQueue && (e.ctrlKey || e.metaKey))) || e.key === "Tab") {
       e.preventDefault();
       pick(options[activeIndex]);
       return true;
@@ -1697,7 +1733,8 @@ export default function AIComposer({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      pressEnter();
+      if (canQueue) void queueMessage(e.ctrlKey || e.metaKey ? 'immediate' : 'next');
+      else pressEnter();
     } else if (e.key === "Escape" && busy) {
       e.preventDefault();
       stop();
@@ -1705,7 +1742,9 @@ export default function AIComposer({
   };
 
   let keyFace: KeyFace = "send";
-  if (busy) {
+  if (canQueue || queueSaving) {
+    keyFace = "queue";
+  } else if (busy) {
     keyFace = "stop";
   } else if (shiftHeld) {
     keyFace = "newline";
@@ -1880,10 +1919,28 @@ export default function AIComposer({
               </button>
               {modelControl ?? <ModelMenu models={models} onSelect={setModel} selected={model} icon={modelIcon} />}
               <div className="flex-1" />
+              {canQueue && <Menu.Root>
+                <Menu.Trigger className={ghostIcon} aria-label="发送选项" title="发送选项">
+                  <ChevronDown size={15} aria-hidden="true" />
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner align="end" side="top" sideOffset={8} className="z-50">
+                    <Menu.Popup className="min-w-44 rounded-xl bg-white p-1 text-sm shadow-[0_8px_24px_-8px_rgb(0_0_0/0.24)] outline-none dark:bg-zinc-900">
+                      <Menu.Item aria-keyshortcuts="Control+Enter Meta+Enter" className="flex cursor-default justify-between gap-3 rounded-lg px-2.5 py-2 outline-none data-highlighted:bg-zinc-100 dark:data-highlighted:bg-zinc-800"
+                        onClick={() => void queueMessage('immediate')}>
+                        {busy ? "停止当前轮并发送" : "立即发送"}
+                        <kbd className="text-xs text-zinc-500 [@media(pointer:coarse)]:hidden">Ctrl/⌘+↵</kbd>
+                      </Menu.Item>
+                      {busy && <Menu.Item className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 outline-none data-highlighted:bg-zinc-100 dark:data-highlighted:bg-zinc-800"
+                        onClick={stop}><Square size={12} aria-hidden="true" />停止回复</Menu.Item>}
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>}
               <SendKey
-                enabled={busy || canSend}
+                enabled={canQueue || canSend || keyFace === 'stop'}
                 face={keyFace}
-                onClick={busy ? stop : submit}
+                onClick={canQueue ? () => void queueMessage('next') : keyFace === 'stop' ? stop : submit}
                 pressed={keyDown}
               />
             </div>

@@ -37,6 +37,7 @@ import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
 import ResourceLibrary from './ResourceLibrary';
 import { useDirectorModels } from './useDirectorModels';
 import { useDirectorRuns } from './useDirectorRuns';
+import { useMessageQueues } from './useMessageQueues';
 import { assetsForScript, type ProjectVideoExport, type StageCheckSnapshot, type StudioChatSummary, type StudioEpisode } from './projectStore';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { EXPORT_LABELS, exportSize } from './videoExportClient';
@@ -238,6 +239,10 @@ export default function StudioPage() {
     } else show();
   };
   const video = useVideoExport();
+  const messageQueues = useMessageQueues({ projects, runs, profiles: models.profiles, modelsAvailable: models.available, roles: models.roles,
+    skills: capabilities.skills, disabledSkills: capabilities.disabledSkills, framing,
+    videoExport: video.availability?.available ? videoSettings : undefined,
+  });
   const exportSubmissions = useRef(new Set<string>());
 
   const parsed = useMemo(() => parseDirectorScript(scriptDoc.script), [scriptDoc.script]);
@@ -691,7 +696,7 @@ export default function StudioPage() {
         {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
-              runs={runs} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
+              runs={runs} messageQueues={messageQueues} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
                 const number = projects.episodes.find(item => item.id === thread.episodeId)?.number;
                 return number === undefined ? [] : [[thread.id, number] as const];

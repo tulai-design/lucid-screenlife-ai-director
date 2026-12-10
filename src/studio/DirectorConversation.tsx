@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
-import AIComposer, { type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
+import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
 import AIHandoff from '@/components/kokonutui/ai-handoff';
+import AIMessageQueue from '@/components/kokonutui/ai-message-queue';
 import AIModelSelector from '@/components/kokonutui/ai-model-selector';
 import AIReasoning from '@/components/kokonutui/ai-reasoning';
 import AISources from '@/components/kokonutui/ai-sources';
@@ -17,12 +18,13 @@ import {
 } from '../director/agentProtocol';
 import type { DirectorSkill, ToolSettings } from '../director/capabilities';
 import { modelReasoning, REASONING_LABELS, supportedEffort, type ReasoningEffort } from '../director/modelReasoning';
-import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
-import { resolveStoryAssetUrl } from '../director/storyLoader';
+import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
 import { recoverImage, requestCompaction } from './agentClient';
 import { compactChat, contextHistory, historyTooLarge } from './chatContext';
 import { validateDeliveredScript, type ScriptCandidate } from '../director/scriptDelivery';
-import { attachImage, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation, type BundledAgentAsset } from './directorRun';
+import { attachImage, bundledAgentAssets, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation } from './directorRun';
+import { MAX_CHAT_MESSAGE_LENGTH, hasQueueApproval } from './messageQueue';
+import type { useMessageQueues } from './useMessageQueues';
 import type { useDirectorRuns } from './useDirectorRuns';
 import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
@@ -54,6 +56,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
 
 interface Props {
   runs: ReturnType<typeof useDirectorRuns>;
+  messageQueues: ReturnType<typeof useMessageQueues>;
   project: StudioProject;
   episode: StudioEpisode;
   chat: StudioChat;
@@ -215,7 +218,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  runs, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
+  runs, messageQueues, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
   onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
@@ -224,6 +227,13 @@ export default function DirectorConversation({
   const liveMessages = runs.current?.liveMessages;
   const compacting = runs.current?.compacting;
   const status = active ? (liveMessages?.size ? 'streaming' : 'submitted') : 'ready';
+  const queue = chat.messageQueue;
+  let queueStatus: string | undefined;
+  if (queue?.paused === 'interrupted') queueStatus = '上一轮中断，待发消息已保留';
+  else if (queue?.paused === 'failed') queueStatus = '发送遇到问题，队列已暂停';
+  else if (queue?.paused) queueStatus = '队列已暂停';
+  else if (queue?.immediateId) queueStatus = active ? '等待当前轮停止后发送' : '即将发送';
+  else if (queue?.items.length && hasQueueApproval(chat, episode)) queueStatus = '等待确认后继续';
   const [error, setError] = useState('');
   const [contextDraft, setContextDraft] = useState<ContextDraft>(draft ?? { text: '', files: [] });
   const [effortByModel, setEffortByModel] = useState<ReadonlyMap<string, ReasoningEffort | 'default'>>(() => new Map());
@@ -250,13 +260,7 @@ export default function DirectorConversation({
         hint: level === 'none' ? '关闭当前模型的思考模式。' : level === 'high' || level === 'xhigh' || level === 'max' ? '增加思考深度，可能用时更久。' : undefined }))],
     };
   });
-  const bundled = useMemo(() => new Map<string, BundledAgentAsset>(project.bundledAssets.flatMap(path => {
-    const type = bundledAssetType(path);
-    const src = project.baseUrl && /^\/stories\/[\w-]+\/$/.test(project.baseUrl) && resolveStoryAssetUrl(path, project.baseUrl);
-    if (!type || !src) return [];
-    const asset = { ref: path, src, type, name: path.split('/').pop() ?? path };
-    return [[`bundled:${path}`, asset] as const];
-  })), [project.baseUrl, project.bundledAssets]);
+  const bundled = useMemo(() => bundledAgentAssets(project), [project]);
 
   const sources = useMemo<ComposerSource[]>(() => {
     const crew: ComposerSource[] = SPECIALIST_ROLES.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, kind: 'chat', detail: STUDIO_ROLES[member].description }));
@@ -332,25 +336,44 @@ export default function DirectorConversation({
 
   function send(message: ComposerMessage) {
     setError('');
-    runs.start(chat.id, async (signal, publish) => {
+    const started = runs.start(chat.id, async (signal, publish) => {
       if (!models.find(profile => profile.id === message.model)?.configured) {
         publish({ error: '所选模型尚未连接，请打开模型设置。', unsent: { text: message.text, files: message.files } });
-        return;
+        return { sent: false, status: 'failed' };
       }
-      if (message.text.trim().length > 12000) {
+      if (message.text.trim().length > MAX_CHAT_MESSAGE_LENGTH) {
         publish({ error: '每条群聊消息最多 12000 字符。', unsent: { text: message.text, files: message.files } });
-        return;
+        return { sent: false, status: 'failed' };
       }
       if (historyTooLarge([...contextHistory(chat), { role: 'user', text: message.text }])) {
         publish({ error: '待发送的对话内容过长，请先压缩上下文，再继续创作', unsent: { text: message.text, files: message.files } });
-        return;
+        return { sent: false, status: 'failed' };
       }
-      await runDirectorConversation(message, {
+      return runDirectorConversation(message, {
         ...context,
         reasoningEffort: effortFor(models.find(profile => profile.id === message.model)),
         onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
       }, signal, publish);
     });
+    if (!started) void queueMessage(message, 'next').catch(error => {
+      runs.reportError(chat.id, error instanceof Error ? error.message : '待发消息保存失败。', message);
+    });
+  }
+
+  function queueMessage(message: ComposerMessage, mode: 'next' | 'immediate') {
+    setError('');
+    const profile = models.find(item => item.id === message.model);
+    const effort = effortFor(profile) ?? supportedEffort(profile, profile?.reasoningEffort) ?? 'default';
+    return messageQueues.enqueue(chat, message, effort, mode === 'immediate');
+  }
+
+  async function queueAction(action: () => Promise<unknown>) {
+    setError('');
+    try { await action(); }
+    catch (error) {
+      setError(error instanceof Error ? error.message : '待发消息保存失败。');
+      throw error;
+    }
   }
 
   async function offerCandidate(candidate: ScriptCandidate) {
@@ -539,6 +562,22 @@ export default function DirectorConversation({
       composer={<div className="studio-conversation-footer">
         {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}
         {compacting && active && <div className="studio-context-running" role="status">正在整理较早消息 · {compacting.completed} / {compacting.total} 批</div>}
+        <AIMessageQueue className="studio-message-queue" running={active} paused={Boolean(queue?.paused)} waiting={queueStatus}
+          queue={queue?.items.map(entry => ({ id: entry.id, text: entry.text, detail: entry.files.map(file => file.name).join('、') || undefined })) ?? []}
+          onReorder={ids => queueAction(() => messageQueues.reorder(chat, ids))}
+          onRemove={id => queueAction(() => messageQueues.remove(chat, id))}
+          onSendNow={id => queueAction(() => messageQueues.sendNow(chat, id))}
+          onResume={() => queueAction(() => messageQueues.resume(chat))}
+          onEdit={(id, text) => queueAction(() => {
+            const entry = queue?.items.find(item => item.id === id);
+            const available = new Map(sources.map(source => [source.label, source]));
+            for (const source of entry?.sources ?? []) available.set(source.label, source);
+            const mentioned = composerMentions(text, [...available.values()]).map(({ image: _image, ...source }) => source);
+            if (mentioned.filter(source => source.kind === 'file' || source.kind === 'web').length + (entry?.files.length ?? 0) > 6) {
+              throw new Error('一条消息最多引用 6 项项目资源');
+            }
+            return messageQueues.edit(chat, id, text, mentioned);
+          })} />
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
           suggestion={suggestion?.text} onSuggestionUsed={onSuggestionUsed}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources} selectedModel={model?.id ?? '选择导演模型'}
@@ -557,7 +596,8 @@ export default function DirectorConversation({
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
           status={status} runStartedAt={runs.current?.startedAt}
           restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}
-          onSubmit={send} onStop={() => runs.stop(chat.id)} />
+          onSubmit={send} onQueue={queueMessage} queuePending={Boolean(queue?.items.length)}
+          onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }} />
         <div className="studio-conversation-context">
           {!model?.configured && <Button variant="ghost" size="sm" className="studio-connect-model" onClick={onSettings}><Settings2 size={14} /> 连接导演模型</Button>}
           <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}

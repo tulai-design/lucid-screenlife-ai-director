@@ -57,3 +57,32 @@ test('a failed browser callback surfaces its error and cancels the stream', asyn
   }), { message: '无法提交试跑结果' });
   assert.equal(cancelled, true);
 });
+
+test('stopping a round waits for a browser tool to finish its local write', async t => {
+  const controller = new AbortController();
+  const writing = Promise.withResolvers();
+  const written = Promise.withResolvers();
+  const stream = new ReadableStream({
+    start(stream) {
+      stream.enqueue(new TextEncoder().encode('{"type":"video-export","id":"director"}\n'));
+      controller.signal.addEventListener('abort', () => stream.error(controller.signal.reason), { once: true });
+    },
+  });
+  t.mock.method(globalThis, 'fetch', async () => new Response(stream, {
+    headers: { 'Content-Type': 'application/x-ndjson' },
+  }));
+  let settled = false;
+  const running = assert.rejects(requestDirector({}, controller.signal, () => {
+    writing.resolve();
+    return written.promise;
+  }), { name: 'AbortError' }).finally(() => { settled = true; });
+  try {
+    await writing.promise;
+    controller.abort();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+  } finally {
+    written.resolve();
+    await running;
+  }
+});

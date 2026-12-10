@@ -196,7 +196,11 @@ async function requestAgentEvents(path: string, input: AgentInput | CompactionIn
         } else if (completion) await completion;
       }
     }
-  } finally { await reader.cancel().catch(() => {}); }
+  } finally {
+    await reader.cancel().catch(() => {});
+    // Browser tools may still be saving a receipt when a round is stopped.
+    await Promise.all(pending);
+  }
   if (updateFailed) throw updateError;
   throw new Error('模型连接中断，请重试');
 }

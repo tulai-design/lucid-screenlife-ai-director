@@ -429,6 +429,8 @@
 .studio-chat-welcome h2 { font-size: clamp(21px, 1.9vw, 26px); font-weight: 620; line-height: 1.4; letter-spacing: -.025em; }
 .studio-chat-welcome p { margin-top: 7px; color: var(--studio-muted); }
 .studio-conversation-footer { display: grid; gap: 5px; padding-block: 6px 12px; }
+.studio-message-queue { background: var(--studio-inset); }
+.studio-queue-list { max-height: min(24dvh, 170px); overscroll-behavior: contain; }
 .studio-conversation-context { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 2px 8px; padding-inline: 3px; }
 .studio-connect-model { height: 27px; padding-inline: 6px; color: var(--studio-blue); }
 .studio-composer { max-width: none; padding: 0; }

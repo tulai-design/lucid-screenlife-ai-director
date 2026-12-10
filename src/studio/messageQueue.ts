@@ -1,0 +1,85 @@
+import type { ComposerMessage } from '../components/kokonutui/ai-composer';
+import type { ReasoningEffort } from '../director/modelReasoning';
+import type { ProjectMessage, StudioChat, StudioEpisode } from './projectStore';
+
+export type QueuedReasoning = ReasoningEffort | 'default';
+export type QueuePause = 'stopped' | 'failed' | 'interrupted';
+
+export interface QueuedChatMessage extends ComposerMessage {
+  id: string;
+  version: number;
+  reasoningEffort?: QueuedReasoning;
+}
+
+export interface ChatMessageQueue {
+  items: QueuedChatMessage[];
+  immediateId?: string;
+  activeId?: string;
+  paused?: QueuePause;
+}
+
+export interface ChatScope { id: string; episodeId: string; projectId: string }
+
+export const EMPTY_QUEUE: ChatMessageQueue = { items: [] };
+export const MAX_CHAT_MESSAGE_LENGTH = 12_000;
+
+export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
+  return (proposal.episodeId !== undefined && proposal.episodeId !== episode.id) ||
+    (episode.selectedManuscriptId ?? null) !== (proposal.manuscriptId ?? null) ||
+    episode.revision !== proposal.baseRevision || episode.script !== proposal.before;
+}
+
+export function putQueuedMessage(queue: ChatMessageQueue, message: QueuedChatMessage, immediate: boolean): ChatMessageQueue {
+  return immediate ? { ...queue, items: [message, ...queue.items], immediateId: message.id, paused: undefined }
+    : { ...queue, items: [...queue.items, message] };
+}
+
+export function prioritizeQueuedMessage(queue: ChatMessageQueue, id: string): ChatMessageQueue {
+  const message = queue.items.find(item => item.id === id);
+  return message ? { ...queue, items: [message, ...queue.items.filter(item => item.id !== id)], immediateId: id, paused: undefined } : queue;
+}
+
+export function removeQueuedMessage(queue: ChatMessageQueue, id: string): ChatMessageQueue {
+  const items = queue.items.filter(item => item.id !== id);
+  return { ...queue, items, immediateId: queue.immediateId === id ? undefined : queue.immediateId, paused: items.length ? queue.paused : undefined };
+}
+
+export function reorderQueuedMessages(queue: ChatMessageQueue, ids: readonly string[]): ChatMessageQueue {
+  const byId = new Map(queue.items.map(item => [item.id, item]));
+  const reordered = [...new Set(ids)].flatMap(id => byId.get(id) ?? []);
+  const shown = new Set(reordered.map(item => item.id));
+  return { ...queue, items: [...reordered, ...queue.items.filter(item => !shown.has(item.id))] };
+}
+
+export function hasQueueApproval(chat: StudioChat, episode: StudioEpisode) {
+  return chat.messages.some(({ proposal, manuscriptProposal, videoExport }) =>
+    proposal?.status === 'pending' && !isProposalStale(episode, proposal) ||
+    manuscriptProposal?.status === 'pending' && manuscriptProposal.episodeId === episode.id &&
+      (manuscriptProposal.previousId === (episode.selectedManuscriptId ?? null) || manuscriptProposal.resourceId === episode.selectedManuscriptId) ||
+    videoExport?.status === 'approval' && videoExport.revision === episode.revision,
+  );
+}
+
+export function nextQueuedMessage(chat: StudioChat, episode: StudioEpisode) {
+  const queue = chat.messageQueue;
+  if (!queue?.items.length || queue.activeId || queue.paused) return;
+  return queue.items.find(item => item.id === queue.immediateId) ?? (!hasQueueApproval(chat, episode) ? queue.items[0] : undefined);
+}
+
+export function interruptedRoundId(chat: StudioChat) {
+  const lastUser = [...chat.messages].reverse().find(message => message.role === 'user');
+  if (!lastUser?.roundId) return;
+  return chat.messages.some(message => message.roundId === lastUser.roundId && message.replyStatus === 'streaming') ? lastUser.roundId : undefined;
+}
+
+export function beginQueuedMessage(chat: StudioChat, episode: StudioEpisode, message: QueuedChatMessage) {
+  const next = nextQueuedMessage(chat, episode);
+  if (next?.id !== message.id || next.version !== message.version) return;
+  return { ...removeQueuedMessage(chat.messageQueue ?? EMPTY_QUEUE, message.id), activeId: message.id, paused: undefined };
+}
+
+export function finishQueuedMessage(queue: ChatMessageQueue, id: string, pause?: QueuePause): ChatMessageQueue {
+  if (queue.activeId !== id) return queue;
+  const canContinue = !queue.items.length || (queue.immediateId && !queue.paused);
+  return { ...queue, activeId: undefined, paused: canContinue ? undefined : pause ?? queue.paused };
+}

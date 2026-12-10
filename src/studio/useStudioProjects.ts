@@ -3,10 +3,11 @@ import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '
 import {
   addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, getProject, listAssets, listChatSummaries, listChats,
   listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, selectEpisodeManuscript,
-  summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
+  getChat, getEpisodeForExport, sendQueuedMessage, settleQueuedMessage, summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
   type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import type { GeneratedImage, ManuscriptDraft, SearchSource } from '../director/agentProtocol';
+import { EMPTY_QUEUE, type ChatMessageQueue, type ChatScope, type QueuePause } from './messageQueue';
 
 const BLANK: StudioProject = {
   id: '', title: '导演台', description: '', baseUrl: null, bundledAssets: [], updatedAt: 0,
@@ -141,6 +142,32 @@ export function useStudioProjects(report: (message: string) => void) {
     return save(projectId, () => updateChat(projectId, id, change), showChat);
   }
 
+  function updateMessageQueue(scope: ChatScope, change: (queue: ChatMessageQueue) => ChatMessageQueue) {
+    return commitChat(scope.projectId, scope.id, chat => ({ ...chat, messageQueue: change(chat.messageQueue ?? EMPTY_QUEUE) }));
+  }
+
+  async function readQueuedConversation({ projectId, episodeId, id }: ChatScope) {
+    await writes.current;
+    const [project, episode, chat, assets, resources, episodes] = await Promise.all([
+      getProject(projectId), getEpisodeForExport(projectId, episodeId), getChat(projectId, id),
+      listAssets(projectId), listResources(projectId), listEpisodes(projectId),
+    ]);
+    if (!project || chat.episodeId !== episode.id) throw new Error('找不到待发消息所属的剧集');
+    return { project, episode, chat, assets, resources, episodes };
+  }
+
+  function beginQueuedMessage(...args: Parameters<typeof sendQueuedMessage>) {
+    return save(args[0], () => sendQueuedMessage(...args), saved => {
+      if (!saved) return;
+      showChat(saved.chat);
+      if (current.current === saved.chat.projectId && saved.assets.length) setAssets(items => [...items, ...saved.assets]);
+    });
+  }
+
+  function finishQueuedMessage(scope: ChatScope, id: string, pause?: QueuePause) {
+    return save(scope.projectId, () => settleQueuedMessage(scope.projectId, scope.id, id, pause), showChat);
+  }
+
   function decide(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
     return save(projectId, () => applyChatProposal(projectId, chatId, messageId, status), ({ episode, chat }) => {
       if (status === 'applied') showEpisode(episode);
@@ -248,5 +275,6 @@ export function useStudioProjects(report: (message: string) => void) {
     project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create,
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails,
     selectManuscript, saveManuscript, saveResearch, decideManuscript,
+    updateMessageQueue, readQueuedConversation, beginQueuedMessage, finishQueuedMessage,
   };
 }
