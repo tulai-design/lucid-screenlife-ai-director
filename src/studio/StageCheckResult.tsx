@@ -2,11 +2,13 @@ import AITestResults, { type TestCase } from '@/components/kokonutui/ai-test-res
 import { Button } from '@/components/ui/button';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
 
-export default function StageCheckResult({ id, report, label, onOpenLine }: {
+export default function StageCheckResult({ id, report, label, onOpenLine, onReview, reviewDisabled }: {
   id: string;
   report: StageCheckReport;
   label?: string;
   onOpenLine?(line: number): void;
+  onReview?(): Promise<void>;
+  reviewDisabled?: boolean;
 }) {
   const lineAction = (line?: number) => line && onOpenLine
     ? <Button variant="ghost" size="xs" className="studio-check-line" aria-label={`查看剧本第 ${line} 行`} onClick={() => onOpenLine(line)}>
@@ -28,6 +30,8 @@ export default function StageCheckResult({ id, report, label, onOpenLine }: {
         action: lineAction(report.failedAtLine),
       }];
 
-  return <AITestResults className="studio-stage-check-result" command="场次试跑" summary={summary} openSuites={report.status === 'passed' && Boolean(onOpenLine)}
-    suites={[{ id, name: label ?? '剧本检查结果', tests }]} />;
+  return <div className="studio-stage-check-card"><AITestResults className="studio-stage-check-result" command="场次试跑" summary={summary} openSuites={report.status === 'passed' && Boolean(onOpenLine)}
+    suites={[{ id, name: label ?? '剧本检查结果', tests }]} />
+    {onReview && <div className="studio-checked-candidate-actions"><Button size="xs" variant="outline" disabled={reviewDisabled} onClick={() => void onReview()}>审阅此版</Button></div>}
+  </div>;
 }

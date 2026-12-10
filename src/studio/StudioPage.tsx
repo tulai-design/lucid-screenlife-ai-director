@@ -380,8 +380,8 @@ export default function StudioPage() {
   }
 
   function writeEpisodeScript() {
-    if (!episode?.selectedManuscriptId || !chat) return;
-    setComposeSuggestion({ chatId: chat.id, text: '请根据群主选定的本集定稿，生成本集可回放的 JSONL 剧本，并提交供我审阅。请让脚本成员试跑场次，修正发现的问题。' });
+    if (!episode || !chat) return;
+    setComposeSuggestion({ chatId: chat.id, text: episode.selectedManuscriptId ? '请根据群主选定的本集定稿，生成本集可回放的 JSONL 剧本，并提交供我审阅。请让脚本成员试跑场次，修正发现的问题。' : '请根据本集群聊中已确认的内容直接编排 JSONL 剧本，试跑通过后提交供我审阅。' });
     navigate('create');
   }
 
@@ -691,7 +691,7 @@ export default function StudioPage() {
               onSettings={() => navigate('settings')} onAddFiles={files => projects.addFiles(project.id, files)}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status) => projects.decide(project.id, chat.id, id, status)}
               onManuscriptDecision={(id, status) => projects.decideManuscript(project.id, chat.id, id, status)}
-              onPreview={script => play(undefined, script)} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
+              onPreview={script => play(undefined, script)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>
 
           {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>

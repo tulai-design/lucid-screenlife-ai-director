@@ -18,12 +18,13 @@ import type { DirectorSkill } from '../director/capabilities';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
 import { recoverImage } from './agentClient';
+import { validateDeliveredScript, type ScriptCandidate } from '../director/scriptDelivery';
 import { attachImage, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation, type BundledAgentAsset } from './directorRun';
 import type { useDirectorRuns } from './useDirectorRuns';
 import type { FramePreset, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
-  isProposalStale, sourceUrl, type ProjectToolCall, type StageCheckSnapshot,
+  isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
   type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
@@ -79,8 +80,9 @@ interface Props {
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
   onDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
-  onManuscriptDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
+  onManuscriptDecision(id: string, status: 'applied' | 'rejected'): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
   onPreview(script: string): void;
+  onViewScript(): void;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   previewBusy: boolean;
   projectPicker: ReactNode;
@@ -88,10 +90,11 @@ interface Props {
 }
 
 function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[] {
-  const before = proposal.before.split(/\r?\n/);
+  const before = proposal.before ? proposal.before.split(/\r?\n/) : [];
   let adjustment = 0;
   return proposal.edits.map(edit => {
-    const added = edit.replacement ? edit.replacement.split('\n') : [];
+    const added = edit.replacement ? edit.replacement.split(/\r?\n/) : [];
+    if (added.at(-1) === '') added.pop();
     const start = edit.startLine + adjustment;
     adjustment += added.length - edit.deleteCount;
     return {
@@ -104,12 +107,15 @@ function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[
   });
 }
 
-function ToolTrace({ tools, savedUrls, onSave, onRecover, onOpenCheckLine }: {
+function ToolTrace({ tools, savedUrls, onSave, onRecover, onOpenCheckLine, onCandidate, candidateDisabled, currentScript }: {
   tools: ProjectToolCall[];
   savedUrls: ReadonlySet<string>;
   onSave(source: SearchSource): Promise<unknown>;
   onRecover(tool: AgentToolCall, taskId: string): Promise<void>;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
+  onCandidate(candidate: ScriptCandidate): Promise<void>;
+  candidateDisabled: boolean;
+  currentScript: string;
 }) {
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState('');
@@ -171,8 +177,10 @@ function ToolTrace({ tools, savedUrls, onSave, onRecover, onOpenCheckLine }: {
       const report = tool.stageCheck;
       if (!report) return null;
       const check = tool.stageCheckSnapshot;
+      const candidate = stageCandidateForTool(tool);
       return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene}
-        onOpenLine={check ? line => onOpenCheckLine(check, line) : undefined} />;
+        onOpenLine={check ? line => onOpenCheckLine(check, line) : undefined}
+        onReview={candidate && candidate.script !== currentScript ? () => onCandidate(candidate) : undefined} reviewDisabled={candidateDisabled} />;
     })}
     {error && <p className="studio-member-error" role="status">{error}</p>}
   </>;
@@ -203,13 +211,14 @@ export default function DirectorConversation({
   runs, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills,
   disabledSkills, onDirectorModelChange, onSettings, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
-  onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onOpenCheckLine, previewBusy, projectPicker, authoring,
+  onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
   const liveMessages = runs.current?.liveMessages;
   const status = active ? (liveMessages?.size ? 'streaming' : 'submitted') : 'ready';
   const [error, setError] = useState('');
   const [applying, setApplying] = useState(false);
+  const [reviewId, setReviewId] = useState<string>();
   const [liveOpen, setLiveOpen] = useState(false);
   const [compact, setCompact] = useState(() => matchMedia('(max-width: 1040px)').matches);
   const conversationRef = useRef<HTMLElement>(null);
@@ -247,12 +256,23 @@ export default function DirectorConversation({
     const recentResearch = research.slice(-1);
     return [...recentMedia, ...recentResearch, ...crew, ...media.slice(0, -2), ...research.slice(0, -1), ...library];
   }, [assets, bundled, resources]);
+  const context = useMemo(() => ({ project, episode, assets, bundled, resources, manuscriptEpisodes, framePreset,
+    videoExport, roles, skills, disabledSkills }), [project, episode, assets, bundled, resources, manuscriptEpisodes, framePreset,
+    videoExport, roles, skills, disabledSkills]);
   const savedUrls = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'research' ? [resource.url] : [])), [resources]);
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
 
   useEffect(() => () => imageRecovery.current?.abort(), []);
+  useEffect(() => {
+    if (!reviewId) return;
+    const message = conversationRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(reviewId)}"]`);
+    if (!message) return;
+    message.focus({ preventScroll: true });
+    message.scrollIntoView({ block: 'start', behavior: 'instant' });
+    setReviewId(undefined);
+  }, [reviewId, conversation]);
   useEffect(() => {
     const media = matchMedia('(max-width: 1040px)');
     const resize = () => setCompact(media.matches);
@@ -298,10 +318,29 @@ export default function DirectorConversation({
         return;
       }
       await runDirectorConversation(message, {
-        project, episode, assets, bundled, resources, manuscriptEpisodes, framePreset, videoExport, roles, skills, disabledSkills,
+        ...context,
         onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
       }, signal, publish);
     });
+  }
+
+  async function offerCandidate(candidate: ScriptCandidate) {
+    if (active || applying || candidate.script === episode.script) return;
+    setApplying(true);
+    setError('');
+    try {
+      validateDeliveredScript(candidate.script, [...assets.map(asset => ({ ref: `asset:${asset.id}` })), ...bundled.values()], episode.script);
+      const readyToReview = (message: ProjectMessage) => message.proposal?.status === 'pending' &&
+        message.proposal.script === candidate.script && !isProposalStale(episode, message.proposal);
+      const stored = await onCommit(stored => {
+        if (!stored.messages.some(message => message.tools?.some(tool => tool.stageCheckId === candidate.checkId &&
+          tool.stageCheckSnapshot?.script === candidate.script && stageCandidateForTool(tool)))) throw new Error('找不到候选稿对应的试跑记录');
+        if (stored.messages.some(readyToReview)) return stored;
+        return { ...stored, messages: [...stored.messages, { id: crypto.randomUUID(), role: 'assistant', member: 'director', text: '', proposal: reviewedCandidate(episode, candidate) }] };
+      });
+      setReviewId(stored.messages.find(readyToReview)?.id);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '无法准备候选稿'); }
+    finally { setApplying(false); }
   }
 
   async function decide(message: ProjectMessage, status: 'applied' | 'rejected') {
@@ -315,22 +354,24 @@ export default function DirectorConversation({
     finally { setApplying(false); }
   }
 
-  async function decideManuscript(message: ProjectMessage, status: 'applied' | 'rejected') {
+  async function decideManuscript(message: ProjectMessage, status: 'applied' | 'rejected', continueScript = false) {
     if (message.manuscriptProposal?.status !== 'pending' || applying || active) return;
     setApplying(true);
     setError('');
-    try { await onManuscriptDecision(message.id, status); }
+    try {
+      const decided = await onManuscriptDecision(message.id, status);
+      if (status === 'applied' && continueScript && model?.configured && decided.episode.selectedManuscriptId === message.manuscriptProposal.resourceId) {
+        runs.start(chat.id, (signal, publish) => runDirectorConversation({
+          text: '已确认本集故事定稿。请依据这份定稿继续编排本集可回放 JSONL，完整试跑后提交剧本提案供我确认。', model: model.id, sources: [], files: [],
+        }, { ...context, episode: decided.episode, onAddFiles, onGeneratedImage, onSaveManuscript, onCommit }, signal, publish));
+      }
+    }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
     finally { setApplying(false); }
   }
 
   const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
-  function jumpToDelivery(id: string) {
-    const message = conversationRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
-    message?.focus({ preventScroll: true });
-    message?.scrollIntoView({ block: 'start', behavior: 'instant' });
-  }
   return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam title={chat.title} members={members} roles={roles} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen} onToggleLive={() => setLiveOpen(open => !open)}
@@ -358,7 +399,7 @@ export default function DirectorConversation({
           {item.receives?.length ? <div className="studio-message-handoffs">{item.receives.map(delivery => <AIHandoff key={delivery.id}
             transfer={{ from: STUDIO_ROLES[delivery.member].name, to: STUDIO_ROLES[member].name,
               avatar: <MemberIcon member={delivery.member} />, task: messages.get(delivery.id)?.task,
-              onOpen: () => jumpToDelivery(delivery.id) }} />)}</div> : null}
+              onOpen: () => setReviewId(delivery.id) }} />)}</div> : null}
           {item.thoughts?.length ? <ReasoningPanel thoughts={item.thoughts} streaming={streaming} /> : null}
           {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && <p className="studio-review-state" role="status">正在接收回复…</p>}
         </>;
@@ -395,7 +436,8 @@ export default function DirectorConversation({
             return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
           })}</div>}
           {tools && tools.length > 0 && <ToolTrace tools={item.videoExport ? tools.filter(tool => tool.name !== 'export_mp4') : tools} savedUrls={savedUrls} onSave={onSaveResearch}
-            onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine} />}
+            onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
+            onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} />}
           {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
             submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
             onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}
@@ -419,13 +461,17 @@ export default function DirectorConversation({
               <div className="studio-resource-text"><MessageMarkdown text={draftResource.text} /></div>
             </details>}
             {finalization.status === 'pending' ? <div className="studio-proposal-actions">
-              <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-                onClick={() => void decideManuscript(item, 'applied')}><Check size={15} /> 确认定稿</Button>
+              {finalization.continueScript && model?.configured && <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
+                onClick={() => void decideManuscript(item, 'applied', true)}><Check size={15} />确认定稿并编排剧本</Button>}
+              <Button size="sm" variant={finalization.continueScript && model?.configured ? 'outline' : 'default'}
+                disabled={active || applying || !draftResource || Boolean(staleFinalization)}
+                onClick={() => void decideManuscript(item, 'applied')}>确认定稿</Button>
               <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}>暂不采用</Button>
               {staleFinalization && <p>本集定稿已有变化，请让导演重新建议。</p>}
             </div> : <p className="studio-review-state">{finalization.status === 'applied' ? '已确认定稿' : '未采用这份建议'}</p>}
           </section>}
           {proposal && <div className="studio-proposal">
+            <div className="studio-detail-heading"><strong>{proposal.status === 'applied' ? '本集剧本' : '剧本候选'} · {proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑` : 'JSONL'}</strong></div>
             <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />
             {proposal.status === 'pending' ? <div className="studio-proposal-actions">
               <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={15} /> 预览改动</Button>
@@ -433,7 +479,8 @@ export default function DirectorConversation({
               <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
               {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
               {stale && <p>本集定稿或剧本已更新，可以请导演重新提议。</p>}
-            </div> : <p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>}
+            </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
+              {proposal.status === 'applied' && <Button size="sm" variant="ghost" onClick={onViewScript}>查看本集剧本 <ExternalLink size={13} /></Button>}</div>}
           </div>}
         </>;
       }}

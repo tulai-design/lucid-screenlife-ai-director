@@ -36,7 +36,7 @@ export const DIRECTOR_TOOLS = {
   inspect_stage: { name: '查询舞台能力', description: '查询已接入的软件、动作和 JSONL 锚点。', group: 'project' },
   test_scene: { name: '试跑场次', description: '在独立浏览器舞台试跑当前剧本或修改草案，返回错误行号。', group: 'project' },
   export_mp4: { name: '导出本集 MP4', description: '用已保存的本集剧本提交导出，在群聊查看进度和下载成片。', group: 'project', directorOnly: true },
-  propose_script_edits: { name: '提交剧本提案', description: '校验局部 JSONL 修改并交给群主审阅。', group: 'project', directorOnly: true },
+  propose_script_edits: { name: '提交剧本提案', description: '将完整候选稿或局部 JSONL 修改交给群主审阅。', group: 'project', directorOnly: true },
   save_manuscript: { name: '保存项目原稿', description: '把完整原稿保存到当前项目，供群主在剧集页选稿。', group: 'project', roles: ['director', 'writer'] },
   propose_manuscript: { name: '建议本集定稿', description: '推荐一份已保存的原稿，由群主在群聊确认。', group: 'project', directorOnly: true },
   invite_member: { name: '邀请成员', description: '邀请编剧、视觉或脚本进入群聊。', group: 'team', directorOnly: true },

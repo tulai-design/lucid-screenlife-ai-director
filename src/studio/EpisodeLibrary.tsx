@@ -136,12 +136,12 @@ export default function EpisodeLibrary({
           {episode.summary && <p className="studio-episode-summary">{episode.summary}</p>}
           <div className="studio-detail-actions">
             <Button size="sm" variant="outline" onClick={onOpenChat}><MessageCircle size={16} /> 打开本集群聊</Button>
-            {episode.script.trim() && <Button size="sm" variant="ghost" onClick={onOpenScript}><CodeXml size={17} /> 查看本集 JSONL</Button>}
+            <Button size="sm" variant="ghost" onClick={onOpenScript}><CodeXml size={17} /> 查看本集 JSONL</Button>
           </div>
         </section>
 
         <section className="studio-index-section studio-episode-manuscript">
-          <h2>本集定稿</h2>
+          <h2>本集故事定稿</h2>
           {selected ? <>
             <div className="studio-episode-selection">
               <div className="studio-resource-icon"><FileText size={17} /></div>
@@ -150,7 +150,8 @@ export default function EpisodeLibrary({
               <Button size="xs" variant="ghost" disabled={choosing} onClick={() => void select(episode.id)}>取消定稿</Button>
             </div>
             <Button size="sm" disabled={choosing} onClick={onWriteScript}><CodeXml size={16} /> 编排本集 JSONL <ArrowRight size={14} /></Button>
-          </> : <p className="studio-index-empty">{manuscripts.length ? '选择一份原稿，再请导演编排本集 JSONL。' : '在本集群聊请编剧写原稿，存入资源库后可以在这里选稿。'}</p>}
+          </> : <><p className="studio-index-empty">{manuscripts.length ? '可以选择一份原稿，也可以直接编排本集剧本。' : '可以在群聊请编剧写原稿，或直接制作 JSONL。'}</p>
+            <Button size="sm" onClick={onWriteScript}><CodeXml size={16} /> 直接编排本集 JSONL <ArrowRight size={14} /></Button></>}
           {manuscripts.length > 0 && <div className="studio-manuscript-choices">
             <h3>项目原稿</h3>
             <ul>{manuscripts.map(item => <li key={item.id}>

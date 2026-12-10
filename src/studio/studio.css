@@ -522,6 +522,8 @@
 .studio-tool-recovery [data-slot='button'] { color: var(--studio-blue); }
 .studio-stage-check-result { min-width: 0; margin-block: 4px; padding: 0; border-radius: 10px; background: var(--studio-inset); box-shadow: none; }
 .studio-stage-check-result [data-test-results-surface] { border-radius: inherit; background: transparent; box-shadow: none; }
+.studio-stage-check-card { min-width: 0; }
+.studio-checked-candidate-actions { display: flex; justify-content: flex-end; margin: 3px 0 7px; }
 .studio-stage-check-result [data-test-results-suites] { border: 0; padding-top: 0; }
 .studio-stage-check-result [data-test-results-error] { border-radius: 7px; box-shadow: none; }
 .studio-search-panel [data-sources-list] { border-radius: 10px; box-shadow: var(--studio-shadow-card); }

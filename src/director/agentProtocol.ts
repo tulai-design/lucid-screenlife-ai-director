@@ -1,6 +1,7 @@
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 import type { VideoExportOptions } from './stageApi';
+import type { ScriptCandidate } from './scriptDelivery';
 
 export const AGENT_PATH = '/api/director/agent';
 export const AGENT_ASSET_CATALOG_LIMIT = 200;
@@ -72,6 +73,8 @@ export interface ScriptProposal {
   summary: string;
   script: string;
   edits: ScriptEdit[];
+  checkId?: string;
+  checkReport?: StageCheckReport;
 }
 
 export interface AgentToolCall {
@@ -115,6 +118,7 @@ export interface AgentEpisode {
   title: string;
   summary: string;
   allowLegacyScriptEditing?: boolean;
+  directScript?: boolean;
   manuscript?: { title: string; text: string };
 }
 
@@ -140,6 +144,7 @@ export interface ManuscriptReference {
 export interface ManuscriptProposal {
   resourceId: string;
   reason: string;
+  continueScript?: boolean;
 }
 
 export type ManuscriptSaveResult =
@@ -194,11 +199,13 @@ export interface AgentInput {
   };
   skills?: DirectorSkill[];
   messages: AgentMessage[];
+  scriptCandidates?: ScriptCandidate[];
   assets: AgentAsset[];
   assetCatalog?: Omit<AgentAsset, 'image'>[];
   stageCheck?: boolean;
   manuscriptStorage?: boolean;
   manuscriptCatalog?: ManuscriptReference[];
+  manuscriptCandidate?: ManuscriptDraft;
   videoExport?: VideoExportOptions;
 }
 

@@ -1,41 +1,31 @@
 import type { ComposerMessage } from '@/components/kokonutui/ai-composer';
 import {
-  AGENT_ASSET_CATALOG_LIMIT, MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
-  type AgentAsset, type AgentMessage, type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult, type RoleSettings, type SpecialistRole,
+  MANUSCRIPT_REASON_LIMIT, STUDIO_ROLES, isSpecialistRole,
+  type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult, type SpecialistRole, type AgentMessage,
 } from '../director/agentProtocol';
-import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities';
-import type { FramePreset, VideoExportOptions } from '../director/stageApi';
+import { prepareContextInput } from './chatContext';
+import type { FramePreset } from '../director/stageApi';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
 import {
-  MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type ManuscriptResource, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport,
-  type StageCheckSnapshot, type StudioChat, type StudioEpisode, type StudioProject,
+  MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type ManuscriptResource, type ProjectAsset, type ProjectMessage, type ProjectVideoExport,
+  type StageCheckSnapshot, type StudioChat,
 } from './projectStore';
 import type { DirectorRunProgress } from './useDirectorRuns';
 
 const STREAM_PAINT_INTERVAL = 32;
 const STREAM_SAVE_INTERVAL = 550;
 
-export type BundledAgentAsset = Omit<AgentAsset, 'image'> & { src: string };
+export type { BundledAgentAsset } from './chatContext';
 
-interface DirectorRunContext {
-  project: StudioProject;
-  episode: StudioEpisode;
-  assets: ProjectAsset[];
-  bundled: ReadonlyMap<string, BundledAgentAsset>;
-  resources: ProjectResource[];
-  manuscriptEpisodes: ReadonlyMap<string, number>;
+type DirectorRunContext = Parameters<typeof prepareContextInput>[0] & {
   framePreset: FramePreset;
-  videoExport?: VideoExportOptions;
-  roles: RoleSettings;
-  skills: DirectorSkill[];
-  disabledSkills: readonly string[];
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
-}
+};
 
 export function joinedMessage(id: string, member: SpecialistRole, invitedBy: 'owner' | 'director'): ProjectMessage {
   return { id, role: 'system', member, text: `${invitedBy === 'owner' ? '你' : '导演'}邀请了${STUDIO_ROLES[member].name}加入群聊` };
@@ -75,7 +65,7 @@ export function mergeMessages(stored: ProjectMessage[], live: ReadonlyMap<string
 
 export async function runDirectorConversation(message: ComposerMessage, context: DirectorRunContext, stopSignal: AbortSignal, publish: (progress: DirectorRunProgress) => void) {
   const {
-    project, episode, assets, bundled, resources, manuscriptEpisodes, framePreset, videoExport, roles, skills, disabledSkills,
+    project, episode, assets, bundled, resources, framePreset,
     onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
   } = context;
   const browserTools = new AbortController();
@@ -248,12 +238,6 @@ export async function runDirectorConversation(message: ComposerMessage, context:
       if (resource?.kind !== 'research') throw new Error(`找不到 ${source.label}，请重新选择资料。`);
       return resource;
     });
-    const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === base.selectedManuscriptId);
-    const manuscriptCatalog = resources.flatMap(resource => {
-      if (resource.kind !== 'manuscript') return [];
-      return [{ id: resource.id, title: resource.title, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT),
-        episodeNumber: manuscriptEpisodes.get(resource.chatId) }];
-    }).sort((first, second) => Number(second.episodeNumber === base.number) - Number(first.episodeNumber === base.number)).slice(0, MANUSCRIPT_CATALOG_LIMIT);
     const references = await Promise.all(selected.map(async source => {
       const builtin = bundled.get(source.id);
       if (builtin) {
@@ -291,27 +275,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     const history = saved.messages.flatMap<AgentMessage>(item => item.role !== 'system' && item.text.trim() ? [{
       role: item.role, member: item.member, text: item.id === user.id ? item.text : item.text.slice(0, 12000),
     }] : []).slice(-20);
-    const enabled = new Set(skills.filter(skill => !disabledSkills.includes(skill.id)).map(skill => skill.id));
-    const activeRoles: RoleSettings = Object.fromEntries((['director', ...SPECIALIST_ROLES] as const).map(role => [
-      role, { ...roles[role], skillIds: roles[role]?.skillIds?.filter(id => enabled.has(id)) },
-    ]));
-    const assigned = new Set(Object.values(activeRoles).flatMap(role => role.skillIds ?? []));
-    const assetCatalog = [
-      ...[...bundled.values()].map(({ ref, name, type }) => ({ ref, name, type })),
-      ...assets.map(({ id, name, type }) => ({ ref: `asset:${id}`, name: name.slice(0, 255), type })),
-    ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
-    await requestDirector({
-      profileId: message.model, title: project.title, projectDescription: project.description, script: base.script, messages: history, assets: preparedAssets,
-      episode: {
-        number: base.number, title: base.title, summary: base.summary, allowLegacyScriptEditing: base.allowLegacyScriptEditing,
-        manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text } : undefined,
-      },
-      research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
-      assetCatalog, stageCheck: true, manuscriptStorage: true, manuscriptCatalog,
-      videoExport,
-      team: { members: saved.members, mentions, roles: activeRoles },
-      skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
-    }, signal, receive);
+    await requestDirector(prepareContextInput(context, saved, message.model, history, preparedAssets, research, mentions), signal, receive);
     signal.throwIfAborted();
     cancelTimers();
     await persist();

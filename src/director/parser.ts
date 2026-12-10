@@ -1,4 +1,4 @@
-import { DirectorStep, ParseResult, ParsedDirectorStep } from './types';
+import type { DirectorStep, ParseResult, ParsedDirectorStep } from './types';
 
 const VALID_OPS = new Set<string>([
   'scene',

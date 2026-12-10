@@ -1,9 +1,10 @@
 import {
   EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, isManuscriptDraft,
   type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole,
-} from '../director/agentProtocol';
-import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets';
+} from '../director/agentProtocol.ts';
+import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
 import type { ExportJobState, VideoExportOptions } from '../director/stageApi';
+import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
 
 export interface StageCheckSnapshot {
   script: string;
@@ -73,6 +74,7 @@ export interface StudioEpisode {
   script: string;
   revision: number;
   allowLegacyScriptEditing?: boolean;
+  directScript?: boolean;
   selectedManuscriptId?: string;
   scriptManuscriptId?: string;
   updatedAt: number;
@@ -323,7 +325,7 @@ export async function selectEpisodeManuscript(projectId: string, episodeId: stri
       const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(resourceId));
       if (!resource || resource.kind !== 'manuscript' || resource.projectId !== projectId) throw new Error('请选用当前项目里的原稿');
     }
-    const next = { ...episode, selectedManuscriptId: resourceId, updatedAt: Date.now() };
+    const next = { ...episode, selectedManuscriptId: resourceId, directScript: resourceId ? false : episode.directScript, updatedAt: Date.now() };
     await result(tx.objectStore('episodes').put(next));
     return next;
   });
@@ -391,7 +393,7 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     } : message) };
     const nextEpisode = applied ? {
       ...episode, script: proposal.script, revision: episode.revision + 1,
-      scriptManuscriptId: episode.selectedManuscriptId, updatedAt,
+      scriptManuscriptId: episode.selectedManuscriptId, directScript: !episode.selectedManuscriptId, updatedAt,
     } : episode;
     await Promise.all([result(chats.put(nextChat)), applied && result(tx.objectStore('episodes').put(nextEpisode))]);
     return { episode: nextEpisode, chat: nextChat };
@@ -413,7 +415,7 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
         episode.selectedManuscriptId !== proposal.resourceId)) throw new Error('本集定稿已有变化，请让导演重新建议');
       const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(proposal.resourceId));
       if (resource?.kind !== 'manuscript' || resource.projectId !== projectId) throw new Error('找不到当前项目的这份原稿');
-      nextEpisode = { ...episode, selectedManuscriptId: resource.id, updatedAt: Date.now() };
+      nextEpisode = { ...episode, selectedManuscriptId: resource.id, directScript: false, updatedAt: Date.now() };
       await result(tx.objectStore('episodes').put(nextEpisode));
     }
     const nextChat = {
@@ -426,10 +428,44 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
 }
 
 export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
-  return (proposal.episodeId !== undefined && (proposal.episodeId !== episode.id ||
-      !episode.selectedManuscriptId && !(episode.allowLegacyScriptEditing && episode.script.trim()))) ||
+  return (proposal.episodeId !== undefined && proposal.episodeId !== episode.id) ||
     (episode.selectedManuscriptId ?? null) !== (proposal.manuscriptId ?? null) ||
     episode.revision !== proposal.baseRevision || episode.script !== proposal.before;
+}
+
+// Earlier studio versions already persisted the exact input of every stage
+// check in the originating chat. Recover it without asking a model to rewrite it.
+export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
+  const accepted: ScriptCandidate[] = [];
+  const seen = new Set<string>();
+  for (const message of [...chat.messages].reverse()) {
+    for (const tool of [...(message.tools ?? [])].reverse()) {
+      const script = tool.stageCheckSnapshot?.script;
+      if (!script || seen.has(script)) continue;
+      if (tool.stageCheck?.status === 'failed') { seen.add(script); continue; }
+      const candidate = stageCandidateForTool(tool);
+      if (!candidate) continue;
+      accepted.push(candidate);
+      seen.add(script);
+      if (accepted.length === 4) return accepted;
+    }
+  }
+  return accepted;
+}
+
+export function reviewedCandidate(episode: StudioEpisode, candidate: ScriptCandidate, exportAfterApply?: VideoExportOptions): NonNullable<ProjectMessage['proposal']> {
+  return {
+    ...proposalFromCandidate(episode.script, candidate), before: episode.script, baseRevision: episode.revision,
+    episodeId: episode.id, manuscriptId: episode.selectedManuscriptId ?? null, status: 'pending', exportAfterApply,
+  };
+}
+
+export function stageCandidateForTool(tool: ProjectToolCall): ScriptCandidate | undefined {
+  const script = tool.stageCheckSnapshot?.script;
+  if (script && tool.name === 'test_scene' && tool.state === 'done' && tool.stageCheckId && ASSET_ID.test(tool.stageCheckId) &&
+      tool.stageCheck && completeStageCheck(script, tool.stageCheck)) {
+    return { checkId: tool.stageCheckId, script, report: tool.stageCheck };
+  }
 }
 
 export async function updateProjectInfo(id: string, title: string, description: string): Promise<StudioProject> {
