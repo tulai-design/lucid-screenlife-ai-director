@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
@@ -12,7 +12,7 @@ import AIToolCalls from '@/components/kokonutui/ai-tool-calls';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
-  APIMART_TASK_ID, SPECIALIST_ROLES, STUDIO_ROLES,
+  APIMART_TASK_ID, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
   type AgentToolCall, type GeneratedImage, type ManuscriptDraft,
   type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
@@ -26,7 +26,7 @@ import { attachImage, bundledAgentAssets, invitedMembers, joinedMessage, mergeMe
 import { MAX_CHAT_MESSAGE_LENGTH, hasQueueApproval } from './messageQueue';
 import type { useMessageQueues } from './useMessageQueues';
 import type { useDirectorRuns } from './useDirectorRuns';
-import type { StageFraming, VideoExportOptions } from '../director/stageApi';
+import type { ExportJobState, StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
   isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
@@ -36,7 +36,9 @@ import StudioTeam, { MemberIcon } from './StudioTeam';
 import StageCheckResult from './StageCheckResult';
 import ChatExportCard from './ChatExportCard';
 import StudioLiveSession from './StudioLiveSession';
+import { memberWorkStatus, summarizeMemberWork } from './memberWork';
 import StudioContextMeter, { type ContextDraft } from './StudioContextMeter';
+import { belongsToEpisode } from './PublishEpisodeDialog';
 
 const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
@@ -71,6 +73,7 @@ interface Props {
   videoExport?: VideoExportOptions;
   isExportSubmitting(requestId: string): boolean;
   onExportDecision(messageId: string, record: ProjectVideoExport, approved: boolean): Promise<void>;
+  onPublishExport(job: ExportJobState): void;
   models: ModelProfile[];
   roles: RoleSettings;
   toolSettings?: ToolSettings;
@@ -219,7 +222,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 
 export default function DirectorConversation({
   runs, messageQueues, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
-  isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
+  isExportSubmitting, onExportDecision, onPublishExport, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
   onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
@@ -240,8 +243,10 @@ export default function DirectorConversation({
   const [applying, setApplying] = useState(false);
   const [reviewId, setReviewId] = useState<string>();
   const [liveOpen, setLiveOpen] = useState(false);
-  const [compact, setCompact] = useState(() => matchMedia('(max-width: 1040px)').matches);
+  const [workId, setWorkId] = useState<string>();
+  const [compact, setCompact] = useState(() => matchMedia('(max-width: 1120px)').matches);
   const conversationRef = useRef<HTMLElement>(null);
+  const panelOpener = useRef<HTMLElement | null>(null);
   const imageRecovery = useRef<AbortController | null>(null);
   const directorProfile = roles.director?.profileId;
   const model = directorProfile ? models.find(profile => profile.id === directorProfile) : models.find(profile => profile.configured) ?? models[0];
@@ -302,7 +307,7 @@ export default function DirectorConversation({
     setReviewId(undefined);
   }, [reviewId, conversation]);
   useEffect(() => {
-    const media = matchMedia('(max-width: 1040px)');
+    const media = matchMedia('(max-width: 1120px)');
     const resize = () => setCompact(media.matches);
     media.addEventListener('change', resize);
     return () => media.removeEventListener('change', resize);
@@ -390,6 +395,7 @@ export default function DirectorConversation({
         if (stored.messages.some(readyToReview)) return stored;
         return { ...stored, messages: [...stored.messages, { id: crypto.randomUUID(), role: 'assistant', member: 'director', text: '', proposal: reviewedCandidate(episode, candidate) }] };
       });
+      if (compact) setLiveOpen(false);
       setReviewId(stored.messages.find(readyToReview)?.id);
     } catch (failure) { setError(failure instanceof Error ? failure.message : '无法准备候选稿'); }
     finally { setApplying(false); }
@@ -440,12 +446,125 @@ export default function DirectorConversation({
 
   const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
+  const transcript = useMemo(() => conversation.map(message => message.role === 'assistant' && isSpecialistRole(message.member)
+    ? { id: message.id, role: 'system' as const, text: '' } : message), [conversation]);
+
+  function openWork(id?: string, opener?: HTMLElement) {
+    if (!liveOpen) panelOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setWorkId(id);
+    setLiveOpen(true);
+  }
+
+  function closeWork() {
+    setLiveOpen(false);
+  }
+
+  function renderIdentity(item: ProjectMessage) {
+    const member = item.member ?? 'director';
+    const streaming = isStreaming(item);
+    return <>
+      <p className="studio-message-model" data-author={member}><MemberIcon member={member} working={streaming} /><strong>{STUDIO_ROLES[member].name}</strong>{item.modelLabel && <span>{item.modelLabel}</span>}</p>
+      {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : '导演派工'} · {item.task}</p>}
+      {item.receives?.length ? <div className="studio-message-handoffs">{item.receives.map(delivery => <AIHandoff key={delivery.id}
+        transfer={{ from: STUDIO_ROLES[delivery.member].name, to: STUDIO_ROLES[member].name,
+          avatar: <MemberIcon member={delivery.member} />, task: messages.get(delivery.id)?.task,
+          onOpen: () => openWork(delivery.id) }} />)}</div> : null}
+      {item.thoughts?.length ? <ReasoningPanel thoughts={item.thoughts} streaming={streaming} /> : null}
+      {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && <p className="studio-review-state" role="status">正在接收回复…</p>}
+    </>;
+  }
+
+  function renderReply(item: ProjectMessage, streaming: boolean) {
+    return <MessageMarkdown text={item.text} streaming={streaming} onSaveImage={onImportImage}
+      sources={item.citationSources ?? item.tools?.flatMap(tool => tool.sources ?? []) ?? []} />;
+  }
+
+  function renderDetails(item: ProjectMessage) {
+    const proposal = item.proposal;
+    const finalization = item.manuscriptProposal;
+    const draftResource = finalization && resources.find(resource => resource.id === finalization.resourceId && resource.kind === 'manuscript');
+    const staleFinalization = finalization && ((episode.selectedManuscriptId ?? null) !== finalization.previousId &&
+      episode.selectedManuscriptId !== finalization.resourceId || episode.id !== finalization.episodeId);
+    const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
+    const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
+    const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
+      ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool) : item.tools;
+    return <>
+      {Boolean(item.attachments?.length) && <div className="studio-chat-attachments" data-owner={item.role === 'user'}>{item.attachments?.map((attachment, index) => {
+        const name = typeof attachment === 'string' ? attachment : attachment.name;
+        const ref = typeof attachment === 'string' ? undefined : attachment.ref;
+        const Icon = typeof attachment !== 'string' && attachment.type.startsWith('image/') ? ImageIcon : Paperclip;
+        const src = ref && bundled.get(`bundled:${ref}`)?.src;
+        if (src) return <a key={`${ref}-${index}`} href={src} target="_blank" rel="noreferrer" title={ref}><Icon size={13} /> {name}</a>;
+        const asset = ref?.startsWith('asset:') ? assets.find(asset => ref === `asset:${asset.id}`) : undefined;
+        if (asset) {
+          if (item.role === 'assistant' && asset.type.startsWith('image/')) return <GeneratedPreview key={asset.id} asset={asset} onAssets={onAssets} />;
+          return <Button key={`${ref}-${index}`} variant="ghost" size="xs" aria-label={`在资源库查看 ${name}`} title={ref} onClick={onAssets}><Icon size={13} /> {name}</Button>;
+        }
+        const resource = ref?.startsWith('research:') && resources.find(item => item.id === ref);
+        if (resource && resource.kind === 'research') return <a key={`${ref}-${index}`} href={resource.url} target="_blank" rel="noreferrer" title={resource.url}><ExternalLink size={13} /> {name}</a>;
+        return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
+      })}</div>}
+      {(tools?.length || item.text.includes('](#source-') && item.citationSources?.length) ? <ToolTrace
+        tools={tools?.filter(tool => !item.videoExport || tool.name !== 'export_mp4') ?? []}
+        inheritedSources={item.text.includes('](#source-') && !tools?.some(tool => tool.sources?.length) ? item.citationSources : undefined}
+        savedUrls={savedUrls} onSave={onSaveResearch}
+        onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
+        onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
+      {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
+        submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
+        onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}
+        canPublish={job => belongsToEpisode(job, project, episode)} onPublish={onPublishExport}
+        onUpdate={result => onCommit(stored => ({ ...stored, messages: stored.messages.map(message => {
+          if (message.id !== item.id || message.videoExport?.requestId !== item.videoExport?.requestId) return message;
+          if (result.status === 'approval') return { ...message, videoExport: result };
+          const status = message.videoExport?.status;
+          return status === 'submitted' || status === 'expired' && result.status === 'released'
+            ? { ...message, videoExport: result } : message;
+        }) }))} />}
+      {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
+      {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
+      {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
+      {finalization && <section className="studio-finalization-card" aria-label="定稿建议">
+        <div className="studio-detail-heading">
+          <div><p className="studio-episode-kicker">定稿建议 · {episode.title}</p><h3>{draftResource?.title ?? '原稿无法读取'}</h3></div>
+        </div>
+        <p className="studio-episode-summary">{finalization.reason}</p>
+        {draftResource?.kind === 'manuscript' && <details className="studio-finalization-preview">
+          <summary>预览原稿</summary>
+          <div className="studio-resource-text"><MessageMarkdown text={draftResource.text} /></div>
+        </details>}
+        {finalization.status === 'pending' ? <div className="studio-proposal-actions">
+          {finalization.continueScript && model?.configured && <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
+            onClick={() => void decideManuscript(item, 'applied', true)}><Check size={15} />确认定稿并编排剧本</Button>}
+          <Button size="sm" variant={finalization.continueScript && model?.configured ? 'outline' : 'default'}
+            disabled={active || applying || !draftResource || Boolean(staleFinalization)}
+            onClick={() => void decideManuscript(item, 'applied')}>确认定稿</Button>
+          <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}>暂不采用</Button>
+          {staleFinalization && <p>本集定稿已有变化，请让导演重新建议。</p>}
+        </div> : <p className="studio-review-state">{finalization.status === 'applied' ? '已确认定稿' : '未采用这份建议'}</p>}
+      </section>}
+      {proposal && <div className="studio-proposal">
+        <div className="studio-detail-heading"><strong>{proposal.status === 'applied' ? '本集剧本' : '剧本候选'} · {proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑` : 'JSONL'}</strong></div>
+        <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />
+        {proposal.status === 'pending' ? <div className="studio-proposal-actions">
+          <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={15} /> 预览改动</Button>
+          <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
+          <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
+          {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
+          {stale && <p>本集定稿或剧本已更新，可以请导演重新提议。</p>}
+        </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
+          {proposal.status === 'applied' && <Button size="sm" variant="ghost" onClick={onViewScript}>查看本集剧本 <ExternalLink size={13} /></Button>}</div>}
+      </div>}
+    </>;
+  }
+
   return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam title={chat.title} members={members} roles={roles} profiles={models} director={model} working={working} busy={active}
-      liveOpen={liveOpen} onToggleLive={() => setLiveOpen(open => !open)}
+      liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
       onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} />
     <AIChat
-      messages={conversation}
+      messages={transcript}
       status={compacting ? 'ready' : status}
       className="studio-thread"
       empty={<div className="studio-chat-welcome">
@@ -456,108 +575,34 @@ export default function DirectorConversation({
       isMessageStreaming={message => isStreaming(messages.get(message.id))}
       beforeMessage={message => {
         const item = messages.get(message.id);
-        if (!item) return null;
-        if (item.role === 'user') return <p className="studio-owner-name">你 <span>群主</span><MemberIcon member="owner" /></p>;
-        if (item.role !== 'assistant') return null;
-        const member = item.member ?? 'director';
-        const streaming = isStreaming(item);
-        return <>
-          <p className="studio-message-model" data-author={member}><MemberIcon member={member} working={streaming} /><strong>{STUDIO_ROLES[member].name}</strong>{item.modelLabel && <span>{item.modelLabel}</span>}</p>
-          {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : <>导演派工 · {item.task}</>}</p>}
-          {item.receives?.length ? <div className="studio-message-handoffs">{item.receives.map(delivery => <AIHandoff key={delivery.id}
-            transfer={{ from: STUDIO_ROLES[delivery.member].name, to: STUDIO_ROLES[member].name,
-              avatar: <MemberIcon member={delivery.member} />, task: messages.get(delivery.id)?.task,
-              onOpen: () => setReviewId(delivery.id) }} />)}</div> : null}
-          {item.thoughts?.length ? <ReasoningPanel thoughts={item.thoughts} streaming={streaming} /> : null}
-          {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && <p className="studio-review-state" role="status">正在接收回复…</p>}
-        </>;
+        if (item?.role === 'user') return <p className="studio-owner-name">你 <span>群主</span><MemberIcon member="owner" /></p>;
+        return item?.role === 'assistant' && renderIdentity(item);
       }}
-      renderSystem={message => <p className="studio-group-event"><UserRoundPlus size={14} aria-hidden="true" /> {message.text}</p>}
+      renderSystem={message => {
+        const item = messages.get(message.id);
+        if (item?.role !== 'assistant' || !isSpecialistRole(item.member)) {
+          return <p className="studio-group-event"><UserRoundPlus size={14} aria-hidden="true" /> {message.text}</p>;
+        }
+        const running = isStreaming(item);
+        const label = memberWorkStatus(item, running);
+        const summary = summarizeMemberWork(item, running);
+        return <Button variant="ghost" className="studio-member-summary" aria-label={`查看${STUDIO_ROLES[item.member].name}的工作详情：${label}`}
+          aria-expanded={liveOpen && workId === item.id} onClick={event => openWork(item.id, event.currentTarget)}>
+          <MemberIcon member={item.member} working={running} />
+          <span className="studio-member-summary-copy"><span><strong>{STUDIO_ROLES[item.member].name}</strong> · {label}</span>
+            {summary && <small title={summary}>{summary}</small>}
+          </span>
+          <ArrowUpRight size={15} aria-hidden="true" />
+        </Button>;
+      }}
       renderUser={message => <MessageMarkdown text={message.text} />}
       renderReply={(message, streaming) => {
         const item = messages.get(message.id);
-        return <MessageMarkdown text={message.text} streaming={streaming} onSaveImage={onImportImage}
-          sources={item?.citationSources ?? item?.tools?.flatMap(tool => tool.sources ?? []) ?? []} />;
+        return item && renderReply(item, streaming);
       }}
       afterMessage={message => {
         const item = messages.get(message.id);
-        if (!item) return null;
-        const proposal = item.proposal;
-        const finalization = item.manuscriptProposal;
-        const draftResource = finalization && resources.find(resource => resource.id === finalization.resourceId && resource.kind === 'manuscript');
-        const staleFinalization = finalization && ((episode.selectedManuscriptId ?? null) !== finalization.previousId &&
-          episode.selectedManuscriptId !== finalization.resourceId || episode.id !== finalization.episodeId);
-        const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
-        const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
-        const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
-          ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool) : item.tools;
-        return <>
-          {Boolean(item.attachments?.length) && <div className="studio-chat-attachments" data-owner={item.role === 'user'}>{item.attachments?.map((attachment, index) => {
-            const name = typeof attachment === 'string' ? attachment : attachment.name;
-            const ref = typeof attachment === 'string' ? undefined : attachment.ref;
-            const Icon = typeof attachment !== 'string' && attachment.type.startsWith('image/') ? ImageIcon : Paperclip;
-            const src = ref && bundled.get(`bundled:${ref}`)?.src;
-            if (src) return <a key={`${ref}-${index}`} href={src} target="_blank" rel="noreferrer" title={ref}><Icon size={13} /> {name}</a>;
-            const asset = ref?.startsWith('asset:') ? assets.find(asset => ref === `asset:${asset.id}`) : undefined;
-            if (asset) {
-              if (item.role === 'assistant' && asset.type.startsWith('image/')) return <GeneratedPreview key={asset.id} asset={asset} onAssets={onAssets} />;
-              return <Button key={`${ref}-${index}`} variant="ghost" size="xs" aria-label={`在资源库查看 ${name}`} title={ref} onClick={onAssets}><Icon size={13} /> {name}</Button>;
-            }
-            const resource = ref?.startsWith('research:') && resources.find(item => item.id === ref);
-            if (resource && resource.kind === 'research') return <a key={`${ref}-${index}`} href={resource.url} target="_blank" rel="noreferrer" title={resource.url}><ExternalLink size={13} /> {name}</a>;
-            return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
-          })}</div>}
-          {(tools?.length || item.text.includes('](#source-') && item.citationSources?.length) ? <ToolTrace
-            tools={tools?.filter(tool => !item.videoExport || tool.name !== 'export_mp4') ?? []}
-            inheritedSources={item.text.includes('](#source-') && !tools?.some(tool => tool.sources?.length) ? item.citationSources : undefined}
-            savedUrls={savedUrls} onSave={onSaveResearch}
-            onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
-            onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
-          {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
-            submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
-            onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}
-            onUpdate={result => onCommit(stored => ({ ...stored, messages: stored.messages.map(message => {
-              if (message.id !== item.id || message.videoExport?.requestId !== item.videoExport?.requestId) return message;
-              if (result.status === 'approval') return { ...message, videoExport: result };
-              const status = message.videoExport?.status;
-              return status === 'submitted' || status === 'expired' && result.status === 'released'
-                ? { ...message, videoExport: result } : message;
-            }) }))} />}
-          {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
-          {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
-          {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
-          {finalization && <section className="studio-finalization-card" aria-label="定稿建议">
-            <div className="studio-detail-heading">
-              <div><p className="studio-episode-kicker">定稿建议 · {episode.title}</p><h3>{draftResource?.title ?? '原稿无法读取'}</h3></div>
-            </div>
-            <p className="studio-episode-summary">{finalization.reason}</p>
-            {draftResource?.kind === 'manuscript' && <details className="studio-finalization-preview">
-              <summary>预览原稿</summary>
-              <div className="studio-resource-text"><MessageMarkdown text={draftResource.text} /></div>
-            </details>}
-            {finalization.status === 'pending' ? <div className="studio-proposal-actions">
-              {finalization.continueScript && model?.configured && <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-                onClick={() => void decideManuscript(item, 'applied', true)}><Check size={15} />确认定稿并编排剧本</Button>}
-              <Button size="sm" variant={finalization.continueScript && model?.configured ? 'outline' : 'default'}
-                disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-                onClick={() => void decideManuscript(item, 'applied')}>确认定稿</Button>
-              <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}>暂不采用</Button>
-              {staleFinalization && <p>本集定稿已有变化，请让导演重新建议。</p>}
-            </div> : <p className="studio-review-state">{finalization.status === 'applied' ? '已确认定稿' : '未采用这份建议'}</p>}
-          </section>}
-          {proposal && <div className="studio-proposal">
-            <div className="studio-detail-heading"><strong>{proposal.status === 'applied' ? '本集剧本' : '剧本候选'} · {proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑` : 'JSONL'}</strong></div>
-            <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />
-            {proposal.status === 'pending' ? <div className="studio-proposal-actions">
-              <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={15} /> 预览改动</Button>
-              <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
-              <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
-              {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
-              {stale && <p>本集定稿或剧本已更新，可以请导演重新提议。</p>}
-            </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
-              {proposal.status === 'applied' && <Button size="sm" variant="ghost" onClick={onViewScript}>查看本集剧本 <ExternalLink size={13} /></Button>}</div>}
-          </div>}
-        </>;
+        return item && renderDetails(item);
       }}
       composer={<div className="studio-conversation-footer">
         {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}
@@ -605,6 +650,8 @@ export default function DirectorConversation({
         </div>
       </div>}
     />
-    {liveOpen && <StudioLiveSession messages={conversation} active={active} roundId={runs.current?.roundId} compact={compact} onClose={() => setLiveOpen(false)} />}
+    {liveOpen && <StudioLiveSession messages={conversation} active={active} roundId={runs.current?.roundId} compact={compact}
+      selectedId={workId} onSelect={setWorkId} onClose={closeWork} restoreFocus={() => panelOpener.current?.focus()}
+      renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}{renderDetails(item)}</>} />}
   </section>;
 }

@@ -77,7 +77,7 @@ export default function StudioLogin() {
             {!pending && <ArrowRight size={16} aria-hidden="true" />}
           </Button>
         </form>
-        <Button asChild variant="ghost" className="studio-login-back"><a href="/"><ArrowLeft size={15} aria-hidden="true" />返回桌面</a></Button>
+        <Button asChild variant="ghost" className="studio-login-back"><a href="/"><ArrowLeft size={15} aria-hidden="true" />返回作品集</a></Button>
       </section>
     </main>
   );

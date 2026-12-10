@@ -7,8 +7,10 @@ import { EXPORT_PATH, STUDIO_PATH } from '../src/director/stageApi';
 import { STUDIO_AUTH_PATH, STUDIO_LOGIN_PATH, STUDIO_SESSION_PATH, STUDIO_SESSION_REQUIRED, studioLoginUrl, studioReturnPath } from '../src/director/studioAuth';
 import { createDirectorAgentHandler } from './directorAgent';
 import { createDirectorExportService } from './directorExport';
-import { json } from './localHttp';
+import { BodyError, json } from './localHttp';
 import { createStudioAuth, writeAuthError } from './studioAuth';
+import { createPortfolioStore } from './portfolioStore';
+import { PORTFOLIO_API, PUBLISH_API } from '../src/portfolio/publication';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8080);
@@ -21,6 +23,7 @@ const password = process.env.DIRECTOR_STUDIO_PASSWORD;
 const studioAuth = password ? await createStudioAuth(password, publicOrigin) : undefined;
 const handleAgent = createDirectorAgentHandler();
 const exportService = createDirectorExportService({ restricted: true, inContainer: process.env.DIRECTOR_CONTAINER_RENDER === '1' });
+const portfolio = createPortfolioStore();
 const renderOrigin = new URL(`http://${host === '::' || host === '::1' ? '[::1]' : '127.0.0.1'}:${port}`).origin;
 const clientDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const serve = sirv(clientDir, { single: true, etag: true, gzip: true, setHeaders(response, pathname) {
@@ -91,9 +94,16 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return;
   }
 
+  if (inRoute(path, PORTFOLIO_API)) {
+    try { await portfolio.read(request, response, path.slice(PORTFOLIO_API.length)); }
+    catch (error) { if (response.headersSent) response.destroy(); else json(response, 500, { message: '无法读取作品集' }); }
+    return;
+  }
+
   if (inRoute(path, '/api/director')) {
     const exporting = inRoute(path, EXPORT_PATH);
-    if (!exporting && !inRoute(path, AGENT_PATH)) {
+    const publishing = path === PUBLISH_API;
+    if (!exporting && !publishing && !inRoute(path, AGENT_PATH)) {
       json(response, 404, { message: '找不到导演服务接口' });
       return;
     }
@@ -115,7 +125,14 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       json(response, 401, { code: STUDIO_SESSION_REQUIRED, message: '请登录导演台后再使用此服务。' });
       return;
     }
-    if (exporting) exportService.handle(request, response, subpath + search, renderOrigin);
+    if (publishing) {
+      try { await portfolio.submit(request, response, exportService.withCompletedVideo); }
+      catch (error) {
+        if (!(error instanceof BodyError)) console.error('Could not publish the episode:', error);
+        json(response, error instanceof BodyError ? error.status : 500,
+          { message: error instanceof BodyError ? error.message : '保存作品失败，请检查服务器空间和发布目录' });
+      }
+    } else if (exporting) exportService.handle(request, response, subpath + search, renderOrigin);
     else handleAgent(request, response, subpath + search);
     return;
   }

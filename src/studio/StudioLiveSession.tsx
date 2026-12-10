@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import AIAgentLanes, { type AgentLane, type AgentStep, type ToolKind } from '@/components/kokonutui/ai-agent-lanes';
 import { Button } from '@/components/ui/button';
-import { STUDIO_ROLES, type StudioRole } from '../director/agentProtocol';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { isSpecialistRole, STUDIO_ROLES, type StudioRole } from '../director/agentProtocol';
 import { DIRECTOR_TOOLS, isDirectorTool } from '../director/capabilities';
+import { memberWorkStatus } from './memberWork';
 import type { ProjectMessage } from './projectStore';
 import { MemberIcon } from './StudioTeam';
 
@@ -21,35 +23,52 @@ function laneSummary(message: ProjectMessage) {
   return '已交付';
 }
 
-export default function StudioLiveSession({ messages, active, roundId, compact, onClose }: {
+export default function StudioLiveSession({ messages, active, roundId, compact, selectedId, onSelect, onClose, restoreFocus, renderWork }: {
   messages: ProjectMessage[];
   active: boolean;
   roundId?: string;
   compact: boolean;
+  selectedId?: string;
+  onSelect(id?: string): void;
   onClose(): void;
+  restoreFocus(): void;
+  renderWork(message: ProjectMessage): ReactNode;
 }) {
   const [now, setNow] = useState(Date.now);
+  const details = useRef<HTMLElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const selected = messages.find(message => message.id === selectedId && message.role === 'assistant' && isSpecialistRole(message.member));
+  const selectedRound = selected?.roundId;
   const { round, replies } = useMemo(() => {
-    const round = active ? messages.find(message => message.id === roundId)
-      : messages.filter(message => message.role === 'user' && message.roundId).at(-1);
-    const replies = round?.roundId ? messages.filter(message => message.role === 'assistant' && message.roundId === round.roundId && message.startedAt) : [];
+    const displayedRound = selectedRound ?? roundId;
+    const round = (displayedRound && messages.find(message => message.role === 'user' && message.roundId === displayedRound)) ||
+      (!active ? messages.filter(message => message.role === 'user' && message.roundId).at(-1) : undefined);
+    const replies = round?.roundId ? messages.filter(message => message.role === 'assistant' && message.roundId === round.roundId) : [];
     return { round, replies };
-  }, [messages, active, roundId]);
+  }, [messages, active, roundId, selectedRound]);
+  const runningRound = Boolean(active && roundId && roundId === round?.roundId);
   const startedAt = round?.startedAt ?? now;
   const relative = (timestamp: number) => Math.max(0, (timestamp - startedAt) / 1000);
 
   useEffect(() => {
-    if (!active) return;
+    if (!runningRound) return;
     const timer = window.setInterval(() => setNow(Date.now()), 350);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [runningRound]);
+
+  useEffect(() => {
+    if (!selectedId) { if (scrollArea.current) scrollArea.current.scrollTop = 0; return; }
+    details.current?.focus({ preventScroll: true });
+    details.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId, compact]);
 
   const lanes = new Map<StudioRole, AgentLane>();
   lanes.set('director', { id: 'director', name: STUDIO_ROLES.director.name, avatar: <MemberIcon member="director" />, steps: [] });
   for (const message of replies) {
     const member = message.member ?? 'director';
     const lane: AgentLane = lanes.get(member) ?? { id: member, name: STUDIO_ROLES[member].name, avatar: <MemberIcon member={member} />, steps: [] };
-    const running = active && message.replyStatus === 'streaming';
+    const running = runningRound && message.replyStatus === 'streaming';
+    if (message.startedAt === undefined) continue;
     const steps: AgentStep[] = (message.tools ?? []).flatMap(tool => {
       if (tool.startedAt === undefined) return [];
       return [{
@@ -59,31 +78,47 @@ export default function StudioLiveSession({ messages, active, roundId, compact, 
         result: tool.detail,
       }];
     });
-    const start = relative(message.startedAt!);
+    const start = relative(message.startedAt);
     const firstTool = steps[0]?.start;
-    const end = firstTool ?? (running ? undefined : relative(message.endedAt ?? message.startedAt!));
+    const end = firstTool ?? (running ? undefined : relative(message.endedAt ?? message.startedAt));
     lane.steps.push({ id: message.id, tool: member === 'director' ? 'think' : 'write', label: message.task ?? (message.receives?.length ? '整理成员交付' : '处理群主消息'),
       start, end: end === undefined ? undefined : Math.max(start + 0.001, end) }, ...steps);
     lane.summary = running ? undefined : laneSummary(message);
     lanes.set(member, lane);
   }
-  const elapsed = active ? relative(Math.max(now, Date.now())) : Math.max(0.01, ...replies.map(message => relative(message.endedAt ?? message.startedAt!)));
+  const elapsed = runningRound ? relative(Math.max(now, Date.now())) : Math.max(0.01, ...replies.map(message => relative(message.endedAt ?? message.startedAt ?? startedAt)));
   const blocked = replies.some(message => message.videoExport?.status === 'approval' || message.proposal?.status === 'pending' || message.manuscriptProposal?.status === 'pending');
   const failed = replies.at(-1)?.failure || replies.at(-1)?.replyStatus === 'interrupted';
   const stopped = replies.some(message => message.replyStatus === 'stopped');
-  const status = active ? `运行中 · ${elapsed.toFixed(1)} 秒` : blocked ? '等待群主确认' : stopped ? '本轮已停止' : failed ? '本轮需要处理' : '本轮已结束';
-  const body = replies.length ? <AIAgentLanes className="studio-live-lanes" lanes={[...lanes.values()]} elapsed={elapsed} liveLabel={status} />
-    : <p className="studio-live-empty" role="status">{active ? '正在连接导演' : '发送消息后可在这里查看进度'}</p>;
+  const status = runningRound ? `运行中 · ${elapsed.toFixed(1)} 秒` : blocked ? '等待群主确认' : stopped ? '本轮已停止' : failed ? '本轮需要处理' : '本轮已结束';
+  const work = (round ? replies : messages).filter(message => message.role === 'assistant' && isSpecialistRole(message.member));
+  if (selected && !work.some(message => message.id === selected.id)) work.unshift(selected);
+  const heading = <header className="studio-live-heading">{compact ? <DialogTitle>成员工作</DialogTitle> : <h2>成员工作</h2>}
+    <Button variant="ghost" size="icon-sm" aria-label="关闭成员工作" onClick={() => { onClose(); if (!compact) restoreFocus(); }}><X size={17} /></Button>
+  </header>;
+  const body = <div className="studio-live-scroll" ref={scrollArea}>
+    {selected && <Button variant="ghost" size="sm" className="studio-work-back" onClick={() => onSelect()}>查看当前轮</Button>}
+    {work.length > 0 && <div className="studio-work-switch" role="group" aria-label="成员记录">
+      {work.map(message => {
+        const member = message.member;
+        if (!isSpecialistRole(member)) return null;
+        const running = runningRound && message.replyStatus === 'streaming';
+        const label = `${STUDIO_ROLES[member].name} · ${message.task || memberWorkStatus(message, running)}`;
+        return <Button key={message.id} size="sm" variant="ghost" title={label} aria-pressed={message.id === selectedId} onClick={() => onSelect(message.id)}>
+          <MemberIcon member={member} working={running} /><span>{label}</span>
+        </Button>;
+      })}
+    </div>}
+    {selected ? <article className="studio-work-details" aria-label="成员工作详情" tabIndex={-1} ref={details}>{renderWork(selected)}</article> :
+      lanes.size > 1 || lanes.get('director')?.steps.length ? <AIAgentLanes className="studio-live-lanes" lanes={[...lanes.values()]} elapsed={elapsed} liveLabel={status} /> :
+        <p className="studio-live-empty" role="status">{active ? '正在连接导演' : '群聊派工后可在这里查看进度'}</p>}
+  </div>;
 
-  return <aside className={compact ? 'studio-live-panel studio-live-overlay' : 'studio-live-panel'} aria-label="本轮进度">
-    <header className="studio-live-heading"><h2>本轮进度</h2>
-      <Button variant="ghost" size="icon-sm" aria-label="关闭本轮进度" onClick={onClose}><X size={17} /></Button>
-    </header>
-    {body}
-    {[...lanes.values()].some(lane => lane.summary) && <ul className="studio-live-deliveries" aria-label="成员交付状态">
-      {[...lanes.values()].filter(lane => lane.summary).map(lane => <li key={lane.id}>
-        <span>{lane.name}</span><small>{lane.summary}</small>
-      </li>)}
-    </ul>}
-  </aside>;
+  if (!compact) return <aside className="studio-live-panel" aria-label="成员工作">{heading}{body}</aside>;
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <DialogContent className="studio-dialog studio-live-panel studio-live-drawer" showCloseButton={false} aria-describedby={undefined}
+      onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}>
+      {heading}{body}
+    </DialogContent>
+  </Dialog>;
 }

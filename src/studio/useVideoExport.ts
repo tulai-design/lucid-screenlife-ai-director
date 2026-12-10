@@ -78,6 +78,7 @@ export function useVideoExport() {
       const next = await submitVideoExport(payload, assets);
       rememberJob(next.id);
       setJob(next);
+      return next;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '启动导出失败');
     } finally {

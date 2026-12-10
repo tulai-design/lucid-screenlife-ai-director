@@ -3,6 +3,7 @@ import type { StageCheckIssue } from './stageCheckProtocol';
 
 export const STAGE_PATH = '/stage';
 export const STUDIO_PATH = '/studio';
+export const SIMULATOR_PATH = '/simulator';
 export const STAGE_READY = 'screenlife-ai-director:ready';
 export const EXPORT_PATH = '/api/director/export';
 
@@ -26,6 +27,7 @@ export const EXPORT_RESOLUTIONS = { '1080p': 1, '1440p': 4 / 3 } as const;
 export type ExportResolution = keyof typeof EXPORT_RESOLUTIONS;
 export const EXPORT_QUALITY_LABELS = { standard: '标准画质', high: '高清文字' } as const;
 export type ExportQuality = keyof typeof EXPORT_QUALITY_LABELS;
+export const EXPORT_FRAME_RATE = 30;
 
 export interface StageFraming {
   preset: FramePreset;
@@ -85,13 +87,22 @@ export function exportFrame(preset: FramePreset, resolution: ExportResolution = 
   };
 }
 
+function commonDivisor(width: number, height: number): number {
+  return height === 0 ? width : commonDivisor(height, width % height);
+}
+
 export function exportGeometry({ preset, resolution = '1080p', stageScale, quality }: Omit<VideoExportOptions, 'resolution'> & { resolution?: ExportResolution }) {
   const layout = stageViewport(preset, stageScale);
   const output = exportFrame(preset, resolution);
-  const sampling = quality === 'high' ? (resolution === '1440p' ? 5 / 4 : 4 / 3) : 1;
-  const capture = { width: Math.round(output.width * sampling), height: Math.round(output.height * sampling) };
+  const captureFrameRate = resolution === '1440p' && quality === 'high' ? 45 : EXPORT_FRAME_RATE;
+  const nominalSampling = resolution === '1440p' ? 5 / 4 : 4 / 3;
+  const sampling = quality === 'high' ? nominalSampling * Math.sqrt(EXPORT_FRAME_RATE / captureFrameRate) : 1;
+  // Round down in whole, even increments at the original aspect ratio for the recorder and H.264.
+  const units = commonDivisor(output.width, output.height);
+  const scale = Math.floor(units * sampling / 2) * 2 / units;
+  const capture = { width: Math.round(output.width * scale), height: Math.round(output.height * scale) };
   const viewport = { ...layout, deviceScaleFactor: capture.width / layout.width };
-  return { viewport, capture, output };
+  return { viewport, capture, output, captureFrameRate };
 }
 
 export type DirectorRunResult =
@@ -133,7 +144,10 @@ export interface ExportRequest extends Omit<VideoExportOptions, 'resolution'> {
   baseUrl: string | null;
   title: string;
   resolution?: ExportResolution;
+  episode?: ExportEpisode;
 }
+
+export interface ExportEpisode { projectId: string; episodeId: string; revision: number }
 
 export interface ExportJobState {
   id: string;
@@ -144,6 +158,7 @@ export interface ExportJobState {
   line: number;
   message?: string;
   sizeBytes?: number;
+  episode?: ExportEpisode;
   expiresAt?: number;
   logs?: { message: string; line?: number }[];
 }

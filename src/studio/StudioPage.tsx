@@ -4,7 +4,7 @@ import {
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
   RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { ListChecks } from 'lucide-react';
+import { Globe, ListChecks } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,7 @@ import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
   DEFAULT_VIDEO_OPTIONS, EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, INITIAL_STAGE_PROGRESS, STAGE_SCALE_LABELS, STUDIO_PATH,
   exportFrame, isExportQuality, isExportResolution, isFramePreset, isStageScale,
-  type DirectorStageApi, type StageFraming, type StageRunOptions, type VideoExportOptions,
+  type DirectorStageApi, type ExportJobState, type StageFraming, type StageRunOptions, type VideoExportOptions,
 } from '../director/stageApi';
 import type { ParsedDirectorStep } from '../director/types';
 import { STUDIO_SESSION_EXPIRED, studioLoginUrl } from '../director/studioAuth';
@@ -34,6 +34,7 @@ import ModelsPage from './ModelsPage';
 import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
+import PublishEpisodeDialog, { belongsToEpisode } from './PublishEpisodeDialog';
 import ResourceLibrary from './ResourceLibrary';
 import { useDirectorModels } from './useDirectorModels';
 import { useDirectorRuns } from './useDirectorRuns';
@@ -170,6 +171,7 @@ export default function StudioPage() {
   const { view } = route;
   const [stageOpen, setStageOpen] = useState(() => readSection() === 'create' && readLocation().view === 'stage');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [publication, setPublication] = useState<{ episodeId: string; source?: ExportJobState }>();
   const models = useDirectorModels(setNotice);
   const [capacityModelId, setCapacityModelId] = useState<string>();
   const capacityModel = models.profiles.find(profile => profile.id === capacityModelId);
@@ -547,8 +549,11 @@ export default function StudioPage() {
   }
 
   async function exportVideo() {
+    if (!episode) return;
     try {
-      await video.start({ ...videoSettings, script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle }, assetsForScript(scriptDoc.script, projects.assets));
+      return await video.start({ ...videoSettings, script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
+        episode: { projectId: project.id, episodeId: episode.id, revision: episode.revision },
+      }, assetsForScript(scriptDoc.script, projects.assets));
     } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法准备导出素材'); }
   }
 
@@ -672,6 +677,8 @@ export default function StudioPage() {
             <Button asChild className="studio-button studio-primary"><a href={video.downloadUrl}>
               <RiDownload2Line size={16} /> 下载 MP4{video.job?.sizeBytes !== undefined && ` · ${exportSize(video.job.sizeBytes)}`}
             </a></Button>
+            {episode && belongsToEpisode(video.job, project, episode) &&
+              <Button variant="outline" className="studio-button" onClick={() => setPublication({ episodeId: episode.id })}><Globe size={14} /> 发布本集</Button>}
             <Button variant="ghost" className="studio-button" disabled={video.releasing} onClick={() => void video.release()}>清理服务器成片</Button>
           </div>}
           {video.busy && video.job && <Button variant="outline" className="studio-button" onClick={() => void video.cancel()}>取消导出</Button>}
@@ -684,6 +691,7 @@ export default function StudioPage() {
         {section === 'episodes' && <EpisodeLibrary key={project.id} project={project} episode={episode} episodes={projects.episodes}
           manuscripts={manuscripts} projectPicker={projectPicker('episodes')} loading={loadingProject} onSelect={id => chooseEpisode(id, 'episodes')}
           onOpenChat={() => navigate('create')} onWriteScript={writeEpisodeScript} onOpenScript={() => navigate('create', { view: 'script' })}
+          onPublish={id => setPublication({ episodeId: id })}
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={setNotice} />}
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} resources={projects.resources}
@@ -705,6 +713,7 @@ export default function StudioPage() {
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
               framing={framing} videoExport={video.availability?.available ? videoSettings : undefined}
               isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
+              onPublishExport={job => setPublication({ episodeId: episode.id, source: job })}
               models={models.profiles} roles={models.roles} toolSettings={capabilities.settings}
               skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(project.id, image)}
               onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
@@ -861,6 +870,8 @@ export default function StudioPage() {
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}
         activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()} onClose={() => setChatListOpen(false)} />
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
+      {episode && episode.id === publication?.episodeId && <PublishEpisodeDialog key={episode.id} project={project} episode={episode}
+        job={video.job} selectedJob={publication.source} exportBlocker={exportBlocker} startExport={exportVideo} onClose={() => setPublication(undefined)} />}
       {capacityModel && <ModelDialog key={capacityModel.id} initial={capacityModel} profiles={models.profiles} available={models.available}
         focusContextWindow onClose={() => setCapacityModelId(undefined)} onChange={models.upsert} />}
       {checkLineTarget && <StageCheckScriptDialog target={checkLineTarget} onClose={() => setCheckLineTarget(undefined)} />}

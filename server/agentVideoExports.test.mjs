@@ -39,7 +39,7 @@ test('stage magnification keeps output pixels and high quality oversamples at th
   assert.deepEqual(stageViewport('16:9', 'large'), { width: 1280, height: 720 });
   assert.deepEqual(stageViewport('4:3', 'large'), { width: 960, height: 720 });
   assert.deepEqual(exportGeometry({ ...defaults, stageScale: 'large', quality: 'high' }), {
-    viewport: { width: 1280, height: 720, deviceScaleFactor: 2 }, capture: { width: 2560, height: 1440 }, output: { width: 1920, height: 1080 },
+    viewport: { width: 1280, height: 720, deviceScaleFactor: 2 }, capture: { width: 2560, height: 1440 }, output: { width: 1920, height: 1080 }, captureFrameRate: 30,
   });
   assert.deepEqual(exportFrame('4:3', '1440p'), { width: 1920, height: 1440 });
   for (const preset of FRAME_RATIOS) for (const resolution of ['1080p', '1440p']) for (const quality of ['standard', 'high']) {
@@ -53,6 +53,15 @@ test('stage magnification keeps output pixels and high quality oversamples at th
   for (const invalid of [{ preset: 'constructor' }, { stageScale: 'huge' }, { quality: 'unbounded' }]) {
     assert.equal(isVideoExportOptions({ ...defaults, ...invalid }), false);
   }
+});
+
+test('4:3 1440p high reserves sampling for motion and keeps the full output resolution', () => {
+  const { viewport, capture, output, captureFrameRate } = exportGeometry({ preset: '4:3', resolution: '1440p', quality: 'high', stageScale: 'large' });
+  assert.deepEqual(viewport, { width: 960, height: 720, deviceScaleFactor: 1952 / 960 });
+  assert.deepEqual(capture, { width: 1952, height: 1464 });
+  assert.deepEqual(output, { width: 1920, height: 1440 });
+  assert.equal(captureFrameRate, 45);
+  assert.ok(capture.width * capture.height * captureFrameRate <= 2400 * 1800 * 30);
 });
 
 test('a failing run on one framing does not invalidate an already verified candidate on another', () => {

@@ -72,6 +72,7 @@ interface EpisodeLibraryProps {
   onOpenChat(): void;
   onWriteScript(): void;
   onOpenScript(): void;
+  onPublish(id: string): void;
   onCreate(title: string, summary: string): Promise<unknown>;
   onUpdate(id: string, title: string, summary: string): Promise<unknown>;
   onChooseManuscript(id: string, resourceId?: string): Promise<unknown>;
@@ -80,7 +81,7 @@ interface EpisodeLibraryProps {
 
 export default function EpisodeLibrary({
   project, episode, episodes, manuscripts, projectPicker, loading, onSelect, onOpenChat, onWriteScript, onOpenScript,
-  onCreate, onUpdate, onChooseManuscript, onNotice,
+  onCreate, onUpdate, onChooseManuscript, onNotice, onPublish,
 }: EpisodeLibraryProps) {
   const [editor, setEditor] = useState<'new' | 'edit'>();
   const [candidateId, setCandidateId] = useState('');
@@ -137,6 +138,7 @@ export default function EpisodeLibrary({
           <div className="studio-detail-actions">
             <Button size="sm" variant="outline" onClick={onOpenChat}><MessageCircle size={16} /> 打开本集群聊</Button>
             <Button size="sm" variant="ghost" onClick={onOpenScript}><CodeXml size={17} /> 查看本集 JSONL</Button>
+            <Button size="sm" variant="outline" onClick={() => onPublish(episode.id)}>发布本集</Button>
           </div>
         </section>
 

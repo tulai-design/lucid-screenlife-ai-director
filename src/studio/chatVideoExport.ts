@@ -21,6 +21,7 @@ export async function startChatVideoExport(project: StudioProject, episode: Stud
     uploadStarted = true;
     const job = await submitVideoExport({
       ...request.options, script: current.script, baseUrl: project.baseUrl, title: `${project.title} · ${current.title}`,
+      episode: { projectId: project.id, episodeId: current.id, revision: current.revision },
     }, referenced, request.requestId);
     result = { ...request, status: 'submitted', job };
     receipt = { status: 'queued', jobId: job.id };

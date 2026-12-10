@@ -91,8 +91,8 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
         <DialogTrigger asChild><Button variant="ghost" size="icon-sm" className="studio-team-trigger" aria-label={waiting.length ? '管理和邀请群成员' : '管理群成员'} title="管理群成员">
           {waiting.length ? <UserRoundPlus size={17} /> : <UsersRound size={17} />}
         </Button></DialogTrigger>
-        <Button variant="ghost" size="sm" className="studio-live-trigger" title="本轮进度" aria-label="本轮进度" aria-expanded={liveOpen} onClick={onToggleLive}>
-          <Activity size={16} aria-hidden="true" /><span>本轮进度</span>
+        <Button variant="ghost" size="sm" className="studio-live-trigger" title="成员工作" aria-label="成员工作" aria-expanded={liveOpen} onClick={onToggleLive}>
+          <Activity size={16} aria-hidden="true" /><span>成员工作</span>
         </Button>
       </div>
       <DialogContent className="studio-dialog studio-members-dialog">

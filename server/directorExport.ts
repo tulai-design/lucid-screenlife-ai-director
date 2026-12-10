@@ -12,17 +12,18 @@ import { promisify } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import type { HTTPRequest } from 'puppeteer-core';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
-import { EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_PATH, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
+import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_PATH, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
   type ExportJobState, type ExportRequest } from '../src/director/stageApi';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets, resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../src/director/projectAssets';
 import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './localHttp';
 import { APP_NAME } from '../src/branding';
 import { parseDirectorScript } from '../src/director/parser';
 import { resolveStoryAssetUrl } from '../src/director/storyLoader';
+import { createPortfolioStore } from './portfolioStore';
+import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_API } from '../src/portfolio/publication';
 
 const runFile = promisify(execFile);
 const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
-const FRAME_RATE = 30;
 const RESULT_TTL_MS = 30 * 60 * 1000;
 const DOWNLOADED_TTL_MS = 5 * 60 * 1000;
 const DISK_RESERVE_BYTES = 256 * 1024 * 1024;
@@ -90,9 +91,15 @@ function parseExport(body: unknown): ExportRequest {
   }
   const parsed = parseDirectorScript(value.script);
   if (parsed.errors.length || !parsed.steps.length) throw new BodyError('有错误或没有可播放的 JSONL 步骤');
+  const episode = value.episode;
+  if (episode !== undefined && (!episode || typeof episode.projectId !== 'string' || !PUBLICATION_ID.test(episode.projectId) ||
+      typeof episode.episodeId !== 'string' || !PUBLICATION_ID.test(episode.episodeId) || !Number.isSafeInteger(episode.revision) || episode.revision < 0)) {
+    throw new BodyError('导出成片的剧集信息无效');
+  }
   return {
     script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale: value.stageScale, quality: value.quality,
     title: typeof value.title === 'string' ? value.title.slice(0, 100) : APP_NAME,
+    episode: episode && { projectId: episode.projectId, episodeId: episode.episodeId, revision: episode.revision },
   };
 }
 
@@ -184,7 +191,7 @@ async function renderVideo(
   job: Job, origin: string, executablePath: string, ffmpeg: string, files: Map<string, Blob>,
   { restricted, inContainer, signal }: { restricted: boolean; inContainer: boolean; signal: AbortSignal },
 ) {
-  const { viewport, capture, output } = exportGeometry(job.request);
+  const { viewport, capture, output, captureFrameRate } = exportGeometry(job.request);
   const highQuality = job.request.quality === 'high';
   const directory = await mkdtemp(join(WORKSPACE, 'job-'));
   job.directory = directory;
@@ -256,13 +263,13 @@ async function renderVideo(
       Object.assign(job.state, progress);
       if (log) reportExport(job, log.message, log.line);
     });
-    const recorder = await page.record({ audio: true, frameRate: FRAME_RATE, maxWidth: capture.width, maxHeight: capture.height });
+    const recorder = await page.record({ audio: true, frameRate: captureFrameRate, maxWidth: capture.width, maxHeight: capture.height });
     // Puppeteer uses the DOM typings for the same Web Streams used by Node.
     const captureStream = Writable.toWeb(createWriteStream(capturePath)) as unknown as WritableStream<Uint8Array>;
     captured = recorder.pipeTo(captureStream, { signal });
     void captured.catch(() => {});
     job.state.status = 'rendering';
-    reportExport(job, `正在回放剧本并录制画面 · 视口 ${viewport.width}×${viewport.height} · 采样 ${capture.width}×${capture.height}`);
+    reportExport(job, `正在回放剧本并录制画面 · 视口 ${viewport.width}×${viewport.height} · 采样 ${capture.width}×${capture.height} · 最高 ${captureFrameRate} 帧/秒`);
     const result = await page.evaluate(async ({ script, baseUrl }) => {
       const director = window.__SIM_DIRECTOR__!;
       const report = (window as Window & {
@@ -305,12 +312,14 @@ async function renderVideo(
   const bitrateLimit = highQuality ? (highResolution ? 28 : 18) : (highResolution ? 16 : 10);
   // Crop requires a source at least as large as the requested capture, before any downsampling.
   const filters = [`crop=${capture.width}:${capture.height}:0:0`];
-  if (highQuality) filters.push(`scale=${output.width}:${output.height}:flags=lanczos`);
+  // Convert from Chromium's capture timestamps before resizing, leaving the audio clock alone.
+  filters.push(`fps=${EXPORT_FRAME_RATE}`);
+  if (capture.width !== output.width || capture.height !== output.height) filters.push(`scale=${output.width}:${output.height}:flags=lanczos`);
   filters.push('setsar=1');
   await runFile(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2', '-i', capturePath,
     '-filter_threads', '2', '-vf', filters.join(','),
-    '-c:v', 'libx264', '-preset', highQuality ? 'faster' : 'veryfast', '-crf', highQuality ? '13' : '16', '-pix_fmt', 'yuv420p', '-r', String(FRAME_RATE),
+    '-c:v', 'libx264', '-preset', highQuality ? 'faster' : 'veryfast', '-crf', highQuality ? '13' : '16', '-pix_fmt', 'yuv420p',
     '-threads:v', highResolution ? '3' : '2', '-maxrate', `${bitrateLimit}M`, '-bufsize', `${bitrateLimit * 2}M`,
     '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputPath,
   ], { signal }).catch((error: unknown) => {
@@ -358,6 +367,19 @@ export function createDirectorExportService({ restricted = false, inContainer = 
       request.headers['x-screenlife-render-key'] === active.renderKey);
   }
 
+  async function withCompletedVideo<T>(id: string, use: (file: { path: string; ffmpeg: string; episode?: ExportRequest['episode'] }) => Promise<T>): Promise<T> {
+    const job = jobs.get(id);
+    const ffmpeg = getTools().ffmpeg;
+    if (!job?.directory || job.state.status !== 'completed' || (job.state.expiresAt ?? 0) <= Date.now()) {
+      throw new BodyError('成片已过期或尚未完成，请重新导出本集', 404);
+    }
+    if (!ffmpeg) throw new BodyError('发布需要 FFmpeg 生成封面', 503);
+    clearTimeout(job.expiry);
+    job.downloads++;
+    try { return await use({ path: join(job.directory, 'video.mp4'), ffmpeg, episode: job.request.episode }); }
+    finally { job.downloads--; scheduleExpiry(job); }
+  }
+
   function handle(request: IncomingMessage, response: ServerResponse, subpath: string, origin: string) {
     void (async () => {
       const parts = subpath.split('?')[0].split('/').filter(Boolean);
@@ -402,7 +424,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
           return;
         }
         const job: Job = {
-          state: { id: randomUUID(), title: data.title, status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0,
+          state: { id: randomUUID(), title: data.title, episode: data.episode, status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0,
             logs: [{ message: `已收到导出任务 · ${data.preset} · ${data.resolution ?? '1080p'} · ${EXPORT_QUALITY_LABELS[data.quality ?? 'standard']}` }] },
           request: data,
           controller: new AbortController(),
@@ -503,17 +525,30 @@ export function createDirectorExportService({ restricted = false, inContainer = 
     }));
   }
 
-  return { handle, canReadRenderAsset, close };
+  return { handle, canReadRenderAsset, withCompletedVideo, close };
 }
 
 export function directorExport(): Plugin {
   function install(server: ViteDevServer | PreviewServer) {
     const service = createDirectorExportService();
+    const portfolio = createPortfolioStore();
     server.httpServer?.once('close', () => void service.close());
     server.middlewares.use(EXPORT_PATH, (request, response) => {
       const origin = localOrigin(request);
       if (!origin) { json(response, 403, { message: '开发预览的 MP4 导出只接受本机请求' }); return; }
       service.handle(request, response, request.url ?? '/', origin);
+    });
+    function publicationFailure(response: ServerResponse, error: unknown) {
+      if (response.headersSent) response.destroy();
+      else json(response, error instanceof BodyError ? error.status : 500,
+        { message: error instanceof BodyError ? error.message : '作品服务暂不可用' });
+    }
+    server.middlewares.use(PORTFOLIO_API, (request, response) => {
+      void portfolio.read(request, response, new URL(request.url ?? '/', 'http://localhost').pathname).catch(error => publicationFailure(response, error));
+    });
+    server.middlewares.use(PUBLISH_API, (request, response) => {
+      if (!localOrigin(request)) { json(response, 403, { message: '开发预览的发布只接受本机请求' }); return; }
+      void portfolio.submit(request, response, service.withCompletedVideo).catch(error => publicationFailure(response, error));
     });
   }
   return { name: `${APP_NAME}:export`, configureServer: install, configurePreviewServer: install };

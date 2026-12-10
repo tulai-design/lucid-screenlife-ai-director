@@ -7,6 +7,7 @@ import { BookOpen, Layers, LogOut, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { STUDIO_NAME } from '../branding';
+import { SIMULATOR_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
 
@@ -117,8 +118,8 @@ export default function StudioNavigation({
         onOpen={(id, threadId) => { setOpen(false); onOpenProject(id, threadId); }} onPin={onPin} />
     </div>
     <div className="studio-sidebar-footer">
-      <Button asChild variant="ghost" className="studio-desktop-link"><a href="/" title="返回 Win7 桌面">
-        <RiComputerLine size={17} aria-hidden="true" /> <span>返回桌面</span>
+      <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="体验 Win7 模拟器">
+        <RiComputerLine size={17} aria-hidden="true" /> <span>体验模拟器</span>
       </a></Button>
       {onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut}
         onClick={() => { setOpen(false); onSignOut(); }}><LogOut size={16} aria-hidden="true" /></Button>}

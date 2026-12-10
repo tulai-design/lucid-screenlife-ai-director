@@ -56,7 +56,9 @@ async function downloadFile(jobUrl, path, job, width, height) {
   assert.deepEqual(streams.filter(stream => stream.codec_type === 'video').map(({ codec_name, width, height }) => ({ codec_name, width, height })), [
     { codec_name: 'h264', width, height },
   ]);
+  assert.equal(streams.find(stream => stream.codec_type === 'video')?.avg_frame_rate, '30/1');
   assert.ok(streams.some(stream => stream.codec_type === 'audio' && stream.codec_name === 'aac'));
+  return streams;
 }
 
 const form = new FormData();
@@ -134,12 +136,19 @@ await downloadFile(highUrl, join(smokeDir, 'screenlife-export-hd-ci.mp4'), highJ
 const classicSubmission = await fetch(exportPath, {
   method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
   body: JSON.stringify({
-    title: '经典 4:3 高清文字', preset: '4:3', resolution: '1080p', stageScale: 'large', quality: 'high', baseUrl: null,
+    title: '4:3 高清打字与镜头节奏', preset: '4:3', resolution: '1440p', stageScale: 'large', quality: 'high', baseUrl: null,
+    episode: { projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', revision: 1 },
     script: [
+      { op: 'os.config', autoStartQQ: false, autoLoginQQ: false },
       { op: 'scene', phase: 'desktop', clearWindows: true },
-      { op: 'subtitle', text: '经典比例与清晰文字', duration: 1600 },
-      { op: 'audio.sfx', sound: 'qq-msg' },
-      { op: 'wait', ms: 1700 },
+      { op: 'qq.friends', mode: 'replace', friends: [{ id: 'cadence', nickname: '打字测试', qqNumber: '123456', status: 'online' }] },
+      { op: 'qq.login' },
+      { op: 'os.open', appId: 'qq-chat', payload: { targetId: 'cadence' } },
+      { op: 'wait', ms: 650 },
+      { op: 'camera.fade', opacity: 0.75, duration: 1400 },
+      { op: 'camera.fade', opacity: 0, duration: 400 },
+      { op: 'type', target: 'qq.chat.input:cadence', text: '一二三四五六七八九十，屏叙中文打字验证。', cps: 15, sound: true },
+      { op: 'wait', ms: 500 },
     ].map(step => JSON.stringify(step)).join('\n'),
   }),
 });
@@ -147,14 +156,43 @@ const classic = await classicSubmission.json();
 assert.equal(classicSubmission.status, 202, JSON.stringify(classic));
 const classicUrl = `${exportPath}/${classic.id}`;
 const classicJob = await waitForExport(classicUrl);
-assert.ok(classicJob.logs?.some(log => log.message.includes('视口 960×720') && log.message.includes('采样 1920×1440')));
-await downloadFile(classicUrl, join(smokeDir, 'screenlife-export-4-3-ci.mp4'), classicJob, 1440, 1080);
+assert.ok(classicJob.logs?.some(log => log.message.includes('视口 960×720') && log.message.includes('采样 1952×1464') && log.message.includes('最高 45 帧/秒')));
+const classicPath = join(smokeDir, 'screenlife-export-4-3-ci.mp4');
+const classicStreams = await downloadFile(classicUrl, classicPath, classicJob, 1920, 1440);
+const [classicVideo, classicAudio] = ['video', 'audio'].map(type => classicStreams.find(stream => stream.codec_type === type));
+assert.ok(Math.abs(Number(classicVideo.duration) - Number(classicAudio.duration)) < 0.35, 'Audio and picture durations drifted apart');
+const fadeText = execFileSync('ffmpeg', [
+  '-v', 'error', '-i', classicPath, '-an', '-vf', 'crop=160:96:1600:40,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-',
+], { encoding: 'utf8' });
+const luma = [...fadeText.matchAll(/lavfi\.signalstats\.YAVG=([\d.]+)/g)].map(match => Number(match[1]));
+const darkening = luma.filter((value, index) => index > 0 && luma[index - 1] - value > 0.3);
+assert.ok(darkening.length > 0, 'The exported video must include the fade');
+
+const publishPath = `${origin}/api/director/publish`;
+const publication = { exportId: classic.id, projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', episodeNumber: 1, revision: 1,
+  projectTitle: '公开剧集验证', projectDescription: '导演台发布的成片', episodeTitle: '第 1 集', episodeDescription: '' };
+const postPublication = (value, authenticated = true) => fetch(publishPath, { method: 'POST',
+  headers: { ...(authenticated ? auth : { Origin: origin }), 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+assert.equal((await postPublication(publication, false)).status, 401);
+assert.equal((await postPublication({ ...publication, episodeId: 'episode:smoke-project:2' })).status, 409);
+assert.equal((await postPublication({ ...publication, revision: 2 })).status, 409);
+const posted = await postPublication(publication);
+const work = await posted.json();
+assert.equal(posted.status, 201, JSON.stringify(work));
+assert.equal(work.episodes[0].id, publication.episodeId);
+assert.equal((await (await fetch(`${origin}/api/works`)).json()).find(item => item.id === work.id).title, publication.projectTitle);
+const publishedVideo = new URL(work.episodes[0].videoUrl, origin);
+const range = await fetch(publishedVideo, { headers: { Range: 'bytes=0-511' } });
+assert.equal(range.status, 206);
+assert.equal((await range.arrayBuffer()).byteLength, 512);
+assert.equal((await fetch(new URL(work.coverUrl, origin), { method: 'HEAD' })).headers.get('content-type'), 'image/jpeg');
 
 for (const url of [jobUrl, highUrl, classicUrl]) {
   assert.equal((await fetch(url, { headers: auth, method: 'DELETE' })).status, 200);
   assert.equal((await fetch(`${url}/file`, { headers: auth })).status, 404);
 }
 assert.deepEqual(await readdir(exportRoot), [], 'Completed exports must release disk space immediately when removed');
+assert.equal((await fetch(publishedVideo, { method: 'HEAD' })).status, 200, 'Publishing must keep its own server-side copy');
 
 let externalRequests = 0;
 const outside = createServer((_request, response) => { externalRequests++; response.end(); });
@@ -171,4 +209,4 @@ try {
   assert.match((await verification.json()).message, /外部媒体/);
   assert.equal(externalRequests, 0, 'The renderer reached an address outside its own stage origin');
 } finally { outside.close(); }
-console.log('Production image verified: H.264/AAC MP4, 1080p landscape, 1440p portrait and oversampled 4:3, uploaded image, expiry and cleanup.');
+console.log('Production image verified: H.264/AAC MP4, 1080p landscape, 1440p portrait, 4:3 typing, video publication and seeking, expiry and cleanup.');
