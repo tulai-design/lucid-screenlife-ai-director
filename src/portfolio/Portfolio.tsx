@@ -1,290 +1,1639 @@
-import { useEffect, useRef, useState, type RefObject, type SyntheticEvent } from 'react';
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Clapperboard, Film, House, ListVideo, Monitor, Play, Search, X } from 'lucide-react';
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { STUDIO_NAME } from '../branding';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  ArrowLeft,
+  Bookmark,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Clock,
+  Compass,
+  ExternalLink,
+  Film,
+  Heart,
+  Info,
+  Layers,
+  ListVideo,
+  Monitor,
+  Play,
+  Plus,
+  Search,
+  Share2,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+} from 'lucide-react';
+import {
+  BRAND_LOGO_DARK,
+  BRAND_MARK,
+  PUBLISHER_NAME,
+  PUBLISHER_URL,
+  SITE_DOMAIN,
+  STUDIO_NAME,
+  TULAI_LOGO_DARK,
+} from '../branding';
 import { SIMULATOR_PATH, STUDIO_PATH } from '../director/stageApi';
-import { PORTFOLIO_API, WORK_PATH, workHref, type PublishedEpisode, type PublishedWork } from './publication';
+import {
+  PORTFOLIO_API,
+  WORK_PATH,
+  workHref,
+  type PublishedEpisode,
+  type PublishedWork,
+} from './publication';
 import { FEATURED_EXAMPLES } from './works';
+import {
+  formatClock,
+  formatEpisodeCount,
+  formatReleaseYear,
+  readProgress,
+  readWatchlist,
+  saveWatchProgress,
+  toggleWatchlistId,
+  type WatchProgress,
+} from './storage';
+import { CinemaPlayer } from './CinemaPlayer';
+import { SearchModal } from './SearchModal';
 import './portfolio.css';
 
-const PROGRESS_KEY = 'screenlife:watch-progress';
-interface WatchProgress { workId: string; episodeId: string; version: number; position: number; duration: number; updatedAt: number }
+type NavTab = 'home' | 'catalog' | 'watchlist' | 'history';
 
-function readProgress(): WatchProgress[] {
-  try {
-    const entries: WatchProgress[] = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '[]');
-    return Array.isArray(entries) ? entries.filter(entry => entry && typeof entry.workId === 'string' && typeof entry.episodeId === 'string' &&
-      Number.isFinite(entry.position) && Number.isFinite(entry.duration)) : [];
-  } catch { return []; }
+interface RouteState {
+  workId?: string;
+  episodeId?: string;
+  autoPlay: boolean;
 }
 
-function saveProgress(work: PublishedWork, episode: PublishedEpisode, player: HTMLVideoElement) {
-  const { duration, currentTime } = player;
-  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime)) return;
-  const rows = readProgress().filter(row => row.workId !== work.id || row.episodeId !== episode.id);
-  if (currentTime > 1 && currentTime < duration - 0.75) rows.unshift({
-    workId: work.id, episodeId: episode.id, version: episode.updatedAt, position: currentTime, duration, updatedAt: Date.now(),
-  });
-  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(rows.slice(0, 60))); } catch { /* Browsing and playback are available without local storage. */ }
+function parseRoute(): RouteState {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+  const workId = path.startsWith(`${WORK_PATH}/`)
+    ? decodeURIComponent(path.slice(WORK_PATH.length + 1))
+    : undefined;
+  return {
+    workId,
+    episodeId: params.get('episode') ?? undefined,
+    autoPlay: params.get('play') === '1',
+  };
 }
 
-function clock(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+function buildRouteUrl(workId?: string, episodeId?: string, play?: boolean): string {
+  if (!workId) return '/';
+  const base = workHref(workId, episodeId);
+  if (!play) return base;
+  return base.includes('?') ? `${base}&play=1` : `${base}?play=1`;
 }
 
-function WorkMeta({ work }: { work: PublishedWork }) {
-  return <p className="portfolio-genre">{work.genre && <>{work.genre}<span /></>}{work.episodes.length} 集</p>;
-}
-
-function playbackHref(work: PublishedWork, episode: PublishedEpisode) {
-  const href = workHref(work.id, episode.id);
-  return episode.videoUrl ? `${href}&play=1#watch` : episode.replayUrl ?? href;
-}
-
-function PosterCard({ work, episode, progress }: { work: PublishedWork; episode?: PublishedEpisode; progress?: WatchProgress }) {
-  const href = episode ? playbackHref(work, episode) : workHref(work.id);
-  return <article className="portfolio-card">
-    <a className="portfolio-card-link" href={href} aria-label={`查看《${work.title}》${episode ? `第 ${episode.number} 集` : ''}`}>
-      <div className="portfolio-card-image">
-        <img src={episode?.coverUrl ?? work.coverUrl} alt="" loading="lazy" />
-        <span className="portfolio-image-play" aria-hidden="true"><Play size={16} fill="currentColor" /></span>
-        {progress && <span className="portfolio-watch-progress"><span>看到 {clock(progress.position)}</span>
-          <progress aria-label="观看进度" value={progress.position} max={progress.duration} /></span>}
-      </div>
-      <div className="portfolio-card-copy">
-        {episode ? <p className="portfolio-genre">第 {episode.number} 集</p> : <WorkMeta work={work} />}
-        <h3>{work.title}<ArrowUpRight size={16} aria-hidden="true" /></h3>
-        {episode && episode.title !== work.title && <p>{episode.title}</p>}
-      </div>
-    </a>
-  </article>;
-}
-
-function SearchWorks({ works }: { works: PublishedWork[] }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const results = works.filter(work => [work.title, work.description, work.genre, ...work.episodes.map(episode => episode.title)]
-    .some(value => value?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
-  return <Dialog open={open} onOpenChange={next => { setOpen(next); if (!next) setQuery(''); }}>
-    <DialogTrigger asChild><button type="button" className="portfolio-search-button" aria-label="搜索作品"><Search size={22} /></button></DialogTrigger>
-    <DialogContent className="portfolio-search-panel" overlayClassName="portfolio-search-overlay" showCloseButton={false} aria-describedby={undefined}>
-      <header><DialogTitle>搜索作品</DialogTitle><button type="button" onClick={() => setOpen(false)} aria-label="关闭搜索"><X size={20} /></button></header>
-      <input type="search" autoFocus aria-label="作品或剧集名称" placeholder="搜索作品或剧集" value={query} onChange={event => setQuery(event.target.value)} />
-      {results.length ? <ul>{results.map(work => <li key={work.id}><a href={workHref(work.id)}>
-        <img src={work.coverUrl} alt="" /><span><strong>{work.title}</strong><small>{work.episodes.length} 集{work.genre && ` · ${work.genre}`}</small></span>
-        <ChevronRight size={15} aria-hidden="true" />
-      </a></li>)}</ul> : <p role="status">没有找到相关作品。</p>}
-    </DialogContent>
-  </Dialog>;
-}
-
-function SiteNavigation({ works, detail }: { works: PublishedWork[]; detail: boolean }) {
-  return <>
-    <header className="portfolio-header">
-      <a href="/" className="portfolio-brand"><Film size={21} aria-hidden="true" />{STUDIO_NAME}</a>
-      <nav aria-label="屏叙导航">
-        <a href="/#works">作品集</a><a href={SIMULATOR_PATH}>模拟器</a>
-        <a href={STUDIO_PATH} className="portfolio-studio-link">导演台 <ArrowUpRight size={15} aria-hidden="true" /></a>
-        {!detail && <div className="portfolio-desktop-search"><SearchWorks works={works} /></div>}
-      </nav>
-    </header>
-    {!detail && <div className="portfolio-dock">
-      <nav aria-label="快速导航">
-        <a href="/" aria-current="page"><House size={18} aria-hidden="true" />发现</a>
-        <a href="#works"><ListVideo size={19} aria-hidden="true" />片单</a>
-        <a href={SIMULATOR_PATH}><Monitor size={18} aria-hidden="true" />模拟器</a>
-        <a href={STUDIO_PATH}><Clapperboard size={18} aria-hidden="true" />导演台</a>
-      </nav>
-      <SearchWorks works={works} />
-    </div>}
-  </>;
-}
-
-function Feature({ works }: { works: PublishedWork[] }) {
-  const [selected, setSelected] = useState(0);
-  const touchStart = useRef<{ x: number; y: number } | undefined>(undefined);
-  const picks = works.slice(0, 5);
-  const work = picks[selected] ?? picks[0];
-  if (!work) return null;
-  const current = picks.indexOf(work);
-  const move = (direction: number) => setSelected((current + direction + picks.length) % picks.length);
-  const first = work.episodes[0];
-  return <section className="portfolio-feature" aria-labelledby="portfolio-feature-title" data-work={work.id}
-    onTouchStart={event => {
-      const touch = event.touches[0];
-      touchStart.current = touch && { x: touch.clientX, y: touch.clientY };
-    }} onTouchEnd={event => {
-      const start = touchStart.current;
-      touchStart.current = undefined;
-      const touch = event.changedTouches[0];
-      if (!start || !touch || picks.length < 2) return;
-      const distance = touch.clientX - start.x;
-      if (Math.abs(distance) > 42 && Math.abs(distance) > Math.abs(touch.clientY - start.y) * 1.3) move(distance > 0 ? -1 : 1);
-    }}>
-    <img key={work.coverUrl} className="portfolio-feature-image" src={work.coverUrl} alt="" fetchPriority="high" />
-    <div className="portfolio-feature-copy">
-      <h1 id="portfolio-feature-title">{work.title}</h1>
-      <WorkMeta work={work} />
-      {work.description && <p className="portfolio-feature-description">{work.description}</p>}
-      <div className="portfolio-feature-actions">
-        {first && <a className="portfolio-watch" href={playbackHref(work, first)}><Play size={15} fill="currentColor" aria-hidden="true" /> 播放</a>}
-        <a className="portfolio-secondary" href={workHref(work.id)}>查看剧集 <ArrowUpRight size={15} aria-hidden="true" /></a>
-      </div>
-    </div>
-    {picks.length > 1 && <div className="portfolio-hero-controls" aria-label="推荐作品">
-      <button type="button" onClick={() => move(-1)} aria-label="上一部推荐"><ChevronLeft size={16} /></button>
-      {picks.map(({ id, title }, index) => <button className="portfolio-feature-dot" type="button" key={id} aria-label={`推荐《${title}》`}
-        aria-pressed={index === current} onClick={() => setSelected(index)}><span /></button>)}
-      <button type="button" onClick={() => move(1)} aria-label="下一部推荐"><ChevronRight size={16} /></button>
-    </div>}
-  </section>;
-}
-
-function Player({ work, episode, previous, next, visible, player, autoPlay }: {
-  work: PublishedWork; episode: PublishedEpisode; previous?: PublishedEpisode; next?: PublishedEpisode; visible: boolean;
-  player: RefObject<HTMLVideoElement | null>; autoPlay: boolean;
+function HorizontalRail({
+  id,
+  title,
+  subtitle,
+  action,
+  className = '',
+  children,
+}: {
+  id: string;
+  title: string;
+  subtitle?: string;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
 }) {
-  const [failed, setFailed] = useState(false);
-  const lastWrite = useRef(0);
-  const video = episode.videoUrl;
-
-  function remember(event: SyntheticEvent<HTMLVideoElement>, throttled = false) {
-    if (throttled && performance.now() - lastWrite.current < 2000) return;
-    lastWrite.current = performance.now();
-    saveProgress(work, episode, event.currentTarget);
-  }
+  const railRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ back: false, next: false });
+  const headingId = `${id}-heading`;
 
   useEffect(() => {
-    function leave() { if (player.current) saveProgress(work, episode, player.current); }
-    window.addEventListener('pagehide', leave);
-    return () => window.removeEventListener('pagehide', leave);
-  }, [work, episode]);
+    const el = railRef.current;
+    if (!el) return;
+    const sync = () => {
+      const back = el.scrollLeft > 4;
+      const next = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+      setEdges((prev) => (prev.back === back && prev.next === next ? prev : { back, next }));
+    };
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    el.addEventListener('scroll', sync, { passive: true });
+    sync();
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', sync);
+    };
+  }, [children]);
 
-  return <section className="portfolio-player" id="watch" hidden={!visible} aria-label={`第 ${episode.number} 集播放`}>
-    {video && <>
-      <video ref={player} src={video} poster={episode.coverUrl} controls playsInline preload="metadata" autoPlay={autoPlay}
-        aria-label={episode.title} onError={() => setFailed(true)} onTimeUpdate={event => remember(event, true)} onPause={remember}
-        onEnded={remember} onLoadedMetadata={event => {
-          const saved = readProgress().find(row => row.workId === work.id && row.episodeId === episode.id && row.version === episode.updatedAt);
-          if (saved && saved.position < event.currentTarget.duration) event.currentTarget.currentTime = saved.position;
-        }} />
-      {failed && <p role="alert">暂时无法读取这集成片。<button type="button" onClick={() => { setFailed(false); player.current?.load(); }}>重试</button></p>}
-    </>}
-    <div className="portfolio-player-caption">
-      <div><p className="portfolio-genre">第 {episode.number} 集</p><h2>{episode.title}</h2>{episode.description && <p>{episode.description}</p>}</div>
-      {(previous || next) && <nav aria-label="切换剧集">
-        {previous && <a className="portfolio-secondary" href={playbackHref(work, previous)}><ChevronLeft size={15} /> 上一集</a>}
-        {next && <a className="portfolio-secondary" href={playbackHref(work, next)}>下一集 <ChevronRight size={15} /></a>}
-      </nav>}
-    </div>
-  </section>;
-}
+  const shift = (dir: number) => {
+    const el = railRef.current;
+    if (!el || !el.firstElementChild) return;
+    const gap = Number.parseFloat(getComputedStyle(el).columnGap) || 16;
+    const step = el.firstElementChild.getBoundingClientRect().width + gap;
+    const cards = Math.max(1, Math.floor(el.clientWidth / step));
+    el.scrollBy({
+      left: dir * step * cards,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    });
+  };
 
-function WorkPage({ work }: { work: PublishedWork }) {
-  const params = new URLSearchParams(location.search);
-  const progress = readProgress().filter(row => row.workId === work.id && work.episodes.some(item => item.id === row.episodeId && item.updatedAt === row.version));
-  const episodeId = params.get('episode') ?? progress[0]?.episodeId;
-  const index = Math.max(0, work.episodes.findIndex(episode => episode.id === episodeId));
-  const episode = work.episodes[index];
-  const saved = progress.find(row => row.episodeId === episode?.id);
-  const autoPlay = params.get('play') === '1';
-  const [playing, setPlaying] = useState(autoPlay);
-  const player = useRef<HTMLVideoElement>(null);
-  const selectedCard = useRef<HTMLAnchorElement>(null);
-
-  useEffect(() => {
-    const card = selectedCard.current;
-    const lane = card?.parentElement;
-    if (card && lane) lane.scrollLeft = card.offsetLeft - Math.max(0, (lane.clientWidth - card.offsetWidth) / 2);
-  }, [episodeId]);
-
-  function play() {
-    setPlaying(true);
-    void player.current?.play().catch(() => {});
-    requestAnimationFrame(() => document.getElementById('watch')?.scrollIntoView({ block: 'start' }));
-  }
-
-  return <>
-    <section className="portfolio-feature portfolio-work-banner" aria-labelledby="portfolio-work-title" data-work={work.id}>
-      <a href="/" className="portfolio-back" aria-label="返回作品集"><ArrowLeft size={23} aria-hidden="true" /></a>
-      <img className="portfolio-feature-image" src={work.coverUrl} alt="" fetchPriority="high" />
-      <div className="portfolio-feature-copy"><h1 id="portfolio-work-title">{work.title}</h1><WorkMeta work={work} />
-        {episode && <div className="portfolio-feature-actions">
-          {episode.videoUrl
-            ? <button className="portfolio-watch" type="button" onClick={play}><Play size={16} fill="currentColor" />{saved ? `继续观看 · ${clock(saved.position)}` : `播放第 ${episode.number} 集`}</button>
-            : <a className="portfolio-watch" href={episode.replayUrl}><Play size={16} fill="currentColor" /> 在模拟器回放</a>}
-          <a className="portfolio-secondary" href="#episodes"><ListVideo size={18} aria-hidden="true" /> 选集</a>
-        </div>}
+  return (
+    <section id={id} className={`cinema-section ${className}`} aria-labelledby={headingId}>
+      <header className="cinema-section-header">
+        <div className="cinema-section-heading">
+          <h2 id={headingId}>
+            <span>{title}</span>
+            <ChevronRight size={19} className="cinema-heading-arrow" aria-hidden="true" />
+          </h2>
+          {subtitle && <span className="cinema-section-subtitle">{subtitle}</span>}
+        </div>
+        <div className="cinema-section-tools">
+          {action}
+          {(edges.back || edges.next) && (
+            <div className="cinema-rail-arrows">
+              <button
+                type="button"
+                disabled={!edges.back}
+                onClick={() => shift(-1)}
+                aria-label={`向左浏览${title}`}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                disabled={!edges.next}
+                onClick={() => shift(1)}
+                aria-label={`向右浏览${title}`}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+      <div className="cinema-rail" ref={railRef}>
+        {children}
       </div>
     </section>
-    {episode && <div className="portfolio-library portfolio-watch-section">
-      {work.description && <p className="portfolio-work-synopsis">{work.description}</p>}
-      {episode.videoUrl && <Player key={`${episode.id}:${episode.updatedAt}`} work={work} episode={episode} player={player} autoPlay={autoPlay}
-        visible={playing} previous={work.episodes[index - 1]} next={work.episodes[index + 1]} />}
-      <section className="portfolio-episodes" id="episodes" aria-labelledby="portfolio-episodes-title">
-        <div className="portfolio-rail-heading"><h2 id="portfolio-episodes-title">剧集</h2><span>共 {work.episodes.length} 集</span></div>
-        <nav className="portfolio-rail portfolio-episode-rail" aria-label="选择剧集">
-          {work.episodes.map(item => {
-            const watching = progress.find(row => row.episodeId === item.id);
-            const current = item.id === episode.id;
-            return <a key={item.id} href={playbackHref(work, item)} aria-current={current ? 'true' : undefined} ref={current ? selectedCard : undefined}>
-              <div className="portfolio-episode-picture"><img src={item.coverUrl} alt="" loading="lazy" />
-                <span className="portfolio-image-play" aria-hidden="true"><Play size={16} fill="currentColor" /></span>
-                {watching && <span className="portfolio-watch-progress"><span>看到 {clock(watching.position)}</span>
-                  <progress aria-label="观看进度" value={watching.position} max={watching.duration} /></span>}
-              </div>
-              <small>第 {item.number} 集</small><strong>{item.title}</strong>{item.description && <p>{item.description}</p>}
-            </a>;
-          })}
-        </nav>
+  );
+}
+
+interface WatchEntry {
+  work: PublishedWork;
+  episode: PublishedEpisode;
+  progress: WatchProgress;
+}
+
+function ResumeCard({
+  entry,
+  onPlay,
+  onOpenDetail,
+}: {
+  entry: WatchEntry;
+  onPlay: (work: PublishedWork, episode: PublishedEpisode) => void;
+  onOpenDetail: (work: PublishedWork, episode: PublishedEpisode) => void;
+}) {
+  const { work, episode, progress } = entry;
+  const pct = Math.min(100, (progress.position / progress.duration) * 100);
+  return (
+    <article className="cinema-resume-card">
+      <button
+        type="button"
+        className="cinema-resume-media"
+        onClick={() => onPlay(work, episode)}
+        aria-label={`继续观看《${work.title}》第 ${episode.number} 集`}
+      >
+        <img src={episode.coverUrl} alt="" loading="lazy" />
+        <span className="cinema-media-play" aria-hidden="true">
+          <Play size={18} fill="currentColor" />
+        </span>
+        <div className="cinema-resume-overlay">
+          <span className="cinema-resume-time">看到 {formatClock(progress.position)}</span>
+          <div className="cinema-progress-bar" aria-hidden="true">
+            <span style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+      </button>
+      <div className="cinema-resume-copy">
+        <button
+          type="button"
+          className="cinema-resume-title"
+          onClick={() => onOpenDetail(work, episode)}
+        >
+          {work.title}
+        </button>
+        <p>
+          第 {episode.number} 集
+          {episode.title && episode.title !== work.title ? ` · ${episode.title}` : ''}
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function PosterCard({
+  work,
+  saved,
+  onToggleWatchlist,
+  onOpenDetail,
+  onPlay,
+}: {
+  work: PublishedWork;
+  saved: boolean;
+  onToggleWatchlist: (workId: string) => void;
+  onOpenDetail: (work: PublishedWork) => void;
+  onPlay: (work: PublishedWork, episode: PublishedEpisode) => void;
+}) {
+  const firstEpisode = work.episodes[0];
+  const isSeries = work.episodes.length > 1;
+  return (
+    <article className="cinema-poster-card">
+      <div className="cinema-poster-frame">
+        <button
+          type="button"
+          className="cinema-poster-trigger"
+          onClick={() => onOpenDetail(work)}
+          aria-label={`查看《${work.title}》详情与选集`}
+        >
+          <img src={work.coverUrl} alt="" loading="lazy" />
+          <div className="cinema-poster-scrim" aria-hidden="true" />
+          <div className="cinema-poster-content">
+            <span className="cinema-brand-tag">
+              <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+              {isSeries ? '剧集' : '短片'}
+            </span>
+            <h3>{work.title}</h3>
+            <p className="cinema-poster-meta">
+              {work.genre ? <span>{work.genre}</span> : null}
+              <span>{formatEpisodeCount(work.episodes.length)}</span>
+            </p>
+          </div>
+        </button>
+
+        <div className="cinema-poster-quick">
+          {firstEpisode && (
+            <button
+              type="button"
+              className="cinema-poster-action is-play"
+              onClick={() => onPlay(work, firstEpisode)}
+              aria-label={`立即播放《${work.title}》`}
+            >
+              <Play size={14} fill="currentColor" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`cinema-poster-action ${saved ? 'is-saved' : ''}`}
+            onClick={() => onToggleWatchlist(work.id)}
+            aria-label={saved ? `从我的片单移除《${work.title}》` : `加入我的片单《${work.title}》`}
+            aria-pressed={saved}
+          >
+            {saved ? <Check size={14} /> : <Plus size={14} />}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function HeroSpotlight({
+  works,
+  activeIndex,
+  onChangeIndex,
+  progressMap,
+  watchlist,
+  onToggleWatchlist,
+  onPlay,
+  onOpenDetail,
+}: {
+  works: PublishedWork[];
+  activeIndex: number;
+  onChangeIndex: (next: number) => void;
+  progressMap: WatchProgress[];
+  watchlist: string[];
+  onToggleWatchlist: (workId: string) => void;
+  onPlay: (work: PublishedWork, episode: PublishedEpisode) => void;
+  onOpenDetail: (work: PublishedWork, episode?: PublishedEpisode) => void;
+}) {
+  const picks = works.slice(0, 6);
+  const safeIdx = picks.length > 0 ? activeIndex % picks.length : 0;
+  const heroWork = picks[safeIdx];
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [paused, setPaused] = useState(false);
+
+  // Subtle auto-rotation on idle
+  useEffect(() => {
+    if (picks.length < 2 || paused) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = window.setInterval(() => {
+      onChangeIndex((safeIdx + 1) % picks.length);
+    }, 7500);
+    return () => window.clearInterval(timer);
+  }, [picks.length, paused, safeIdx, onChangeIndex]);
+
+  if (!heroWork) return null;
+
+  const workProgress = progressMap.find(
+    (row) =>
+      row.workId === heroWork.id &&
+      heroWork.episodes.some((ep) => ep.id === row.episodeId && ep.updatedAt === row.version)
+  );
+  const resumeEpisode =
+    heroWork.episodes.find((ep) => ep.id === workProgress?.episodeId) ?? heroWork.episodes[0];
+  const isSaved = watchlist.includes(heroWork.id);
+
+  const sidePicks =
+    picks.length > 1
+      ? [picks[(safeIdx + 1) % picks.length], picks[(safeIdx + 2) % picks.length]].slice(
+          0,
+          Math.min(2, picks.length - 1)
+        )
+      : [];
+
+  const move = (dir: number) => {
+    if (picks.length < 2) return;
+    onChangeIndex((safeIdx + dir + picks.length) % picks.length);
+  };
+
+  return (
+    <section
+      className="cinema-spotlight"
+      aria-labelledby="cinema-spotlight-heading"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      <header className="cinema-spotlight-bar">
+        <h2 id="cinema-spotlight-heading">
+          <span>精选推荐</span>
+          <ChevronRight size={19} className="cinema-heading-arrow" aria-hidden="true" />
+        </h2>
+        {picks.length > 1 && (
+          <div className="cinema-rail-arrows">
+            <button type="button" onClick={() => move(-1)} aria-label="上一部推荐">
+              <ChevronLeft size={16} />
+            </button>
+            <button type="button" onClick={() => move(1)} aria-label="下一部推荐">
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        )}
+      </header>
+
+      <div className="cinema-spotlight-grid" data-side-count={sidePicks.length}>
+        {/* Primary Hero Feature Card */}
+        <div
+          className="cinema-hero-card"
+          role="group"
+          aria-roledescription="轮播"
+          aria-label="精选作品"
+          onTouchStart={(event) => {
+            const touch = event.touches[0];
+            if (touch) touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+          }}
+          onTouchEnd={(event) => {
+            const start = touchStartRef.current;
+            touchStartRef.current = null;
+            const touch = event.changedTouches[0];
+            if (!start || !touch || picks.length < 2) return;
+            const dx = touch.clientX - start.x;
+            const dy = touch.clientY - start.y;
+            if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+              move(dx > 0 ? -1 : 1);
+            }
+          }}
+        >
+          <img
+            key={heroWork.id}
+            src={heroWork.coverUrl}
+            alt=""
+            className="cinema-hero-backdrop"
+            fetchPriority="high"
+          />
+          <div className="cinema-hero-scrim" aria-hidden="true" />
+
+          <div className="cinema-hero-copy" aria-live="polite">
+            <div className="cinema-hero-kicker">
+              <span className="cinema-brand-tag">
+                <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+                {heroWork.episodes.length > 1 ? '原创剧集' : '屏幕电影'}
+              </span>
+              <span className="cinema-quality-badge">
+                {resumeEpisode?.videoUrl ? 'HD' : '互动'}
+              </span>
+            </div>
+
+            <h1 className="cinema-hero-title">
+              <button type="button" onClick={() => onOpenDetail(heroWork, resumeEpisode)}>
+                {heroWork.title}
+              </button>
+            </h1>
+
+            <div className="cinema-hero-meta">
+              <span className="cinema-meta-year">{formatReleaseYear(heroWork.updatedAt)}</span>
+              {heroWork.genre && <span>{heroWork.genre}</span>}
+              <span>{formatEpisodeCount(heroWork.episodes.length)}</span>
+            </div>
+
+            {heroWork.description && (
+              <p className="cinema-hero-synopsis">{heroWork.description}</p>
+            )}
+
+            <div className="cinema-hero-actions">
+              {resumeEpisode && (
+                <button
+                  type="button"
+                  className="cinema-btn-primary"
+                  onClick={() => onPlay(heroWork, resumeEpisode)}
+                >
+                  <Play size={16} fill="currentColor" aria-hidden="true" />
+                  <span>
+                    {workProgress
+                      ? `继续观看 · ${formatClock(workProgress.position)}`
+                      : heroWork.episodes.length > 1
+                        ? `播放第 ${resumeEpisode.number} 集`
+                        : '立即播放'}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="cinema-btn-glass"
+                onClick={() => onOpenDetail(heroWork, resumeEpisode)}
+              >
+                <Info size={16} aria-hidden="true" />
+                <span>{heroWork.episodes.length > 1 ? '选集与详情' : '作品详情'}</span>
+              </button>
+              <button
+                type="button"
+                className={`cinema-btn-circle ${isSaved ? 'is-saved' : ''}`}
+                onClick={() => onToggleWatchlist(heroWork.id)}
+                aria-label={isSaved ? '移出我的片单' : '加入我的片单'}
+                aria-pressed={isSaved}
+              >
+                {isSaved ? <Check size={17} /> : <Plus size={17} />}
+              </button>
+            </div>
+          </div>
+
+          {picks.length > 1 && (
+            <div className="cinema-hero-dots" role="tablist" aria-label="切换精选作品">
+              {picks.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === safeIdx}
+                  aria-label={`切换到《${item.title}》`}
+                  className={idx === safeIdx ? 'is-active' : undefined}
+                  onClick={() => onChangeIndex(idx)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 2 Vertical Side Preview Cards (Desktop Signature from Ref 2) */}
+        {sidePicks.map((item) => {
+          const first = item.episodes[0];
+          return (
+            <article key={item.id} className="cinema-side-card">
+              <button
+                type="button"
+                className="cinema-side-trigger"
+                onClick={() => onOpenDetail(item)}
+                aria-label={`查看《${item.title}》`}
+              >
+                <img src={item.coverUrl} alt="" loading="lazy" />
+                <div className="cinema-side-scrim" aria-hidden="true" />
+                <div className="cinema-side-copy">
+                  <span className="cinema-brand-tag">
+                    <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+                    {item.episodes.length > 1 ? '剧集' : '短片'}
+                  </span>
+                  <h3>{item.title}</h3>
+                  <p>
+                    {item.genre ? `${item.genre} · ` : ''}
+                    {formatEpisodeCount(item.episodes.length)}
+                  </p>
+                </div>
+              </button>
+              {first && (
+                <button
+                  type="button"
+                  className="cinema-side-play"
+                  onClick={() => onPlay(item, first)}
+                  aria-label={`直接播放《${item.title}》`}
+                >
+                  <Play size={15} fill="currentColor" />
+                </button>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function WorkDetailView({
+  work,
+  initialEpisodeId,
+  allWorks,
+  progressMap,
+  watchlist,
+  onBack,
+  onToggleWatchlist,
+  onPlayEpisode,
+  onOpenOtherWork,
+}: {
+  work: PublishedWork;
+  initialEpisodeId?: string;
+  allWorks: PublishedWork[];
+  progressMap: WatchProgress[];
+  watchlist: string[];
+  onBack: () => void;
+  onToggleWatchlist: (workId: string) => void;
+  onPlayEpisode: (work: PublishedWork, episode: PublishedEpisode) => void;
+  onOpenOtherWork: (work: PublishedWork) => void;
+}) {
+  const workProgress = useMemo(
+    () =>
+      progressMap.filter(
+        (row) =>
+          row.workId === work.id &&
+          work.episodes.some((ep) => ep.id === row.episodeId && ep.updatedAt === row.version)
+      ),
+    [progressMap, work]
+  );
+
+  const [selectedEpId, setSelectedEpId] = useState<string>(
+    () => initialEpisodeId ?? workProgress[0]?.episodeId ?? work.episodes[0]?.id ?? ''
+  );
+  const [copied, setCopied] = useState(false);
+  const selectedRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (initialEpisodeId && work.episodes.some((ep) => ep.id === initialEpisodeId)) {
+      setSelectedEpId(initialEpisodeId);
+    } else if (!work.episodes.some((ep) => ep.id === selectedEpId)) {
+      setSelectedEpId(workProgress[0]?.episodeId ?? work.episodes[0]?.id ?? '');
+    }
+  }, [initialEpisodeId, work, selectedEpId, workProgress]);
+
+  useEffect(() => {
+    const el = selectedRef.current;
+    const lane = el?.parentElement;
+    if (el && lane && lane.scrollWidth > lane.clientWidth) {
+      lane.scrollLeft = Math.max(0, el.offsetLeft - (lane.clientWidth - el.offsetWidth) / 2);
+    }
+  }, [selectedEpId]);
+
+  const activeEpisode =
+    work.episodes.find((ep) => ep.id === selectedEpId) ?? work.episodes[0];
+  const activeSaved = workProgress.find((row) => row.episodeId === activeEpisode?.id);
+  const isSaved = watchlist.includes(work.id);
+  const related = useMemo(
+    () => allWorks.filter((item) => item.id !== work.id),
+    [allWorks, work.id]
+  );
+
+  const handleShare = () => {
+    const url = `${window.location.origin}${buildRouteUrl(work.id, activeEpisode?.id)}`;
+    void navigator.clipboard?.writeText(url).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  return (
+    <div className="cinema-detail-view">
+      {/* Full-Bleed Atmospheric Banner (Matching Ref 3) */}
+      <section className="cinema-detail-hero" aria-labelledby="cinema-detail-title">
+        <img
+          src={activeEpisode?.coverUrl || work.coverUrl}
+          alt=""
+          className="cinema-detail-backdrop"
+          fetchPriority="high"
+        />
+        <div className="cinema-detail-scrim" aria-hidden="true" />
+
+        <div className="cinema-detail-topbar">
+          <button
+            type="button"
+            className="cinema-glass-icon-btn"
+            onClick={onBack}
+            aria-label="返回作品集首页"
+          >
+            <ChevronLeft size={22} />
+          </button>
+          <div className="cinema-detail-top-actions">
+            <a href={SIMULATOR_PATH} className="cinema-glass-pill-btn">
+              <Monitor size={14} aria-hidden="true" />
+              <span>模拟器</span>
+            </a>
+            <a href={STUDIO_PATH} className="cinema-glass-pill-btn">
+              <Clapperboard size={14} aria-hidden="true" />
+              <span>导演台</span>
+            </a>
+          </div>
+        </div>
+
+        <div className="cinema-detail-hero-body">
+          <div className="cinema-detail-kicker">
+            <span className="cinema-brand-tag">
+              <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+              {work.episodes.length > 1 ? '原创剧集' : '屏幕电影'}
+            </span>
+            <span className="cinema-quality-badge">
+              {activeEpisode?.videoUrl ? '1080P 成片' : '桌面互动影院'}
+            </span>
+          </div>
+
+          <h1 id="cinema-detail-title">{work.title}</h1>
+
+          <div className="cinema-detail-meta">
+            <span>{formatReleaseYear(work.updatedAt)}</span>
+            {work.genre && <span>{work.genre}</span>}
+            <span>{formatEpisodeCount(work.episodes.length)}</span>
+          </div>
+
+          {/* Primary Play Pill + Glass Capsule Group (Exact Ref 3 rhythm!) */}
+          <div className="cinema-detail-actions">
+            {activeEpisode && (
+              <button
+                type="button"
+                className="cinema-btn-primary cinema-btn-lg"
+                onClick={() => onPlayEpisode(work, activeEpisode)}
+              >
+                <Play size={18} fill="currentColor" aria-hidden="true" />
+                <span>
+                  {activeSaved
+                    ? `继续观看 · 第 ${activeEpisode.number} 集 (${formatClock(activeSaved.position)})`
+                    : work.episodes.length > 1
+                      ? `播放第 ${activeEpisode.number} 集`
+                      : '立即沉浸播放'}
+                </span>
+              </button>
+            )}
+
+            <div className="cinema-action-capsule">
+              <button
+                type="button"
+                className={isSaved ? 'is-active' : undefined}
+                onClick={() => onToggleWatchlist(work.id)}
+                aria-label={isSaved ? '移出我的片单' : '加入我的片单'}
+                aria-pressed={isSaved}
+              >
+                <Heart size={18} fill={isSaved ? 'currentColor' : 'none'} />
+              </button>
+              <span className="cinema-capsule-divider" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={handleShare}
+                aria-label="复制作品链接"
+                title={copied ? '已复制链接' : '复制作品链接'}
+              >
+                {copied ? <Check size={18} /> : <Share2 size={17} />}
+              </button>
+            </div>
+
+            {activeEpisode?.replayUrl && !activeEpisode.videoUrl && (
+              <a
+                href={activeEpisode.replayUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cinema-btn-glass"
+              >
+                <ExternalLink size={15} aria-hidden="true" />
+                <span>新窗口回放</span>
+              </a>
+            )}
+          </div>
+
+          {work.description && <p className="cinema-detail-synopsis">{work.description}</p>}
+        </div>
       </section>
-    </div>}
-  </>;
+
+      {/* Episode Selector Section (Matching Ref 3) */}
+      <section className="cinema-episodes-section" id="episodes" aria-labelledby="cinema-ep-heading">
+        <header className="cinema-episodes-header">
+          <div className="cinema-episodes-title-group">
+            <h2 id="cinema-ep-heading">第 1 季 · 选集列表</h2>
+            <span className="cinema-episodes-count">共 {work.episodes.length} 集</span>
+          </div>
+
+          {work.episodes.length > 3 && (
+            <div className="cinema-ep-pills" role="tablist" aria-label="快速选集">
+              {work.episodes.map((ep) => (
+                <button
+                  key={ep.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={ep.id === activeEpisode?.id}
+                  className={ep.id === activeEpisode?.id ? 'is-active' : undefined}
+                  onClick={() => setSelectedEpId(ep.id)}
+                >
+                  {ep.number}
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+
+        <div className="cinema-episodes-lane" role="list">
+          {work.episodes.map((ep) => {
+            const isSelected = ep.id === activeEpisode?.id;
+            const prog = workProgress.find((row) => row.episodeId === ep.id);
+            const pct = prog ? Math.min(100, (prog.position / prog.duration) * 100) : 0;
+            return (
+              <button
+                key={ep.id}
+                ref={isSelected ? selectedRef : undefined}
+                type="button"
+                role="listitem"
+                className={`cinema-episode-card ${isSelected ? 'is-selected' : ''}`}
+                aria-current={isSelected ? 'true' : undefined}
+                onClick={() => {
+                  setSelectedEpId(ep.id);
+                  onPlayEpisode(work, ep);
+                }}
+              >
+                <div className="cinema-episode-still">
+                  <img src={ep.coverUrl} alt="" loading="lazy" />
+                  <span className="cinema-media-play" aria-hidden="true">
+                    <Play size={18} fill="currentColor" />
+                  </span>
+                  <span className="cinema-episode-tag">
+                    {ep.videoUrl ? '成片' : '互动'}
+                  </span>
+                  {prog && (
+                    <div className="cinema-resume-overlay">
+                      <span className="cinema-resume-time">看到 {formatClock(prog.position)}</span>
+                      <div className="cinema-progress-bar" aria-hidden="true">
+                        <span style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div className="cinema-episode-copy">
+                  <div className="cinema-episode-num">
+                    <span>第 {ep.number} 集</span>
+                    {isSelected && <span className="cinema-selected-dot">当前选中</span>}
+                  </div>
+                  <h3>{ep.title}</h3>
+                  {ep.description && <p>{ep.description}</p>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Related Works Row */}
+      {related.length > 0 && (
+        <HorizontalRail id="related-works" title="更多推荐" className="cinema-related-row">
+          {related.map((item) => (
+            <PosterCard
+              key={item.id}
+              work={item}
+              saved={watchlist.includes(item.id)}
+              onToggleWatchlist={onToggleWatchlist}
+              onOpenDetail={onOpenOtherWork}
+              onPlay={onPlayEpisode}
+            />
+          ))}
+        </HorizontalRail>
+      )}
+    </div>
+  );
 }
 
 export default function Portfolio() {
   const [works, setWorks] = useState<PublishedWork[]>(FEATURED_EXAMPLES);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState(false);
-  const path = location.pathname.replace(/\/+$/, '');
-  const workId = path.startsWith(`${WORK_PATH}/`) ? path.slice(WORK_PATH.length + 1) : undefined;
-  const work = works.find(item => encodeURIComponent(item.id) === workId || item.id === workId);
 
+  const [route, setRoute] = useState<RouteState>(() => parseRoute());
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [spotlightIndex, setSpotlightIndex] = useState(0);
+  const [selectedGenre, setSelectedGenre] = useState<string>('全部');
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const [progressMap, setProgressMap] = useState<WatchProgress[]>(() => readProgress());
+  const [watchlist, setWatchlist] = useState<string[]>(() => readWatchlist());
+
+  // Active immersive player state
+  const [playingSession, setPlayingSession] = useState<{
+    workId: string;
+    episodeId: string;
+  } | null>(null);
+
+  // Fetch published works from API
   useEffect(() => {
     const abort = new AbortController();
-    void fetch(PORTFOLIO_API, { signal: abort.signal, cache: 'no-store' }).then(async response => {
-      if (!response.ok) throw new Error();
-      const live: PublishedWork[] = await response.json();
-      if (!Array.isArray(live)) throw new Error();
-      setWorks([...live, ...FEATURED_EXAMPLES.filter(item => !live.some(published => published.id === item.id))]);
-    }).catch(() => { if (!abort.signal.aborted) setFailure(true); }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    void fetch(PORTFOLIO_API, { signal: abort.signal, cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const live: PublishedWork[] = await response.json();
+        if (!Array.isArray(live)) throw new Error();
+        setWorks([
+          ...live,
+          ...FEATURED_EXAMPLES.filter(
+            (item) => !live.some((published) => published.id === item.id)
+          ),
+        ]);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setFailure(true);
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setLoading(false);
+      });
     return () => abort.abort();
   }, []);
 
+  // Browser back/forward sync
   useEffect(() => {
-    document.title = work ? `${work.title} · ${STUDIO_NAME}` : `${STUDIO_NAME} · 屏幕故事作品集`;
-    if (work && location.hash === '#watch') requestAnimationFrame(() => document.getElementById('watch')?.scrollIntoView());
-  }, [work]);
+    const onPopState = () => {
+      const next = parseRoute();
+      setRoute(next);
+      if (!next.autoPlay) {
+        setPlayingSession(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
-  const featured = works.filter(item => item.episodes.length);
-  const watching = readProgress().flatMap(progress => {
-    const knownWork = works.find(item => item.id === progress.workId);
-    const episode = knownWork?.episodes.find(item => item.id === progress.episodeId && item.updatedAt === progress.version);
-    return knownWork && episode ? [{ work: knownWork, episode, progress }] : [];
-  });
+  // Cmd/Ctrl + K search shortcut
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
-  return <main className="portfolio" data-view={workId ? 'work' : 'home'}>
-    <SiteNavigation works={featured} detail={Boolean(workId)} />
-    {workId ? (work ? <WorkPage key={work.id} work={work} /> : <section className="portfolio-library portfolio-page-status"><h1>{loading ? '正在读取作品…' : failure ? '暂时无法读取作品' : '这部作品不存在'}</h1>
-      <a className="portfolio-secondary" href="/"><ArrowLeft size={15} /> 返回作品集</a></section>) : <>
-      <Feature works={featured} />
-      {watching.length > 0 && <section className="portfolio-library" aria-labelledby="portfolio-watching-title">
-        <h2 id="portfolio-watching-title">继续观看</h2>
-        <div className="portfolio-rail">{watching.map(({ work: item, episode, progress }) => <PosterCard key={`${item.id}:${episode.id}`} work={item} episode={episode} progress={progress} />)}</div>
-      </section>}
-      <section id="works" className="portfolio-library" aria-labelledby="portfolio-works-title">
-        <h2 id="portfolio-works-title">全部作品</h2><div className="portfolio-rail">{featured.map(item => <PosterCard key={item.id} work={item} />)}</div>
-      </section>
-    </>}
-  </main>;
+  const playableWorks = useMemo(
+    () => works.filter((item) => item.episodes.length > 0),
+    [works]
+  );
+
+  const activeWork = useMemo(() => {
+    if (!route.workId) return undefined;
+    return works.find(
+      (item) => item.id === route.workId || encodeURIComponent(item.id) === route.workId
+    );
+  }, [route.workId, works]);
+
+  // Honor ?play=1 deep link once work is loaded
+  useEffect(() => {
+    if (!route.autoPlay || !activeWork) return;
+    const ep =
+      activeWork.episodes.find((item) => item.id === route.episodeId) ??
+      activeWork.episodes[0];
+    if (ep) {
+      setPlayingSession({ workId: activeWork.id, episodeId: ep.id });
+    }
+  }, [route.autoPlay, route.episodeId, activeWork]);
+
+  // Update document title
+  useEffect(() => {
+    document.title = activeWork
+      ? `${activeWork.title} · ${STUDIO_NAME}`
+      : `${STUDIO_NAME} · 沉浸式屏幕剧集`;
+  }, [activeWork]);
+
+  const navigate = useCallback((workId?: string, episodeId?: string, play = false) => {
+    const nextUrl = buildRouteUrl(workId, episodeId, play);
+    if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.pushState(null, '', nextUrl);
+    }
+    setRoute({ workId, episodeId, autoPlay: play });
+    if (!play) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, []);
+
+  const handleOpenWork = useCallback(
+    (work: PublishedWork, episode?: PublishedEpisode) => {
+      setPlayingSession(null);
+      navigate(work.id, episode?.id, false);
+    },
+    [navigate]
+  );
+
+  const handlePlayEpisode = useCallback(
+    (work: PublishedWork, episode: PublishedEpisode) => {
+      setPlayingSession({ workId: work.id, episodeId: episode.id });
+      navigate(work.id, episode.id, true);
+    },
+    [navigate]
+  );
+
+  const handleClosePlayer = useCallback(() => {
+    setPlayingSession(null);
+    if (route.workId) {
+      navigate(route.workId, route.episodeId, false);
+    }
+  }, [navigate, route.episodeId, route.workId]);
+
+  const handleSaveProgress = useCallback(
+    (work: PublishedWork, episode: PublishedEpisode, position: number, duration: number) => {
+      const next = saveWatchProgress(work, episode, position, duration);
+      setProgressMap(next);
+    },
+    []
+  );
+
+  const handleToggleWatchlist = useCallback((workId: string) => {
+    setWatchlist(toggleWatchlistId(workId));
+  }, []);
+
+  const watchEntries: WatchEntry[] = useMemo(
+    () =>
+      progressMap.flatMap((progress) => {
+        const w = playableWorks.find((item) => item.id === progress.workId);
+        const ep = w?.episodes.find(
+          (item) => item.id === progress.episodeId && item.updatedAt === progress.version
+        );
+        return w && ep ? [{ work: w, episode: ep, progress }] : [];
+      }),
+    [progressMap, playableWorks]
+  );
+
+  const genres = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of playableWorks) {
+      if (item.genre) set.add(item.genre);
+    }
+    return ['全部', ...Array.from(set)];
+  }, [playableWorks]);
+
+  const filteredCatalog = useMemo(() => {
+    if (selectedGenre === '全部') return playableWorks;
+    return playableWorks.filter((item) => item.genre === selectedGenre);
+  }, [playableWorks, selectedGenre]);
+
+  const savedWorks = useMemo(
+    () => playableWorks.filter((item) => watchlist.includes(item.id)),
+    [playableWorks, watchlist]
+  );
+
+  // Ambient glow image follows current work / spotlight
+  const ambientCover = useMemo(() => {
+    if (activeWork) return activeWork.coverUrl;
+    const picks = playableWorks.slice(0, 6);
+    return picks[spotlightIndex % Math.max(1, picks.length)]?.coverUrl ?? '';
+  }, [activeWork, playableWorks, spotlightIndex]);
+
+  // Floating Spatial Bottom Mini-Player / Quick-Resume Dock target (Ref 2!)
+  const dockTarget = useMemo(() => {
+    if (watchEntries.length > 0) {
+      const top = watchEntries[0];
+      return {
+        work: top.work,
+        episode: top.episode,
+        progress: top.progress,
+      };
+    }
+    const targetWork =
+      activeWork ?? playableWorks[spotlightIndex % Math.max(1, playableWorks.length)];
+    const targetEp = targetWork?.episodes[0];
+    return targetWork && targetEp ? { work: targetWork, episode: targetEp } : null;
+  }, [watchEntries, activeWork, playableWorks, spotlightIndex]);
+
+  const playerWork = playingSession
+    ? works.find((item) => item.id === playingSession.workId)
+    : undefined;
+  const playerEpisode = playerWork?.episodes.find(
+    (item) => item.id === playingSession?.episodeId
+  );
+
+  const dockEpIndex = dockTarget
+    ? dockTarget.work.episodes.findIndex((e) => e.id === dockTarget.episode.id)
+    : -1;
+  const dockPrevEp =
+    dockTarget && dockEpIndex > 0 ? dockTarget.work.episodes[dockEpIndex - 1] : undefined;
+  const dockNextEp =
+    dockTarget && dockEpIndex >= 0
+      ? dockTarget.work.episodes[dockEpIndex + 1]
+      : undefined;
+
+  return (
+    <div className="cinema-root" data-view={route.workId ? 'detail' : 'home'}>
+      {/* Ambient cinematic color aura behind spatial glass shell */}
+      {ambientCover && (
+        <div
+          className="cinema-ambient-aura"
+          aria-hidden="true"
+          style={{ backgroundImage: `url(${JSON.stringify(ambientCover)})` }}
+        />
+      )}
+
+      {/* Main Spatial Glass App Shell */}
+      <div className="cinema-shell">
+        {/* Desktop Sidebar Navigation (Ref 2) */}
+        <aside className="cinema-sidebar" aria-label="主导航">
+          <div className="cinema-sidebar-top">
+            <a
+              href="/"
+              className="cinema-logo"
+              aria-label={STUDIO_NAME}
+              onClick={(event) => {
+                event.preventDefault();
+                setActiveTab('home');
+                navigate();
+              }}
+            >
+              <img
+                src={BRAND_LOGO_DARK}
+                alt={STUDIO_NAME}
+                className="cinema-logo-img"
+              />
+            </a>
+
+            <button
+              type="button"
+              className="cinema-sidebar-search"
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search size={15} aria-hidden="true" />
+              <span>搜索作品、剧集…</span>
+              <kbd>⌘K</kbd>
+            </button>
+          </div>
+
+          <nav className="cinema-nav-groups" aria-label="影院分区">
+            <div className="cinema-nav-group">
+              <span className="cinema-nav-label">探索</span>
+              <button
+                type="button"
+                className={!route.workId && activeTab === 'home' ? 'is-active' : undefined}
+                onClick={() => {
+                  setActiveTab('home');
+                  navigate();
+                }}
+              >
+                <Compass size={17} aria-hidden="true" />
+                <span>首页发现</span>
+              </button>
+              <button
+                type="button"
+                className={!route.workId && activeTab === 'catalog' ? 'is-active' : undefined}
+                onClick={() => {
+                  setActiveTab('catalog');
+                  navigate();
+                }}
+              >
+                <Layers size={17} aria-hidden="true" />
+                <span>全部片库</span>
+                <span className="cinema-nav-count">{playableWorks.length}</span>
+              </button>
+              <button
+                type="button"
+                className={!route.workId && activeTab === 'watchlist' ? 'is-active' : undefined}
+                onClick={() => {
+                  setActiveTab('watchlist');
+                  navigate();
+                }}
+              >
+                <Bookmark size={17} aria-hidden="true" />
+                <span>我的片单</span>
+                {savedWorks.length > 0 && (
+                  <span className="cinema-nav-count">{savedWorks.length}</span>
+                )}
+              </button>
+            </div>
+
+            <div className="cinema-nav-group">
+              <span className="cinema-nav-label">媒体库</span>
+              <button
+                type="button"
+                className={!route.workId && activeTab === 'history' ? 'is-active' : undefined}
+                onClick={() => {
+                  setActiveTab('history');
+                  navigate();
+                }}
+              >
+                <Clock size={17} aria-hidden="true" />
+                <span>继续观看</span>
+                {watchEntries.length > 0 && (
+                  <span className="cinema-nav-count">{watchEntries.length}</span>
+                )}
+              </button>
+              <a href={SIMULATOR_PATH}>
+                <Monitor size={17} aria-hidden="true" />
+                <span>桌面模拟器</span>
+              </a>
+              <a href={STUDIO_PATH}>
+                <Clapperboard size={17} aria-hidden="true" />
+                <span>AI 导演台</span>
+              </a>
+            </div>
+          </nav>
+        </aside>
+
+        {/* Mobile Floating Top Header (Home View) */}
+        {!route.workId && (
+          <header className="cinema-mobile-header">
+            <a
+              href="/"
+              className="cinema-logo"
+              aria-label={STUDIO_NAME}
+              onClick={(event) => {
+                event.preventDefault();
+                setActiveTab('home');
+                navigate();
+              }}
+            >
+              <img
+                src={BRAND_LOGO_DARK}
+                alt={STUDIO_NAME}
+                className="cinema-logo-img is-mobile"
+              />
+            </a>
+            <a href={STUDIO_PATH} className="cinema-mobile-studio">
+              <Clapperboard size={15} aria-hidden="true" />
+              <span>导演台</span>
+            </a>
+          </header>
+        )}
+
+        {/* Main Scrollable Viewport */}
+        <main className="cinema-main">
+          {route.workId ? (
+            activeWork ? (
+              <WorkDetailView
+                key={activeWork.id}
+                work={activeWork}
+                initialEpisodeId={route.episodeId}
+                allWorks={playableWorks}
+                progressMap={progressMap}
+                watchlist={watchlist}
+                onBack={() => navigate()}
+                onToggleWatchlist={handleToggleWatchlist}
+                onPlayEpisode={handlePlayEpisode}
+                onOpenOtherWork={handleOpenWork}
+              />
+            ) : (
+              <section className="cinema-empty-state">
+                <Film size={36} aria-hidden="true" />
+                <h1>
+                  {loading
+                    ? '正在加载作品…'
+                    : failure
+                      ? '暂时无法读取作品列表'
+                      : '未找到这部作品'}
+                </h1>
+                <button
+                  type="button"
+                  className="cinema-btn-glass"
+                  onClick={() => navigate()}
+                >
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  <span>返回作品集首页</span>
+                </button>
+              </section>
+            )
+          ) : activeTab === 'home' ? (
+            <div className="cinema-home-stack">
+              <HeroSpotlight
+                works={playableWorks}
+                activeIndex={spotlightIndex}
+                onChangeIndex={setSpotlightIndex}
+                progressMap={progressMap}
+                watchlist={watchlist}
+                onToggleWatchlist={handleToggleWatchlist}
+                onPlay={handlePlayEpisode}
+                onOpenDetail={handleOpenWork}
+              />
+
+              {watchEntries.length > 0 && (
+                <HorizontalRail
+                  id="continue-watching"
+                  title="继续观看"
+                  className="cinema-resume-section"
+                >
+                  {watchEntries.map((entry) => (
+                    <ResumeCard
+                      key={`${entry.work.id}:${entry.episode.id}`}
+                      entry={entry}
+                      onPlay={handlePlayEpisode}
+                      onOpenDetail={handleOpenWork}
+                    />
+                  ))}
+                </HorizontalRail>
+              )}
+
+              <HorizontalRail
+                id="featured-catalog"
+                title="精选片单"
+                action={
+                  genres.length > 2 ? (
+                    <div className="cinema-genre-pills" role="tablist" aria-label="按题材筛选">
+                      {genres.map((genre) => (
+                        <button
+                          key={genre}
+                          type="button"
+                          role="tab"
+                          aria-selected={selectedGenre === genre}
+                          className={selectedGenre === genre ? 'is-active' : undefined}
+                          onClick={() => setSelectedGenre(genre)}
+                        >
+                          {genre}
+                        </button>
+                      ))}
+                    </div>
+                  ) : undefined
+                }
+                className="cinema-posters-section"
+              >
+                {filteredCatalog.map((item) => (
+                  <PosterCard
+                    key={item.id}
+                    work={item}
+                    saved={watchlist.includes(item.id)}
+                    onToggleWatchlist={handleToggleWatchlist}
+                    onOpenDetail={handleOpenWork}
+                    onPlay={handlePlayEpisode}
+                  />
+                ))}
+              </HorizontalRail>
+
+              {savedWorks.length > 0 && (
+                <HorizontalRail
+                  id="home-watchlist"
+                  title="我的片单"
+                  className="cinema-posters-section"
+                >
+                  {savedWorks.map((item) => (
+                    <PosterCard
+                      key={item.id}
+                      work={item}
+                      saved
+                      onToggleWatchlist={handleToggleWatchlist}
+                      onOpenDetail={handleOpenWork}
+                      onPlay={handlePlayEpisode}
+                    />
+                  ))}
+                </HorizontalRail>
+              )}
+            </div>
+          ) : activeTab === 'catalog' ? (
+            <section className="cinema-collection-view">
+              <header className="cinema-collection-header">
+                <div>
+                  <h1>全部片库</h1>
+                  <p>收录 {playableWorks.length} 部屏幕剧集与互动短片，点击封面即可选集播放</p>
+                </div>
+                {genres.length > 2 && (
+                  <div className="cinema-genre-pills" role="tablist" aria-label="按题材筛选">
+                    {genres.map((genre) => (
+                      <button
+                        key={genre}
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedGenre === genre}
+                        className={selectedGenre === genre ? 'is-active' : undefined}
+                        onClick={() => setSelectedGenre(genre)}
+                      >
+                        {genre}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </header>
+              <div className="cinema-poster-grid">
+                {filteredCatalog.map((item) => (
+                  <PosterCard
+                    key={item.id}
+                    work={item}
+                    saved={watchlist.includes(item.id)}
+                    onToggleWatchlist={handleToggleWatchlist}
+                    onOpenDetail={handleOpenWork}
+                    onPlay={handlePlayEpisode}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : activeTab === 'watchlist' ? (
+            <section className="cinema-collection-view">
+              <header className="cinema-collection-header">
+                <div>
+                  <h1>我的片单</h1>
+                  <p>
+                    {savedWorks.length > 0
+                      ? `已收藏 ${savedWorks.length} 部作品`
+                      : '收藏喜欢的作品后，会在这里集中呈现'}
+                  </p>
+                </div>
+              </header>
+              {savedWorks.length > 0 ? (
+                <div className="cinema-poster-grid">
+                  {savedWorks.map((item) => (
+                    <PosterCard
+                      key={item.id}
+                      work={item}
+                      saved
+                      onToggleWatchlist={handleToggleWatchlist}
+                      onOpenDetail={handleOpenWork}
+                      onPlay={handlePlayEpisode}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="cinema-empty-card">
+                  <Sparkles size={28} aria-hidden="true" />
+                  <p>你的片单还是空的，点击海报上的 + 号即可加入收藏。</p>
+                  <button
+                    type="button"
+                    className="cinema-btn-primary"
+                    onClick={() => setActiveTab('home')}
+                  >
+                    去发现好片
+                  </button>
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="cinema-collection-view">
+              <header className="cinema-collection-header">
+                <div>
+                  <h1>继续观看</h1>
+                  <p>
+                    {watchEntries.length > 0
+                      ? `保留了 ${watchEntries.length} 条播放进度，随时续播`
+                      : '播放过的视频剧集会自动记住观看位置'}
+                  </p>
+                </div>
+              </header>
+              {watchEntries.length > 0 ? (
+                <div className="cinema-resume-grid">
+                  {watchEntries.map((entry) => (
+                    <ResumeCard
+                      key={`${entry.work.id}:${entry.episode.id}`}
+                      entry={entry}
+                      onPlay={handlePlayEpisode}
+                      onOpenDetail={handleOpenWork}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="cinema-empty-card">
+                  <Clock size={28} aria-hidden="true" />
+                  <p>还没有播放记录，挑一部作品开始观看吧。</p>
+                  <button
+                    type="button"
+                    className="cinema-btn-primary"
+                    onClick={() => setActiveTab('home')}
+                  >
+                    浏览精选推荐
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Cinema Editorial Footer — Tulai Design Studio */}
+          <footer className="cinema-footer" aria-label="网站页脚">
+            <div className="cinema-footer-main">
+              <div className="cinema-footer-brand">
+                <a
+                  href="/"
+                  className="cinema-footer-logo"
+                  aria-label={STUDIO_NAME}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    setActiveTab('home');
+                    navigate();
+                  }}
+                >
+                  <img src={BRAND_LOGO_DARK} alt={STUDIO_NAME} />
+                </a>
+                <p className="cinema-footer-tagline">沉浸式屏幕电影与互动剧集放映厅</p>
+                <a
+                  href={`https://${SITE_DOMAIN}`}
+                  className="cinema-footer-domain"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {SITE_DOMAIN}
+                </a>
+              </div>
+
+              <div className="cinema-footer-columns">
+                <div className="cinema-footer-col">
+                  <h3>放映厅</h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('home');
+                      navigate();
+                    }}
+                  >
+                    首页发现
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('catalog');
+                      navigate();
+                    }}
+                  >
+                    全部片库
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('watchlist');
+                      navigate();
+                    }}
+                  >
+                    我的片单
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('history');
+                      navigate();
+                    }}
+                  >
+                    继续观看
+                  </button>
+                </div>
+
+                <div className="cinema-footer-col">
+                  <h3>创作工具</h3>
+                  <a href={SIMULATOR_PATH}>桌面模拟器</a>
+                  <a href={STUDIO_PATH}>AI 导演台</a>
+                  <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
+                    {PUBLISHER_NAME}
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <div className="cinema-footer-bottom">
+              <a
+                href={PUBLISHER_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cinema-tulai-credit"
+                aria-label={`${PUBLISHER_NAME}出品`}
+              >
+                <img src={TULAI_LOGO_DARK} alt={PUBLISHER_NAME} />
+                <span>{PUBLISHER_NAME}出品</span>
+              </a>
+              <p className="cinema-footer-copy">
+                © {new Date().getFullYear()} {PUBLISHER_NAME} · {SITE_DOMAIN}
+              </p>
+            </div>
+          </footer>
+        </main>
+      </div>
+
+      {/* Desktop Floating Spatial Mini-Player / Quick-Resume Dock (Ref 2 Signature!) */}
+      {dockTarget && !playingSession && (
+        <aside className="cinema-floating-dock" aria-label="快速播放控制条">
+          <button
+            type="button"
+            className="cinema-dock-info"
+            onClick={() => handleOpenWork(dockTarget.work, dockTarget.episode)}
+          >
+            <img src={dockTarget.episode.coverUrl} alt="" />
+            <div>
+              <strong>{dockTarget.work.title}</strong>
+              <span>
+                第 {dockTarget.episode.number} 集
+                {dockTarget.episode.title !== dockTarget.work.title
+                  ? ` · ${dockTarget.episode.title}`
+                  : ''}
+              </span>
+            </div>
+          </button>
+
+          <div className="cinema-dock-controls">
+            <button
+              type="button"
+              className="cinema-dock-btn"
+              disabled={!dockPrevEp}
+              onClick={() => dockPrevEp && handlePlayEpisode(dockTarget.work, dockPrevEp)}
+              aria-label="上一集"
+            >
+              <SkipBack size={16} />
+            </button>
+            <button
+              type="button"
+              className="cinema-dock-play"
+              onClick={() => handlePlayEpisode(dockTarget.work, dockTarget.episode)}
+              aria-label={`播放《${dockTarget.work.title}》第 ${dockTarget.episode.number} 集`}
+            >
+              <Play size={16} fill="currentColor" />
+            </button>
+            <button
+              type="button"
+              className="cinema-dock-btn"
+              disabled={!dockNextEp}
+              onClick={() => dockNextEp && handlePlayEpisode(dockTarget.work, dockNextEp)}
+              aria-label="下一集"
+            >
+              <SkipForward size={16} />
+            </button>
+          </div>
+
+          <div className="cinema-dock-right">
+            <span className="cinema-dock-status">
+              {dockTarget.progress
+                ? `${formatClock(dockTarget.progress.position)} / ${formatClock(dockTarget.progress.duration)}`
+                : formatEpisodeCount(dockTarget.work.episodes.length)}
+            </span>
+            <button
+              type="button"
+              className="cinema-dock-btn"
+              onClick={() => handleOpenWork(dockTarget.work, dockTarget.episode)}
+              aria-label="查看选集列表"
+              title="选集"
+            >
+              <ListVideo size={17} />
+            </button>
+          </div>
+        </aside>
+      )}
+
+      {/* Mobile Floating Liquid Glass Bottom Bar + Circular Search Button (Ref 1 Signature!) */}
+      {!route.workId && !playingSession && (
+        <div className="cinema-mobile-dock" role="navigation" aria-label="底部导航">
+          <nav className="cinema-mobile-pill">
+            <button
+              type="button"
+              className={activeTab === 'home' ? 'is-active' : undefined}
+              onClick={() => setActiveTab('home')}
+            >
+              <Compass size={20} aria-hidden="true" />
+              <span>发现</span>
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'catalog' ? 'is-active' : undefined}
+              onClick={() => setActiveTab('catalog')}
+            >
+              <Layers size={20} aria-hidden="true" />
+              <span>片库</span>
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'watchlist' ? 'is-active' : undefined}
+              onClick={() => setActiveTab('watchlist')}
+            >
+              <Bookmark size={20} aria-hidden="true" />
+              <span>片单</span>
+            </button>
+            <a href={SIMULATOR_PATH}>
+              <Monitor size={20} aria-hidden="true" />
+              <span>模拟器</span>
+            </a>
+          </nav>
+
+          <button
+            type="button"
+            className="cinema-mobile-search"
+            onClick={() => setSearchOpen(true)}
+            aria-label="搜索作品与剧集"
+          >
+            <Search size={22} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Spotlight Search Modal */}
+      <SearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        works={playableWorks}
+        onOpenWork={handleOpenWork}
+        onPlayWork={handlePlayEpisode}
+      />
+
+      {/* Fullscreen-Capable Immersive Theater Player */}
+      {playerWork && playerEpisode && (
+        <CinemaPlayer
+          work={playerWork}
+          episode={playerEpisode}
+          progressMap={progressMap}
+          onClose={handleClosePlayer}
+          onSelectEpisode={(nextEp) => handlePlayEpisode(playerWork, nextEp)}
+          onSaveProgress={handleSaveProgress}
+        />
+      )}
+    </div>
+  );
 }

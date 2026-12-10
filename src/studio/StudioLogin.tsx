@@ -1,10 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Eye, EyeOff } from 'lucide-react';
-import { RiClapperboardLine } from '@remixicon/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { STUDIO_NAME } from '../branding';
+import {
+  BRAND_LOGO_DARK,
+  BRAND_LOGO_LIGHT,
+  PUBLISHER_NAME,
+  PUBLISHER_URL,
+  SITE_DOMAIN,
+  STUDIO_NAME,
+  TULAI_LOGO_DARK,
+  TULAI_LOGO_LIGHT,
+} from '../branding';
 import { STUDIO_PASSWORD_LIMIT, STUDIO_SESSION_PATH, STUDIO_USERNAME, studioReturnPath } from '../director/studioAuth';
 import { studioAuthClient, studioAuthenticationRequired } from './studioAuthClient';
 import './theme.css';
@@ -51,8 +59,10 @@ export default function StudioLogin() {
   return (
     <main className="studio studio-login">
       <header className="studio-login-brand">
-        <span className="studio-brand-icon"><RiClapperboardLine size={18} aria-hidden="true" /></span>
-        <span>{STUDIO_NAME}</span>
+        <a href="/" className="studio-brand-link" aria-label={STUDIO_NAME}>
+          <img src={BRAND_LOGO_LIGHT} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-light" />
+          <img src={BRAND_LOGO_DARK} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-dark" />
+        </a>
       </header>
       <section className="studio-login-area" aria-labelledby="studio-login-title">
         <form className="studio-login-form" onSubmit={event => void signIn(event)}>
@@ -79,6 +89,13 @@ export default function StudioLogin() {
         </form>
         <Button asChild variant="ghost" className="studio-login-back"><a href="/"><ArrowLeft size={15} aria-hidden="true" />返回作品集</a></Button>
       </section>
+      <footer className="studio-login-footer">
+        <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer" className="studio-tulai-credit">
+          <img src={TULAI_LOGO_LIGHT} alt={PUBLISHER_NAME} className="studio-brand-logo-light" />
+          <img src={TULAI_LOGO_DARK} alt={PUBLISHER_NAME} className="studio-brand-logo-dark" />
+          <span>{PUBLISHER_NAME}出品 · {SITE_DOMAIN}</span>
+        </a>
+      </footer>
     </main>
   );
 }

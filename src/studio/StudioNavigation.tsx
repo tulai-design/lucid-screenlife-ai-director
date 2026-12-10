@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
-  RiClapperboardLine, RiCloseLine, RiComputerLine, RiEditBoxLine, RiFolder3Line, RiFolderAddLine,
+  RiCloseLine, RiComputerLine, RiEditBoxLine, RiFolder3Line, RiFolderAddLine,
   RiImage2Line, RiMenuLine, RiSettings3Line, RiSpeakAiLine,
 } from '@remixicon/react';
 import { BookOpen, Layers, LogOut, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { STUDIO_NAME } from '../branding';
+import { BRAND_LOGO_DARK, BRAND_LOGO_LIGHT, STUDIO_NAME } from '../branding';
 import { SIMULATOR_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
@@ -88,10 +88,12 @@ export default function StudioNavigation({
     setOpen(false);
   }
 
-  const brand = <>
-    <span className="studio-brand-icon"><RiClapperboardLine size={18} aria-hidden="true" /></span>
-    <span>{STUDIO_NAME}</span>
-  </>;
+  const brand = (
+    <a href="/" className="studio-brand-link" aria-label={STUDIO_NAME}>
+      <img src={BRAND_LOGO_LIGHT} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-light" />
+      <img src={BRAND_LOGO_DARK} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-dark" />
+    </a>
+  );
   const content = <>
     <div className="studio-sidebar-body">
       <div className="studio-create-actions">
