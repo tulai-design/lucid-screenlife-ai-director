@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import type { HTTPRequest } from 'puppeteer-core';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
-import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_PATH, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
+import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_REQUEST_HEADER, STAGE_PATH, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
   type ExportJobState, type ExportRequest } from '../src/director/stageApi';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets, resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../src/director/projectAssets';
 import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './localHttp';
@@ -28,7 +28,9 @@ const RESULT_TTL_MS = 30 * 60 * 1000;
 const DOWNLOADED_TTL_MS = 5 * 60 * 1000;
 const DISK_RESERVE_BYTES = 256 * 1024 * 1024;
 const DISK_CHECK_MS = 2000;
-const WORKSPACE = join(tmpdir(), 'screenlife-mp4');
+const WORKSPACE = join(tmpdir(), 'lucid-mp4');
+const RENDER_KEY_HEADER = 'x-lucid-render-key';
+const LEGACY_EXPORT_REQUEST_HEADER = 'x-screenlife-export-request';
 const JOB_DIRECTORY = /^job-[A-Za-z0-9]{6}$/;
 
 interface Job {
@@ -142,7 +144,7 @@ function restrictPageRequest(request: HTTPRequest, origin: string, job: Job) {
   if (url.protocol === 'data:' || (url.protocol === 'blob:' && url.origin === origin)) return request.continue();
   if (url.origin === origin && ['GET', 'HEAD'].includes(request.method())) {
     if (url.pathname.startsWith(assetPrefix) && job.assets.has(url.pathname.slice(assetPrefix.length))) {
-      return request.continue({ headers: { ...request.headers(), 'x-screenlife-render-key': job.renderKey } });
+      return request.continue({ headers: { ...request.headers(), [RENDER_KEY_HEADER]: job.renderKey } });
     }
     if (!/^\/api(?:\/|$)/i.test(decodeURIComponent(url.pathname))) return request.continue();
   }
@@ -364,7 +366,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
     if (!['GET', 'HEAD'].includes(request.method ?? '') || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress ?? '')) return false;
     const [id, action, assetId] = subpath.split('?')[0].split('/').filter(Boolean);
     return Boolean(action === 'asset' && active && id === active.state.id && active.assets.has(assetId) &&
-      request.headers['x-screenlife-render-key'] === active.renderKey);
+      request.headers[RENDER_KEY_HEADER] === active.renderKey);
   }
 
   async function withCompletedVideo<T>(id: string, use: (file: { path: string; ffmpeg: string; episode?: ExportRequest['episode'] }) => Promise<T>): Promise<T> {
@@ -396,7 +398,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
       }
 
       if (!id && request.method === 'POST') {
-        const submissionId = request.headers['x-screenlife-export-request'];
+        const submissionId = request.headers[EXPORT_REQUEST_HEADER] ?? request.headers[LEGACY_EXPORT_REQUEST_HEADER];
         if (submissionId !== undefined && (typeof submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(submissionId))) {
           throw new BodyError('无效的导出请求编号');
         }

@@ -33,6 +33,7 @@ import {
 import {
   BRAND_LOGO_DARK,
   BRAND_MARK,
+  PRODUCT_NAME,
   PUBLISHER_NAME,
   PUBLISHER_URL,
   SITE_DOMAIN,
@@ -908,8 +909,8 @@ export default function Portfolio() {
   // Update document title
   useEffect(() => {
     document.title = activeWork
-      ? `${activeWork.title} · ${STUDIO_NAME}`
-      : `${STUDIO_NAME} · 沉浸式屏幕剧集`;
+      ? `${activeWork.title} · ${PRODUCT_NAME}`
+      : `${PRODUCT_NAME} · 沉浸式屏幕剧集`;
   }, [activeWork]);
 
   const navigate = useCallback((workId?: string, episodeId?: string, play = false) => {

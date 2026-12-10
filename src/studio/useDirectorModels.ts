@@ -3,10 +3,10 @@ import type { ModelProfile, RoleSettings, StudioRole } from '../director/agentPr
 import { isContextWindow } from '../director/contextProtocol';
 import { isModelProtocol, supportedEffort } from '../director/modelReasoning';
 import { clearModelSettings, getModelSettings } from './agentClient';
-import { APP_NAME } from '../branding';
+import { STUDIO_STORAGE_NAMESPACE } from '../branding';
 
-const PROFILES_KEY = `${APP_NAME}:studio:model-profiles`;
-const ROLES_KEY = `${APP_NAME}:studio:role-settings`;
+const PROFILES_KEY = `${STUDIO_STORAGE_NAMESPACE}:studio:model-profiles`;
+const ROLES_KEY = `${STUDIO_STORAGE_NAMESPACE}:studio:role-settings`;
 const LEGACY_SKILLS = 'win7-stage:studio:skill-models';
 
 function read<T>(key: string, fallback: T): T {

@@ -2,8 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { betterAuth } from 'better-auth';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
@@ -14,6 +13,7 @@ import { username } from 'better-auth/plugins/username';
 import { APP_NAME } from '../src/branding';
 import { STUDIO_AUTH_PATH, STUDIO_PASSWORD_LIMIT, STUDIO_SESSION_PATH, STUDIO_USERNAME } from '../src/director/studioAuth';
 import { BodyError, json, readBody } from './localHttp';
+import { directorConfigDirectory } from './directorConfigDirectory';
 
 const OWNER_EMAIL = 'studio@screenlife.invalid';
 const AUTH_BODY_LIMIT = 32 * 1024;
@@ -35,8 +35,7 @@ async function persistedSecret(directory: string) {
 
 export async function createStudioAuth(password: string, publicOrigin?: URL) {
   if (password.length > STUDIO_PASSWORD_LIMIT) throw new Error('DIRECTOR_STUDIO_PASSWORD is too long');
-  const override = process.env.DIRECTOR_AI_CONFIG_DIR?.trim();
-  const directory = override ? resolve(override) : join(homedir(), '.config', APP_NAME);
+  const directory = directorConfigDirectory();
   const databasePath = join(directory, 'studio-auth.sqlite');
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const secret = await persistedSecret(directory);

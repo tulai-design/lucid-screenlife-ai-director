@@ -1,8 +1,8 @@
 {
-  "name": "screenlife-ai-director",
+  "name": "lucid-screenlife-ai-director",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ROYIANS/screenlife-ai-director.git"
+    "url": "https://github.com/tulai-design/lucid-screenlife-ai-director.git"
   },
   "private": "true",
   "version": "1.0.0",

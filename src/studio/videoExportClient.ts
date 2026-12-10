@@ -1,4 +1,4 @@
-import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
+import { EXPORT_PATH, EXPORT_REQUEST_HEADER, type ExportJobState, type ExportRequest } from '../director/stageApi';
 import { MAX_RENDER_ASSET_BYTES } from '../director/projectAssets';
 import type { ProjectAsset } from './projectStore';
 
@@ -31,7 +31,7 @@ export function exportSize(bytes: number) {
 
 export async function submitVideoExport(payload: ExportRequest, assets: ProjectAsset[], requestId?: string) {
   const headers = new Headers();
-  if (requestId) headers.set('x-screenlife-export-request', requestId);
+  if (requestId) headers.set(EXPORT_REQUEST_HEADER, requestId);
   let body: string | FormData = JSON.stringify(payload);
   if (assets.length) {
     if (assets.reduce((size, asset) => size + asset.file.size, 0) > MAX_RENDER_ASSET_BYTES) throw new Error('一次导出的素材上限为 96 MB');

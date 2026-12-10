@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import {
   BRAND_LOGO_DARK,
   BRAND_LOGO_LIGHT,
+  PRODUCT_NAME,
   PUBLISHER_NAME,
   PUBLISHER_URL,
   SITE_DOMAIN,
@@ -26,7 +27,7 @@ export default function StudioLogin() {
   const next = studioReturnPath(new URLSearchParams(location.search).get('next'));
 
   useEffect(() => {
-    document.title = `登录 · ${STUDIO_NAME}`;
+    document.title = `登录 · ${PRODUCT_NAME}`;
     if (!studioAuthenticationRequired) location.replace(next);
   }, [next]);
 

@@ -43,7 +43,7 @@ import { assetsForScript, type ProjectVideoExport, type StageCheckSnapshot, type
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { EXPORT_LABELS, exportSize } from './videoExportClient';
 import { selectedRoleTools } from '../director/capabilities';
-import { APP_NAME, STUDIO_NAME } from '../branding';
+import { PRODUCT_NAME, STUDIO_STORAGE_NAMESPACE } from '../branding';
 import { ChatPicker, EpisodePicker, ProjectPicker } from './StudioChats';
 import StudioNavigation, { type StudioSection } from './StudioNavigation';
 import { useCapabilities } from './useCapabilities';
@@ -72,7 +72,7 @@ const EMPTY_EPISODE: StudioEpisode = {
   id: '', projectId: '', number: 1, title: '第 1 集', summary: '', scriptFile: 'episode-01.jsonl', script: '', revision: 0, updatedAt: 0,
 };
 
-const VIDEO_SETTINGS_KEY = `${APP_NAME}:studio:video-settings`;
+const VIDEO_SETTINGS_KEY = `${STUDIO_STORAGE_NAMESPACE}:studio:video-settings`;
 
 function readVideoSettings(): VideoExportOptions {
   const defaults = DEFAULT_VIDEO_OPTIONS;
@@ -285,7 +285,7 @@ export default function StudioPage() {
   }
 
   useEffect(() => {
-    document.title = STUDIO_NAME;
+    document.title = `${PRODUCT_NAME} · 导演台`;
     const onBack = () => handlePop.current();
     window.addEventListener('popstate', onBack);
     return () => {

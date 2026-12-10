@@ -1,4 +1,5 @@
 import { STUDIO_PATH } from './stageApi.ts';
+import { APP_NAME } from '../branding.ts';
 
 export const STUDIO_LOGIN_PATH = `${STUDIO_PATH}/login`;
 export const STUDIO_AUTH_PATH = '/api/auth';
@@ -6,7 +7,7 @@ export const STUDIO_SESSION_PATH = `${STUDIO_AUTH_PATH}/get-session`;
 export const STUDIO_USERNAME = 'studio';
 export const STUDIO_PASSWORD_LIMIT = 4096;
 export const STUDIO_SESSION_REQUIRED = 'STUDIO_SESSION_REQUIRED';
-export const STUDIO_SESSION_EXPIRED = 'screenlife:studio-session-expired';
+export const STUDIO_SESSION_EXPIRED = `${APP_NAME}:studio-session-expired`;
 
 export function studioReturnPath(value: string | null) {
   if (!value?.startsWith('/') || value.startsWith('//') || value.includes('\\')) return STUDIO_PATH;

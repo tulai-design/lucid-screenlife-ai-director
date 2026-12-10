@@ -1,11 +1,13 @@
 import type { DirectorStatus } from './types';
 import type { StageCheckIssue } from './stageCheckProtocol';
+import { APP_NAME } from '../branding.ts';
 
 export const STAGE_PATH = '/stage';
 export const STUDIO_PATH = '/studio';
 export const SIMULATOR_PATH = '/simulator';
-export const STAGE_READY = 'screenlife-ai-director:ready';
+export const STAGE_READY = `${APP_NAME}:ready`;
 export const EXPORT_PATH = '/api/director/export';
+export const EXPORT_REQUEST_HEADER = 'x-lucid-export-request';
 
 export const FRAME_PRESETS = {
   '16:9': { width: 1920, height: 1080 },

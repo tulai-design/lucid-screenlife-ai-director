@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { APP_NAME } from '../src/branding';
+import { join } from 'node:path';
 import { MODEL_PROVIDERS } from '../src/director/modelProviders';
 import {
   DEFAULT_AGENT_TIMING, DEFAULT_IMAGE_OPTIONS, SEARCH_SERVICES, isAgentTiming, isDirectorTool, isImageOptions, isSearchService,
   type AgentTiming, type DirectorToolId, type ImageOptions, type SearchService, type ToolSettings,
 } from '../src/director/capabilities';
 import { BodyError } from './localHttp';
+import { directorConfigDirectory } from './directorConfigDirectory';
 
 const SEARCH_URLS: Record<SearchService, string> = {
   tavily: 'https://api.tavily.com',
@@ -69,8 +68,7 @@ function changeKey(value: unknown, clear: unknown, previous: string) {
 }
 
 export function openToolStore() {
-  const override = process.env.DIRECTOR_AI_CONFIG_DIR?.trim();
-  const directory = override ? resolve(override) : join(homedir(), '.config', APP_NAME);
+  const directory = directorConfigDirectory();
   const path = join(directory, 'tool-settings.json');
   let writes = Promise.resolve();
 

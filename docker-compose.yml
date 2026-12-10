@@ -1,7 +1,7 @@
 services:
-  screenlife-ai-director:
-    image: ghcr.io/royians/screenlife-ai-director:latest
-    container_name: screenlife-ai-director
+  lucid-screenlife-ai-director:
+    image: ghcr.io/tulai-design/lucid-screenlife-ai-director:latest
+    container_name: lucid-screenlife-ai-director
     restart: unless-stopped
     init: true
     ports:
@@ -15,7 +15,7 @@ services:
       UMAMI_HOST_URL: "${UMAMI_HOST_URL:-}"
       METING_API_URL: "${METING_API_URL:-}"
     volumes:
-      - director-config:/home/node/.config/screenlife-ai-director
+      - director-config:/home/node/.config/lucid-screenlife-ai-director
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/healthz').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
       interval: 30s

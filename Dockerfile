@@ -28,12 +28,12 @@ WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=80 \
-    DIRECTOR_AI_CONFIG_DIR=/home/node/.config/screenlife-ai-director \
+    DIRECTOR_AI_CONFIG_DIR=/home/node/.config/lucid-screenlife-ai-director \
     CHROME_BIN=/usr/bin/chromium \
     FFMPEG_BIN=/usr/bin/ffmpeg \
     DIRECTOR_CONTAINER_RENDER=1
 RUN apk add --no-cache chromium ffmpeg font-dejavu font-wqy-zenhei font-noto-emoji \
-    && install -d -m 700 -o node -g node /home/node/.config /home/node/.cache /home/node/.config/screenlife-ai-director
+    && install -d -m 700 -o node -g node /home/node/.config /home/node/.cache "$DIRECTOR_AI_CONFIG_DIR"
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-ssr ./dist-ssr

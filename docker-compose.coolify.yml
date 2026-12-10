@@ -1,6 +1,6 @@
 services:
-  screenlife-ai-director:
-    image: ghcr.io/royians/screenlife-ai-director:latest
+  lucid-screenlife-ai-director:
+    image: ghcr.io/tulai-design/lucid-screenlife-ai-director:latest
     pull_policy: always
     init: true
     restart: unless-stopped
@@ -8,7 +8,7 @@ services:
       - "80"
     environment:
       # Coolify uses this variable to create a route for the service on container port 80.
-      SERVICE_URL_SCREENLIFE_AI_DIRECTOR_80: /
+      SERVICE_URL_LUCID_SCREENLIFE_AI_DIRECTOR_80: /
       DIRECTOR_STUDIO_PASSWORD: "${DIRECTOR_STUDIO_PASSWORD:-}"
       DIRECTOR_PUBLIC_ORIGIN: "${DIRECTOR_PUBLIC_ORIGIN:-}"
       UMAMI_SCRIPT_URL: "${UMAMI_SCRIPT_URL:-}"
@@ -17,7 +17,7 @@ services:
       UMAMI_HOST_URL: "${UMAMI_HOST_URL:-}"
       METING_API_URL: "${METING_API_URL:-}"
     volumes:
-      - director-config:/home/node/.config/screenlife-ai-director
+      - director-config:/home/node/.config/lucid-screenlife-ai-director
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/healthz').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
       interval: 30s

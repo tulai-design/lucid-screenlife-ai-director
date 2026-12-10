@@ -5,10 +5,10 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const origin = process.env.SCREENLIFE_SMOKE_ORIGIN ?? 'http://127.0.0.1';
+const origin = process.env.LUCID_SMOKE_ORIGIN ?? 'http://127.0.0.1';
 const exportPath = `${origin}/api/director/export`;
 const password = process.env.DIRECTOR_STUDIO_PASSWORD;
-const smokeDir = process.env.SCREENLIFE_SMOKE_OUTPUT ?? '/tmp';
+const smokeDir = process.env.LUCID_SMOKE_OUTPUT ?? '/tmp';
 const assetId = '46745ace-9f37-4adc-9376-79556003deb0';
 const fixture = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x180', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
 await mkdir(smokeDir, { recursive: true });
@@ -68,13 +68,13 @@ form.set('request', JSON.stringify({
   baseUrl: null,
   script: [
     { op: 'scene', phase: 'desktop', wallpaperUrl: `asset:${assetId}` },
-    { op: 'subtitle', text: '屏叙 MP4 导出验证', duration: 1000 },
+    { op: 'subtitle', text: '入戏 · Lucid MP4 导出验证', duration: 1000 },
     { op: 'audio.sfx', sound: 'qq-msg' },
     { op: 'wait', ms: 2000 },
   ].map(step => JSON.stringify(step)).join('\n'),
 }));
 form.set(`asset:${assetId}`, new Blob([fixture], { type: 'image/png' }), 'fixture.png');
-const submissionHeaders = { ...auth, 'x-screenlife-export-request': 'a275b192-caf5-4d53-9c2e-e56a98cfb654' };
+const submissionHeaders = { ...auth, 'x-lucid-export-request': 'a275b192-caf5-4d53-9c2e-e56a98cfb654' };
 const submitted = await fetch(exportPath, { method: 'POST', headers: submissionHeaders, body: form });
 const submission = await submitted.json();
 assert.equal(submitted.status, 202, JSON.stringify(submission));
@@ -86,11 +86,11 @@ const jobUrl = `${exportPath}/${id}`;
 assert.equal((await fetch(`${jobUrl}/asset/${assetId}`)).status, 401);
 assert.equal((await fetch(`${jobUrl}/file`)).status, 401);
 const job = await waitForExport(jobUrl);
-const exportRoot = process.env.TMPDIR ? join(process.env.TMPDIR, 'screenlife-mp4') : '/tmp/screenlife-mp4';
+const exportRoot = join(process.env.TMPDIR || '/tmp', 'lucid-mp4');
 const completedDirectories = await readdir(exportRoot);
 assert.equal(completedDirectories.length, 1);
 assert.deepEqual(await readdir(`${exportRoot}/${completedDirectories[0]}`), ['video.mp4'], 'Intermediate files must be removed after rendering');
-const path = join(smokeDir, 'screenlife-export-ci.mp4');
+const path = join(smokeDir, 'lucid-export-ci.mp4');
 assert.ok(job.logs?.some(log => log.message.includes('编码 MP4')), 'The export job must expose real rendering and encoding logs');
 await downloadFile(jobUrl, path, job, 1920, 1080);
 const downloaded = await (await fetch(jobUrl, { headers: auth })).json();
@@ -131,7 +131,7 @@ const highSubmission = await highResolution.json();
 assert.equal(highResolution.status, 202, JSON.stringify(highSubmission));
 const highUrl = `${exportPath}/${highSubmission.id}`;
 const highJob = await waitForExport(highUrl);
-await downloadFile(highUrl, join(smokeDir, 'screenlife-export-hd-ci.mp4'), highJob, 1440, 2560);
+await downloadFile(highUrl, join(smokeDir, 'lucid-export-hd-ci.mp4'), highJob, 1440, 2560);
 
 const classicSubmission = await fetch(exportPath, {
   method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
@@ -147,7 +147,7 @@ const classicSubmission = await fetch(exportPath, {
       { op: 'wait', ms: 650 },
       { op: 'camera.fade', opacity: 0.75, duration: 1400 },
       { op: 'camera.fade', opacity: 0, duration: 400 },
-      { op: 'type', target: 'qq.chat.input:cadence', text: '一二三四五六七八九十，屏叙中文打字验证。', cps: 15, sound: true },
+      { op: 'type', target: 'qq.chat.input:cadence', text: '一二三四五六七八九十，入戏中文打字验证。', cps: 15, sound: true },
       { op: 'wait', ms: 500 },
     ].map(step => JSON.stringify(step)).join('\n'),
   }),
@@ -157,7 +157,7 @@ assert.equal(classicSubmission.status, 202, JSON.stringify(classic));
 const classicUrl = `${exportPath}/${classic.id}`;
 const classicJob = await waitForExport(classicUrl);
 assert.ok(classicJob.logs?.some(log => log.message.includes('视口 960×720') && log.message.includes('采样 1952×1464') && log.message.includes('最高 45 帧/秒')));
-const classicPath = join(smokeDir, 'screenlife-export-4-3-ci.mp4');
+const classicPath = join(smokeDir, 'lucid-export-4-3-ci.mp4');
 const classicStreams = await downloadFile(classicUrl, classicPath, classicJob, 1920, 1440);
 const [classicVideo, classicAudio] = ['video', 'audio'].map(type => classicStreams.find(stream => stream.codec_type === type));
 assert.ok(Math.abs(Number(classicVideo.duration) - Number(classicAudio.duration)) < 0.35, 'Audio and picture durations drifted apart');

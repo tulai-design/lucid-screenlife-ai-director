@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { APP_NAME } from '../branding';
+import { STUDIO_STORAGE_NAMESPACE } from '../branding';
 import type { ModelProfile, RoleSettings } from '../director/agentProtocol';
 import type { DirectorSkill } from '../director/capabilities';
 import { supportedEffort } from '../director/modelReasoning';
@@ -29,7 +29,7 @@ interface Inputs {
 
 async function withQueueLock(id: string, run: () => Promise<void>) {
   if (!navigator.locks) return run();
-  await navigator.locks.request(`${APP_NAME}:message-queue:${id}`, { ifAvailable: true }, async lock => {
+  await navigator.locks.request(`${STUDIO_STORAGE_NAMESPACE}:message-queue:${id}`, { ifAvailable: true }, async lock => {
     if (lock) await run();
   });
 }

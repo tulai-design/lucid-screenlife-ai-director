@@ -3,14 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, link, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { APP_NAME } from '../src/branding.ts';
 import type { ExportEpisode } from '../src/director/stageApi.ts';
 import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
 import { BodyError, json, readJson } from './localHttp.ts';
+import { directorConfigDirectory } from './directorConfigDirectory.ts';
 
 const exec = promisify(execFile);
 const MEDIA_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
@@ -64,8 +63,7 @@ export function mediaRange(value: string, size: number) {
   return { start, end };
 }
 
-export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PUBLISH_DIR?.trim() ||
-  join(process.env.DIRECTOR_AI_CONFIG_DIR?.trim() || join(homedir(), '.config', APP_NAME), 'published'))) {
+export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PUBLISH_DIR?.trim() || join(directorConfigDirectory(), 'published'))) {
   const media = join(directory, 'media');
   const manifests = join(directory, 'works');
   let writes: Promise<unknown> = Promise.resolve();

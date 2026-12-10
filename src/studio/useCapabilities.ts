@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { APP_NAME } from '../branding';
+import { STUDIO_STORAGE_NAMESPACE } from '../branding';
 import { BUILTIN_SKILLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, type DirectorSkill, type ToolSettingChange, type ToolSettings } from '../director/capabilities';
 import { getToolSettings, saveToolSettings } from './agentClient';
 
-const KEY = `${APP_NAME}:studio:skills`;
+const KEY = `${STUDIO_STORAGE_NAMESPACE}:studio:skills`;
 
 function loadSkills() {
   try {

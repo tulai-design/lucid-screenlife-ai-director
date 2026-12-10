@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
 import type { ProjectAsset } from './projectStore';
-import { APP_NAME } from '../branding';
+import { STUDIO_STORAGE_NAMESPACE } from '../branding';
 import { exportActive, exportApiRequest as apiRequest, exportErrorStatus, submitVideoExport, type ExportAvailability } from './videoExportClient';
 
-const SESSION_JOB = `${APP_NAME}:studio:export`;
+const SESSION_JOB = `${STUDIO_STORAGE_NAMESPACE}:studio:export`;
 const LEGACY_SESSION_JOB = 'win7-stage:studio:export';
 
 function rememberJob(id?: string) {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import type { ModelProfile } from '../src/director/agentProtocol';
 import { isContextWindow } from '../src/director/contextProtocol';
 import { isModelProtocol, isReasoningEffort, modelProtocolFor, supportedEffort } from '../src/director/modelReasoning';
@@ -9,7 +9,7 @@ import { MODEL_PROVIDERS, modelProviderForUrl, sameCredentialScope, type ListedM
 import { geminiBaseUrl } from './modelRequest';
 import { ASSET_ID } from '../src/director/projectAssets';
 import { BodyError, readProviderJson } from './localHttp';
-import { APP_NAME } from '../src/branding';
+import { directorConfigDirectory } from './directorConfigDirectory';
 
 const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -166,7 +166,8 @@ export function publicProfile({ id, label, baseUrl, model, apiKey, contextWindow
 
 export function openModelStore() {
   const override = process.env.DIRECTOR_AI_CONFIG_DIR?.trim();
-  const directory = override ? resolve(override) : join(homedir(), '.config', APP_NAME, 'models');
+  const configDirectory = directorConfigDirectory(override);
+  const directory = override ? configDirectory : join(configDirectory, 'models');
   let initialized: Promise<void> | undefined;
   const modelPath = (id: string) => join(directory, `${id}.json`);
   let writes = Promise.resolve();

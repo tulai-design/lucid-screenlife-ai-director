@@ -3,7 +3,7 @@
   "title": "1400 块的二手本（2010 逻辑推理微恐怪谈）",
   "description": "严格按小说六要素与真实打字/回复速度编排：2010年11月5日深夜，大学生淘回一台1400元二手Win7笔记本，开机刷新桌面两下、登QQ向死党炫耀，却因桌面一封《卖家留字.txt》一步步核对出骇人真相。",
   "script": "story.jsonl",
-  "author": "screenlife-ai-director",
+  "author": "入戏 · Lucid",
   "tags": ["2010", "逻辑怪谈", "微恐", "二手电脑", "QQ2010", "Win7"],
   "assets": [
     "./assets/avatar-os.png",

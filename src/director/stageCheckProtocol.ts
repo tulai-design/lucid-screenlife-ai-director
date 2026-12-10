@@ -1,10 +1,11 @@
 import type { StageFraming } from './stageApi.ts';
+import { APP_NAME } from '../branding.ts';
 
 export const STAGE_CHECK_TIMEOUT = 55000;
 export const STAGE_CHECK_MAX_ISSUES = 10;
 export const STAGE_CHECK_MAX_SCRIPT = 140000;
 export const STAGE_CHECK_LIMIT = 6;
-export const STAGE_CHECK_MESSAGE = 'screenlife-ai-director:stage-check';
+export const STAGE_CHECK_MESSAGE = `${APP_NAME}:stage-check`;
 export const STAGE_CHECK_FRAME = '/stage?mode=check';
 
 export interface StageCheckRequest {

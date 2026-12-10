@@ -1,6 +1,8 @@
-# 屏叙
+# 入戏 · Lucid
 
-屏叙是一个屏幕故事导演台。可以在群聊里和导演、编剧等 AI 成员写故事，再把定稿编排成 Windows 7 模拟桌面上的镜头、对话和操作。
+入戏 · Lucid 是一个屏幕故事导演台。可以在群聊里和导演、编剧等 AI 成员写故事，再把定稿编排成 Windows 7 模拟桌面上的镜头、对话和操作。成片可导出为 MP4，也可以逐集发布到作品集。
+
+官网为 [lucid.tulai.design](https://lucid.tulai.design)，源代码位于 [tulai-design/lucid-screenlife-ai-director](https://github.com/tulai-design/lucid-screenlife-ai-director)。
 
 首页 `/` 展示公开作品，`/simulator` 可以自由体验 Win7 模拟桌面。发布和未来多设备回放见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
 
@@ -34,16 +36,16 @@ GHCR 镜像内置 Chromium、FFmpeg 和中文后备字体。在「舞台」可�
 
 授权导演使用「导出本集 MP4」工具后，也可以在群聊要求导出已保存的剧本。群聊里的导出卡支持查看渲染进度和日志、取消任务、下载和清理成片。改稿后导出时，先应用剧本提案，再确认导出新版。
 
-成片暂存在容器的 `/tmp/screenlife-mp4/` 下。点击下载时，浏览器从服务器接收 MP4，会产生约等于文件大小的服务器出站流量。成片默认保留 30 分钟，完整传输后最多再留 5 分钟。清理会等正在进行的下载结束，也可以在下载后点「清理服务器成片」立即释放空间。上传的素材副本、Chromium 配置和录制中间文件在各阶段结束后清理。失败、取消或容器重启也会清理导出目录里的任务文件。导出服务会检查磁盘余量，低于保留空间时停止录制或编码。本地浏览器保存的项目和资源仍可用。
+成片暂存在容器的 `/tmp/lucid-mp4/` 下。点击下载时，浏览器从服务器接收 MP4，会产生约等于文件大小的服务器出站流量。成片默认保留 30 分钟，完整传输后最多再留 5 分钟。清理会等正在进行的下载结束，也可以在下载后点「清理服务器成片」立即释放空间。上传的素材副本、Chromium 配置和录制中间文件在各阶段结束后清理。失败、取消或容器重启也会清理导出目录里的任务文件。导出服务会检查磁盘余量，低于保留空间时停止录制或编码。本地浏览器保存的项目和资源仍可用。
 
 ### Coolify 从 GHCR 部署
 
-1. 在目标服务器的 **Registries** 登录 GHCR。私有镜像需要有包读取权限的 GitHub classic PAT，范围为 `read:packages`。
-2. 在现有 **Service** 中打开 **Configuration → General → Edit Compose File**，或通过 **New → Docker Compose Empty** 创建资源。粘贴 [docker-compose.coolify.yml](docker-compose.coolify.yml) 并保存。它直接拉取 `ghcr.io/royians/screenlife-ai-director:latest`。
-3. 在 **Domains** 给 `screenlife-ai-director` 服务设置原来的 HTTPS 域名，容器端口为 `80`，路径留空。若已经生成测试域名，编辑那一条即可。`DIRECTOR_PUBLIC_ORIGIN` 默认留空。
-4. 在当前 Service 的 **Configuration → Environment Variables** 设置运行时变量 `DIRECTOR_STUDIO_PASSWORD`。编辑变量时将 **Interpolation** 设为 **Literal (keep $ characters as-is)**（旧版面板称为 **Is Literal?**），保存后重新部署。打开原 HTTPS 域名下的 `/studio`，在页面上输入密码原文。
+1. 在目标服务器的 **Registries** 登录 GHCR。私有镜像需要有 `tulai-design` 容器包读取权限的 GitHub classic PAT，范围为 `read:packages`。
+2. 在现有 **Service** 中打开 **Configuration → General → Edit Compose File**，或通过 **New → Docker Compose Empty** 创建资源。粘贴 [docker-compose.coolify.yml](docker-compose.coolify.yml) 并保存。它直接拉取 `ghcr.io/tulai-design/lucid-screenlife-ai-director:latest`。
+3. 在 **Domains** 为 `lucid-screenlife-ai-director` 服务设置 `https://lucid.tulai.design` 或本次部署使用的域名，容器端口为 `80`，路径留空。若已经生成测试域名，编辑那一条即可。`DIRECTOR_PUBLIC_ORIGIN` 默认留空。
+4. 在当前 Service 的 **Configuration → Environment Variables** 设置运行时变量 `DIRECTOR_STUDIO_PASSWORD`。编辑变量时将 **Interpolation** 设为 **Literal (keep $ characters as-is)**（旧版面板称为 **Is Literal?**），保存后重新部署。打开部署域名下的 `/studio`，在页面上输入密码原文。
 
-Compose 在 `/healthz` 检查容器状态，并通过命名卷保存模型、工具配置和 Better Auth 会话。继续使用原域名可以访问当前浏览器已保存的项目和对话。会话有效期为七天，改动部署密码后重新部署会使旧会话失效。若已有服务端配置卷，重部署前确认它仍挂载到 `/home/node/.config/screenlife-ai-director`。以后从 GHCR 获取新版时，可以在 Coolify 选择 **Pull latest and restart**。
+Compose 在 `/healthz` 检查容器状态。升级现有部署时，在原 Coolify Service 内更新 Compose，沿用原 `director-config` 卷，并挂载到 `/home/node/.config/lucid-screenlife-ai-director`。该卷包含已发布成片、模型、工具配置和登录数据。服务标识已改名，在 **Domains** 里将域名绑定到新服务。浏览器按域名保存项目和对话，旧域名下的数据仍归旧域名。会话有效期为七天，改动部署密码后重新部署会使旧会话失效。以后从 GHCR 获取新版时，可以在 Coolify 选择 **Pull latest and restart**。
 
 如果登录返回 `INVALID_USERNAME_OR_PASSWORD`，先检查该 Service 的启动日志。出现 `The "..." variable is not set. Defaulting to a blank string.` 时，检查密码变量是否启用了插值，确保选择 **Literal (keep $ characters as-is)**。保存变量并重新部署（当前 Service 面板可使用 **Restart current version**）。也可以使用 `openssl rand -hex 24` 生成一条新密码，保存后再部署。保留现有配置卷即可。
 
@@ -63,7 +65,7 @@ Compose 在 `/healthz` 检查容器状态，并通过命名卷保存模型、工
 如需直接部署当前源码，可以在同一目录构建本地镜像，再用新版 Compose 启动。
 
 ```sh
-docker build -t ghcr.io/royians/screenlife-ai-director:latest .
+docker build -t ghcr.io/tulai-design/lucid-screenlife-ai-director:latest .
 docker compose up -d --pull never
 ```
 
