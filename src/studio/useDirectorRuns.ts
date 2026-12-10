@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectMessage } from './projectStore';
+import type { ContextUsage } from '../director/contextProtocol';
+import type { StudioRole } from '../director/agentProtocol';
 
 export interface DirectorRunProgress {
   startedAt?: number;
@@ -7,6 +9,8 @@ export interface DirectorRunProgress {
   liveMessages?: ReadonlyMap<string, ProjectMessage>;
   error?: string;
   unsent?: { text: string; files: File[] };
+  compacting?: { completed: number; total: number };
+  contextUsage?: Partial<Record<StudioRole, ContextUsage>>;
 }
 
 interface ChatRun {
@@ -61,6 +65,7 @@ export function useDirectorRuns(chatId?: string) {
   return {
     activeChats,
     current: chatId ? runs.get(chatId)?.progress : undefined,
+    isRunning: (id: string) => controllers.current.has(id),
     start,
     stop: (id: string) => controllers.current.get(id)?.abort(),
     clearUnsent: (id: string) => setRuns(current => {

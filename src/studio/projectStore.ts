@@ -1,9 +1,10 @@
 import {
   EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, isManuscriptDraft,
-  type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole,
+  type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol.ts';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
 import type { ExportJobState, VideoExportOptions } from '../director/stageApi';
+import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
 
 export interface StageCheckSnapshot {
@@ -109,9 +110,11 @@ export interface StudioChat {
   members: SpecialistRole[];
   updatedAt: number;
   pinned?: boolean;
+  contextSummary?: ContextSummary;
+  contextUsage?: Partial<Record<StudioRole, ContextUsage>>;
 }
 
-export type StudioChatSummary = Omit<StudioChat, 'messages' | 'members'>;
+export type StudioChatSummary = Omit<StudioChat, 'messages' | 'members' | 'contextSummary' | 'contextUsage'>;
 
 export function summarizeChat({ id, projectId, episodeId, title, updatedAt, pinned }: StudioChat): StudioChatSummary {
   return { id, projectId, episodeId, title, updatedAt, pinned };

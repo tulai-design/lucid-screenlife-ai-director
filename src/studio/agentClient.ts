@@ -7,6 +7,7 @@ import type { ToolSettingChange, ToolSettings } from '../director/capabilities';
 import type { ListedModel, ModelCatalogRequest } from '../director/modelProviders';
 import { STUDIO_SESSION_EXPIRED, STUDIO_SESSION_REQUIRED } from '../director/studioAuth.ts';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
+import type { CompactionInput, CompactionResult } from '../director/contextProtocol';
 
 export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
 
@@ -28,7 +29,7 @@ export async function getModelSettings(signal?: AbortSignal) {
   return settings;
 }
 
-export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label' | 'model'> & ModelCatalogRequest) {
+export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label' | 'model' | 'contextWindow'> & ModelCatalogRequest) {
   const profile = await readResponse<ModelProfile>(await fetch(`${AGENT_PATH}/config`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config),
   }));
@@ -132,8 +133,21 @@ export async function recoverImage(taskId: string, signal: AbortSignal) {
   return image;
 }
 
+export async function requestCompaction(input: CompactionInput, signal: AbortSignal) {
+  let result: CompactionResult | undefined;
+  await requestAgentEvents('/context/compact', input, signal, event => {
+    if (event.type === 'context-summary') result = event.result;
+  });
+  if (!result) throw new Error('导演服务未返回完整摘要');
+  return result;
+}
+
 export async function requestDirector(input: AgentInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {
-  const response = await fetch(`${AGENT_PATH}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
+  return requestAgentEvents('/run', input, signal, onUpdate);
+}
+
+async function requestAgentEvents(path: string, input: AgentInput | CompactionInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {
+  const response = await fetch(`${AGENT_PATH}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
   if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
     await readResponse(response);
     throw new Error('导演服务返回了未知格式');

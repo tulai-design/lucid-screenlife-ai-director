@@ -1,6 +1,7 @@
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 import type { VideoExportOptions } from './stageApi';
+import type { CompactionResult, ContextUsage } from './contextProtocol';
 import type { ScriptCandidate } from './scriptDelivery';
 
 export const AGENT_PATH = '/api/director/agent';
@@ -56,6 +57,7 @@ export interface ModelProfile {
   baseUrl: string;
   model: string;
   hasKey: boolean;
+  contextWindow?: number;
 }
 
 export interface ModelSettings {
@@ -199,6 +201,7 @@ export interface AgentInput {
   };
   skills?: DirectorSkill[];
   messages: AgentMessage[];
+  contextSummary?: string;
   scriptCandidates?: ScriptCandidate[];
   assets: AgentAsset[];
   assetCatalog?: Omit<AgentAsset, 'image'>[];
@@ -215,6 +218,8 @@ export type AgentEvent =
   | { id: string; type: 'text-delta'; delta: string }
   | { id: string; type: 'reasoning-delta'; step: number; delta: string }
   | { id: string; type: 'reasoning-end'; step: number; durationMs: number }
+  | { id: string; type: 'context-usage'; usage: ContextUsage }
+  | { id: string; type: 'context-summary'; result: CompactionResult }
   | { id: string; type: 'tool'; tool: AgentToolCall }
   | { id: string; type: 'generated-image'; image: GeneratedImage }
   | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }

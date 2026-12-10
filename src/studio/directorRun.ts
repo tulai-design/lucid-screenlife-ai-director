@@ -1,9 +1,10 @@
 import type { ComposerMessage } from '@/components/kokonutui/ai-composer';
 import {
   MANUSCRIPT_REASON_LIMIT, STUDIO_ROLES, isSpecialistRole,
-  type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult, type SpecialistRole, type AgentMessage,
+  type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol';
-import { prepareContextInput } from './chatContext';
+import type { ContextUsage } from '../director/contextProtocol';
+import { contextHistory, historyTooLarge, prepareContextInput } from './chatContext';
 import type { FramePreset } from '../director/stageApi';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
@@ -71,6 +72,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
   const browserTools = new AbortController();
   const signal = AbortSignal.any([stopSignal, browserTools.signal]);
   const run = new Map<string, ProjectMessage>();
+  const contextUsage: Partial<Record<StudioRole, ContextUsage>> = {};
   const stageLibrary = new Map(assets.map(asset => [asset.id, asset]));
   const checkScripts = new Map<string, StageCheckSnapshot>();
   let paintTimer: number | undefined;
@@ -83,15 +85,17 @@ export async function runDirectorConversation(message: ComposerMessage, context:
   let error = '';
 
   function showRun() {
-    if (!signal.aborted) publish({ roundId, liveMessages: new Map(run) });
+    if (!signal.aborted) publish({ roundId, liveMessages: new Map(run), contextUsage: { ...contextUsage } });
   }
 
   function persist() {
     const snapshot = new Map(run);
+    const usageSnapshot = { ...contextUsage };
     return onCommit(stored => ({
       ...stored,
       messages: mergeMessages(stored.messages, snapshot),
       members: [...new Set([...stored.members, ...invitedMembers(snapshot.values())])],
+      contextUsage: { ...stored.contextUsage, ...usageSnapshot },
     }));
   }
 
@@ -104,6 +108,11 @@ export async function runDirectorConversation(message: ComposerMessage, context:
       case 'message-start':
         run.set(update.id, { id: update.id, member: update.member, role: 'assistant', modelLabel: update.modelLabel, task: update.task,
           assignedBy: update.assignedBy, receives: update.receives, roundId, startedAt: Date.now(), text: '', replyStatus: 'streaming' });
+        break;
+      case 'context-usage':
+        contextUsage[update.usage.member] = update.usage;
+        break;
+      case 'context-summary':
         break;
       case 'text-delta':
         if (current) run.set(update.id, { ...current, text: current.text + update.delta });
@@ -268,13 +277,17 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     signal.throwIfAborted();
     const firstLine = user.text.trim().split(/\r?\n/, 1)[0];
     const title = [...firstLine].slice(0, MAX_CHAT_TITLE_LENGTH).join('');
-    const saved = await onCommit(stored => ({ ...stored, title: stored.title === NEW_CHAT_TITLE && !stored.messages.some(item => item.role === 'user') ? title : stored.title,
-      messages: [...stored.messages, user] }));
+    const saved = await onCommit(stored => {
+      const next = { ...stored, title: stored.title === NEW_CHAT_TITLE && !stored.messages.some(item => item.role === 'user') ? title : stored.title,
+        messages: [...stored.messages, user] };
+      if (historyTooLarge(contextHistory(next))) throw new Error('待发送的对话内容过长，请先压缩上下文，再继续创作');
+      return next;
+    });
     sent = true;
     showRun();
-    const history = saved.messages.flatMap<AgentMessage>(item => item.role !== 'system' && item.text.trim() ? [{
-      role: item.role, member: item.member, text: item.id === user.id ? item.text : item.text.slice(0, 12000),
-    }] : []).slice(-20);
+    const history = contextHistory(saved);
+    // Current attachments already travel in the dedicated assets/research fields.
+    history[history.length - 1] = { role: 'user', text: user.text };
     await requestDirector(prepareContextInput(context, saved, message.model, history, preparedAssets, research, mentions), signal, receive);
     signal.throwIfAborted();
     cancelTimers();
@@ -283,6 +296,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
   } catch (failure) {
     browserTools.abort();
     cancelTimers();
+    for (const usage of Object.values(contextUsage)) if (usage.status === 'streaming') contextUsage[usage.member] = { ...usage, status: 'interrupted' };
     if (run.size) {
       for (const [id, reply] of run) if (reply.replyStatus === 'streaming') {
         const tools = reply.tools?.map(tool => tool.state === 'running'

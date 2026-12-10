@@ -31,6 +31,7 @@ import StageMonitor from './StageMonitor';
 import { useVideoExport } from './useVideoExport';
 import { useStudioProjects } from './useStudioProjects';
 import ModelsPage from './ModelsPage';
+import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
 import ResourceLibrary from './ResourceLibrary';
@@ -138,7 +139,7 @@ export default function StudioPage() {
   const [chatListOpen, setChatListOpen] = useState(false);
   const chatListOpener = useRef<HTMLButtonElement | null>(null);
   const [creatingChat, setCreatingChat] = useState(false);
-  const drafts = useRef(new Map<string, { text: string; files: File[] }>());
+  const drafts = useRef(new Map<string, import('./StudioContextMeter').ContextDraft>());
   const [composeSuggestion, setComposeSuggestion] = useState<{ chatId: string; text: string }>();
   const [imageLink, setImageLink] = useState<string>();
   const requestedChat = projects.chats.find(item => item.id === route.chatId);
@@ -154,6 +155,8 @@ export default function StudioPage() {
   const [stageOpen, setStageOpen] = useState(() => readSection() === 'create' && readLocation().view === 'stage');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const models = useDirectorModels(setNotice);
+  const [capacityModelId, setCapacityModelId] = useState<string>();
+  const capacityModel = models.profiles.find(profile => profile.id === capacityModelId);
   const capabilities = useCapabilities();
   useEffect(() => {
     if (!studioAuthenticationRequired) return;
@@ -672,7 +675,7 @@ export default function StudioPage() {
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
               framePreset={preset} videoExport={video.availability?.available ? { preset, resolution } : undefined}
               isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
-              models={models.profiles} roles={models.roles}
+              models={models.profiles} roles={models.roles} toolSettings={capabilities.settings}
               skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(project.id, image)}
               onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
               onAssets={() => navigate('resources', { resourceTab: 'media' })}
@@ -689,6 +692,10 @@ export default function StudioPage() {
               projectPicker={<div className="studio-composer-scope">{projectPicker('create')}
                 <EpisodePicker episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
               onSettings={() => navigate('settings')} onAddFiles={files => projects.addFiles(project.id, files)}
+              onConfigureCapacity={profileId => {
+                if (models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);
+                else navigate('settings');
+              }}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status) => projects.decide(project.id, chat.id, id, status)}
               onManuscriptDecision={(id, status) => projects.decideManuscript(project.id, chat.id, id, status)}
               onPreview={script => play(undefined, script)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
@@ -807,6 +814,8 @@ export default function StudioPage() {
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}
         activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()} onClose={() => setChatListOpen(false)} />
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
+      {capacityModel && <ModelDialog key={capacityModel.id} initial={capacityModel} profiles={models.profiles} available={models.available}
+        focusContextWindow onClose={() => setCapacityModelId(undefined)} onChange={models.upsert} />}
       {checkLineTarget && <StageCheckScriptDialog target={checkLineTarget} onClose={() => setCheckLineTarget(undefined)} />}
     </main>
   );

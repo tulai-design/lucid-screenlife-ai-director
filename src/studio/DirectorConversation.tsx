@@ -14,10 +14,11 @@ import {
   type AgentToolCall, type GeneratedImage, type ManuscriptDraft,
   type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
-import type { DirectorSkill } from '../director/capabilities';
+import type { DirectorSkill, ToolSettings } from '../director/capabilities';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
-import { recoverImage } from './agentClient';
+import { recoverImage, requestCompaction } from './agentClient';
+import { compactChat, contextHistory, historyTooLarge } from './chatContext';
 import { validateDeliveredScript, type ScriptCandidate } from '../director/scriptDelivery';
 import { attachImage, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation, type BundledAgentAsset } from './directorRun';
 import type { useDirectorRuns } from './useDirectorRuns';
@@ -31,6 +32,7 @@ import StudioTeam, { MemberIcon } from './StudioTeam';
 import StageCheckResult from './StageCheckResult';
 import ChatExportCard from './ChatExportCard';
 import StudioLiveSession from './StudioLiveSession';
+import StudioContextMeter, { type ContextDraft } from './StudioContextMeter';
 
 const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
@@ -55,10 +57,10 @@ interface Props {
   chat: StudioChat;
   resources: ProjectResource[];
   manuscriptEpisodes: ReadonlyMap<string, number>;
-  draft?: { text: string; files: File[] };
+  draft?: ContextDraft;
   suggestion?: { text: string };
   onSuggestionUsed(): void;
-  onDraftChange(draft: { text: string; files: File[] }): void;
+  onDraftChange(draft: ContextDraft): void;
   assets: ProjectAsset[];
   framePreset: FramePreset;
   videoExport?: VideoExportOptions;
@@ -66,10 +68,12 @@ interface Props {
   onExportDecision(messageId: string, record: ProjectVideoExport, approved: boolean): Promise<void>;
   models: ModelProfile[];
   roles: RoleSettings;
+  toolSettings?: ToolSettings;
   skills: DirectorSkill[];
   disabledSkills: readonly string[];
   onDirectorModelChange(id: string): void;
   onSettings(): void;
+  onConfigureCapacity(profileId?: string): void;
   onAssets(): void;
   onImportImage(url: string): void;
   onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
@@ -209,14 +213,16 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 
 export default function DirectorConversation({
   runs, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framePreset, videoExport,
-  isExportSubmitting, onExportDecision, models, roles, skills,
-  disabledSkills, onDirectorModelChange, onSettings, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
+  isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
+  disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
   onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
   const liveMessages = runs.current?.liveMessages;
+  const compacting = runs.current?.compacting;
   const status = active ? (liveMessages?.size ? 'streaming' : 'submitted') : 'ready';
   const [error, setError] = useState('');
+  const [contextDraft, setContextDraft] = useState<ContextDraft>(draft ?? { text: '', files: [] });
   const [applying, setApplying] = useState(false);
   const [reviewId, setReviewId] = useState<string>();
   const [liveOpen, setLiveOpen] = useState(false);
@@ -317,6 +323,10 @@ export default function DirectorConversation({
         publish({ error: '每条群聊消息最多 12000 字符。', unsent: { text: message.text, files: message.files } });
         return;
       }
+      if (historyTooLarge([...contextHistory(chat), { role: 'user', text: message.text }])) {
+        publish({ error: '待发送的对话内容过长，请先压缩上下文，再继续创作', unsent: { text: message.text, files: message.files } });
+        return;
+      }
       await runDirectorConversation(message, {
         ...context,
         onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
@@ -341,6 +351,22 @@ export default function DirectorConversation({
       setReviewId(stored.messages.find(readyToReview)?.id);
     } catch (failure) { setError(failure instanceof Error ? failure.message : '无法准备候选稿'); }
     finally { setApplying(false); }
+  }
+
+  function compress(profile: ModelProfile) {
+    setError('');
+    runs.start(chat.id, async (signal, publish) => {
+      await compactChat(chat, profile.id, profile.contextWindow, signal,
+        (completed, total) => publish({ compacting: { completed, total } }), requestCompaction, onCommit);
+    });
+  }
+
+  function restoreContext() {
+    if (runs.isRunning(chat.id)) throw new Error('请等本轮任务结束后恢复');
+    return onCommit(stored => {
+      if (stored.contextSummary?.id !== chat.contextSummary?.id) throw new Error('摘要已更新，请重新查看后操作');
+      return { ...stored, contextSummary: undefined };
+    });
   }
 
   async function decide(message: ProjectMessage, status: 'applied' | 'rejected') {
@@ -378,7 +404,7 @@ export default function DirectorConversation({
       onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} />
     <AIChat
       messages={conversation}
-      status={status}
+      status={compacting ? 'ready' : status}
       className="studio-thread"
       empty={<div className="studio-chat-welcome">
         <div className="studio-welcome-avatar"><MemberIcon member="director" /></div>
@@ -486,7 +512,8 @@ export default function DirectorConversation({
       }}
       composer={<div className="studio-conversation-footer">
         {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}
-        <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={onDraftChange}
+        {compacting && active && <div className="studio-context-running" role="status">正在整理较早消息 · {compacting.completed} / {compacting.total} 批</div>}
+        <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
           suggestion={suggestion?.text} onSuggestionUsed={onSuggestionUsed}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources} selectedModel={model?.id ?? '选择导演模型'}
           contextHint="输入 @ 引用项目资源或点名成员" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
@@ -500,7 +527,8 @@ export default function DirectorConversation({
           onSubmit={send} onStop={() => runs.stop(chat.id)} />
         <div className="studio-conversation-context">
           {!model?.configured && <Button variant="ghost" size="sm" className="studio-connect-model" onClick={onSettings}><Settings2 size={14} /> 连接导演模型</Button>}
-          <p className="studio-context-note" title="发送消息时，当前集定稿和引用的参考资料会发给执行任务的模型">对话保存在此浏览器</p>
+          <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
+            onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />
         </div>
       </div>}
     />

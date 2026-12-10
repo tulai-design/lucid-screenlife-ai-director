@@ -91,7 +91,7 @@ interface AIComposerProps {
   /** The message the composer opens with. Pass "" for an empty box. */
   defaultValue?: string;
   defaultFiles?: File[];
-  onDraftChange?(draft: { text: string; files: File[] }): void;
+  onDraftChange?(draft: { text: string; files: File[]; sources?: ComposerSource[] }): void;
   restoreDraft?: { text: string; files: File[] };
   onDraftRestored?(): void;
   suggestion?: string;
@@ -1371,9 +1371,6 @@ export default function AIComposer({
 
   const draftListener = useRef(onDraftChange);
   draftListener.current = onDraftChange;
-  useEffect(() => {
-    draftListener.current?.({ text: value, files: uploads.map(upload => upload.file) });
-  }, [uploads, value]);
 
   useEffect(() => {
     if (!restoreDraft) return;
@@ -1395,6 +1392,9 @@ export default function AIComposer({
   const mentionIndex = useMemo(() => ({ pattern: mentionPattern(sources), byLabel: new Map(sources.map(source => [source.label, source])) }), [sources]);
   const tokens = findTokens(value, mentionIndex.pattern, mentionIndex.byLabel);
   const mentioned = uniqueSources(tokens);
+  useEffect(() => {
+    draftListener.current?.({ text: value, files: uploads.map(upload => upload.file), sources: mentioned });
+  }, [uploads, value, mentionIndex]);
   const items = contextItems(mentioned, uploads);
   // The message counts too, at a rough four characters a token.
   const totalTokens =

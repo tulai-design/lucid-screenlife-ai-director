@@ -1,4 +1,5 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream';
+import { tokenWeight } from '../src/director/contextProtocol.ts';
 
 export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
 
@@ -36,28 +37,43 @@ type MessageDelta = ProviderReasoning & { content?: string | null; tool_calls?: 
 
 type Chunk = {
   error?: unknown;
+  model?: unknown;
+  usage?: unknown;
   choices?: { index?: number; delta?: MessageDelta; message?: MessageDelta; finish_reason?: string | null }[];
 };
 
 export async function readChatCompletion(
   response: Response,
   onDelta: (kind: 'text' | 'reasoning', text: string) => void,
-  onProgress?: () => void,
+  onProgress?: (outputTokens: number) => void,
 ) {
   const calls = new Map<number, ToolCall>();
   const details = new Map<number | string, ReasoningDetail>();
   let objectDetails: Record<string, unknown> | undefined;
   let content = '';
   let finishReason: string | null = null;
+  let model: string | undefined;
+  let usage: { inputTokens?: number; outputTokens?: number } | undefined;
   let reasoningContent = '';
   let reasoning = '';
   let received = false;
   let size = 0;
+  let generated = 0;
   const noOutput = () => !content && !reasoningContent && !reasoning && !details.size && !objectDetails && !calls.size;
 
   function readChunk(chunk: Chunk) {
     if (!chunk || typeof chunk !== 'object') throw new ChatCompletionError('format', '模型返回了无效的响应对象');
     if (chunk.error) throw new ChatCompletionError('upstream', '模型服务在流中返回了错误');
+    if (typeof chunk.model === 'string' && chunk.model.length <= 200) model = chunk.model;
+    if (chunk.usage && typeof chunk.usage === 'object') {
+      const { prompt_tokens, completion_tokens } = chunk.usage as Record<string, unknown>;
+      const tokenCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+      const inputTokens = tokenCount(prompt_tokens);
+      const outputTokens = tokenCount(completion_tokens);
+      if (inputTokens !== undefined || outputTokens !== undefined) {
+        usage = { inputTokens: inputTokens ?? usage?.inputTokens, outputTokens: outputTokens ?? usage?.outputTokens };
+      }
+    }
     if (chunk.choices !== undefined && !Array.isArray(chunk.choices)) throw new ChatCompletionError('format', '模型返回了无效的 choices');
     const choice = chunk.choices?.find(item => item && (item.index ?? 0) === 0);
     if (!choice) return;
@@ -104,12 +120,16 @@ export async function readChatCompletion(
       if (typeof reasoningDetails.thinking === 'string') described = reasoningDetails.thinking;
     }
     const thought = native || plain || described;
-    if (thought) onDelta('reasoning', thought);
+    if (thought) {
+      generated += tokenWeight(thought);
+      onDelta('reasoning', thought);
+    }
 
     const text = delta.content ?? delta.refusal;
     if (typeof text === 'string' && text) {
       progressed = true;
       content += text;
+      generated += tokenWeight(text);
       onDelta('text', text);
     }
     const parts = delta.tool_calls;
@@ -123,9 +143,10 @@ export async function readChatCompletion(
       call.id = part.id ?? call.id;
       call.function.name += part.function?.name ?? '';
       call.function.arguments += part.function?.arguments ?? '';
+      generated += tokenWeight(part.function?.name ?? '') + tokenWeight(part.function?.arguments ?? '');
       calls.set(index, call);
     }
-    if (progressed) onProgress?.();
+    if (progressed) onProgress?.(Math.ceil(generated));
   }
 
   if (response.headers.get('content-type')?.includes('text/event-stream') && response.body) {
@@ -167,5 +188,5 @@ export async function readChatCompletion(
   if (objectDetails) continuation.reasoning_details = objectDetails;
   else if (details.size) continuation.reasoning_details = [...details.values()];
   else if (reasoning && !reasoningContent) continuation.reasoning = reasoning;
-  return { content, finishReason: finishReason as string | null, toolCalls, continuation };
+  return { content, finishReason: finishReason as string | null, toolCalls, continuation, usage, model, estimatedOutputTokens: Math.ceil(generated) };
 }

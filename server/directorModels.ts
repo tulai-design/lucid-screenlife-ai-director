@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { ModelProfile } from '../src/director/agentProtocol';
+import { isContextWindow } from '../src/director/contextProtocol';
 import { modelProviderForUrl, sameCredentialScope, type ListedModel } from '../src/director/modelProviders';
 import { ASSET_ID } from '../src/director/projectAssets';
 import { BodyError, readProviderJson } from './localHttp';
@@ -15,7 +16,7 @@ const MAX_PROFILES = 30;
 const validId = (id: string) => id === ENVIRONMENT_ID || ASSET_ID.test(id);
 const missing = (error: unknown) => error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model'> {
+export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'contextWindow'> {
   apiKey: string;
   createdAt: number;
 }
@@ -39,11 +40,12 @@ function parseProvider(value: unknown) {
   if (!data || typeof data.id !== 'string' || !validId(data.id) ||
       typeof data.label !== 'string' || !data.label.trim() || data.label.length > 60 ||
       typeof data.baseUrl !== 'string' || typeof data.model !== 'string' || !data.model.trim() || data.model.length > 150 ||
-      typeof data.apiKey !== 'string' || data.apiKey.length > 4096 || /[\r\n]/.test(data.apiKey)) throw new BodyError('模型配置无效');
+      typeof data.apiKey !== 'string' || data.apiKey.length > 4096 || /[\r\n]/.test(data.apiKey) ||
+      (data.contextWindow !== undefined && !isContextWindow(data.contextWindow))) throw new BodyError('模型配置或上下文容量无效');
   let baseUrl: string;
   try { baseUrl = providerUrl(data.baseUrl.trim()); }
   catch { throw new BodyError('请填写有效的 HTTPS 或本机兼容 API 地址'); }
-  return { id: data.id, label: data.label.trim(), baseUrl, model: data.model.trim(), apiKey: data.apiKey.trim() };
+  return { id: data.id, label: data.label.trim(), baseUrl, model: data.model.trim(), apiKey: data.apiKey.trim(), contextWindow: data.contextWindow };
 }
 
 function catalogConfig(value: unknown) {
@@ -60,6 +62,31 @@ function catalogConfig(value: unknown) {
 function existingKey(models: Map<string, Provider>, credentialId: string | undefined, baseUrl: string) {
   const saved = credentialId && models.get(credentialId);
   return saved && sameCredentialScope(saved.baseUrl, baseUrl) ? saved.apiKey : '';
+}
+
+let publicWindows: { until: number; pending: Promise<Map<string, number>> } | undefined;
+
+function aihubmixContextWindows() {
+  if (publicWindows && publicWindows.until > Date.now()) return publicWindows.pending;
+  const pending = (async () => {
+    const windows = new Map<string, number>();
+    try {
+      // Public metadata needs no account key. A failed lookup does not
+      // prevent the already configured model from being used.
+      const response = await fetch('https://aihubmix.com/api/v1/models?type=llm', {
+        signal: AbortSignal.timeout(4000), redirect: 'error', headers: { Accept: 'application/json' },
+      });
+      if (response.ok) {
+        const catalog = await readProviderJson(response);
+        if (Array.isArray(catalog.data)) for (const entry of catalog.data) {
+          if (entry && typeof entry.model_id === 'string' && isContextWindow(entry.context_length)) windows.set(entry.model_id, entry.context_length);
+        }
+      } else await response.body?.cancel();
+    } catch { /* An unavailable directory leaves capacity unknown. */ }
+    return windows;
+  })();
+  publicWindows = { until: Date.now() + 10 * 60_000, pending };
+  return pending;
 }
 
 async function listModels(baseUrl: string, apiKey: string) {
@@ -90,8 +117,13 @@ async function listModels(baseUrl: string, apiKey: string) {
     const tags = Array.isArray(item.capability_tags)
       ? item.capability_tags.filter((tag: unknown): tag is string => typeof tag === 'string' && tag.length <= 40).slice(0, 10) : [];
     if (preset === 'apimart' && ((typeof item.category === 'string' && ['image', 'video', 'audio'].includes(item.category)) || tags.includes('Embedding'))) continue;
-    models.set(item.id, { id: item.id, owner: typeof item.owned_by === 'string' ? item.owned_by.slice(0, 60) : undefined, tags });
+    models.set(item.id, { id: item.id, owner: typeof item.owned_by === 'string' ? item.owned_by.slice(0, 60) : undefined, tags,
+      contextWindow: isContextWindow(item.context_length) ? item.context_length : undefined });
     if (models.size >= 2500) break;
+  }
+  if (preset === 'aihubmix') {
+    const windows = await aihubmixContextWindows();
+    for (const model of models.values()) model.contextWindow = model.contextWindow ?? windows.get(model.id);
   }
   return [...models.values()].sort((first, second) => first.id.localeCompare(second.id));
 }
@@ -101,11 +133,13 @@ function configuredEnvironment(): Provider | undefined {
   let baseUrl = DEFAULT_MODEL_URL;
   try { baseUrl = providerUrl(process.env.DIRECTOR_AI_BASE_URL || DEFAULT_MODEL_URL); }
   catch { /* Keep the default until a valid URL is provided. */ }
-  return { id: ENVIRONMENT_ID, label: '环境变量模型', baseUrl, model: process.env.DIRECTOR_AI_MODEL, apiKey: process.env.DIRECTOR_AI_API_KEY || '', createdAt: 0 };
+  const contextWindow = Number(process.env.DIRECTOR_AI_CONTEXT_WINDOW);
+  return { id: ENVIRONMENT_ID, label: '环境变量模型', baseUrl, model: process.env.DIRECTOR_AI_MODEL, apiKey: process.env.DIRECTOR_AI_API_KEY || '', createdAt: 0,
+    contextWindow: isContextWindow(contextWindow) ? contextWindow : undefined };
 }
 
-export function publicProfile({ id, label, baseUrl, model, apiKey }: Provider): ModelProfile {
-  return { id, label, baseUrl, model, hasKey: Boolean(apiKey), configured: providerReady({ baseUrl, model, apiKey }) };
+export function publicProfile({ id, label, baseUrl, model, apiKey, contextWindow }: Provider): ModelProfile {
+  return { id, label, baseUrl, model, contextWindow, hasKey: Boolean(apiKey), configured: providerReady({ baseUrl, model, apiKey }) };
 }
 
 export function openModelStore() {
@@ -156,8 +190,16 @@ export function openModelStore() {
         return { id, provider: { ...provider, createdAt: data.createdAt } };
       }));
       const environment = configuredEnvironment();
-      const stored = records.flatMap(record => record?.provider ? [record.provider] : []);
+      const stored: Provider[] = records.flatMap(record => record?.provider ? [record.provider] : []);
       if (environment && !records.some(record => record?.id === ENVIRONMENT_ID)) stored.unshift(environment);
+      if (stored.some(provider => provider.contextWindow === undefined && modelProviderForUrl(provider.baseUrl) === 'aihubmix')) {
+        const windows = await aihubmixContextWindows();
+        for (const provider of stored) {
+          if (provider.contextWindow === undefined && modelProviderForUrl(provider.baseUrl) === 'aihubmix') {
+            provider.contextWindow = windows.get(provider.model);
+          }
+        }
+      }
       return new Map(stored.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map(model => [model.id, model]));
     } catch { throw new BodyError('无法读取本机模型配置，请检查用户目录的文件权限和配置格式', 500); }
   }

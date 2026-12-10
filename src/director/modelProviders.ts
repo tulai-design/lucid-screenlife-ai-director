@@ -27,6 +27,7 @@ export interface ListedModel {
   id: string;
   owner?: string;
   tags?: string[];
+  contextWindow?: number;
 }
 
 export interface ModelCatalogRequest {
