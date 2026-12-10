@@ -1,6 +1,6 @@
 import {
   EPISODE_TITLE_LIMIT, MANUSCRIPT_TEXT_LIMIT, MANUSCRIPT_REASON_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
-  type AgentAsset, type AgentInput, type ManuscriptReference, type RoleSettings, type StudioRole, type SpecialistRole,
+  type AgentAsset, type AgentInput, type ManuscriptReference, type RoleSettings, type SearchSource, type StudioRole, type SpecialistRole,
 } from './agentProtocol.ts';
 import { BUILTIN_SKILLS, IMAGE_SIZES, connectionReady, isDirectorTool, selectedRoleTools, type DirectorSkill, type ToolSettings } from './capabilities.ts';
 import { STAGE_CAPABILITIES } from './stageCapabilities.ts';
@@ -8,6 +8,7 @@ import { STAGE_CHECK_MAX_SCRIPT } from './stageCheckProtocol.ts';
 import { EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, STAGE_SCALES, stageViewport } from './stageApi.ts';
 import { wantsDirectScript, wantsScriptDelivery } from './creationIntent.ts';
 import { promptPart, userPrompt, type PromptPart } from './contextProtocol.ts';
+import { CITATION_INSTRUCTIONS } from './citations.ts';
 
 export type AgentTool = { type: string; function: { name: string; description: string; parameters: object } };
 
@@ -129,7 +130,7 @@ const TEAM_TOOLS = [
 
 const SERVICE_TOOLS = [
   { type: 'function', function: {
-    name: 'web_search', description: '根据群主的要求查找公开资料，返回标题、链接和简短摘要。',
+    name: 'web_search', description: '根据群主的要求查找公开资料，返回标题、链接、摘要和本轮引用编号。',
     parameters: { type: 'object', additionalProperties: false, required: ['query'], properties: {
       query: { type: 'string', description: '简洁的搜索词，最长 400 字符。' },
     } },
@@ -220,6 +221,8 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   catalogSize: number;
   manuscripts: Iterable<ManuscriptReference>;
   deliveries: unknown[];
+  citationSources?: SearchSource[];
+  citationRules?: string;
 }) {
   const roles = input.team?.roles ?? {};
   const assets = current?.assets ?? input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
@@ -227,8 +230,9 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   const manuscripts = [...(current?.manuscripts ?? input.manuscriptCatalog ?? [])];
   const members = current?.members ?? input.team?.members ?? [];
   const deliveries = current?.deliveries ?? [];
+  const citationRules = current?.citationRules ?? (access.names.has('web_search') || input.research?.length ? `\n${CITATION_INSTRUCTIONS}` : '');
   return [
-    { role: 'system' as const, content: `${INSTRUCTIONS}${access.names.has('propose_script_edits') || access.names.has('test_scene') ? PROJECT_SYNTAX : ''}\n${TOOL_GUIDANCE}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
+    { role: 'system' as const, content: `${INSTRUCTIONS}${access.names.has('propose_script_edits') || access.names.has('test_scene') ? PROJECT_SYNTAX : ''}\n${TOOL_GUIDANCE}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
     ...input.messages.slice(0, -1).map(({ role, text, member }) => ({
       role, content: member && member !== 'director' ? `【${STUDIO_ROLES[member].name}】${text}` : text,
     })),
@@ -240,12 +244,13 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
       assetPromptPart(input, access.names.has('list_assets'), assets, catalogSize),
       promptPart('request', `群主要求：${input.messages.at(-1)?.text ?? ''}`),
       promptPart('results', deliveries.length > 0 && `群主点名的成员已回应：${JSON.stringify(deliveries)}`),
+      promptPart('results', Boolean(deliveries.length && current?.citationSources?.length) && `本轮可引用来源：${JSON.stringify(current?.citationSources)}`),
     ]),
   ];
 }
 
-export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access) {
+export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
   const stageGuidance = (member === 'script' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
 如果原剧本有 0 行，直接用 test_scene 的 candidate 试跑完整候选稿，省略场次名。一次只试跑一个版本。先用 inspect_stage 查询相关应用的可执行示例，根据返回的行号修正。全稿试跑通过后，工具会把检查编号和对应的原文交给导演。` : '');
-  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
+  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

@@ -29,7 +29,7 @@ export async function getModelSettings(signal?: AbortSignal) {
   return settings;
 }
 
-export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label' | 'model' | 'contextWindow'> & ModelCatalogRequest) {
+export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label' | 'model' | 'contextWindow' | 'reasoningEffort'> & ModelCatalogRequest) {
   const profile = await readResponse<ModelProfile>(await fetch(`${AGENT_PATH}/config`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config),
   }));

@@ -3,6 +3,7 @@ import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 import type { StageFraming, VideoExportOptions } from './stageApi';
 import type { CompactionResult, ContextUsage } from './contextProtocol';
 import type { ScriptCandidate } from './scriptDelivery';
+import type { ModelProtocol, ReasoningEffort } from './modelReasoning';
 
 export const AGENT_PATH = '/api/director/agent';
 export const AGENT_ASSET_CATALOG_LIMIT = 200;
@@ -58,6 +59,8 @@ export interface ModelProfile {
   model: string;
   hasKey: boolean;
   contextWindow?: number;
+  protocol?: ModelProtocol;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export interface ModelSettings {
@@ -114,6 +117,7 @@ export interface SearchSource {
   snippet?: string;
   provider?: string;
   searchedAt?: number;
+  citationId?: string;
 }
 
 export interface AgentEpisode {
@@ -190,6 +194,7 @@ export interface AgentAsset {
 
 export interface AgentInput {
   profileId: string;
+  reasoningEffort?: ReasoningEffort | 'default';
   title: string;
   projectDescription?: string;
   episode?: AgentEpisode;
@@ -223,6 +228,7 @@ export type AgentEvent =
   | { id: string; type: 'context-usage'; usage: ContextUsage }
   | { id: string; type: 'context-summary'; result: CompactionResult }
   | { id: string; type: 'tool'; tool: AgentToolCall }
+  | { id: string; type: 'citation-sources'; sources: SearchSource[] }
   | { id: string; type: 'generated-image'; image: GeneratedImage }
   | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }

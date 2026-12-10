@@ -128,6 +128,9 @@ export async function runDirectorConversation(message: ComposerMessage, context:
         run.set(update.id, { ...current, tools: [...tools.values()] });
         break;
       }
+      case 'citation-sources':
+        if (current) run.set(update.id, { ...current, citationSources: update.sources });
+        break;
       case 'generated-image':
         return onGeneratedImage(update.image).then(asset => {
           stageLibrary.set(asset.id, asset);

@@ -1,11 +1,12 @@
 import {
-  EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, isManuscriptDraft,
+  EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, isManuscriptDraft,
   type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol.ts';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
 import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExportOptions } from '../director/stageApi.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
+import { normalizeSourceUrl } from '../director/citations.ts';
 
 export interface StageCheckSnapshot {
   script: string;
@@ -34,6 +35,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   id: string;
   role: AgentMessage['role'] | 'system';
   tools?: ProjectToolCall[];
+  citationSources?: SearchSource[];
   attachments?: (string | Omit<AgentAsset, 'image'>)[];
   modelLabel?: string;
   task?: string;
@@ -520,13 +522,9 @@ export async function saveAgentManuscript(
 }
 
 export function sourceUrl(value: string): string {
-  let url: URL;
-  try { url = new URL(value.trim()); }
-  catch { throw new Error('请输入完整的网页链接'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.length > RESOURCE_URL_LIMIT) {
-    throw new Error('请使用有效的 HTTP 或 HTTPS 链接');
-  }
-  return url.href;
+  const url = normalizeSourceUrl(value);
+  if (!url) throw new Error('请使用有效的 HTTP 或 HTTPS 链接');
+  return url;
 }
 
 export async function saveProjectResearch(projectId: string, source: SearchSource): Promise<ResearchResource> {

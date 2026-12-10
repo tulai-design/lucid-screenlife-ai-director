@@ -5,6 +5,7 @@ import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities.ts'
 import { MAX_COMPACTION_BATCH_CHARS, MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, estimateTokens, compactionBudget,
   type ContextSummary, type CompactionInput, type CompactionResult, MAX_CONTEXT_SUMMARY_CHARS } from '../director/contextProtocol.ts';
 import type { StageFraming, VideoExportOptions } from '../director/stageApi.ts';
+import type { ReasoningEffort } from '../director/modelReasoning.ts';
 import type { ProjectAsset, ProjectMessage, ProjectResource, StudioChat, StudioEpisode, StudioProject } from './projectStore.ts';
 import { passedCandidates } from './projectStore.ts';
 import { wantsDirectScript, wantsManuscriptFinalization } from '../director/creationIntent.ts';
@@ -23,6 +24,7 @@ interface InputContext {
   roles: RoleSettings;
   skills: DirectorSkill[];
   disabledSkills: readonly string[];
+  reasoningEffort?: ReasoningEffort | 'default';
 }
 
 export function compactedPrefix(chat: StudioChat) {
@@ -154,7 +156,7 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
   ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
   const request = history.at(-1)?.text ?? '';
   return {
-    profileId, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
+    profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
     contextSummary: activeSummary(chat)?.text,
     scriptCandidates,
     episode: {

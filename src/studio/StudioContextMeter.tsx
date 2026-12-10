@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { STUDIO_ROLES, isSpecialistRole, type AgentAsset, type AgentMessage, type ModelProfile } from '../director/agentProtocol';
+import { REASONING_LABELS } from '../director/modelReasoning';
 import { capabilitiesFor, directorMessages } from '../director/agentPrompts';
 import type { ToolSettings } from '../director/capabilities';
 import { CONTEXT_BUCKETS, displayedContext, measureContext, sumContext,
@@ -76,6 +77,7 @@ function UsageDetails({ usage, active }: { usage: ContextUsage; active: boolean 
   return <div className="studio-context-usage-detail">
     <strong>{usage.modelLabel} · {usage.resolvedModel ?? usage.model}</strong>
     <small>{label}</small>
+    {usage.reasoningEffort && <small>思考强度 {REASONING_LABELS[usage.reasoningEffort]}</small>}
     {usage.reportedInputTokens !== undefined && <small>实际输入 {usage.reportedInputTokens.toLocaleString()} Token</small>}
     {usage.reportedOutputTokens !== undefined && <small>实际输出 {usage.reportedOutputTokens.toLocaleString()} Token</small>}
     {reported && <small>分类占比按请求内容估算。</small>}

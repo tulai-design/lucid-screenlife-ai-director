@@ -21,7 +21,9 @@ import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from
 import { DEFAULT_FRAME_PRESET, isStageFraming, isVideoExportOptions, sameStageFraming, type VideoExportOptions } from '../src/director/stageApi';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline';
 import { BodyError, json, localOrigin, readJson } from './localHttp';
-import { ChatCompletionError, readChatCompletion, type ProviderReasoning, type ToolCall } from './chatCompletion';
+import { ChatCompletionError, readChatCompletion, type ToolCall } from './chatCompletion';
+import { buildModelRequest, type ProviderMessage } from './modelRequest';
+import { readNativeCompletion } from './nativeModelStream';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
 import { generateImage, recoverGeneratedImage, searchWeb } from './directorToolServices';
@@ -34,9 +36,11 @@ import {
   type AgentTool,
 } from '../src/director/agentPrompts';
 import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CHARS, MAX_COMPACTION_BATCH_CHARS,
-  measureContext, compactionBudget, promptPart, userPrompt, type ContextUsage, type PromptPart } from '../src/director/contextProtocol';
+  measureContext, compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
+import { isReasoningEffort, MODEL_PROTOCOL_LABELS, supportedEffort } from '../src/director/modelReasoning';
 import { wantsDirectScript, wantsScriptDelivery, wantsExistingScript, wantsLatestCandidate, wantsManuscriptFinalization, requestsScriptRevision } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
+import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME } from '../src/branding';
 
 const MAX_SCRIPT_LENGTH = STAGE_CHECK_MAX_SCRIPT;
@@ -125,6 +129,7 @@ function parseInput(value: unknown): AgentInput {
       !Array.isArray(input.messages) || !input.messages.length || input.messages.length > MAX_CONTEXT_MESSAGES ||
       !Array.isArray(input.assets) || input.assets.length > 6) throw new BodyError('项目上下文无效，或剧本超过 AI 编排大小上限');
   if (input.contextSummary !== undefined && (typeof input.contextSummary !== 'string' || input.contextSummary.length > MAX_CONTEXT_SUMMARY_CHARS)) throw new BodyError('对话摘要无效');
+  if (input.reasoningEffort !== undefined && input.reasoningEffort !== 'default' && !isReasoningEffort(input.reasoningEffort)) throw new BodyError('思考档位无效');
   const framing = input.stageFraming;
   if (framing !== undefined && !isStageFraming(framing)) {
     throw new BodyError('舞台画幅或内容大小无效');
@@ -161,7 +166,7 @@ function parseInput(value: unknown): AgentInput {
       !manuscriptCatalog.every(isManuscriptReference))) throw new BodyError('项目原稿目录无效');
   if (input.manuscriptCandidate !== undefined && !isManuscriptDraft(input.manuscriptCandidate)) throw new BodyError('候选原稿无效');
   return {
-    profileId: input.profileId, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
+    profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
     episode: episode && {
       number: episode.number, title: episode.title, summary: episode.summary,
       allowLegacyScriptEditing: episode.allowLegacyScriptEditing, directScript: episode.directScript,
@@ -215,12 +220,6 @@ function validatedProposal(raw: string, input: AgentInput, assets: AgentInput['a
   return { summary: value.summary.trim().slice(0, 300), script, edits };
 }
 
-type ProviderMessage = (
-  | { role: 'system'; content: string }
-  | ({ role: 'assistant'; content: string | null; tool_calls?: ToolCall[] } & ProviderReasoning)
-  | { role: 'user'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
-  | { role: 'tool'; tool_call_id: string; content: string }) & { contextParts?: PromptPart[] };
-
 type Emit = (event: AgentEvent) => void;
 
 function messageContent(text: string, images: string[] = []): Extract<ProviderMessage, { role: 'user' }>['content'] {
@@ -249,8 +248,9 @@ async function streamReply(
 ) {
   const { emit, id, member, step, idleSeconds } = trace;
   const counts = measureContext(messages, tools);
+  const initialRequest = buildModelRequest(provider, messages, tools, !usageUnsupported.has(provider));
   let usage: ContextUsage = { member, profileId: provider.id, model: provider.model, modelLabel: provider.label,
-    contextWindow: provider.contextWindow, step, counts, status: 'streaming', updatedAt: Date.now() };
+    reasoningEffort: initialRequest.effort, contextWindow: provider.contextWindow, step, counts, status: 'streaming', updatedAt: Date.now() };
   function reportUsage(change: Partial<ContextUsage> = {}) {
     usage = { ...usage, ...change, updatedAt: Date.now() };
     emit({ type: 'context-usage', id, usage });
@@ -276,20 +276,19 @@ async function streamReply(
     text += delta;
     emit({ type: 'text-delta', id, delta });
   };
-  const request = { model: provider.model, messages: messages.map(({ contextParts: _contextParts, ...message }) => message), stream: true,
-    ...(tools?.length && { tools, tool_choice: 'auto' }) };
   const idle = startAgentDeadline(parentSignal, idleSeconds * 1000, `模型连续 ${idleSeconds} 秒未返回进展，已停止等待`);
   const { signal } = idle;
   let requestId: string | undefined;
+  let request = initialRequest;
   try {
     let retryAllowed = true;
     for (;;) {
       requestId = undefined;
       try {
-        const response = await fetch(`${provider.baseUrl}/chat/completions`, {
+        const response = await fetch(request.url, {
           method: 'POST', redirect: 'error', signal,
-          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
-          body: JSON.stringify({ ...request, ...(!usageUnsupported.has(provider) && { stream_options: { include_usage: true } }) }),
+          headers: request.headers,
+          body: JSON.stringify(request.body),
         }).catch(() => {
           signal.throwIfAborted();
           throw new ChatCompletionError('stream', '无法连接模型服务，请检查 API 地址', true);
@@ -300,31 +299,41 @@ async function streamReply(
         if (!response.ok) {
           // Older compatible gateways may reject this optional argument. A
           // rejected HTTP request has not streamed any output to replay.
-          if (!usageUnsupported.has(provider) && (response.status === 400 || response.status === 422)) {
+          const badRequest = response.status === 400 || response.status === 422;
+          if (badRequest) {
             const detail = await readProviderError(response);
-            if (/stream[_ ]options|include[_ ]usage/i.test(detail)) {
+            if (request.protocol === 'chat-completions' && !usageUnsupported.has(provider) && /stream[_ ]options|include[_ ]usage/i.test(detail)) {
               usageUnsupported.add(provider);
+              request = buildModelRequest(provider, messages, tools, false);
               continue;
+            }
+            if (/reasoning[_ .-]effort|think(?:ing)?[_ .-]?(?:level|budget|config)|output_config|budget_tokens/i.test(detail)) {
+              throw new ChatCompletionError('upstream', `供应商拒绝了当前思考设置（${MODEL_PROTOCOL_LABELS[request.protocol]}）。请检查模型档位和接口协议`);
             }
           }
           await response.body?.cancel().catch(() => {});
           const advice = response.status === 429 ? '，服务商限流，请稍后再试'
-            : response.status === 401 || response.status === 403 ? '，请检查 API Key 和模型权限' : '';
+            : response.status === 401 || response.status === 403 ? '，请检查 API Key 和模型权限'
+            : response.status === 404 || response.status === 405 ? `，请核对模型 ID 及 ${MODEL_PROTOCOL_LABELS[request.protocol]} 接口` : '';
           throw new ChatCompletionError('upstream', `模型请求失败（HTTP ${response.status}）${advice}`, RETRYABLE_MODEL_STATUS.has(response.status));
         }
-        const reply = await readChatCompletion(response, onDelta, output => {
+        const onProgress = (output: number) => {
           idle.refresh();
           counts.output = output;
           if (Date.now() - lastUsageUpdate >= 200) {
             lastUsageUpdate = Date.now();
             reportUsage({ counts: { ...counts } });
           }
-        });
+        };
+        const reply = request.protocol === 'chat-completions'
+          ? await readChatCompletion(response, onDelta, onProgress)
+          : await readNativeCompletion(response, request.protocol, onDelta, onProgress);
         signal.throwIfAborted();
         reportUsage({ counts: { ...counts, output: reply.estimatedOutputTokens }, resolvedModel: reply.model,
           contextWindow: reply.model && reply.model !== provider.model ? undefined : provider.contextWindow,
           reportedInputTokens: reply.usage?.inputTokens, reportedOutputTokens: reply.usage?.outputTokens, status: 'complete' });
         if (reply.finishReason === 'length') throw new ChatCompletionError('upstream', '模型输出达到长度上限，请缩小本次修改范围');
+        if (reply.finishReason === 'content_filter' && !reply.content) throw new ChatCompletionError('upstream', '模型服务停止了本次生成，没有返回可显示的正文');
         return { ...reply, text };
       } catch (failure) {
         signal.throwIfAborted();
@@ -443,6 +452,12 @@ async function runAgent(
   const latestWriterDraft = input.messages.slice(0, -1).findLast(message => message.member === 'writer')?.text.slice(0, 7000);
   let proposal: ScriptProposal | undefined;
   let searchCount = 0;
+  const citations = new Map<string, SearchSource>();
+  if (input.research?.length) input = { ...input, research: input.research.flatMap(source => registerCitation(citations, source) ?? []) };
+  const citationRules = (access: ReturnType<typeof capability>) => access.names.has('web_search') || citations.size ? `\n${CITATION_INSTRUCTIONS}` : '';
+  function emitSources(id: string) {
+    if (citations.size) emit({ type: 'citation-sources', id, sources: [...citations.values()] });
+  }
   let imageRequested = false;
   let manuscriptSaveCount = 0;
   const savedManuscripts = new Map<string, string[]>();
@@ -464,6 +479,7 @@ async function runAgent(
     const receives: AgentDelivery[] = [...recentDeliveries].map(([member, id]) => ({ member, id }));
     recentDeliveries.clear();
     emit({ type: 'message-start', id, member: 'director', modelLabel: provider.label, receives });
+    emitSources(id);
     return id;
   }
 
@@ -579,6 +595,7 @@ async function runAgent(
     try {
       const receives: AgentDelivery[] = [...drafts].map(([role, draft]) => ({ id: draft.id, member: role }));
       emit({ type: 'message-start', id, member, task, assignedBy: invitedBy, modelLabel: label, receives });
+      emitSources(id);
       if (!model || !providerReady(model)) throw new Error(`${STUDIO_ROLES[member].name}的模型待连接，请前往模型设置`);
       const priorDrafts = [...drafts].map(([role, draft]) => `【${STUDIO_ROLES[role].name}】${draft.text}`).join('\n');
       const recentContext = input.messages.slice(0, -1).filter(message => message.role === 'assistant' && message.member !== 'writer').slice(-4).map(message => {
@@ -595,10 +612,11 @@ async function runAgent(
         promptPart('history', !drafts.has('writer') && latestWriterDraft && `上轮的编剧草案：\n${latestWriterDraft}`),
         promptPart('history', recentContext && `近期群聊背景：\n${recentContext}`),
         promptPart('results', priorDrafts && `本轮已交付的草案：\n${priorDrafts}`),
+        promptPart('results', citations.size > 0 && `本轮可用网页来源：${JSON.stringify([...citations.values()])}`),
       ]);
       const images = member === 'visual' ? input.assets.flatMap(asset => asset.image ? [asset.image] : []) : [];
       const conversation: ProviderMessage[] = [
-        memberSystemPrompt(member, input, access),
+        memberSystemPrompt(member, input, access, citationRules(access)),
         { ...request, content: messageContent(request.content, images) },
       ];
       let problem = '';
@@ -613,7 +631,7 @@ async function runAgent(
           const saved = savedManuscripts.get(id);
           if (deliverManuscript && !saved && !nudgedToSave && step + 1 < maxSteps) {
             nudgedToSave = true;
-            conversation.push({ role: 'assistant', content: reply.content || null }, { role: 'user', content: CONTINUE_MANUSCRIPT });
+            conversation.push({ role: 'assistant', content: reply.content || null, ...reply.continuation }, { role: 'user', content: CONTINUE_MANUSCRIPT });
             continue;
           }
           const answer = text.trim() || (saved ? `已保存原稿「${saved.join('」「')}」。` : '');
@@ -731,7 +749,7 @@ async function runAgent(
       } else if (name === 'delegate_to_member') {
         const { member, task } = teamRequest(args);
         const delivery = await delegate(member, task, 'director');
-        output = delivery;
+        output = citations.size ? { ...delivery, citationSources: [...citations.values()] } : delivery;
         detail = delivery.checkedCandidate ? `已交付全稿试跑通过的候选 · ${delivery.checkedCandidate.checkedSteps} 步` : `${delivery.member}已交付草案`;
       } else if (name === 'export_mp4') {
         if (!videoDefaults) throw new Error('本轮没有可用的导出服务');
@@ -803,9 +821,9 @@ async function runAgent(
         if (searchCount >= 3) throw new Error('本轮最多搜索三次');
         searchCount++;
         const result = await searchWeb(config, JSON.parse(args), toolSignal);
-        output = result;
         const searchedAt = Date.now();
-        sources = result.results.map(({ title, url, snippet }) => ({ title, url, snippet, provider: result.service, searchedAt }));
+        sources = result.results.flatMap(({ title, url, snippet }) => registerCitation(citations, { title, url, snippet, provider: result.service, searchedAt }) ?? []);
+        output = { service: result.service, results: sources, ...(sources.length && { citations: CITATION_INSTRUCTIONS }) };
         detail = `${result.service} · ${sources.length} 个来源`;
       } else if (name === 'generate_image') {
         if (imageRequested) throw new Error('本轮最多提交一项生图任务');
@@ -832,6 +850,7 @@ async function runAgent(
       output = { error: detail };
     }
     emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId } });
+    if (sources?.length || name === 'delegate_to_member' && !failure) emitSources(messageId);
     return { message: { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify(output) }, error: failure };
   }
 
@@ -844,7 +863,10 @@ async function runAgent(
   }));
   const messages: ProviderMessage[] = directorMessages(input, director, {
     members, assets, catalogSize: catalog.size, manuscripts: manuscriptCatalog.values(), deliveries: directMentions,
+    citationSources: [...citations.values()], citationRules: citationRules(director),
   });
+  const directorEffort = input.reasoningEffort === undefined ? provider.reasoningEffort : supportedEffort(provider, input.reasoningEffort);
+  const directorProvider = directorEffort === provider.reasoningEffort ? provider : { ...provider, reasoningEffort: directorEffort };
 
   function latestCheckedProposal() {
     if (!deliverScript) return;
@@ -862,7 +884,7 @@ async function runAgent(
     const messageId = id;
     let reply: Awaited<ReturnType<typeof streamReply>>;
     try {
-      reply = await streamReply(provider, messages, signal, { id: messageId, member: 'director', emit, step, idleSeconds: modelIdleSeconds }, text, director.tools);
+      reply = await streamReply(directorProvider, messages, signal, { id: messageId, member: 'director', emit, step, idleSeconds: modelIdleSeconds }, text, director.tools);
     } catch (error) {
       signal.throwIfAborted();
       const checked = latestCheckedProposal();
@@ -881,7 +903,7 @@ async function runAgent(
       const missingExport = exportIntent && !reviseBeforeExport && !exportRequested && input.script.trim();
       if ((deliverScript || missingManuscript || missingFinalization || unfinishedHandoff || missingExport) && !finalizationProposed && !nudgedForDelivery && step + 1 < MAX_AGENT_STEPS) {
         nudgedForDelivery = true;
-        messages.push({ role: 'assistant', content: reply.content || null },
+        messages.push({ role: 'assistant', content: reply.content || null, ...reply.continuation },
           { role: 'user', content: missingFinalization ? (manuscriptCatalog.size ? CONTINUE_FINALIZATION : '群主确认了之前的故事稿。请先用 save_manuscript 保存被确认的完整大纲或原稿，再调用 propose_manuscript 供确认。不要重新写故事或 JSONL。') : missingManuscript ? CONTINUE_MANUSCRIPT :
             missingExport ? '群主已明确要求导出当前剧集。请在可以导出时调用 export_mp4，并以工具回执为准。' : CONTINUE_MESSAGE });
         emit({ type: 'message-end', id: messageId, text: text.trim() });
@@ -1031,6 +1053,9 @@ export function createDirectorAgentHandler() {
       const [providers, toolConfig] = await Promise.all([models.load(), tools.load()]);
       const provider = providers.get(input.profileId);
       if (!provider || !providerReady(provider)) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }
+      if (isReasoningEffort(input.reasoningEffort) && !supportedEffort(provider, input.reasoningEffort)) {
+        throw new BodyError('所选模型和接口不支持此思考档位，请重新选择');
+      }
       const controller = new AbortController();
       response.once('close', () => controller.abort());
       const stream = agentEvents(response);

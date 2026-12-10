@@ -14,6 +14,7 @@ import {
   type AgentTiming,
 } from '../director/capabilities';
 import { MODEL_PROVIDERS, MODEL_PROVIDER_IDS, type ModelProviderId } from '../director/modelProviders';
+import { REASONING_LABELS, supportedEffort } from '../director/modelReasoning';
 import ModelDialog from './ModelDialog';
 import { MemberIcon } from './StudioTeam';
 import type { useDirectorModels } from './useDirectorModels';
@@ -176,10 +177,11 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
     <section className="studio-index-section" aria-label="模型配置">
       <h2>模型配置</h2>
       {!models.available && <p className="studio-index-empty" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
-      {!models.profiles.length && models.available && <p className="studio-index-empty">添加 Chat Completions 模型。使用工具的角色需要支持工具调用，视觉读取图片需要图像输入能力。</p>}
+      {!models.profiles.length && models.available && <p className="studio-index-empty">使用工具的角色需要支持工具调用，视觉读取图片需要图像输入能力。</p>}
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
       {models.profiles.map(profile => <div className="studio-profile-row" key={profile.id}>
-        <div><strong>{profile.label}</strong><code>{profile.model}</code><p title={profile.baseUrl}>{profile.baseUrl} · {profile.contextWindow !== undefined ? `${profile.contextWindow.toLocaleString()} Token` : '容量未配置'}</p></div>
+        <div><strong>{profile.label}</strong><code>{profile.model}</code><p title={profile.baseUrl}>{profile.baseUrl} · {profile.contextWindow !== undefined ? `${profile.contextWindow.toLocaleString()} Token` : '容量未配置'}
+          {profile.reasoningEffort && supportedEffort(profile, profile.reasoningEffort) && ` · 思考${REASONING_LABELS[profile.reasoningEffort]}`}</p></div>
         <span className="studio-profile-state" data-connected={profile.configured}>{profile.configured ? '已配置' : '待连接'}</span>
         <Button size="sm" variant="outline" disabled={!models.available} onClick={() => setEditing({ profile })}>{profile.configured ? '编辑' : '连接'}</Button>
         <Button size="sm" variant="ghost" disabled={Boolean(removing)} onClick={() => void remove(profile.id)} aria-label={`移除 ${profile.label}`}>移除</Button>

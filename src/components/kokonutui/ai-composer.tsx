@@ -133,6 +133,7 @@ interface AIComposerProps {
   mentionLabel?: string;
   inputLabel?: string;
   modelIcon?: ReactNode;
+  modelControl?: ReactNode;
   footer?: ReactNode;
   className?: string;
 }
@@ -1320,6 +1321,7 @@ export default function AIComposer({
   mentionLabel = "引用项目素材",
   inputLabel = "导演消息",
   modelIcon,
+  modelControl,
   footer,
   className,
 }: AIComposerProps) {
@@ -1876,7 +1878,7 @@ export default function AIComposer({
               >
                 <AtSign aria-hidden="true" className="size-4" />
               </button>
-              <ModelMenu models={models} onSelect={setModel} selected={model} icon={modelIcon} />
+              {modelControl ?? <ModelMenu models={models} onSelect={setModel} selected={model} icon={modelIcon} />}
               <div className="flex-1" />
               <SendKey
                 enabled={busy || canSend}

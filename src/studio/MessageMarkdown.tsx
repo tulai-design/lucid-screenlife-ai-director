@@ -1,13 +1,19 @@
-import { Children, createContext, isValidElement, useContext, useState } from 'react';
+import { Children, createContext, isValidElement, useContext, useMemo, useState } from 'react';
 import { Streamdown, defaultRehypePlugins, type Components } from 'streamdown';
 import { cjk } from '@streamdown/cjk';
 import { Button } from '@/components/ui/button';
+import AICitation, { type CitationSource } from '@/components/kokonutui/ai-citations';
+import { citationId, normalizeSourceUrl } from '../director/citations';
+import type { SearchSource } from '../director/agentProtocol';
 
 // The sanitizer drops unsafe protocols. Links and images below have stricter app-specific renderers.
 const rehypePlugins = [defaultRehypePlugins.sanitize];
 const plugins = { cjk };
 const isWebUrl = (value: string) => /^https?:\/\//i.test(value);
 const ImageLibraryLink = createContext<((url: string) => void) | undefined>(undefined);
+
+interface CitationLinks { byId: Map<string, CitationSource>; byUrl: Map<string, CitationSource> }
+const CitationContext = createContext<CitationLinks | undefined>(undefined);
 
 function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const [opened, setOpened] = useState<string>();
@@ -26,21 +32,48 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   </span>;
 }
 
+const MarkdownLink: NonNullable<Components['a']> = ({ href, children }) => {
+  const citations = useContext(CitationContext);
+  if (Children.toArray(children).some(child => isValidElement(child) && child.type === components.img)) return <span>{children}</span>;
+  if (!href) return <span>{children}</span>;
+  const id = citationId(href);
+  if (id && citations) {
+    const source = citations.byId.get(id);
+    return source ? <AICitation sources={[source]} /> : <sup title="这条引用没有对应来源">{children}</sup>;
+  }
+  if (href.startsWith('#')) return <a href={href}>{children}</a>;
+  if (!isWebUrl(href)) return <span>{children}</span>;
+  const source = citations?.byUrl.get(normalizeSourceUrl(href) ?? '');
+  if (source && (typeof children === 'number' || typeof children === 'string' && /^\[?\d{1,3}\]?$/.test(children.trim()))) return <AICitation sources={[source]} />;
+  return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+};
+
 const components: Components = {
-  a: ({ href, children }) => {
-    if (Children.toArray(children).some(child => isValidElement(child) && child.type === components.img)) return <span>{children}</span>;
-    if (!href) return <span>{children}</span>;
-    if (href.startsWith('#')) return <a href={href}>{children}</a>;
-    if (!isWebUrl(href)) return <span>{children}</span>;
-    return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-  },
+  a: MarkdownLink,
   img: ({ src, alt }) => <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
 };
 const controls = { code: { copy: true, download: false }, table: false };
 
-export default function MessageMarkdown({ text, streaming = false, onSaveImage }: { text: string; streaming?: boolean; onSaveImage?(url: string): void }) {
+export default function MessageMarkdown({ text, streaming = false, onSaveImage, sources }: {
+  text: string; streaming?: boolean; onSaveImage?(url: string): void; sources?: SearchSource[];
+}) {
+  const links = useMemo(() => {
+    if (!sources) return undefined;
+    const byId = new Map<string, CitationSource>();
+    const byUrl = new Map<string, CitationSource>();
+    for (const source of sources) {
+      const url = normalizeSourceUrl(source.url);
+      if (!url) continue;
+      const item = { id: source.citationId ?? url, url, title: source.title, snippet: source.snippet };
+      byUrl.set(url, item);
+      if (source.citationId) byId.set(source.citationId, item);
+    }
+    return { byId, byUrl };
+  }, [sources]);
   return <ImageLibraryLink.Provider value={streaming ? undefined : onSaveImage}>
-    <Streamdown className="studio-markdown" mode={streaming ? 'streaming' : 'static'} isAnimating={streaming}
-      skipHtml rehypePlugins={rehypePlugins} plugins={plugins} components={components} controls={controls} lineNumbers={false}>{text}</Streamdown>
+    <CitationContext.Provider value={links}>
+      <Streamdown className="studio-markdown" mode={streaming ? 'streaming' : 'static'} isAnimating={streaming}
+        skipHtml rehypePlugins={rehypePlugins} plugins={plugins} components={components} controls={controls} lineNumbers={false}>{text}</Streamdown>
+    </CitationContext.Provider>
   </ImageLibraryLink.Provider>;
 }

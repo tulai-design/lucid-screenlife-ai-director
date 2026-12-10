@@ -4,7 +4,9 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { ModelProfile } from '../src/director/agentProtocol';
 import { isContextWindow } from '../src/director/contextProtocol';
-import { modelProviderForUrl, sameCredentialScope, type ListedModel } from '../src/director/modelProviders';
+import { isModelProtocol, isReasoningEffort, modelProtocolFor, supportedEffort } from '../src/director/modelReasoning';
+import { MODEL_PROVIDERS, modelProviderForUrl, sameCredentialScope, type ListedModel } from '../src/director/modelProviders';
+import { geminiBaseUrl } from './modelRequest';
 import { ASSET_ID } from '../src/director/projectAssets';
 import { BodyError, readProviderJson } from './localHttp';
 import { APP_NAME } from '../src/branding';
@@ -16,7 +18,7 @@ const MAX_PROFILES = 30;
 const validId = (id: string) => id === ENVIRONMENT_ID || ASSET_ID.test(id);
 const missing = (error: unknown) => error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'contextWindow'> {
+export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'contextWindow' | 'protocol' | 'reasoningEffort'> {
   apiKey: string;
   createdAt: number;
 }
@@ -27,8 +29,10 @@ function providerUrl(raw: string) {
       (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK.has(url.hostname)))) {
     throw new BodyError('请填写有效的 HTTPS 或本机兼容 API 地址');
   }
-  const base = url.toString().replace(/\/+$/, '').replace(/\/(?:chat\/completions|models)$/, '');
-  return modelProviderForUrl(base) && !base.endsWith('/v1') ? `${base}/v1` : base;
+  const base = url.toString().replace(/\/+$/, '').replace(/\/(?:chat\/completions|responses|messages|models)$/, '');
+  const preset = modelProviderForUrl(base);
+  if (preset && url.pathname === '/') return MODEL_PROVIDERS[preset].urls.find(address => new URL(address).origin === url.origin) ?? base;
+  return base;
 }
 
 export function providerReady({ model, apiKey, baseUrl }: Pick<Provider, 'model' | 'apiKey' | 'baseUrl'>) {
@@ -41,22 +45,26 @@ function parseProvider(value: unknown) {
       typeof data.label !== 'string' || !data.label.trim() || data.label.length > 60 ||
       typeof data.baseUrl !== 'string' || typeof data.model !== 'string' || !data.model.trim() || data.model.length > 150 ||
       typeof data.apiKey !== 'string' || data.apiKey.length > 4096 || /[\r\n]/.test(data.apiKey) ||
-      (data.contextWindow !== undefined && !isContextWindow(data.contextWindow))) throw new BodyError('模型配置或上下文容量无效');
+      (data.contextWindow !== undefined && !isContextWindow(data.contextWindow)) ||
+      (data.protocol !== undefined && !isModelProtocol(data.protocol)) ||
+      (data.reasoningEffort !== undefined && !isReasoningEffort(data.reasoningEffort))) throw new BodyError('模型配置、接口协议或思考强度无效');
   let baseUrl: string;
   try { baseUrl = providerUrl(data.baseUrl.trim()); }
   catch { throw new BodyError('请填写有效的 HTTPS 或本机兼容 API 地址'); }
-  return { id: data.id, label: data.label.trim(), baseUrl, model: data.model.trim(), apiKey: data.apiKey.trim(), contextWindow: data.contextWindow };
+  return { id: data.id, label: data.label.trim(), baseUrl, model: data.model.trim(), apiKey: data.apiKey.trim(),
+    contextWindow: data.contextWindow, protocol: data.protocol, reasoningEffort: data.reasoningEffort };
 }
 
 function catalogConfig(value: unknown) {
-  const data = value as { baseUrl?: unknown; apiKey?: unknown; credentialId?: unknown } | null;
+  const data = value as { baseUrl?: unknown; apiKey?: unknown; credentialId?: unknown; protocol?: unknown } | null;
   if (!data || typeof data.baseUrl !== 'string' || data.baseUrl.length > 2048 ||
       typeof data.apiKey !== 'string' || data.apiKey.length > 4096 || /[\r\n]/.test(data.apiKey) ||
-      (data.credentialId !== undefined && (typeof data.credentialId !== 'string' || !validId(data.credentialId)))) throw new BodyError('模型连接参数无效');
+      (data.credentialId !== undefined && (typeof data.credentialId !== 'string' || !validId(data.credentialId))) ||
+      (data.protocol !== undefined && !isModelProtocol(data.protocol))) throw new BodyError('模型连接参数无效');
   let baseUrl: string;
   try { baseUrl = providerUrl(data.baseUrl.trim()); }
   catch { throw new BodyError('请填写有效的 HTTPS 或本机兼容 API 地址'); }
-  return { baseUrl, apiKey: data.apiKey.trim(), credentialId: data.credentialId };
+  return { baseUrl, apiKey: data.apiKey.trim(), credentialId: data.credentialId, protocol: data.protocol };
 }
 
 function existingKey(models: Map<string, Provider>, credentialId: string | undefined, baseUrl: string) {
@@ -89,14 +97,22 @@ function aihubmixContextWindows() {
   return pending;
 }
 
-async function listModels(baseUrl: string, apiKey: string) {
+async function listModels(baseUrl: string, apiKey: string, protocol?: ModelProfile['protocol']) {
   const preset = modelProviderForUrl(baseUrl);
-  const url = new URL(`${baseUrl}/models`);
+  const native = preset === 'aihubmix' || preset === 'apimart' ? undefined : modelProtocolFor({ baseUrl, model: '', protocol });
+  const url = new URL(`${native === 'gemini-native' ? geminiBaseUrl(baseUrl) : baseUrl}/models`);
   if (preset === 'apimart') url.searchParams.set('expand', 'category');
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (native === 'anthropic-messages') {
+    if (apiKey) headers['x-api-key'] = apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+  } else if (native === 'gemini-native') {
+    if (apiKey) headers['x-goog-api-key'] = apiKey;
+  } else if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   const signal = AbortSignal.timeout(20000);
   const response = await fetch(url, {
     signal, redirect: 'error',
-    headers: { Accept: 'application/json', ...(apiKey && { Authorization: `Bearer ${apiKey}` }) },
+    headers,
   }).catch(() => {
     throw new BodyError(signal.aborted ? '拉取模型列表超时，可切换地址后重试' : '无法连接模型列表，请检查 API 地址或切换线路', 502);
   });
@@ -108,17 +124,21 @@ async function listModels(baseUrl: string, apiKey: string) {
     throw new BodyError(message, 502);
   }
   const data = await readProviderJson(response).catch(() => { throw new BodyError('服务商返回的模型列表格式无效', 502); });
-  if (!Array.isArray(data.data) || data.success === false) throw new BodyError('服务商返回的模型列表格式无效', 502);
+  const entries = native === 'gemini-native' ? data.models : data.data;
+  if (!Array.isArray(entries) || data.success === false) throw new BodyError('服务商返回的模型列表格式无效', 502);
   const models = new Map<string, ListedModel>();
-  for (const value of data.data) {
+  for (const value of entries) {
     if (!value || typeof value !== 'object') continue;
     const item = value as Record<string, unknown>;
-    if (typeof item.id !== 'string' || !item.id.trim() || item.id.length > 150 || /[\r\n]/.test(item.id)) continue;
+    const id = native === 'gemini-native' && typeof item.name === 'string' ? item.name.replace(/^models\//, '') : item.id;
+    if (typeof id !== 'string' || !id.trim() || id.length > 150 || /[\r\n]/.test(id)) continue;
+    if (native === 'gemini-native' && Array.isArray(item.supportedGenerationMethods) && !item.supportedGenerationMethods.includes('generateContent')) continue;
     const tags = Array.isArray(item.capability_tags)
       ? item.capability_tags.filter((tag: unknown): tag is string => typeof tag === 'string' && tag.length <= 40).slice(0, 10) : [];
     if (preset === 'apimart' && ((typeof item.category === 'string' && ['image', 'video', 'audio'].includes(item.category)) || tags.includes('Embedding'))) continue;
-    models.set(item.id, { id: item.id, owner: typeof item.owned_by === 'string' ? item.owned_by.slice(0, 60) : undefined, tags,
-      contextWindow: isContextWindow(item.context_length) ? item.context_length : undefined });
+    const capacity = native === 'gemini-native' ? item.inputTokenLimit : item.context_length ?? item.context_window;
+    models.set(id, { id, owner: typeof item.owned_by === 'string' ? item.owned_by.slice(0, 60) : undefined, tags,
+      contextWindow: isContextWindow(capacity) ? capacity : undefined });
     if (models.size >= 2500) break;
   }
   if (preset === 'aihubmix') {
@@ -134,12 +154,14 @@ function configuredEnvironment(): Provider | undefined {
   try { baseUrl = providerUrl(process.env.DIRECTOR_AI_BASE_URL || DEFAULT_MODEL_URL); }
   catch { /* Keep the default until a valid URL is provided. */ }
   const contextWindow = Number(process.env.DIRECTOR_AI_CONTEXT_WINDOW);
-  return { id: ENVIRONMENT_ID, label: '环境变量模型', baseUrl, model: process.env.DIRECTOR_AI_MODEL, apiKey: process.env.DIRECTOR_AI_API_KEY || '', createdAt: 0,
-    contextWindow: isContextWindow(contextWindow) ? contextWindow : undefined };
+  const model = process.env.DIRECTOR_AI_MODEL;
+  const protocol = isModelProtocol(process.env.DIRECTOR_AI_PROTOCOL) ? process.env.DIRECTOR_AI_PROTOCOL : undefined;
+  return { id: ENVIRONMENT_ID, label: '环境变量模型', baseUrl, model, apiKey: process.env.DIRECTOR_AI_API_KEY || '', createdAt: 0, protocol,
+    reasoningEffort: supportedEffort({ baseUrl, model, protocol }, process.env.DIRECTOR_AI_REASONING_EFFORT), contextWindow: isContextWindow(contextWindow) ? contextWindow : undefined };
 }
 
-export function publicProfile({ id, label, baseUrl, model, apiKey, contextWindow }: Provider): ModelProfile {
-  return { id, label, baseUrl, model, contextWindow, hasKey: Boolean(apiKey), configured: providerReady({ baseUrl, model, apiKey }) };
+export function publicProfile({ id, label, baseUrl, model, apiKey, contextWindow, protocol, reasoningEffort }: Provider): ModelProfile {
+  return { id, label, baseUrl, model, contextWindow, protocol, reasoningEffort, hasKey: Boolean(apiKey), configured: providerReady({ baseUrl, model, apiKey }) };
 }
 
 export function openModelStore() {
@@ -225,6 +247,7 @@ export function openModelStore() {
   function save(value: unknown) {
     return commit(async () => {
       const data = parseProvider(value);
+      if (data.reasoningEffort && !supportedEffort(data, data.reasoningEffort)) throw new BodyError('所选模型和接口不支持此思考档位');
       const { credentialId } = catalogConfig(value);
       const models = await load();
       const previous = models.get(data.id);
@@ -240,9 +263,9 @@ export function openModelStore() {
   }
 
   async function catalog(value: unknown) {
-    const { baseUrl, apiKey, credentialId } = catalogConfig(value);
+    const { baseUrl, apiKey, credentialId, protocol } = catalogConfig(value);
     const key = apiKey || (credentialId ? existingKey(await load(), credentialId, baseUrl) : '');
-    return listModels(baseUrl, key);
+    return listModels(baseUrl, key, protocol);
   }
 
   function remove(id: string | null) {

@@ -4,6 +4,7 @@ import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
 import AIHandoff from '@/components/kokonutui/ai-handoff';
+import AIModelSelector from '@/components/kokonutui/ai-model-selector';
 import AIReasoning from '@/components/kokonutui/ai-reasoning';
 import AISources from '@/components/kokonutui/ai-sources';
 import AIToolCalls from '@/components/kokonutui/ai-tool-calls';
@@ -15,6 +16,7 @@ import {
   type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
 import type { DirectorSkill, ToolSettings } from '../director/capabilities';
+import { modelReasoning, REASONING_LABELS, supportedEffort, type ReasoningEffort } from '../director/modelReasoning';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES, bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
 import { recoverImage, requestCompaction } from './agentClient';
@@ -111,8 +113,9 @@ function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[
   });
 }
 
-function ToolTrace({ tools, savedUrls, onSave, onRecover, onOpenCheckLine, onCandidate, candidateDisabled, currentScript }: {
+function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOpenCheckLine, onCandidate, candidateDisabled, currentScript }: {
   tools: ProjectToolCall[];
+  inheritedSources?: SearchSource[];
   savedUrls: ReadonlySet<string>;
   onSave(source: SearchSource): Promise<unknown>;
   onRecover(tool: AgentToolCall, taskId: string): Promise<void>;
@@ -126,7 +129,7 @@ function ToolTrace({ tools, savedUrls, onSave, onRecover, onOpenCheckLine, onCan
   const [recovering, setRecovering] = useState(false);
   const [recoveryError, setRecoveryError] = useState('');
   const unique = new Map<string, SearchSource>();
-  for (const source of tools.flatMap(tool => tool.sources ?? [])) {
+  for (const source of [...(inheritedSources ?? []), ...tools.flatMap(tool => tool.sources ?? [])]) {
     try {
       const url = sourceUrl(source.url);
       unique.set(url, { ...source, url });
@@ -223,6 +226,7 @@ export default function DirectorConversation({
   const status = active ? (liveMessages?.size ? 'streaming' : 'submitted') : 'ready';
   const [error, setError] = useState('');
   const [contextDraft, setContextDraft] = useState<ContextDraft>(draft ?? { text: '', files: [] });
+  const [effortByModel, setEffortByModel] = useState<ReadonlyMap<string, ReasoningEffort | 'default'>>(() => new Map());
   const [applying, setApplying] = useState(false);
   const [reviewId, setReviewId] = useState<string>();
   const [liveOpen, setLiveOpen] = useState(false);
@@ -232,6 +236,20 @@ export default function DirectorConversation({
   const directorProfile = roles.director?.profileId;
   const model = directorProfile ? models.find(profile => profile.id === directorProfile) : models.find(profile => profile.configured) ?? models[0];
   const modelOptions = models.map(profile => ({ name: profile.id, label: profile.label, description: `${profile.model}${profile.configured ? '' : ' · 待连接'}` }));
+  function effortFor(profile: ModelProfile | undefined): ReasoningEffort | 'default' | undefined {
+    const picked = profile && effortByModel.get(profile.id);
+    return picked === 'default' ? picked : supportedEffort(profile, picked);
+  }
+  const selectorOptions = models.map(profile => {
+    const levels = modelReasoning(profile)?.efforts ?? [];
+    const defaultEffort = supportedEffort(profile, profile.reasoningEffort);
+    return { id: profile.id, name: profile.label, description: `${profile.model}${profile.configured ? '' : ' · 待连接'}`,
+      icon: <Sparkles className="studio-composer-model-icon" aria-hidden="true" />,
+      defaultEffort: effortFor(profile) ?? defaultEffort ?? 'default',
+      efforts: [{ id: 'default', label: '自动', hint: '按模型和接口默认运行。' }, ...levels.map(level => ({ id: level, label: REASONING_LABELS[level],
+        hint: level === 'none' ? '关闭当前模型的思考模式。' : level === 'high' || level === 'xhigh' || level === 'max' ? '增加思考深度，可能用时更久。' : undefined }))],
+    };
+  });
   const bundled = useMemo(() => new Map<string, BundledAgentAsset>(project.bundledAssets.flatMap(path => {
     const type = bundledAssetType(path);
     const src = project.baseUrl && /^\/stories\/[\w-]+\/$/.test(project.baseUrl) && resolveStoryAssetUrl(path, project.baseUrl);
@@ -329,6 +347,7 @@ export default function DirectorConversation({
       }
       await runDirectorConversation(message, {
         ...context,
+        reasoningEffort: effortFor(models.find(profile => profile.id === message.model)),
         onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
       }, signal, publish);
     });
@@ -389,7 +408,7 @@ export default function DirectorConversation({
       if (status === 'applied' && continueScript && model?.configured && decided.episode.selectedManuscriptId === message.manuscriptProposal.resourceId) {
         runs.start(chat.id, (signal, publish) => runDirectorConversation({
           text: '已确认本集故事定稿。请依据这份定稿继续编排本集可回放 JSONL，完整试跑后提交剧本提案供我确认。', model: model.id, sources: [], files: [],
-        }, { ...context, episode: decided.episode, onAddFiles, onGeneratedImage, onSaveManuscript, onCommit }, signal, publish));
+        }, { ...context, episode: decided.episode, reasoningEffort: effortFor(model), onAddFiles, onGeneratedImage, onSaveManuscript, onCommit }, signal, publish));
       }
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
@@ -432,7 +451,11 @@ export default function DirectorConversation({
       }}
       renderSystem={message => <p className="studio-group-event"><UserRoundPlus size={14} aria-hidden="true" /> {message.text}</p>}
       renderUser={message => <MessageMarkdown text={message.text} />}
-      renderReply={(message, streaming) => <MessageMarkdown text={message.text} streaming={streaming} onSaveImage={onImportImage} />}
+      renderReply={(message, streaming) => {
+        const item = messages.get(message.id);
+        return <MessageMarkdown text={message.text} streaming={streaming} onSaveImage={onImportImage}
+          sources={item?.citationSources ?? item?.tools?.flatMap(tool => tool.sources ?? []) ?? []} />;
+      }}
       afterMessage={message => {
         const item = messages.get(message.id);
         if (!item) return null;
@@ -461,9 +484,12 @@ export default function DirectorConversation({
             if (resource && resource.kind === 'research') return <a key={`${ref}-${index}`} href={resource.url} target="_blank" rel="noreferrer" title={resource.url}><ExternalLink size={13} /> {name}</a>;
             return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
           })}</div>}
-          {tools && tools.length > 0 && <ToolTrace tools={item.videoExport ? tools.filter(tool => tool.name !== 'export_mp4') : tools} savedUrls={savedUrls} onSave={onSaveResearch}
+          {(tools?.length || item.text.includes('](#source-') && item.citationSources?.length) ? <ToolTrace
+            tools={tools?.filter(tool => !item.videoExport || tool.name !== 'export_mp4') ?? []}
+            inheritedSources={item.text.includes('](#source-') && !tools?.some(tool => tool.sources?.length) ? item.citationSources : undefined}
+            savedUrls={savedUrls} onSave={onSaveResearch}
             onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
-            onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} />}
+            onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
           {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
             submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
             onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}
@@ -517,6 +543,13 @@ export default function DirectorConversation({
           suggestion={suggestion?.text} onSuggestionUsed={onSuggestionUsed}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources} selectedModel={model?.id ?? '选择导演模型'}
           contextHint="输入 @ 引用项目资源或点名成员" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
+          modelControl={model && <AIModelSelector className="studio-composer-model-selector" models={selectorOptions} disabled={active}
+            value={{ model: model.id, effort: effortFor(model) ?? supportedEffort(model, model.reasoningEffort) ?? 'default' }}
+            onChange={({ model: id, effort }) => {
+              if (id !== model.id) { onDirectorModelChange(id); return; }
+              const selected = effort === 'default' ? effort : supportedEffort(model, effort);
+              if (selected) setEffortByModel(previous => new Map(previous).set(id, selected));
+            }} />}
           footer={<div className="studio-composer-footer-actions">{projectPicker}{authoring}</div>}
           models={modelOptions.length ? modelOptions : [{ name: '未配置模型' }]}
           placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事…'}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ModelProfile, RoleSettings, StudioRole } from '../director/agentProtocol';
 import { isContextWindow } from '../director/contextProtocol';
+import { isModelProtocol, supportedEffort } from '../director/modelReasoning';
 import { clearModelSettings, getModelSettings } from './agentClient';
 import { APP_NAME } from '../branding';
 
@@ -17,7 +18,12 @@ function cachedProfiles(): ModelProfile[] {
   const saved = read<unknown>(PROFILES_KEY, read<unknown>('win7-stage:studio:model-profiles', []));
   if (!Array.isArray(saved)) return [];
   return saved.filter((item): item is ModelProfile => Boolean(item && typeof item.id === 'string' && typeof item.label === 'string' && typeof item.baseUrl === 'string' && typeof item.model === 'string'))
-    .map(({ id, label, baseUrl, model, contextWindow }) => ({ id, label, baseUrl, model, contextWindow: isContextWindow(contextWindow) ? contextWindow : undefined, configured: false, hasKey: false }));
+    .map(({ id, label, baseUrl, model, contextWindow, protocol, reasoningEffort }) => ({
+      id, label, baseUrl, model, contextWindow: isContextWindow(contextWindow) ? contextWindow : undefined,
+      protocol: isModelProtocol(protocol) ? protocol : undefined,
+      reasoningEffort: supportedEffort({ baseUrl, model, protocol: isModelProtocol(protocol) ? protocol : undefined }, reasoningEffort),
+      configured: false, hasKey: false,
+    }));
 }
 
 function initialRoles(): RoleSettings {
@@ -52,7 +58,9 @@ export function useDirectorModels(report: (message: string) => void) {
 
   function persist(next: ModelProfile[]) {
     setProfiles(next);
-    try { localStorage.setItem(PROFILES_KEY, JSON.stringify(next.map(({ id, label, baseUrl, model, contextWindow }) => ({ id, label, baseUrl, model, contextWindow })))); }
+    try { localStorage.setItem(PROFILES_KEY, JSON.stringify(next.map(({ id, label, baseUrl, model, contextWindow, protocol, reasoningEffort }) => ({
+      id, label, baseUrl, model, contextWindow, protocol, reasoningEffort,
+    })))); }
     catch { report('当前浏览器无法记住模型配置'); }
   }
 

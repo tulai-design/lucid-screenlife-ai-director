@@ -1,4 +1,5 @@
 import type { StudioRole } from './agentProtocol.ts';
+import type { ReasoningEffort } from './modelReasoning.ts';
 
 export const CONTEXT_BUCKETS = ['system', 'tools', 'project', 'summary', 'history', 'request', 'results', 'output'] as const;
 export type ContextBucket = (typeof CONTEXT_BUCKETS)[number];
@@ -31,6 +32,7 @@ export interface ContextUsage {
   profileId: string;
   model: string;
   modelLabel: string;
+  reasoningEffort?: ReasoningEffort;
   resolvedModel?: string;
   contextWindow?: number;
   step: number;

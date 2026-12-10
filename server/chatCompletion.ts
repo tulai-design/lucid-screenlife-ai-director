@@ -1,7 +1,12 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { tokenWeight } from '../src/director/contextProtocol.ts';
 
-export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+  extra_content?: { google: { thought_signature: string } };
+}
 
 interface ReasoningDetail {
   type?: string;
@@ -19,6 +24,7 @@ export interface ProviderReasoning {
   reasoning_content?: string;
   reasoning?: string;
   reasoning_details?: ReasoningDetails;
+  extra_content?: { google: { thought_signature: string } };
 }
 
 export class ChatCompletionError extends Error {
@@ -56,6 +62,7 @@ export async function readChatCompletion(
   let usage: { inputTokens?: number; outputTokens?: number } | undefined;
   let reasoningContent = '';
   let reasoning = '';
+  let signature: ProviderReasoning['extra_content'];
   let received = false;
   let size = 0;
   let generated = 0;
@@ -90,6 +97,11 @@ export async function readChatCompletion(
     reasoning += plain;
     let described = '';
     let progressed = Boolean(native || plain);
+    const messageSignature = delta.extra_content?.google?.thought_signature;
+    if (typeof messageSignature === 'string' && messageSignature) {
+      signature = { google: { thought_signature: messageSignature } };
+      progressed = true;
+    }
     const reasoningDetails = delta.reasoning_details;
     if (Array.isArray(reasoningDetails)) {
       for (const [index, detail] of reasoningDetails.entries()) {
@@ -143,6 +155,11 @@ export async function readChatCompletion(
       call.id = part.id ?? call.id;
       call.function.name += part.function?.name ?? '';
       call.function.arguments += part.function?.arguments ?? '';
+      const thoughtSignature = part.extra_content?.google?.thought_signature;
+      if (typeof thoughtSignature === 'string' && thoughtSignature) {
+        call.extra_content = { google: { thought_signature: thoughtSignature } };
+        progressed = true;
+      }
       generated += tokenWeight(part.function?.name ?? '') + tokenWeight(part.function?.arguments ?? '');
       calls.set(index, call);
     }
@@ -188,5 +205,6 @@ export async function readChatCompletion(
   if (objectDetails) continuation.reasoning_details = objectDetails;
   else if (details.size) continuation.reasoning_details = [...details.values()];
   else if (reasoning && !reasoningContent) continuation.reasoning = reasoning;
+  if (signature) continuation.extra_content = signature;
   return { content, finishReason: finishReason as string | null, toolCalls, continuation, usage, model, estimatedOutputTokens: Math.ceil(generated) };
 }
