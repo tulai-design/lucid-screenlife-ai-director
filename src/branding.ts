@@ -8,8 +8,8 @@ export const PUBLISHER_URL = 'https://tulai.design';
 // Existing projects and settings use this browser namespace across releases.
 export const STUDIO_STORAGE_NAMESPACE = 'screenlife-ai-director';
 
-export const BRAND_LOGO_DARK = '/brand/lucid-logo-dark.png';
-export const BRAND_LOGO_LIGHT = '/brand/lucid-logo-light.png';
-export const BRAND_MARK = '/brand/lucid-mark.png';
+export const BRAND_LOGO_DARK = '/brand/lucid-logo-dark.png?v=3';
+export const BRAND_LOGO_LIGHT = '/brand/lucid-logo-light.png?v=3';
+export const BRAND_MARK = '/brand/lucid-mark.png?v=3';
 export const TULAI_LOGO_DARK = '/brand/tulai-mark-editorial-dark.webp';
 export const TULAI_LOGO_LIGHT = '/brand/tulai-mark-editorial-light.webp';
