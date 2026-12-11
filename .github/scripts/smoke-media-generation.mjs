@@ -10,13 +10,37 @@ import { launch } from 'puppeteer-core';
 import { execFileSync } from 'node:child_process';
 
 const temp = await mkdtemp(join(tmpdir(), 'lucid-media-generation-'));
-const wave = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-f', 'wav', '-']);
-const video = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=128x72:r=25:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
-let mediaPosts = 0;
+const wave = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=3', '-f', 'wav', '-']);
+const video = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=128x72:r=25:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
+let mediaPosts = 0, uploadPosts = 0, voicePosts = 0;
+let sourceAssets;
+
 const submittedRequests = new Map();
 const provider = createServer(async (request, response) => {
+  response.setHeader('Access-Control-Allow-Origin', '*');
   if (request.url === '/fixture.mp4') { response.writeHead(200, { 'Content-Type': 'video/mp4' }); response.end(video); return; }
   if (request.url === '/fixture.wav') { response.writeHead(200, { 'Content-Type': 'audio/wav' }); response.end(wave); return; }
+  if (request.url.startsWith('/v1/uploads/')) {
+    const chunks = [];
+    for await (const part of request) chunks.push(part);
+    const form = await new Response(Buffer.concat(chunks), { headers: { 'content-type': request.headers['content-type'] } }).formData();
+    const file = form.get('file');
+    const kind = request.url.includes('/images') ? 'image' : request.url.includes('/videos') ? 'video' : 'audio';
+    assert.equal(new URL(request.url, 'https://example.com').searchParams.get('retention_days'), '3');
+    uploadPosts++;
+    response.end(JSON.stringify({ url: 'https://cdn.example/' + kind + '/reference', file_type: kind, content_type: file.type, bytes: file.size,
+      expires_at: Math.floor(Date.now() / 1000) + 86400, retention_days: 3, overage: { cost_usd: .001 } }));
+    return;
+  }
+  if (request.url.startsWith('/v1/audios/voices')) {
+    if (request.method === 'POST') {
+      let raw = ''; for await (const part of request) raw += part;
+      assert.equal(JSON.parse(raw).url, 'https://cdn.example/audio/reference');
+      voicePosts++;
+    }
+    response.end(JSON.stringify({ id: 'voice-test', reference: 'file://voice-test', status: request.method === 'POST' ? 'processing' : 'active' }));
+    return;
+  }
   let raw = '';
   for await (const part of request) raw += part;
   if (request.url === '/v1/music/generations') {
@@ -61,30 +85,30 @@ const provider = createServer(async (request, response) => {
     : prompt.includes('SEED_SOUND') ? { kind: 'sound', plannedSeconds: 5, request: { model: 'seed-audio-1.5', task_type: 'generate', prompt: '雨声和问候', output_format: 'wav' } }
     : { kind: 'music', request: { model: 'suno', version: 'v6', custom: false, instrumental: true, prompt: '安静的配乐', audio_format: 'wav' } };
   if (prompt.includes('SEED_SPLIT')) Object.assign(generation, { kind: 'sound', separatedTrackSeconds: [1, 1], request: {
-    model: 'seed-audio-1.5', task_type: 'separate', prompt: '分离人声和背景音乐', audio_urls: ['https://example.com/mix.wav'], output_format: 'wav',
+    model: 'seed-audio-1.5', task_type: 'separate', prompt: '分离人声和背景音乐', audio_urls: [sourceAssets.audio], output_format: 'wav',
   } });
   if (prompt.includes('SEED_DUBBING')) Object.assign(generation, { kind: 'sound', plannedSeconds: 1, request: {
-    model: 'seed-audio-1.5', task_type: 'dubbing', video_urls: ['https://example.com/source.mp4'], dubbing_config: { target_language: 'zh' }, include: ['video_url'], output_format: 'wav',
+    model: 'seed-audio-1.5', task_type: 'dubbing', video_urls: [sourceAssets.video], dubbing_config: { target_language: 'zh' }, include: ['video_url'], output_format: 'wav',
   } });
   if (model && prompt.includes('_FRAME')) Object.assign(generation.request, { aspect_ratio: 'adaptive', image_with_roles: [
-    { url: 'https://example.com/first.png', role: 'first_frame' }, { url: 'https://example.com/last.png', role: 'last_frame' },
+    { url: sourceAssets.image, role: 'first_frame' }, { url: sourceAssets.image, role: 'last_frame' },
   ] });
   if (model && prompt.includes('_REFERENCE')) {
-    Object.assign(generation.request, { image_urls: ['https://example.com/reference.png'], video_urls: ['https://example.com/reference.mp4'] });
+    Object.assign(generation.request, { image_urls: [sourceAssets.image], video_urls: [sourceAssets.video] });
     generation.referenceVideoSeconds = [4];
   }
   if (model && prompt.includes('_EDIT')) {
-    Object.assign(generation.request, { aspect_ratio: 'adaptive', duration: -1, omni_reference_task_type: 'edit', video_urls: ['https://example.com/reference.mp4'] });
+    Object.assign(generation.request, { aspect_ratio: 'adaptive', duration: -1, omni_reference_task_type: 'edit', video_urls: [sourceAssets.video] });
     generation.referenceVideoSeconds = [4];
   }
   if (model && prompt.includes('_EXTEND')) {
-    Object.assign(generation.request, { aspect_ratio: 'adaptive', omni_reference_task_type: 'extend', video_urls: ['https://example.com/reference.mp4'] });
+    Object.assign(generation.request, { aspect_ratio: 'adaptive', omni_reference_task_type: 'extend', video_urls: [sourceAssets.video] });
     generation.referenceVideoSeconds = [4];
   }
+  const voiceRequest = prompt.includes('VOICE_REGISTER') ? { action: 'register', asset: sourceAssets.audio, description: '旁白' }
+    : prompt.includes('VOICE_GET') ? { action: 'get', id: 'voice-test' } : undefined;
   const message = done ? { role: 'assistant', content: '配乐已保存到素材库。' } : { role: 'assistant', content: null,
-    tool_calls: [{ id: 'media_call', type: 'function', function: { name: 'generate_media', arguments: JSON.stringify({
-      generation,
-    }) } }] };
+    tool_calls: [{ id: 'media_call', type: 'function', function: { name: voiceRequest ? 'manage_custom_voice' : 'generate_media', arguments: JSON.stringify(voiceRequest ? { request: voiceRequest } : { generation }) } }] };
   response.writeHead(200, { 'content-type': 'application/json' });
   response.end(JSON.stringify({ choices: [{ message, finish_reason: done ? 'stop' : 'tool_calls' }] }));
 });
@@ -119,7 +143,7 @@ try {
   }
   browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
   const page = await browser.newPage();
-  page.setDefaultTimeout(12_000);
+  page.setDefaultTimeout(25_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewport({ width: 1440, height: 900 });
@@ -128,16 +152,25 @@ try {
   const response = await fetch(origin + '/api/director/agent/tools', { method: 'PUT', headers: { 'Content-Type': 'application/json', Origin: origin },
     body: JSON.stringify({ type: 'image-config', apiKey: 'fake', baseUrl: 'https://api.apimart.ai/v1', options: { model: 'gpt-image-2.6-ext', version: 'flare', resolution: '1K' } }) });
   assert.equal(response.status, 200, await response.text());
-  const fixture = await page.evaluate(async () => {
+  const fixture = await page.evaluate(async providerOrigin => {
     const db = await import('/src/studio/projectStore.ts');
     const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
     const { ROLE_PRESETS } = await import('/src/director/crewProtocol.ts');
-    localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({ director: { toolIds: [...ROLE_PRESETS.director.defaultTools.filter(id => id !== 'read_skill'), 'generate_media'] } }));
+    localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({ director: { toolIds: [...ROLE_PRESETS.director.defaultTools.filter(id => id !== 'read_skill'), 'generate_media', 'manage_custom_voice'] } }));
     const projectId = 'local-media-generation';
     await db.createProject({ id: projectId, title: '媒体生成测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await db.listChats(projectId);
-    return { projectId, chatId: chat.id };
-  });
+    const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
+    const audio = await (await fetch(providerOrigin + '/fixture.wav')).blob();
+    const video = await (await fetch(providerOrigin + '/fixture.mp4')).blob();
+    const assets = await db.addProjectFiles(projectId, [
+      new File([image], '首帧.jpg', { type: 'image/jpeg' }),
+      new File([audio], '声音样本.wav', { type: 'audio/wav' }),
+      new File([video], '视频参考.mp4', { type: 'video/mp4' }),
+    ]);
+    return { projectId, chatId: chat.id, sources: { image: 'asset:' + assets[0].id, audio: 'asset:' + assets[1].id, video: 'asset:' + assets[2].id } };
+  }, 'http://127.0.0.1:' + provider.address().port);
+  sourceAssets = fixture.sources;
   const url = `${origin}/studio?story=${fixture.projectId}&chat=${fixture.chatId}`;
   await page.goto(url);
   await page.waitForSelector('.studio-composer textarea');
@@ -160,6 +193,14 @@ try {
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   }
   assert.equal(mediaPosts, 11);
+  assert.equal(uploadPosts, 3, 'Repeated local references should reuse three uploaded files');
+  for (const text of ['VOICE_REGISTER 注册旁白声音', 'VOICE_GET 查询声音']) {
+    await page.type('.studio-composer textarea', text);
+    await page.click('button[aria-label="发送消息"]');
+    await page.waitForSelector('button[aria-label="停止回复"]');
+    await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  }
+  assert.equal(voicePosts, 1);
   await page.reload();
   await page.waitForFunction(() => document.querySelectorAll('.studio-chat-media').length === 15);
   const saved = await page.evaluate(async data => {
@@ -169,11 +210,14 @@ try {
     const artifacts = await Promise.all(refs.map(item => readArtifact({ projectId: data.projectId, actor: 'owner' }, item.ref)));
     return { count: (await listAssets(data.projectId)).length, origins: artifacts.map(item => item.body.origin) };
   }, fixture);
-  assert.equal(saved.count, 15);
+  assert.equal(saved.count, 18);
   assert.deepEqual(saved.origins.filter(item => item.taskType === 'separate').map(item => item.trackType).sort(), ['bgm', 'speaker']);
   assert.equal(saved.origins.filter(item => item.taskType === 'dubbing').length, 2);
   assert.equal(saved.origins.find(item => item.taskType === 'separate').billableDurationMs, 2000);
-  for (const body of submittedRequests.values()) assert.equal(body.referenceVideoSeconds, undefined);
+  for (const body of submittedRequests.values()) {
+    assert.equal(body.referenceVideoSeconds, undefined);
+    assert.ok(!JSON.stringify(body).includes('asset:'), 'Local asset references must resolve before the charged request');
+  }
   assert.equal([...submittedRequests.values()].find(body => body.omni_reference_task_type === 'edit').duration, -1);
   assert.deepEqual(saved.origins.filter(item => item.model === 'suno').map(item => item.resultIndex).sort(), [1, 2, 3]);
   assert.equal(saved.origins.find(item => item.model === 'suno').credits, .68);
@@ -181,6 +225,9 @@ try {
   assert.deepEqual(errors, []);
   console.log('Verified model generation, durable provider receipt, all tracks saved, inline playback and reload persistence');
 
+} catch (error) {
+  console.error(logs.slice(-4000));
+  throw error;
 } finally {
   await browser?.close();
   vite.kill();

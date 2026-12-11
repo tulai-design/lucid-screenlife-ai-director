@@ -40,6 +40,7 @@ export const DIRECTOR_TOOLS = {
   web_search: { name: '网页搜索', description: '查找公开网页，返回标题、摘要和来源。', group: 'service' },
   generate_image: { name: '生成图片', description: '生成一张图片并保存到当前项目的素材库。', group: 'service' },
   generate_media: { name: '生成音频与视频', description: 'APIMart · Suno、Seed Audio、HappyWan、MiniMax-H3、Seedance 2.5。', group: 'service' },
+  manage_custom_voice: { name: '管理自定义声音', description: '注册和查询 Seed Audio 声音，复用 APIMart 配置。', group: 'project' },
 } as const satisfies Record<string, { name: string; description: string; group: string }>;
 
 export type DirectorToolId = keyof typeof DIRECTOR_TOOLS;
@@ -132,6 +133,6 @@ export function selectedRoleSkills(role: StudioRole, selected?: string[]) {
 
 export function connectionReady(settings: ToolSettings | undefined, tool: DirectorToolId) {
   if (tool === 'web_search') return Boolean(settings?.search[settings.searchService].configured);
-  if (tool === 'generate_image' || tool === 'generate_media') return Boolean(settings?.image.configured);
+  if (tool === 'generate_image' || tool === 'generate_media' || tool === 'manage_custom_voice') return Boolean(settings?.image.configured);
   return true;
 }

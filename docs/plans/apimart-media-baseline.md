@@ -35,7 +35,7 @@ Seed Audio 的产品定位来自用户要求，不能缩减为 TTS。可以按�
 
 官方生成文档已核对，入口为 `POST /v1/audios/generations`，model 为 `seed-audio-1.5`。
 
-- `task_type` 为 `generate`、`separate` 或 `dubbing`，应分别构造和校验请求。G08 已贯通 generate、separate、dubbing。generate 可引用已存在的 speaker:// 和 file://voice- 标识，自定义声音注册管理另行接入。
+- `task_type` 为 `generate`、`separate` 或 `dubbing`，应分别构造和校验请求。G08 已贯通 generate、separate、dubbing。generate 可引用已存在的 speaker:// 和 file://voice- 标识，自定义声音注册、列表及状态查询已经接入 manage_custom_voice；删除和独立管理界面待补。
 - generate 的 prompt 最多 10,000 字符，支持对白及 `[2.7s:5.7s]` 时间段描述，不能自行添加文档未列出的 duration 参数。
 - generate 可引用最多 6 个音频；一张图片参考与音频/视频参考互斥；视频参考最多一个。separate 必须提供一个音频，dubbing 必须提供视频与目标语言。
 - 输出 mp3 / wav / pcm / ogg_opus。`audio_config` 的字段按模式发送，不复用 Suno 参数。
@@ -102,6 +102,18 @@ G08 当前已完成基础生成链路。generate_media 对导演、美术、音�
 
 对话与素材库已有音视频预览，播放器控件用 shadcn Button。原始素材仍在浏览器工作区，服务端日志只保留生成任务信息。基础和扩展生成已用假供应商验证 11 次请求与 15 项素材入库，未调用收费服务。
 
-Seed Audio separate 的轨道类型、描述与计费 duration_ms 保存到工件来源。dubbing 可同时保存音频和配音视频，音效角色仅获准交付 Seed Audio 产生的配音视频。已请求但缺失配音视频会保留任务并报错。参考素材目前使用公开 HTTPS URL；已知时长需与原始 URL 顺序一一对应，未知时不伪造低价估算。
+Seed Audio separate 的轨道类型、描述与计费 duration_ms 保存到工件来源。dubbing 可同时保存音频和配音视频，音效角色仅获准交付 Seed Audio 产生的配音视频。已请求但缺失配音视频会保留任务并报错。参考素材支持当前项目工件目录中的 asset:UUID，自动上传后替换为公开 HTTPS URL；已知时长需与原始 URL 顺序一一对应，未知时不伪造低价估算。
 
-后续继续实现自定义声音注册管理、媒体上传参考、实际舞台音画应用和真实供应商验收。字幕文件、草稿完稿、MOV/PCM 等格式尚未接入。当前不能把视频素材预览视作已完成模拟舞台播放接入。
+后续继续实现自定义声音删除与管理界面、实际舞台音画应用和真实供应商验收。字幕文件、草稿完稿、MOV/PCM 等格式尚未接入。当前不能把视频素材预览视作已完成模拟舞台播放接入。
+
+## 项目参考上传与自定义声音（2026-12-12）
+
+- generate_media 的参考字段可直接使用项目素材 asset:UUID。浏览器按当前工件版本读取 512 KiB 分块，服务端核验完整文件 hash，拒绝错项目、错类型与过大文件。分块只作为内部回执传输，不送入模型上下文，也不重复落盘为工作区回执。
+- 图片上传上限 30 MiB，音频 15 MiB，视频 50 MiB。OGG/FLAC 等不在上传接口允许格式中，使用前须转码。项目支持的 MP4 可上传，其他容器扩展仍待接入。
+- 上传显式设置 retention_days=3，不能把它表述为永久免费。超免费额度可能按供应商账户设置收费；保存 overage.cost_usd、实际 expires_at，缺少计价字段时保留未知。
+- 上传缓存绑定项目、素材 ID/版本/文件 hash、服务地址与密钥摘要，不保存 API Key。未过期链接在后续生成中复用。提交前记录意图，上传结果未知不自动重试。缓存过期后新生成可以重新上传。
+- 本地音视频时长由浏览器元数据测量。已知视频参考超出模型时长限制时在上传前拒绝，生成预估按实测时长计算。未测得时不伪装为 0。
+- 声音注册使用项目 WAV/MP3 样本，2–30 秒且最多 15 MiB。通过 /audios/voices 注册、列表与查询，保留原供应商响应。processing 时继续查询，active 后使用 file://voice- 引用。声音有效期按供应商 3 天规则处理。删除与可视化管理尚未实现。
+- 声音注册按项目/run/样本版本/描述/供应商连接记录幂等结果。未知提交状态先核对列表，不自动再注册。注册缓存与普通生成参考上传缓存分别保存。
+
+依据：[上传图片](https://docs.apimart.ai/en/api-reference/uploads/images.md)、[上传音频](https://docs.apimart.ai/en/api-reference/uploads/audios.md)、[上传视频](https://docs.apimart.ai/en/api-reference/uploads/videos.md)、[Seed Audio 自定义声音](https://docs.apimart.ai/en/api-reference/audios/seed-audio-1-5/voices.md)。

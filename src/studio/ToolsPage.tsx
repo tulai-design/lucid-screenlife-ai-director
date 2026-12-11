@@ -75,7 +75,7 @@ function ServiceDialog({ tool, settings, update, onClose }: {
             <SelectContent className="studio-model-options" position="popper" align="start">{MODEL_PROVIDERS.apimart.urls.map((url, index) =>
               <SelectItem key={url} value={url}>{index === 0 ? '主地址' : `备用 ${index}`} · {new URL(url).host}</SelectItem>)}</SelectContent>
           </Select>
-          {tool === 'generate_media' ? <p className="studio-config-help">与图片生成共用 APIMart 地址和密钥。生成模型及参数在每次工具调用中指定，角色授权默认关闭。</p> : <>
+          {tool === 'generate_media' ? <p className="studio-config-help">与图片生成共用 APIMart 地址和密钥。项目参考素材上传后保留 3 天，超免费额度可能按账户设置收费。生成模型及参数在每次调用中指定，角色授权默认关闭。</p> : <>
           <Label htmlFor="studio-image-model">图片模型</Label>
           <Select value={image.model} disabled={saving} onValueChange={value => setImage({ ...image, model: value as ImageOptions['model'] })}>
             <SelectTrigger id="studio-image-model"><SelectValue /></SelectTrigger>

@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { uuidSchema, workspaceIdSchema } from './productionContract.ts';
 import { quoteSeedAudio, quoteSuno, quoteVideo } from './mediaPricing.ts';
 
-const url = z.url().refine(value => {
+const remoteUrl = z.url().refine(value => {
   const parsed = new URL(value);
   return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
 }, '参考素材需要公开 HTTPS URL');
+const url = z.union([remoteUrl, z.string().regex(/^asset:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/)]);
 const prompt = (max: number) => z.string().trim().min(1).refine(value => [...value].length <= max, '提示词过长');
 export const musicGenerationSchema = z.strictObject({
   model: z.literal('suno'), version: z.enum(['v6', 'v6-wild', 'v6-mini']),
@@ -37,7 +38,7 @@ export const soundGenerationSchema = z.strictObject({
     if (!value.prompt) issue('生成或分轨需要提示词');
     if (value.dubbing_config !== undefined) issue('dubbing_config 仅用于翻译配音');
   }
-  if (value.task_type === 'separate' && (value.audio_urls?.length !== 1 || !url.safeParse(value.audio_urls[0]).success || value.video_urls !== undefined || value.image_urls !== undefined || value.include !== undefined)) issue('分轨需要一个 HTTPS 音频文件，不能使用预设声音、图片或视频');
+  if (value.task_type === 'separate' && (value.audio_urls?.length !== 1 || !url.safeParse(value.audio_urls[0]).success || value.video_urls !== undefined || value.image_urls !== undefined || value.include !== undefined)) issue('分轨需要一个项目音频或 HTTPS 音频文件，不能使用预设声音、图片或视频');
   if (value.task_type !== 'generate' && value.audio_config && Object.keys(value.audio_config).some(key => key !== 'sample_rate')) issue('分轨和配音仅支持 sample_rate 音频配置');
   if (value.include?.length && !value.video_urls?.length) issue('返回配音视频需要视频输入');
 });
@@ -121,6 +122,8 @@ export const mediaOperationSchema = z.strictObject({
   baseUrl: z.string(), providerTaskId: z.string().max(160).nullable(),
   state: z.enum(['submitting', 'submitted', 'completed', 'unknown', 'failed']),
   updatedAt: z.number(), reason: z.string().max(500),
+  uploads: z.array(z.strictObject({ url: z.url(), durationSeconds: z.number().positive().optional(), name: z.string(), bytes: z.number().int().positive(),
+    cost: z.number().nonnegative().optional(), expiresAt: z.number(), reused: z.boolean() })).optional(),
 });
 export type MediaOperation = z.infer<typeof mediaOperationSchema>;
 export interface GeneratedMedia {
@@ -130,7 +133,7 @@ export interface GeneratedMedia {
 }
 export const MEDIA_GENERATION_TOOLS = [{
   type: 'function', function: { name: 'generate_media',
-    description: '按群主明确要求生成音乐、声音设计或视频素材并保存到项目。先估算费用。音乐支持灵感/歌词和纯音乐。Seed Audio separate 需要一个音频文件和分轨提示词；dubbing 需要一个视频和 dubbing_config.target_language，省略 prompt/audio_urls/image_urls，include:["video_url"] 可同时保存配音视频。首尾帧使用 image_with_roles，不与参考素材混用。HappyWan/Seedance 编辑用 edit、adaptive、duration:-1，延长用 extend 和 adaptive；HappyWan 延长不传参考音频。MiniMax-H3 支持参考但不发送编辑字段。视频参考时长在 request 外按 URL 原始顺序填写，仅用于预检和估价，未知时省略，禁止编造。API Key 复用 APIMart 配置。工具会等待任务完成；超时后保留原任务号，使用恢复继续查询。',
+    description: '按群主明确要求生成音乐、声音设计或视频素材并保存到项目。先估算费用。音乐支持灵感/歌词和纯音乐。Seed Audio separate 需要一个音频文件和分轨提示词；dubbing 需要一个视频和 dubbing_config.target_language，省略 prompt/audio_urls/image_urls，include:["video_url"] 可同时保存配音视频。首尾帧使用 image_with_roles，不与参考素材混用。HappyWan/Seedance 编辑用 edit、adaptive、duration:-1，延长用 extend 和 adaptive；HappyWan 延长不传参考音频。MiniMax-H3 支持参考但不发送编辑字段。视频参考时长在 request 外按 URL 原始顺序填写，仅用于预检和估价，未知时省略，禁止编造。参考字段可使用本次目录的 asset:UUID，将读取项目素材、上传到 APIMart 并复用未过期 URL。上传保留 3 天，超免费额度可能按账户设置收费。API Key 复用 APIMart 配置。工具会等待任务完成；超时后保留原任务号，使用恢复继续查询。',
     parameters: z.toJSONSchema(z.strictObject({ generation: mediaGenerationSchema }), { target: 'draft-07' }),
   },
 }];

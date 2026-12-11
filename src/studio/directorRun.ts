@@ -202,6 +202,11 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
           try {
             if (!current?.member) throw new Error('找不到工作区操作来源');
             signal.throwIfAborted();
+            if (update.command.name === 'read_media_reference') {
+              receipt = await context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId, runId: roundId, taskId: update.id, fence }, update.command, signal, async () => {}, current.member);
+              await submitWorkspaceReceipt(update.requestId, receipt, signal, update.binding);
+              return;
+            }
             receipt = await durableReceipt(update.binding!,update.command,()=>context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId, runId: roundId, taskId: update.id, fence }, update.command.name === 'checkpoint_handoff' && update.command.outcome ? { ...update.command, archive: { text: run.get(update.id)?.internalText ?? '', tools: run.get(update.id)?.tools ?? [], thoughts: run.get(update.id)?.thoughts ?? [] } } : update.command, signal, async proposal => {
               signal.throwIfAborted();
               const reply = run.get(update.id);

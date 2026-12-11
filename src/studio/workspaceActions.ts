@@ -1,5 +1,6 @@
 import { providerOperationSchema } from '../director/recoveryProtocol';
 import { mediaOperationSchema } from '../director/mediaGeneration';
+import { readMediaReference } from './mediaReferenceRead';
 import { requestVisualApproval } from './visualApprovalStore';
 import { estimateMediaQuote } from '../director/mediaQuoteTool';
 import { assertRunFence } from './runFence';
@@ -44,13 +45,14 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
-    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'media_operation' || command.name === 'persist_generated_media' ? 'generate_media' : command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
+    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'read_media_reference' ? command.purpose : command.name === 'media_operation' || command.name === 'persist_generated_media' ? 'generate_media' : command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
     const internal = command.name === 'begin_handoff' || command.name === 'checkpoint_handoff';
     if (!internal && (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission))) {
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
     const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor, fence };
+    if (command.name === 'read_media_reference') return { detail: '参考素材已读取', output: await readMediaReference(artifactScope, command.data, signal) };
     if (command.name === 'media_operation') {
       const operation = mediaOperationSchema.parse(command.operation);
       if (operation.projectId !== projectId || operation.episodeId !== episodeId || operation.runId !== runId || operation.actor !== actor) throw new Error('媒体任务作用域不一致');

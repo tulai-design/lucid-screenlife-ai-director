@@ -1,5 +1,7 @@
 import { diagnosticSnapshot, diagnosticError, sanitizeDiagnostic } from './diagnostics.ts';
 import { mediaTasks } from './mediaGeneration.ts';
+import { customVoices } from './customVoices.ts';
+import { customVoiceSchema } from '../src/director/customVoices.ts';
 import { generationRequest, mediaGenerationSchema } from '../src/director/mediaGeneration.ts';
 import { estimateTokens } from '../src/director/contextProtocol.ts';
 import { providerTasks } from './providerTasks.ts';
@@ -307,6 +309,7 @@ async function runAgent(
 ) {
   const imageTasks=providerTasks();
   const generatedMediaTasks = mediaTasks();
+  const voices = customVoices();
   const { memberMaxMinutes, modelIdleSeconds } = config.agentTiming;
   const assets = input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
   const catalog = new Map([...(input.assetCatalog ?? []), ...assets].map(asset => [asset.ref, asset]));
@@ -723,6 +726,16 @@ async function runAgent(
         sources = result.results.flatMap(({ title, url, snippet }) => registerCitation(citations, { title, url, snippet, provider: result.service, searchedAt }) ?? []);
         output = { service: result.service, results: sources, ...(sources.length && { citations: CITATION_INSTRUCTIONS }) };
         detail = `${result.service} · ${sources.length} 个来源`;
+      } else if (name === 'manage_custom_voice') {
+        const voiceRequest = customVoiceSchema.parse(JSON.parse(args).request);
+        running(voiceRequest.action === 'register' ? '正在注册自定义声音' : '正在查询自定义声音');
+        output = await voices(config.image, voiceRequest, input.artifactScope, input.artifacts.map(item => item.ref), async (ref, offset) => {
+          if (access.member !== 'director' && !tasks.allowed(messageId, ref)) throw new Error('声音样本不在派工白名单');
+          const receipt = await requestWorkspace(messageId, { name: 'read_media_reference', purpose: 'manage_custom_voice', data: { ref, offset } }, toolSignal);
+          if ('error' in receipt) throw new Error(receipt.error);
+          return receipt.output;
+        }, toolSignal);
+        detail = voiceRequest.action === 'register' ? '声音注册已返回，请按供应商状态查询是否可用' : '已读取声音状态';
       } else if (name === 'generate_media') {
         const generation = mediaGenerationSchema.parse(JSON.parse(args).generation);
         if (!['director', 'art_director', 'sound_designer'].includes(access.member)) throw new Error('该角色不能生成媒体');
@@ -732,7 +745,12 @@ async function runAgent(
           actor: access.member as 'director' | 'art_director' | 'sound_designer' }, toolSignal, running, async operation => {
           const receipt = await requestWorkspace(messageId, { name: 'media_operation', operation }, toolSignal);
           if ('error' in receipt) throw new Error(receipt.error);
-        }, Boolean(input.recovery));
+        }, Boolean(input.recovery), { refs: input.artifacts.map(item => item.ref), read: async (ref, offset) => {
+          if (access.member !== 'director' && !tasks.allowed(messageId, ref)) throw new Error('参考素材不在成员派工白名单');
+          const receipt = await requestWorkspace(messageId, { name: 'read_media_reference', purpose: 'generate_media', data: { ref, offset } }, toolSignal);
+          if ('error' in receipt) throw new Error(receipt.error);
+          return receipt.output;
+        } });
         const savedAssets = [];
         for (const media of files) {
           const receipt = await requestWorkspace(messageId, { name: 'persist_generated_media', media }, toolSignal);

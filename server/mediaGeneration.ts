@@ -9,6 +9,8 @@ import { directorConfigDirectory } from './directorConfigDirectory.ts';
 import { providerRequest, ToolUpstreamError } from './directorToolServices.ts';
 import { diagnosticError, diagnosticSnapshot } from './diagnostics.ts';
 import { readProviderBytes, readProviderJson } from './localHttp.ts';
+import { referenceUploads, type ReadReference } from './mediaReferenceUploads.ts';
+import type { ArtifactRef } from '../src/director/artifactProtocol.ts';
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -40,6 +42,7 @@ export function parseMediaResults(input: MediaGeneration, task: Record<string, u
   }));
 }
 export function mediaTasks(directory = join(directorConfigDirectory(), 'media-operations'), pollMs = 5000) {
+  const uploads = referenceUploads(join(directory, 'uploads'));
   async function save(key: string, value: MediaOperation, exclusive = false) {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const target = join(directory, key + '.json');
@@ -67,12 +70,16 @@ export function mediaTasks(directory = join(directorConfigDirectory(), 'media-op
     });
   }
   async function generate(connection: Connection, input: MediaGeneration, identity: Identity, signal: AbortSignal,
-    progress: (message: string) => void, onRecord: (row: MediaOperation) => Promise<void>, recovering = false): Promise<GeneratedMedia[]> {
-    const prepared = generationRequest(input);
+    progress: (message: string) => void, onRecord: (row: MediaOperation) => Promise<void>, recovering = false,
+    references?: { refs: ArtifactRef[]; read: ReadReference }): Promise<GeneratedMedia[]> {
+    let prepared = generationRequest(input);
     if (!connection.apiKey) throw new Error('请先配置 APIMart API Key');
     if (identity.actor === 'art_director' ? input.kind !== 'video' : identity.actor === 'sound_designer' ? input.kind === 'video' : false) throw new Error('该角色不能生成此类媒体');
     const { taskId: _taskId, ...requestScope } = identity;
-    const key = (await hashContract({ ...requestScope, input, baseUrl: connection.baseUrl })).slice(7);
+    const referenceIds = new Set(JSON.stringify(input).match(/asset:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/g) ?? []);
+    const lockedReferences = (references?.refs ?? []).filter(ref => referenceIds.has(ref.id)).sort((a, b) => a.id.localeCompare(b.id));
+    const key = (await hashContract({ ...requestScope, input, baseUrl: connection.baseUrl,
+      ...(referenceIds.size && { lockedReferences }) })).slice(7);
     let operation: MediaOperation = { ...identity, id: randomUUID(), input, baseUrl: connection.baseUrl, providerTaskId: null, state: 'submitting', updatedAt: Date.now(), reason: '' };
     let created = false;
     if (recovering) {
@@ -85,6 +92,14 @@ export function mediaTasks(directory = join(directorConfigDirectory(), 'media-op
       try {
         await onRecord(operation);
         signal.throwIfAborted();
+        if (references) {
+          progress('正在准备项目参考素材');
+          const resolved = await uploads.resolve(connection, input, references.refs, references.read, signal);
+          prepared = generationRequest(resolved.input);
+          operation = { ...operation, uploads: resolved.uploads, updatedAt: Date.now() };
+          await save(key, operation); await onRecord(operation);
+          progress(prepared.quote.status === 'estimated' ? `参考素材已准备 · 预计 ${prepared.quote.credits} Credits` : '参考素材已准备 · 费用未知');
+        } else if (JSON.stringify(input).includes('asset:')) throw new Error('缺少项目素材读取通道');
         const submitted = await json(connection, prepared.endpoint, signal, prepared.body);
         const id = record(array(submitted.data)[0]).task_id;
         if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(id)) throw new Error('供应商没有返回有效任务号，提交结果待核对');
