@@ -17,17 +17,27 @@ type Connection = { baseUrl: string; apiKey: string };
 type Identity = Pick<MediaOperation, 'projectId' | 'episodeId' | 'runId' | 'taskId' | 'actor'>;
 export function parseMediaResults(input: MediaGeneration, task: Record<string, unknown>) {
   const result = record(task.result);
-  const raw = input.kind === 'music'
-    ? array(result.music).map((item, index) => ({ ...record(item), url: record(item).audio_url, index: index + 1 }))
+  const raw: Record<string, unknown>[] = input.kind === 'music'
+    ? array(result.music).map(item => ({ ...record(item), url: record(item).audio_url, mediaType: 'audio' }))
     : array(input.kind === 'sound' ? result.audios : result.videos).flatMap((group, groupIndex) => {
       const row = record(group);
       const urls = Array.isArray(row.url) ? row.url : [row.url];
-      return urls.map((url, index) => ({ ...record(array(row.items)[index]), url, index: index + 1, groupIndex }));
+      return urls.map((url, index) => ({ ...record(array(row.items)[index]), url, groupIndex, mediaType: input.kind === 'video' ? 'video' : 'audio' }));
     });
+  if (input.kind === 'sound' && input.request.include?.includes('video_url')) {
+    const videoUrl = record(result.dubbed_video).url;
+    if (typeof videoUrl !== 'string') throw new Error('供应商未返回请求的配音视频，保留任务号继续查询');
+    raw.push({ url: videoUrl, mediaType: 'video', title: '配音视频' });
+  }
   if (!raw.length || raw.some(item => typeof item.url !== 'string')) throw new Error('供应商完成任务但未返回可下载的媒体文件');
-  return raw.map((item, position) => ({ url: String(item.url), index: input.kind === 'music' ? item.index : position + 1, name: typeof record(item).title === 'string' ? String(record(item).title) : undefined,
-    lyrics: typeof record(item).lyrics === 'string' ? String(record(item).lyrics) : undefined,
-    durationSeconds: nonnegative(record(item).duration), cost: nonnegative(task.cost), credits: nonnegative(task.credits_cost) }));
+  return raw.map((item, position) => ({
+    url: String(item.url), index: position + 1, mediaType: item.mediaType as 'audio' | 'video',
+    name: typeof item.title === 'string' ? item.title : typeof item.description === 'string' ? item.description : undefined,
+    trackType: typeof item.type === 'string' ? item.type : undefined,
+    lyrics: typeof item.lyrics === 'string' ? item.lyrics : undefined,
+    durationSeconds: nonnegative(item.duration), billableDurationMs: nonnegative(result.duration_ms),
+    cost: nonnegative(task.cost), credits: nonnegative(task.credits_cost),
+  }));
 }
 export function mediaTasks(directory = join(directorConfigDirectory(), 'media-operations'), pollMs = 5000) {
   async function save(key: string, value: MediaOperation, exclusive = false) {
@@ -126,20 +136,21 @@ export function mediaTasks(directory = join(directorConfigDirectory(), 'media-op
       if (url.protocol !== 'https:' || url.username || url.password || !allowed.some(host => url.hostname === host || url.hostname.endsWith('.' + host))) throw new Error('媒体下载域名尚未支持，原任务已保留 · ' + url.hostname);
       const bytes = await providerRequest(url, { redirect: 'error', signal: deadline }, '', () => '媒体下载失败，原任务可继续查询', async response => {
         if (!response.ok) throw new Error('媒体下载失败（HTTP ' + response.status + '）');
-        return readProviderBytes(response, input.kind === 'video' ? MAX_RENDER_ASSET_BYTES : MAX_PROJECT_ASSET_BYTES);
+        return readProviderBytes(response, item.mediaType === 'video' ? MAX_RENDER_ASSET_BYTES : MAX_PROJECT_ASSET_BYTES);
       });
       const mp4 = bytes.toString('ascii', 4, 8) === 'ftyp';
       const wav = bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE';
       const ogg = bytes.toString('ascii', 0, 4) === 'OggS';
       const mp3 = bytes.toString('ascii', 0, 3) === 'ID3' || bytes[0] === 255 && (bytes[1] & 224) === 224;
-      const type = input.kind === 'video' ? mp4 ? 'video/mp4' : undefined : wav ? 'audio/wav' : ogg ? 'audio/ogg' : mp4 ? 'audio/mp4' : mp3 ? 'audio/mpeg' : undefined;
+      const type = item.mediaType === 'video' ? mp4 ? 'video/mp4' : undefined : wav ? 'audio/wav' : ogg ? 'audio/ogg' : mp4 ? 'audio/mp4' : mp3 ? 'audio/mpeg' : undefined;
       if (!type) throw new Error('供应商媒体文件格式无效或不受支持');
       const hash = createHash('sha256').update(`apimart:${taskId}:${index}`).digest('hex');
       const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
       const ext = type === 'audio/mpeg' ? 'mp3' : type === 'audio/mp4' ? 'm4a' : type.split('/')[1];
       files.push({ id, name: (item.name ?? `${input.request.model}-${index + 1}`).slice(0, 180) + '.' + ext,
         type, base64: bytes.toString('base64'), providerTaskId: taskId, model: input.request.model,
-        resultIndex: item.index, durationSeconds: item.durationSeconds, lyrics: item.lyrics, cost: item.cost, credits: item.credits });
+        resultIndex: item.index, durationSeconds: item.durationSeconds, lyrics: item.lyrics, cost: item.cost, credits: item.credits,
+        taskType: input.kind === 'sound' ? input.request.task_type : undefined, trackType: item.trackType, billableDurationMs: item.billableDurationMs });
     }
     operation = { ...operation, state: 'completed', updatedAt: Date.now() };
     await save(key, operation); await onRecord(operation);

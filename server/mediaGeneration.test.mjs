@@ -83,3 +83,54 @@ test('download failure preserves the paid task for a later retry', async t => {
   assert.equal(files[0].providerTaskId, 'task_download');
   assert.equal(posts, 1);
 });
+
+test('video modes preserve frame roles and reject costly invalid combinations before submission', () => {
+  const base = { model: 'seedance-2.5', prompt: '参考视频的后续故事', duration: 5, resolution: '720p', aspect_ratio: 'adaptive' };
+  const frames = [{ url: 'https://example.com/first.png', role: 'first_frame' }, { url: 'https://example.com/last.png', role: 'last_frame' }];
+  const frameRequest = generationRequest({ kind: 'video', request: { ...base, image_with_roles: frames } });
+  assert.deepEqual(frameRequest.body.image_with_roles, frames);
+  assert.equal(frameRequest.body.omni_reference_task_type, undefined);
+  assert.throws(() => generationRequest({ kind: 'video', request: { ...base, aspect_ratio: '16:9', image_with_roles: frames } }));
+  assert.throws(() => generationRequest({ kind: 'video', request: { ...base, image_with_roles: frames, video_urls: ['https://example.com/video.mp4'] } }));
+  const edit = generationRequest({ kind: 'video', request: { ...base, duration: -1, omni_reference_task_type: 'edit', video_urls: ['https://example.com/video.mp4'] }, referenceVideoSeconds: [6] });
+  assert.equal(edit.body.duration, -1);
+  assert.equal(edit.quote.basis, 'maximum-duration');
+  assert.equal(edit.quote.credits, 46.656);
+  assert.equal(edit.body.referenceVideoSeconds, undefined);
+  assert.throws(() => generationRequest({ kind: 'video', request: { ...base, omni_reference_task_type: 'edit', video_urls: ['https://example.com/video.mp4'] } }));
+  assert.throws(() => generationRequest({ kind: 'video', request: { ...base, model: 'MiniMax-H3', resolution: '768P', omni_reference_task_type: 'extend', video_urls: ['https://example.com/video.mp4'] } }));
+  assert.throws(() => generationRequest({ kind: 'video', request: { ...base, model: 'happywan', omni_reference_task_type: 'extend', video_urls: ['https://example.com/video.mp4'], audio_urls: ['https://example.com/audio.wav'] } }));
+});
+
+test('HappyWan image references are explicit and MiniMax uses its own reference limits', () => {
+  const base = { model: 'happywan', prompt: '参考图的场景', duration: 5, resolution: '720P', aspect_ratio: '16:9', image_urls: ['https://example.com/a.png'] };
+  const result = generationRequest({ kind: 'video', request: base });
+  assert.equal(result.body.generation_type, 'reference');
+  assert.equal(result.body.omni_reference_task_type, 'reference');
+  const mini = { ...base, model: 'MiniMax-H3', resolution: '768P', video_urls: ['https://example.com/a.mp4'] };
+  assert.throws(() => generationRequest({ kind: 'video', request: mini, referenceVideoSeconds: [16] }));
+  assert.throws(() => generationRequest({ kind: 'video', request: { ...mini, image_urls: Array(10).fill('https://example.com/a.png') } }));
+  const quote = generationRequest({ kind: 'video', request: mini }).quote;
+  assert.equal(quote.status, 'unknown', 'Unmeasured reference media must not be priced as zero');
+});
+
+test('Seed Audio validates separation and dubbing independently and retains all returned media', () => {
+  const separate = { kind: 'sound', request: { model: 'seed-audio-1.5', task_type: 'separate', prompt: '提取对白和背景音乐', audio_urls: ['https://example.com/mix.wav'] }, separatedTrackSeconds: [60, 60] };
+  const split = generationRequest(separate);
+  assert.equal(split.quote.credits, 1);
+  assert.equal(split.body.separatedTrackSeconds, undefined);
+  assert.throws(() => generationRequest({ ...separate, request: { ...separate.request, audio_urls: ['speaker://voice'] } }));
+  const dubbing = { kind: 'sound', request: { model: 'seed-audio-1.5', task_type: 'dubbing', video_urls: ['https://example.com/source.mp4'], dubbing_config: { target_language: 'zh' }, include: ['video_url'] }, plannedSeconds: 60 };
+  assert.equal(generationRequest(dubbing).quote.credits, 6);
+  assert.throws(() => generationRequest({ ...dubbing, request: { ...dubbing.request, prompt: '不要发送' } }));
+  assert.throws(() => generationRequest({ ...dubbing, request: { ...dubbing.request, dubbing_config: undefined } }));
+  const files = parseMediaResults(dubbing, { cost: .6, result: {
+    audios: [{ url: ['https://example.com/result.mp3'], items: [{ type: 'speaker', description: '对白' }] }],
+    dubbed_video: { url: 'https://example.com/result.mp4' }, duration_ms: 60000,
+  } });
+  assert.deepEqual(files.map(file => file.mediaType), ['audio', 'video']);
+  assert.equal(files[0].trackType, 'speaker');
+  assert.equal(files[0].billableDurationMs, 60000);
+  assert.equal(files[0].name, '对白');
+  assert.throws(() => parseMediaResults(dubbing, { result: { audios: [{ url: ['https://example.com/result.mp3'] }] } }), /配音视频/);
+});

@@ -35,7 +35,7 @@ Seed Audio 的产品定位来自用户要求，不能缩减为 TTS。可以按�
 
 官方生成文档已核对，入口为 `POST /v1/audios/generations`，model 为 `seed-audio-1.5`。
 
-- `task_type` 为 `generate`、`separate` 或 `dubbing`，应分别构造和校验请求。G08 先贯通 generate，分轨、翻译配音和自定义声音需要单独列出实现范围。
+- `task_type` 为 `generate`、`separate` 或 `dubbing`，应分别构造和校验请求。G08 已贯通 generate、separate、dubbing。generate 可引用已存在的 speaker:// 和 file://voice- 标识，自定义声音注册管理另行接入。
 - generate 的 prompt 最多 10,000 字符，支持对白及 `[2.7s:5.7s]` 时间段描述，不能自行添加文档未列出的 duration 参数。
 - generate 可引用最多 6 个音频；一张图片参考与音频/视频参考互斥；视频参考最多一个。separate 必须提供一个音频，dubbing 必须提供视频与目标语言。
 - 输出 mp3 / wav / pcm / ogg_opus。`audio_config` 的字段按模式发送，不复用 Suno 参数。
@@ -96,10 +96,12 @@ Seed Audio 的产品定位来自用户要求，不能缩减为 TTS。可以按�
 
 估算模块在 src/director/mediaPricing.ts，estimate_media_cost 工具已向导演、美术和音效开放。自动视频时长采用模型最大时长估算，并单独标明；参考视频缺少测量时长返回未知。Seed Audio 的计划时长不作为供应商请求字段发送。Suno 使用截图默认生成价，版本/账户差异须以实际返回核验，自定义模型无报价。
 
-G08 当前已完成基础生成链路。generate_media 对导演、美术、音效为可选工具，复用工具页 APIMart 地址和密钥。支持 Suno V6 灵感、歌词与纯音乐，Seed Audio generate（文本、公开 HTTPS 音频/图片/视频参考），以及三种模型的明确时长文生视频。每种请求分别校验参数。
+G08 当前已完成基础生成链路。generate_media 对导演、美术、音效为可选工具，复用工具页 APIMart 地址和密钥。支持 Suno V6 灵感、歌词与纯音乐，Seed Audio generate（文本、公开 HTTPS 音频/图片/视频参考），以及三种模型的文生视频、首尾帧和多模态参考。HappyWan 与 Seedance 另支持 edit/extend，编辑按 -1 自动时长和 adaptive 画幅发送，MiniMax-H3 拒绝这些编辑字段。每种请求分别校验参数。
 
 提交前保存意图与浏览器回执，收到任务号后持久化。停止等待不取消供应商任务，恢复只查询已记录任务，结果未知不重发 POST。音乐保留每条音轨原始 1-based 索引，返回多少保存多少；任务费用与 Credits 独立保留，0 有效。按来源任务和结果位置生成稳定素材 ID。媒体下载校验格式和大小，音频 25 MiB、生成视频 96 MiB。当前下载允许 APIMart 官方结果域名及 Suno CDN，其他域名会保留任务并明确报错。
 
-对话与素材库已有音视频预览，播放器控件用 shadcn Button。原始素材仍在浏览器工作区，服务端日志只保留生成任务信息。基础生成已用假供应商验证五模型与多音轨入库，未调用收费服务。
+对话与素材库已有音视频预览，播放器控件用 shadcn Button。原始素材仍在浏览器工作区，服务端日志只保留生成任务信息。基础和扩展生成已用假供应商验证 11 次请求与 15 项素材入库，未调用收费服务。
 
-后续继续实现视频参考/编辑/延长、Seed Audio separate/dubbing 与自定义声音、媒体上传参考、实际舞台音画应用和真实供应商验收。当前不能把视频素材预览视作已完成模拟舞台播放接入。
+Seed Audio separate 的轨道类型、描述与计费 duration_ms 保存到工件来源。dubbing 可同时保存音频和配音视频，音效角色仅获准交付 Seed Audio 产生的配音视频。已请求但缺失配音视频会保留任务并报错。参考素材目前使用公开 HTTPS URL；已知时长需与原始 URL 顺序一一对应，未知时不伪造低价估算。
+
+后续继续实现自定义声音注册管理、媒体上传参考、实际舞台音画应用和真实供应商验收。字幕文件、草稿完稿、MOV/PCM 等格式尚未接入。当前不能把视频素材预览视作已完成模拟舞台播放接入。

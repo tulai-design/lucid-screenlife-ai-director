@@ -58,7 +58,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       return { detail: '媒体任务已登记', output: { taskId: operation.providerTaskId, state: operation.state } };
     }
     if (command.name === 'persist_generated_media') {
-      if (actor === 'sound_designer' && !command.media.type.startsWith('audio/') || actor === 'art_director' && !command.media.type.startsWith('video/')) throw new Error('角色与媒体类型不符');
+      if (actor === 'sound_designer' && !command.media.type.startsWith('audio/') && !(command.media.type === 'video/mp4' && command.media.model === 'seed-audio-1.5' && ['generate', 'dubbing'].includes(command.media.taskType ?? '')) || actor === 'art_director' && !command.media.type.startsWith('video/')) throw new Error('角色与媒体类型不符');
       const asset = await projects.addGeneratedMedia(projectId, command.media, artifactScope);
       const artifact = (await import('./artifactStore').then(module => module.listArtifacts(projectId))).find(item => item.ref.id === 'asset:' + asset.id)?.ref;
       if (!artifact) throw new Error('媒体尚未保存为工件');

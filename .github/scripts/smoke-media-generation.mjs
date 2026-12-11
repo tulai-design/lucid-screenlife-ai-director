@@ -13,6 +13,7 @@ const temp = await mkdtemp(join(tmpdir(), 'lucid-media-generation-'));
 const wave = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-f', 'wav', '-']);
 const video = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=128x72:r=25:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
 let mediaPosts = 0;
+const submittedRequests = new Map();
 const provider = createServer(async (request, response) => {
   if (request.url === '/fixture.mp4') { response.writeHead(200, { 'Content-Type': 'video/mp4' }); response.end(video); return; }
   if (request.url === '/fixture.wav') { response.writeHead(200, { 'Content-Type': 'audio/wav' }); response.end(wave); return; }
@@ -31,14 +32,23 @@ const provider = createServer(async (request, response) => {
   if (request.url === '/v1/audios/generations' || request.url === '/v1/videos/generations') {
     mediaPosts++;
     const requestBody = JSON.parse(raw);
-    response.end(JSON.stringify({ code: 200, data: [{ task_id: 'task_' + requestBody.model.replace(/[^a-zA-Z0-9_-]/g, '_') }] })); return;
+    const taskId = 'task_' + mediaPosts;
+    submittedRequests.set(taskId, requestBody);
+    response.end(JSON.stringify({ code: 200, data: [{ task_id: taskId }] })); return;
   }
   if (request.url.startsWith('/v1/tasks/')) {
-    const sound = request.url.includes('seed-audio');
+    const taskId = request.url.split('/').at(-1).split('?')[0];
+    const submitted = submittedRequests.get(taskId);
+    const sound = submitted.model === 'seed-audio-1.5';
+    const groups = submitted.task_type === 'separate' ? [{ url: ['https://cdn1.suno.ai/fixture.wav', 'https://cdn1.suno.ai/fixture.wav'],
+      items: [{ type: 'speaker', description: '对白' }, { type: 'bgm', description: '背景音乐' }] }]
+      : [{ url: ['https://cdn1.suno.ai/fixture.' + (sound ? 'wav' : 'mp4')] }];
     response.end(JSON.stringify({ data: { status: 'completed', cost: .1, credits_cost: 1, result: {
-      [sound ? 'audios' : 'videos']: [{ url: ['https://cdn1.suno.ai/fixture.' + (sound ? 'wav' : 'mp4')] }],
+      [sound ? 'audios' : 'videos']: groups, duration_ms: 2000,
+      ...(submitted.task_type === 'dubbing' && { dubbed_video: { url: 'https://cdn1.suno.ai/fixture.mp4' } }),
     } } })); return;
   }
+
   const body = JSON.parse(raw);
   if (!body.tools.some(tool => tool.function.name === 'generate_media')) {
     console.error('Missing media permission', request.url, body.tools.map(tool => tool.function.name));
@@ -50,6 +60,27 @@ const provider = createServer(async (request, response) => {
   const generation = model ? { kind: 'video', request: { model, prompt: '蓝色场景', duration: 5, resolution: model === 'MiniMax-H3' ? '768P' : '720P', aspect_ratio: '16:9' } }
     : prompt.includes('SEED_SOUND') ? { kind: 'sound', plannedSeconds: 5, request: { model: 'seed-audio-1.5', task_type: 'generate', prompt: '雨声和问候', output_format: 'wav' } }
     : { kind: 'music', request: { model: 'suno', version: 'v6', custom: false, instrumental: true, prompt: '安静的配乐', audio_format: 'wav' } };
+  if (prompt.includes('SEED_SPLIT')) Object.assign(generation, { kind: 'sound', separatedTrackSeconds: [1, 1], request: {
+    model: 'seed-audio-1.5', task_type: 'separate', prompt: '分离人声和背景音乐', audio_urls: ['https://example.com/mix.wav'], output_format: 'wav',
+  } });
+  if (prompt.includes('SEED_DUBBING')) Object.assign(generation, { kind: 'sound', plannedSeconds: 1, request: {
+    model: 'seed-audio-1.5', task_type: 'dubbing', video_urls: ['https://example.com/source.mp4'], dubbing_config: { target_language: 'zh' }, include: ['video_url'], output_format: 'wav',
+  } });
+  if (model && prompt.includes('_FRAME')) Object.assign(generation.request, { aspect_ratio: 'adaptive', image_with_roles: [
+    { url: 'https://example.com/first.png', role: 'first_frame' }, { url: 'https://example.com/last.png', role: 'last_frame' },
+  ] });
+  if (model && prompt.includes('_REFERENCE')) {
+    Object.assign(generation.request, { image_urls: ['https://example.com/reference.png'], video_urls: ['https://example.com/reference.mp4'] });
+    generation.referenceVideoSeconds = [4];
+  }
+  if (model && prompt.includes('_EDIT')) {
+    Object.assign(generation.request, { aspect_ratio: 'adaptive', duration: -1, omni_reference_task_type: 'edit', video_urls: ['https://example.com/reference.mp4'] });
+    generation.referenceVideoSeconds = [4];
+  }
+  if (model && prompt.includes('_EXTEND')) {
+    Object.assign(generation.request, { aspect_ratio: 'adaptive', omni_reference_task_type: 'extend', video_urls: ['https://example.com/reference.mp4'] });
+    generation.referenceVideoSeconds = [4];
+  }
   const message = done ? { role: 'assistant', content: '配乐已保存到素材库。' } : { role: 'assistant', content: null,
     tool_calls: [{ id: 'media_call', type: 'function', function: { name: 'generate_media', arguments: JSON.stringify({
       generation,
@@ -119,16 +150,18 @@ try {
   await page.click('.studio-chat-media [aria-label="播放媒体"]');
   await page.waitForSelector('.studio-chat-media [aria-label="暂停媒体"]');
   let expected = 3;
-  for (const text of ['SEED_SOUND 生成声音', 'VIDEO_happywan 生成视频', 'VIDEO_MiniMax-H3 生成视频', 'VIDEO_seedance-2.5 生成视频']) {
+  for (const text of ['SEED_SOUND 生成声音', 'VIDEO_happywan 生成视频', 'VIDEO_MiniMax-H3 生成视频', 'VIDEO_seedance-2.5 生成视频', 'SEED_SPLIT 分轨', 'SEED_DUBBING 翻译配音', 'VIDEO_happywan_FRAME 首尾帧', 'VIDEO_MiniMax-H3_REFERENCE 参考视频', 'VIDEO_seedance-2.5_EDIT 编辑', 'VIDEO_happywan_EXTEND 延长']) {
     await page.type('.studio-composer textarea', text);
     await page.click('button[aria-label="发送消息"]');
-    expected++;
-    await page.waitForFunction(count => document.querySelectorAll('.studio-chat-media').length === count, {}, expected);
+    expected += text.startsWith('SEED_SPLIT') || text.startsWith('SEED_DUBBING') ? 2 : 1;
+    await page.waitForFunction(count => document.querySelectorAll('.studio-chat-media').length === count, {}, expected).catch(async error => {
+      throw new Error(`${text}, expected ${expected}: ${error.message}\n${await page.$eval('.studio-main', element => element.innerText)}`);
+    });
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   }
-  assert.equal(mediaPosts, 5);
+  assert.equal(mediaPosts, 11);
   await page.reload();
-  await page.waitForFunction(() => document.querySelectorAll('.studio-chat-media').length === 7);
+  await page.waitForFunction(() => document.querySelectorAll('.studio-chat-media').length === 15);
   const saved = await page.evaluate(async data => {
     const { listAssets } = await import('/src/studio/projectStore.ts');
     const { listArtifacts, readArtifact } = await import('/src/studio/artifactStore.ts');
@@ -136,10 +169,15 @@ try {
     const artifacts = await Promise.all(refs.map(item => readArtifact({ projectId: data.projectId, actor: 'owner' }, item.ref)));
     return { count: (await listAssets(data.projectId)).length, origins: artifacts.map(item => item.body.origin) };
   }, fixture);
-  assert.equal(saved.count, 7);
+  assert.equal(saved.count, 15);
+  assert.deepEqual(saved.origins.filter(item => item.taskType === 'separate').map(item => item.trackType).sort(), ['bgm', 'speaker']);
+  assert.equal(saved.origins.filter(item => item.taskType === 'dubbing').length, 2);
+  assert.equal(saved.origins.find(item => item.taskType === 'separate').billableDurationMs, 2000);
+  for (const body of submittedRequests.values()) assert.equal(body.referenceVideoSeconds, undefined);
+  assert.equal([...submittedRequests.values()].find(body => body.omni_reference_task_type === 'edit').duration, -1);
   assert.deepEqual(saved.origins.filter(item => item.model === 'suno').map(item => item.resultIndex).sort(), [1, 2, 3]);
   assert.equal(saved.origins.find(item => item.model === 'suno').credits, .68);
-  assert.equal(mediaPosts, 5);
+  assert.equal(mediaPosts, 11);
   assert.deepEqual(errors, []);
   console.log('Verified model generation, durable provider receipt, all tracks saved, inline playback and reload persistence');
 

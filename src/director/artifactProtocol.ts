@@ -101,7 +101,7 @@ export const assetBodySchema = z.strictObject({
   origin: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('upload') }),
     z.strictObject({ kind: z.literal('builtin'), path: textSchema(300) }),
-    z.strictObject({ kind: z.literal('generated'), provider: textSchema(80), taskId: textSchema(160), model: textSchema(160).optional(), resultIndex: z.number().int().positive().optional(), durationSeconds: z.number().nonnegative().optional(), cost: z.number().nonnegative().optional(), credits: z.number().nonnegative().optional(), lyrics: z.string().max(20000).optional() }),
+    z.strictObject({ kind: z.literal('generated'), provider: textSchema(80), taskId: textSchema(160), model: textSchema(160).optional(), taskType: z.enum(['generate', 'separate', 'dubbing']).optional(), trackType: textSchema(80).optional(), billableDurationMs: z.number().nonnegative().optional(), resultIndex: z.number().int().positive().optional(), durationSeconds: z.number().nonnegative().optional(), cost: z.number().nonnegative().optional(), credits: z.number().nonnegative().optional(), lyrics: z.string().max(20000).optional() }),
     z.strictObject({ kind: z.literal('web'), url: z.url() }),
   ]),
 });
@@ -131,7 +131,7 @@ export const artifactSchema = z.discriminatedUnion('kind', variants).superRefine
     script_check: ['stage'], qc_report: ['qc_reviewer'],
   };
   if (!writers[artifact.kind].includes(artifact.authorRole)) ctx.addIssue({ code: 'custom', path: ['authorRole'], message: '该角色不能生产此类工件' });
-  if (artifact.kind === 'asset' && artifact.authorRole === 'sound_designer' && artifact.body.mediaType !== 'audio') ctx.addIssue({ code: 'custom', path: ['body', 'mediaType'], message: '音效角色只能交付音频素材' });
+  if (artifact.kind === 'asset' && artifact.authorRole === 'sound_designer' && artifact.body.mediaType !== 'audio' && !(artifact.body.mediaType === 'video' && artifact.body.origin.kind === 'generated' && artifact.body.origin.model === 'seed-audio-1.5' && ['generate', 'dubbing'].includes(artifact.body.origin.taskType ?? ''))) ctx.addIssue({ code: 'custom', path: ['body', 'mediaType'], message: '音效角色只能交付音频或 Seed Audio 配音视频' });
   if (artifact.authorRole !== 'owner' && (!artifact.runId || !artifact.taskId)) ctx.addIssue({ code: 'custom', path: ['taskId'], message: 'Agent 或舞台工件必须归属运行和任务' });
   if (!['project_bible', 'asset'].includes(artifact.kind) && !artifact.episodeId) ctx.addIssue({ code: 'custom', path: ['episodeId'], message: '制作工件必须属于具体剧集' });
   if (new Set(artifact.sceneIds).size !== artifact.sceneIds.length) ctx.addIssue({ code: 'custom', path: ['sceneIds'], message: '场次范围重复' });

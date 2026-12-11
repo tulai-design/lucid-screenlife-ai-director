@@ -717,7 +717,8 @@ export async function saveGeneratedMedia(projectId: string, media: import('../di
   const artifact = await mediaArtifact(asset);
   if (!artifact || artifact.kind !== 'asset') throw new Error('无法创建媒体工件');
   const origin = JSON.parse(JSON.stringify({ kind: 'generated', provider: 'APIMart', taskId: media.providerTaskId, model: media.model,
-    resultIndex: media.resultIndex, durationSeconds: media.durationSeconds, credits: media.credits, cost: media.cost, lyrics: media.lyrics }));
+    resultIndex: media.resultIndex, durationSeconds: media.durationSeconds, credits: media.credits, cost: media.cost, lyrics: media.lyrics,
+    taskType: media.taskType, trackType: media.trackType, billableDurationMs: media.billableDurationMs }));
   await saveArtifact(scope, { kind: 'asset', body: { ...artifact.body, origin }, summary: media.name,
     idempotencyKey: 'media:' + media.providerTaskId + ':' + media.id, media: asset });
   return asset;
