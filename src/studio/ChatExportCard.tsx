@@ -18,6 +18,7 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
 }) {
   const [latest, setLatest] = useState<ExportJobState>();
   const [error, setError] = useState('');
+  const [playbackError, setPlaybackError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [expiryObserved, setExpiryObserved] = useState(false);
@@ -95,15 +96,18 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
     <div className="studio-chat-export-heading">
       <Film size={16} aria-hidden="true" /><strong>导出 MP4</strong><span>{format}</span>
     </div>
-    <p className="studio-chat-export-status" role="status">
+    {!ready && <p className="studio-chat-export-status" role="status">
       {status}{active && job.status === 'rendering' && job.totalSteps > 0 && ` · ${Math.max(0, job.stepIndex + 1)} / ${job.totalSteps} 步`}
-      {ready && job.sizeBytes !== undefined && ` · ${exportSize(job.sizeBytes)}`}
-    </p>
+    </p>}
     {active && job.status === 'rendering' && job.totalSteps > 0 && <Progress aria-label="回放进度"
       value={100 * Math.max(0, job.stepIndex + 1) / job.totalSteps} />}
-    {(record.error || job?.message || error) && <p role="alert" className="studio-member-error">{error || record.error || job?.message}</p>}
+    {(record.error || (!ready && job?.message) || error) && <p role="alert" className="studio-member-error">{error || record.error || job?.message}</p>}
+    {ready && <video className="studio-chat-video" aria-label="本集成片预览" controls playsInline preload="none"
+      src={`${EXPORT_PATH}/${jobId}/preview`} onError={() => setPlaybackError(true)} onLoadedData={() => setPlaybackError(false)}
+      style={{ aspectRatio: frame.width / frame.height, width: `min(100%, ${380 * frame.width / frame.height}px)` }} />}
+    {ready && playbackError && <p role="status" className="studio-chat-export-status">暂时无法播放，可下载 MP4 查看。</p>}
     <div className="studio-chat-export-actions">
-      {ready && <Button size="sm" asChild><a href={`${EXPORT_PATH}/${jobId}/file`}><Download size={15} /> 下载 MP4</a></Button>}
+      {ready && <Button size="sm" asChild><a href={`${EXPORT_PATH}/${jobId}/file`}><Download size={15} /> 下载 MP4{job.sizeBytes !== undefined && ` · ${exportSize(job.sizeBytes)}`}</a></Button>}
       {ready && job && canPublish(job) && <Button size="sm" variant="outline" onClick={() => onPublish(job)}><Globe size={14} /> 发布本集</Button>}
       {active && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(async () => {
         const next = await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });

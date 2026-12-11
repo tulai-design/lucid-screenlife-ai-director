@@ -6,7 +6,7 @@ import {
   AGENT_ASSET_CATALOG_LIMIT, AGENT_PATH, APIMART_TASK_ID, EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT,
   MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, isManuscriptDraft, isManuscriptReference,
   RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
-  type AgentDelivery, type AgentEpisode, type AgentEvent, type AgentInput, type ModelSettings, type RoleSettings,
+  type AgentToolCall, type AgentDelivery, type AgentEpisode, type AgentEvent, type AgentInput, type ModelSettings, type RoleSettings,
   type ScriptEdit, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../src/director/agentProtocol';
 import {
@@ -658,7 +658,8 @@ async function runAgent(
     toolSignal.throwIfAborted();
     const { name, arguments: args } = call.function;
     const tool = { id: `${step}:${call.id}`, name };
-    const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail } });
+    let imageResult: AgentToolCall['image'];
+    const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult } });
     running();
     let detail: string;
     let sources: SearchSource[] | undefined;
@@ -830,10 +831,13 @@ async function runAgent(
         output = { service: result.service, results: sources, ...(sources.length && { citations: CITATION_INSTRUCTIONS }) };
         detail = `${result.service} · ${sources.length} 个来源`;
       } else if (name === 'generate_image') {
-        const imageArgs: unknown = JSON.parse(args);
+        const imageArgs = JSON.parse(args) as { size?: unknown } | null;
+        imageResult = { size: typeof imageArgs?.size === 'string' && /^\d{1,2}:\d{1,2}$/.test(imageArgs.size) ? imageArgs.size : undefined };
+        running();
         const { image, taskId } = await generateImage(config, imageArgs, toolSignal, running);
         const asset = { ref: `asset:${image.id}`, name: image.name, type: image.type };
         emit({ type: 'generated-image', id: messageId, image });
+        imageResult.assetRef = asset.ref;
         assets.push(asset);
         catalog.set(asset.ref, asset);
         output = { asset, taskId };
@@ -844,14 +848,14 @@ async function runAgent(
     } catch (error) {
       if (toolSignal.aborted) {
         const reason = toolSignal.reason;
-        if (!signal.aborted && reason instanceof AgentTimeoutError) emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'error', detail: reason.message } });
+        if (!signal.aborted && reason instanceof AgentTimeoutError) emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'error', detail: reason.message, image: imageResult } });
         toolSignal.throwIfAborted();
       }
       detail = error instanceof SyntaxError ? '工具参数不是有效的 JSON' : error instanceof Error ? error.message : '工具执行失败';
       failure = detail;
       output = { error: detail };
     }
-    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId } });
+    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult } });
     if (sources?.length || name === 'delegate_to_member' && !failure) emitSources(messageId);
     return { message: { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify(output) }, error: failure };
   }

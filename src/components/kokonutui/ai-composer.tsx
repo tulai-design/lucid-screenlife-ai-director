@@ -133,6 +133,8 @@ interface AIComposerProps {
   tokenLimit?: number;
   contextHint?: string;
   mentionLabel?: string;
+  mentionGroup?: (source: ComposerSource) => string;
+  renderMentionIcon?: (source: ComposerSource) => ReactNode;
   inputLabel?: string;
   modelIcon?: ReactNode;
   modelControl?: ReactNode;
@@ -497,6 +499,8 @@ function MentionMenu({
   mentioned,
   onHover,
   onPick,
+  group,
+  renderIcon,
 }: {
   id: string;
   label: string;
@@ -506,32 +510,46 @@ function MentionMenu({
   mentioned: Set<string>;
   onHover: (index: number) => void;
   onPick: (source: ComposerSource) => void;
+  group?: (source: ComposerSource) => string;
+  renderIcon?: (source: ComposerSource) => ReactNode;
 }) {
   const selectedRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     selectedRef.current?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, query]);
+  const groups = new Map<string, { source: ComposerSource; index: number }[]>();
+  options.forEach((source, index) => {
+    const name = group?.(source) ?? "";
+    const entries = groups.get(name) ?? [];
+    entries.push({ source, index });
+    groups.set(name, entries);
+  });
   // Opened by typing, so it only fades: nothing travels between the
   // keystroke and the list.
   return (
     <motion.div
       animate={{ opacity: 1 }}
+      data-composer-mentions={group ? "grouped" : undefined}
       className="absolute inset-x-0 bottom-full z-10 mb-2 rounded-xl bg-white p-1 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] dark:bg-zinc-900"
       exit={{ opacity: 0, transition: { duration: 0.08 } }}
       initial={{ opacity: 0 }}
       transition={{ duration: 0.12, ease: EASE_OUT }}
     >
-      <p className="px-2.5 pt-1.5 pb-1 text-[11px] text-black/40 dark:text-white/40">
+      {!group && <p className="px-2.5 pt-1.5 pb-1 text-[11px] text-black/40 dark:text-white/40">
         {label}
-      </p>
+      </p>}
       <div aria-label={label} id={id} role="listbox" className="max-h-[min(16rem,36dvh)] overflow-y-auto overscroll-contain">
-        {options.map((source, i) => {
+        {!options.length && <p className="px-3 py-3 text-sm" role="status">{query ? "没有匹配的成员或资源" : "当前群聊暂无可引用项"}</p>}
+        {[...groups].map(([name, entries]) => <div key={name} role={name ? "group" : undefined} aria-label={name || undefined}>
+        {name && <p className="composer-mention-group" aria-hidden="true">{name}</p>}
+        {entries.map(({ source, index: i }) => {
           const active = i === activeIndex;
           const added = mentioned.has(source.id);
           return (
             // biome-ignore lint/a11y/useKeyWithClickEvents: options are driven from the textarea with the arrow keys
             <div
               aria-selected={active}
+              data-mention-option=""
               className={cn(
                 "flex h-10 cursor-pointer items-center gap-2.5 rounded-xl px-2.5",
                 active && "bg-black/[0.04] dark:bg-white/[0.07]"
@@ -546,13 +564,13 @@ function MentionMenu({
               tabIndex={-1}
             >
               <span className={cn("shrink-0", active ? "text-violet-600 dark:text-violet-400" : "text-black/40 dark:text-white/45")}>
-                <ItemIcon icon={KIND_ICONS[source.kind]} image={source.image} read={false} />
+                {renderIcon?.(source) ?? <ItemIcon icon={KIND_ICONS[source.kind]} image={source.image} read={false} />}
               </span>
-              <span className="truncate text-black/80 text-sm dark:text-white/85" title={source.label}>
-                <MatchedLabel label={source.label} query={query} />
+              <span data-mention-name="" className="truncate text-black/80 text-sm dark:text-white/85" title={source.label}>
+                <MatchedLabel label={group ? source.searchText ?? source.label : source.label} query={query} />
               </span>
               {source.detail && (
-                <span className="min-w-0 flex-1 truncate text-black/40 text-xs dark:text-white/40">
+                <span data-mention-detail="" className="min-w-0 flex-1 truncate text-black/40 text-xs dark:text-white/40">
                   {source.detail}
                 </span>
               )}
@@ -560,17 +578,18 @@ function MentionMenu({
                 {added ? (
                   <>
                     <Check aria-hidden="true" className="size-3" />
-                    已添加
+                    {group ? <span className="sr-only">已添加</span> : "已添加"}
                   </>
                 ) : (
-                  source.tokens !== undefined && formatTokens(source.tokens)
+                  !group && source.tokens !== undefined && formatTokens(source.tokens)
                 )}
               </span>
             </div>
           );
         })}
+        </div>)}
       </div>
-      <div className="mt-1 hidden items-center gap-3 px-2.5 pt-1.5 pb-1 text-[11px] text-black/40 sm:flex dark:text-white/40">
+      {!group && <div className="mt-1 hidden items-center gap-3 px-2.5 pt-1.5 pb-1 text-[11px] text-black/40 sm:flex dark:text-white/40">
         <span className="flex items-center gap-1">
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd>
@@ -584,7 +603,7 @@ function MentionMenu({
           <Kbd>esc</Kbd>
           关闭
         </span>
-      </div>
+      </div>}
     </motion.div>
   );
 }
@@ -1329,6 +1348,8 @@ export default function AIComposer({
   tokenLimit,
   contextHint = "输入 @ 引用项目素材",
   mentionLabel = "引用项目素材",
+  mentionGroup,
+  renderMentionIcon,
   inputLabel = "导演消息",
   modelIcon,
   modelControl,
@@ -1424,8 +1445,10 @@ export default function AIComposer({
       ? null
       : (MENTION_QUERY.exec(value.slice(0, caret))?.[1] ?? null);
   const lowered = query?.toLowerCase() ?? "";
-  const options = menuOptions(sources, query);
-  const menuOpen = options.length > 0 && !menuDismissed;
+  const matches = menuOptions(sources, query);
+  const groupOrder = mentionGroup && [...new Set(sources.map(mentionGroup))];
+  const options = groupOrder && mentionGroup ? groupOrder.flatMap(group => matches.filter(source => mentionGroup(source) === group)) : matches;
+  const menuOpen = query !== null && !menuDismissed && (Boolean(mentionGroup) || options.length > 0);
   const activeIndex = Math.min(menuIndex, options.length - 1);
   // With `status`, your chat says when a run goes; without, the promise.
   const busy = status
@@ -1664,12 +1687,12 @@ export default function AIComposer({
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      setMenuIndex((activeIndex + step + options.length) % options.length);
+      if (options.length) setMenuIndex((activeIndex + step + options.length) % options.length);
       return true;
     }
     if ((e.key === "Enter" && !e.shiftKey && !(canQueue && (e.ctrlKey || e.metaKey))) || e.key === "Tab") {
       e.preventDefault();
-      pick(options[activeIndex]);
+      if (options[activeIndex]) pick(options[activeIndex]);
       return true;
     }
     if (e.key === "Escape") {
@@ -1810,6 +1833,8 @@ export default function AIComposer({
                   activeIndex={activeIndex}
                   id={menuId}
                   label={mentionLabel}
+                  group={mentionGroup}
+                  renderIcon={renderMentionIcon}
                   mentioned={new Set(mentioned.map((s) => s.id))}
                   onHover={setMenuIndex}
                   onPick={pick}
@@ -1838,7 +1863,7 @@ export default function AIComposer({
                 </div>
                 <textarea
                   aria-activedescendant={
-                    menuOpen
+                    menuOpen && options[activeIndex]
                       ? `${menuId}-${options[activeIndex].id}`
                       : undefined
                   }

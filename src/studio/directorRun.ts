@@ -343,7 +343,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     const history = contextHistory(saved);
     // Current attachments already travel in the dedicated assets/research fields.
     history[history.length - 1] = { role: 'user', text: user.text };
-    const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions);
+    const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions.filter(member => saved.members.includes(member)));
     await requestDirector({ ...input, workspaceTools: true }, signal, receive);
     signal.throwIfAborted();
     cancelTimers();

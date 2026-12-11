@@ -2,7 +2,7 @@ import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, ExternalLink, Globe, Music2, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
@@ -37,6 +37,7 @@ import {
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
 import StageCheckResult from './StageCheckResult';
+import ChatImages from './ChatImages';
 import ChatExportCard from './ChatExportCard';
 import StudioLiveSession from './StudioLiveSession';
 import { memberWorkStatus, summarizeMemberWork } from './memberWork';
@@ -210,17 +211,9 @@ function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOp
   </>;
 }
 
-function GeneratedPreview({ asset, onAssets }: { asset: ProjectAsset; onAssets(): void }) {
-  const [src, setSrc] = useState('');
-  useEffect(() => {
-    const url = URL.createObjectURL(asset.file);
-    setSrc(url);
-    return () => URL.revokeObjectURL(url);
-  }, [asset.file]);
-  return <figure className="studio-generated-image">
-    {src && <a href={src} target="_blank" rel="noreferrer" aria-label={`打开原图 ${asset.name}`}><img src={src} alt={asset.name} loading="lazy" /></a>}
-    <Button variant="ghost" size="xs" aria-label={`在资源库查看 ${asset.name}`} onClick={onAssets}><ImageIcon size={13} />{asset.name}</Button>
-  </figure>;
+function tryResourceHost(url: string) {
+  try { return new URL(url).hostname; }
+  catch { return undefined; }
 }
 
 function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; streaming: boolean }) {
@@ -278,9 +271,13 @@ export default function DirectorConversation({
   });
   const bundled = useMemo(() => bundledAgentAssets(project), [project]);
 
+  const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
+  const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
+  const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
+
   const sources = useMemo<ComposerSource[]>(() => {
-    const crew: ComposerSource[] = SPECIALIST_ROLES.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, kind: 'chat', detail: STUDIO_ROLES[member].description }));
-    const labels = new Set(crew.map(source => source.label));
+    const crew: ComposerSource[] = members.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, kind: 'chat' }));
+    const labels = new Set<string>(SPECIALIST_ROLES.map(member => STUDIO_ROLES[member].name));
     const source = ({ label: name, ...metadata }: ComposerSource): ComposerSource => {
       const plain = name.replace(/[\s@]+/g, '·');
       let label = plain;
@@ -290,23 +287,28 @@ export default function DirectorConversation({
     };
     const media = [...assets].sort((a, b) => a.addedAt - b.addedAt || a.id.localeCompare(b.id)).map(asset => {
       const image = asset.type.startsWith('image/');
-      return source({ id: asset.id, label: asset.name, kind: 'file', detail: image ? '项目图片' : '项目音频', image: image ? asset.file : undefined });
+      return source({ id: asset.id, label: asset.name, kind: 'file', image: image ? asset.file : undefined });
     });
-    const library = Array.from(bundled, ([id, asset]) => source({ id, label: asset.name, kind: 'file', detail: `内置素材 · ${asset.ref}` }));
+    const library = Array.from(bundled, ([id, asset]) => source({ id, label: asset.name, kind: 'file', detail: '内置' }));
     const research = [...resources].reverse().flatMap(resource => resource.kind === 'research' ? [
-      source({ id: resource.id, label: resource.title, kind: 'web', detail: '项目参考资料', tokens: Math.ceil((resource.snippet?.length ?? 0) / 4) }),
+      source({ id: resource.id, label: resource.title, kind: 'web', detail: tryResourceHost(resource.url), tokens: Math.ceil((resource.snippet?.length ?? 0) / 4) }),
     ] : []);
-    const recentMedia = media.slice(-2);
-    const recentResearch = research.slice(-1);
-    return [...recentMedia, ...recentResearch, ...crew, ...media.slice(0, -2), ...research.slice(0, -1), ...library];
-  }, [assets, bundled, resources]);
+    return [...crew, ...media.slice(-2).reverse(), ...research, ...media.slice(0, -2).reverse(), ...library];
+  }, [assets, bundled, members, resources]);
+
+  function renderMentionIcon(source: ComposerSource) {
+    const member = source.id.startsWith('member:') ? source.id.slice(7) : undefined;
+    if (isSpecialistRole(member)) return <MemberIcon member={member} />;
+    if (source.image) return null;
+    const builtin = bundled.get(source.id);
+    if (builtin?.type.startsWith('image/')) return <img className="studio-mention-thumbnail" src={builtin.src} alt="" loading="lazy" />;
+    const Icon = source.kind === 'web' ? Globe : Music2;
+    return <span className="studio-mention-file-icon"><Icon size={15} aria-hidden="true" /></span>;
+  }
   const context = useMemo(() => ({ project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
     videoExport, roles, skills, disabledSkills }), [project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
     videoExport, roles, skills, disabledSkills]);
   const savedUrls = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'research' ? [resource.url] : [])), [resources]);
-  const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
-  const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
-  const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
 
   useEffect(() => () => imageRecovery.current?.abort(), []);
   useEffect(() => {
@@ -336,7 +338,7 @@ export default function DirectorConversation({
         ...stored,
         messages: stored.messages.map(message => message.id === messageId ? {
           ...attachImage(message, asset),
-          tools: message.tools?.map(call => call.id === tool.id ? { ...call, state: 'done', detail: `已取回原图并保存 · ${taskId}` } : call),
+          tools: message.tools?.map(call => call.id === tool.id ? { ...call, state: 'done', image: { ...call.image, assetRef: `asset:${asset.id}` }, detail: `已取回原图并保存 · ${taskId}` } : call),
         } : message),
       }));
     } finally { imageRecovery.current = null; }
@@ -470,13 +472,12 @@ export default function DirectorConversation({
     setLiveOpen(false);
   }
 
-  function renderByline(item: ProjectMessage, status?: ReactNode) {
+  function renderByline(item: ProjectMessage) {
     const member = item.member ?? 'director';
     return <p className="studio-message-model" data-author={member}>
       <MemberIcon member={member} working={isStreaming(item)} />
       <strong>{STUDIO_ROLES[member].name}</strong>
       {item.modelLabel && <span>{item.modelLabel}</span>}
-      {status}
     </p>;
   }
 
@@ -498,13 +499,13 @@ export default function DirectorConversation({
   function renderMemberMessage(item: ProjectMessage, member: SpecialistRole) {
     const running = isStreaming(item);
     const label = memberWorkStatus(item, running);
+    const needsStatus = !running && !item.failure && label !== '已汇报';
     const summary = running ? undefined : summarizeMemberWork(item);
     return <article className="studio-member-message" data-running={running} data-failed={Boolean(item.failure)}>
-      {renderByline(item, running && <span role="status">正在处理</span>)}
-      {running ? <p className="studio-member-message-progress">{item.task || label}</p> : <>
-        {summary?.text && <p className="studio-member-message-body">{summary.text}</p>}
-        {label !== '已汇报' && <p className="studio-member-message-progress">{label}</p>}
-      </>}
+      {renderByline(item)}
+      {running && <span className="sr-only" role="status">{label}</span>}
+      {summary?.text && <p className="studio-member-message-body">{summary.text}</p>}
+      {needsStatus && <p className="studio-member-message-progress">{label}</p>}
       <Button variant="ghost" size="sm" className="studio-member-message-link"
         aria-label={`查看${STUDIO_ROLES[member].name}的工作详情`}
         aria-expanded={liveOpen && workId === item.id} onClick={event => openWork(item.id, event.currentTarget)}>
@@ -518,7 +519,7 @@ export default function DirectorConversation({
       sources={item.citationSources ?? item.tools?.flatMap(tool => tool.sources ?? []) ?? []} />;
   }
 
-  function renderDetails(item: ProjectMessage) {
+  function renderDetails(item: ProjectMessage, inThread = false) {
     const proposal = item.proposal;
     const finalization = item.manuscriptProposal;
     const draftResource = finalization && resources.find(resource => resource.id === finalization.resourceId && resource.kind === 'manuscript');
@@ -528,6 +529,8 @@ export default function DirectorConversation({
     const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
     const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
       ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool) : item.tools;
+    const traceTools = (tools ?? []).filter(tool => (!item.videoExport || tool.name !== 'export_mp4') &&
+      (!inThread || tool.name !== 'generate_image' || tool.state === 'error'));
     return <>
       {Boolean(item.attachments?.length) && <div className="studio-chat-attachments" data-owner={item.role === 'user'}>{item.attachments?.map((attachment, index) => {
         const name = typeof attachment === 'string' ? attachment : attachment.name;
@@ -537,15 +540,15 @@ export default function DirectorConversation({
         if (src) return <a key={`${ref}-${index}`} href={src} target="_blank" rel="noreferrer" title={ref}><Icon size={13} /> {name}</a>;
         const asset = ref?.startsWith('asset:') ? assets.find(asset => ref === `asset:${asset.id}`) : undefined;
         if (asset) {
-          if (item.role === 'assistant' && asset.type.startsWith('image/')) return <GeneratedPreview key={asset.id} asset={asset} onAssets={onAssets} />;
+          if (item.role === 'assistant' && asset.type.startsWith('image/')) return null;
           return <Button key={`${ref}-${index}`} variant="ghost" size="xs" aria-label={`在资源库查看 ${name}`} title={ref} onClick={onAssets}><Icon size={13} /> {name}</Button>;
         }
         const resource = ref?.startsWith('research:') && resources.find(item => item.id === ref);
         if (resource && resource.kind === 'research') return <a key={`${ref}-${index}`} href={resource.url} target="_blank" rel="noreferrer" title={resource.url}><ExternalLink size={13} /> {name}</a>;
         return <span key={`${ref ?? name}-${index}`} title={ref}><Icon size={13} /> {name}</span>;
       })}</div>}
-      {(tools?.length || item.text.includes('](#source-') && item.citationSources?.length) ? <ToolTrace
-        tools={tools?.filter(tool => !item.videoExport || tool.name !== 'export_mp4') ?? []}
+      {(traceTools.length || item.text.includes('](#source-') && item.citationSources?.length) ? <ToolTrace
+        tools={traceTools}
         inheritedSources={item.text.includes('](#source-') && !tools?.some(tool => tool.sources?.length) ? item.citationSources : undefined}
         savedUrls={savedUrls} onSave={onSaveResearch}
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
@@ -641,7 +644,10 @@ export default function DirectorConversation({
       }}
       afterMessage={message => {
         const item = messages.get(message.id);
-        return item && !isSpecialistRole(item.member) && renderDetails(item);
+        return item && <>
+          <ChatImages message={item} assets={assets} streaming={isStreaming(item)} onAssets={onAssets} />
+          {!isSpecialistRole(item.member) && renderDetails(item, true)}
+        </>;
       }}
       composer={<div className="studio-conversation-footer">
         {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}
@@ -664,8 +670,9 @@ export default function DirectorConversation({
           })} />
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
           suggestion={suggestion?.text} onSuggestionUsed={onSuggestionUsed}
-          inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources} selectedModel={model?.id ?? '选择导演模型'}
-          contextHint="输入 @ 引用项目资源或点名成员" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
+          inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources}
+          mentionGroup={source => source.kind === 'chat' ? '群聊成员' : '项目资源'} renderMentionIcon={renderMentionIcon} selectedModel={model?.id ?? '选择导演模型'}
+          contextHint="" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
           modelControl={model && <AIModelSelector className="studio-composer-model-selector" models={selectorOptions} disabled={active}
             value={{ model: model.id, effort: effortFor(model) ?? supportedEffort(model, model.reasoningEffort) ?? 'default' }}
             onChange={({ model: id, effort }) => {
@@ -691,6 +698,6 @@ export default function DirectorConversation({
     />
     {liveOpen && <StudioLiveSession messages={conversation} active={active} roundId={runs.current?.roundId} compact={compact}
       selectedId={workId} onSelect={setWorkId} onClose={closeWork} restoreFocus={() => panelOpener.current?.focus()}
-      renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}{renderDetails(item)}</>} />}
+      renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}<ChatImages message={item} assets={assets} streaming={isStreaming(item)} onAssets={onAssets} />{renderDetails(item)}</>} />}
   </section>;
 }

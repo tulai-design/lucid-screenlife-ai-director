@@ -19,7 +19,7 @@ import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './l
 import { APP_NAME } from '../src/branding';
 import { parseDirectorScript } from '../src/director/parser';
 import { resolveStoryAssetUrl } from '../src/director/storyLoader';
-import { createPortfolioStore } from './portfolioStore';
+import { createPortfolioStore, mediaRange } from './portfolioStore';
 import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_API } from '../src/portfolio/publication';
 
 const runFile = promisify(execFile);
@@ -489,20 +489,31 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         response.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': asset.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         if (request.method === 'HEAD') { response.end(); return; }
         await pipeline(createReadStream(join(job.directory, assetId)), response);
-      } else if (action === 'file' && request.method === 'GET' && job.state.status === 'completed' && job.directory &&
-                 job.state.sizeBytes !== undefined && job.state.expiresAt !== undefined) {
+      } else if ((action === 'file' && request.method === 'GET' || action === 'preview' && ['GET', 'HEAD'].includes(request.method ?? '')) &&
+                 job.state.status === 'completed' && job.directory && job.state.sizeBytes !== undefined && job.state.expiresAt !== undefined) {
         const file = join(job.directory, 'video.mp4');
         const title = job.request.title.replace(/[^\p{L}\p{N} _.-]/gu, '').trim() || APP_NAME;
+        const preview = action === 'preview';
+        const size = job.state.sizeBytes;
+        const range = preview && request.headers.range ? mediaRange(request.headers.range, size) : undefined;
+        const headers = { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+        if (preview && request.headers.range && !range) {
+          response.writeHead(416, { ...headers, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes */${size}` }).end();
+          return;
+        }
         clearTimeout(job.expiry);
         job.downloads++;
         try {
           response.setTimeout(120_000, () => response.destroy());
-          response.writeHead(200, {
-            'Content-Type': 'video/mp4', 'Content-Length': job.state.sizeBytes, 'Cache-Control': 'no-store',
-            'Content-Disposition': `attachment; filename="${APP_NAME}.mp4"; filename*=UTF-8''${encodeURIComponent(title)}.mp4`,
+          response.writeHead(range ? 206 : 200, {
+            ...headers, 'Content-Length': range ? range.end - range.start + 1 : size,
+            ...(preview ? { 'Accept-Ranges': 'bytes' }
+              : { 'Content-Disposition': `attachment; filename="${APP_NAME}.mp4"; filename*=UTF-8''${encodeURIComponent(title)}.mp4` }),
+            ...(range && { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` }),
           });
-          await pipeline(createReadStream(file), response);
-          job.state.expiresAt = Math.min(job.state.expiresAt, Date.now() + DOWNLOADED_TTL_MS);
+          if (request.method === 'HEAD') response.end();
+          else await pipeline(createReadStream(file, range), response);
+          if (!preview) job.state.expiresAt = Math.min(job.state.expiresAt, Date.now() + DOWNLOADED_TTL_MS);
         } finally {
           job.downloads--;
           scheduleExpiry(job);
