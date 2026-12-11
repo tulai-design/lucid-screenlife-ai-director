@@ -138,15 +138,15 @@
       "sources": ["src/director/types.ts", "src/utils/sound.ts", "src/director/DirectorEngine.ts"],
       "anchors": [],
       "examples": [{ "op": "audio.play", "id": "rain", "src": "asset:10000000-0000-4000-8000-000000000023", "volume": 0.25, "loop": true }, { "op": "audio.stop" }],
-      "note": "audio.stop 终止自定义轨道，不证明 UI 提示音与 QQ 音乐全部静默；须采样验证并补齐全声音通道清理。"
+      "note": "audio.stop 终止自定义轨道；audio.silence 切换全部舞台声音输出，已验证实时总线与离线混音。"
     },
     {
       "id": "audio-fade-and-global-silence",
-      "status": "missing",
+      "status": "available",
       "need": "600ms 内渐弱到 0.10 并使全片所有声音通道静默",
       "sources": ["src/director/types.ts", "src/utils/sound.ts"],
-      "anchors": [], "examples": [],
-      "note": "需新增逐轨增益渐变、自动提示音去重/控制和可靠的全通道停止；未知 ambience_rain_low 不作为内置音源接受。"
+      "anchors": [], "examples": [{ "op": "audio.volume", "id": "rain", "volume": 0.1, "duration": 600 }, { "op": "audio.silence", "muted": true }],
+      "note": "逐轨淡变与全舞台输出静默已接入，静默不暂停时钟，false 可恢复输出。不存在的音效 ID 仍拒绝。"
     },
     {
       "id": "scene-state-and-qc-evidence",

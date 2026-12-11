@@ -19,7 +19,7 @@ const MEDIA_TYPES = {
   mp3: 'audio/mpeg', wav: 'audio/wav', wave: 'audio/x-wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
 } as const;
 type MediaExtension = keyof typeof MEDIA_TYPES;
-const assetTypes = new Map(Object.entries(MEDIA_TYPES).filter(([, type]) => /^(?:image|audio)\//.test(type))
+const assetTypes = new Map(Object.entries(MEDIA_TYPES).filter(([, type]) => /^(?:image|audio|video)\//.test(type))
   .map(([extension, type]) => [type as string, extension]));
 
 type StoredEpisode = PublishedEpisode & { replayAssets?: string[] };
@@ -69,7 +69,7 @@ async function readPackage(request: IncomingMessage) {
     if (key === 'request') continue;
     const id = key.slice(6);
     if (!key.startsWith('asset:') || !ASSET_ID.test(id) || typeof file === 'string' || files.has(id) ||
-        !assetTypes.has(file.type) || !file.size || file.size > MAX_PROJECT_ASSET_BYTES) throw new BodyError('发布素材的类型或大小无效');
+        !assetTypes.has(file.type) || !file.size || file.size > (file.type.startsWith('video/') ? MAX_RENDER_ASSET_BYTES : MAX_PROJECT_ASSET_BYTES)) throw new BodyError('发布素材的类型或大小无效');
     total += file.size;
     if (total > MAX_RENDER_ASSET_BYTES) throw new BodyError('单集引用的素材不能超过 96 MiB', 413);
     files.set(id, file);

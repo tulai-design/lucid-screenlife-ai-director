@@ -19,6 +19,8 @@ export class OfflineStageAudio implements OfflineSoundSink {
   private readonly decoder = new OfflineAudioContext(2, 1, EXPORT_SAMPLE_RATE);
   private readonly buffers = new Map<string, Promise<AudioBuffer>>();
   private clips: Clip[] = [];
+  private silenceChanges: { at: number; muted: boolean }[] = [];
+  silence(muted: boolean) { this.silenceChanges.push({ at: this.now(), muted }); }
   private music?: Clip;
   private musicKey?: string;
   private loadingMusic?: Promise<AudioBuffer>;
@@ -172,6 +174,14 @@ export class OfflineStageAudio implements OfflineSoundSink {
       }
     }
     this.clips = next;
+    for (const channel of [0, 1]) {
+      const data = output.getChannelData(channel);
+      let index = 0, muted = false;
+      for (let sample = startSample; sample < endSample; sample++) {
+        while (index < this.silenceChanges.length && this.silenceChanges[index].at <= sample / EXPORT_SAMPLE_RATE) muted = this.silenceChanges[index++].muted;
+        if (muted) data[sample - startSample] = 0;
+      }
+    }
     return output;
   }
 }

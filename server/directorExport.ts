@@ -131,7 +131,7 @@ async function readRequest(request: IncomingMessage) {
       if (key === 'request') continue;
       const id = key.slice(6);
       if (!key.startsWith('asset:') || !ASSET_ID.test(id) || typeof file === 'string' || files.has(id) ||
-          !isSupportedAsset(file.type) || !file.size || file.size > MAX_PROJECT_ASSET_BYTES) {
+          !isSupportedAsset(file.type) || !file.size || file.size > (file.type.startsWith('video/') ? MAX_RENDER_ASSET_BYTES : MAX_PROJECT_ASSET_BYTES)) {
         throw new BodyError('导出素材的类型或大小无效');
       }
       total += file.size;

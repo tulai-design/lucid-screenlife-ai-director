@@ -132,6 +132,24 @@ try {
   assert.ok(gain.before > .02);
   assert.ok(gain.fade < gain.before / 2);
   assert.ok(gain.after < .00001);
+  const silence = await page.evaluate(async () => {
+    const { OfflineStageAudio } = await import('/src/director/offlineStageAudio.ts');
+    const { soundEngine } = await import('/src/utils/sound.ts');
+    let now = 0;
+    const mixer = new OfflineStageAudio(() => now, new AbortController().signal);
+    await mixer.play('tone', '/stage-media-smoke.wav', 1, true, false);
+    now = .5; mixer.silence(true); now = 1; mixer.silence(false);
+    const output = await mixer.mix(0, 72000), data = output.getChannelData(0);
+    const rms = (start, end) => Math.sqrt(data.slice(start, end).reduce((sum, value) => sum + value * value, 0) / (end - start));
+    await window.__SIM_DIRECTOR__.run('{"op":"audio.silence","muted":true}');
+    const muted = soundEngine.sceneMuted;
+    window.__SIM_DIRECTOR__.stop();
+    return { before: rms(12000, 20000), silent: rms(27000, 45000), after: rms(51000, 68000), muted, reset: soundEngine.sceneMuted };
+  });
+  assert.ok(silence.before > .02 && silence.after > .02);
+  assert.equal(silence.silent, 0);
+  assert.equal(silence.muted, true);
+  assert.equal(silence.reset, false);
   assert.deepEqual(errors, []);
   console.log('PASS: video pause/resume, loop, wait, stop, broken media failure and audio fade in the real stage');
 } finally {

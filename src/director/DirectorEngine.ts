@@ -138,6 +138,7 @@ export class DirectorEngine {
   }
 
   public stop() {
+    soundEngine.setSceneMuted(false);
     this.mediaAbort.abort(new Error('__DIRECTOR_ABORT__'));
     this.videos.stop();
     this.runtimeObserver?.finish(false); this.runtimeObserver = undefined;
@@ -193,6 +194,7 @@ export class DirectorEngine {
   public async play(steps: ParsedDirectorStep[], validate = false, capture?: EvidenceRunInput): Promise<DirectorRunResult> {
     this.mediaAbort.abort(new Error('__DIRECTOR_ABORT__'));
     this.mediaAbort = new AbortController();
+    soundEngine.setSceneMuted(false);
     this.videos.stop();
     soundEngine.setPlaybackPaused(false);
     this.runId += 1;
@@ -248,7 +250,7 @@ export class DirectorEngine {
           if (duration.timing !== 'exact' && !this.evidence.limitations.includes('timing_estimated')) this.evidence.limitations.push('timing_estimated');
           if (!marker || marker.throughLine === item.line || i === steps.length - 1) {
             this.evidence.sceneStates.push({ sceneId, beatId, line: item.line, logicalTimeMs: this.logicalTimeMs, candidateHash: capture.sourceHash,
-              world: this.bridge.getWorldState(), camera: this.evidenceCamera(), audioTracks: soundEngine.getStoryTracks(), videoTracks: this.videos.snapshot(),
+              world: this.bridge.getWorldState(), camera: this.evidenceCamera(), audioTracks: soundEngine.getStoryTracks(), videoTracks: this.videos.snapshot(), sceneMuted: soundEngine.sceneMuted,
             });
           }
         }
@@ -265,6 +267,7 @@ export class DirectorEngine {
       this.evidence.limitations.push('speaker_output_not_measured'); this.runtimeObserver = undefined; }
     if (this.runId === myRun) {
       if (result.status === 'failed') {
+        soundEngine.setSceneMuted(false);
         this.mediaAbort.abort(); this.videos.stop(); soundEngine.stopCustomUrl();
         // Stop any sibling operations still running after a parallel step failed.
         this.runId += 1;
@@ -1984,6 +1987,7 @@ export class DirectorEngine {
         return;
       }
 
+      case 'audio.silence': { soundEngine.setSceneMuted(step.muted); return; }
       case 'audio.volume': {
         soundEngine.setTrackVolume(step.id, step.volume, this.validating ? 0 : step.duration ?? 0);
         if (step.duration) await this.sleep(step.duration, myRun);

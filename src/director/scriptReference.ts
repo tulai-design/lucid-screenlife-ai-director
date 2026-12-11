@@ -288,6 +288,7 @@ export const SCRIPT_OPERATIONS = {
     volume: `${volume} 默认 0.85。`, loop: '是否循环，默认 false。', wait: '是否等待音频结束，默认 false；与 loop 互斥。',
     triggerEventId: triggerEvent,
   } },
+  'audio.silence': { summary: '切换整个舞台的声音输出，包括系统、键鼠、应用、视频和自定义音轨。', parameters: { muted: '必填布尔值。true 静默，false 恢复；播放时钟继续推进，每次新回放和手动停止后复位。' } },
   'audio.stop': { summary: '停止自定义音轨。', parameters: { id: '可选。指定轨道 ID；省略停止全部自定义音轨。' } },
   'audio.volume': { summary: '调整已有自定义音轨的音量。', parameters: {
     id: '必填。audio.play 使用的 ID。', volume: `必填。${volume}`,

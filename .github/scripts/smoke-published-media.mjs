@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
+import { launch } from 'puppeteer-core';
+
+const temp = await mkdtemp(join(tmpdir(), 'lucid-published-media-'));
+const portServer = createServer().listen(0, '127.0.0.1');
+await once(portServer, 'listening');
+const port = portServer.address().port;
+await new Promise(resolve => portServer.close(resolve));
+const origin = 'http://127.0.0.1:' + port;
+const browserPath = process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge';
+const server = spawn(process.execPath, ['dist-ssr/production.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: String(port),
+  TMPDIR: temp, DIRECTOR_AI_CONFIG_DIR: join(temp, 'config'), DIRECTOR_STUDIO_PASSWORD: 'fixture-password', CHROME_BIN: browserPath },
+  stdio: ['ignore', 'pipe', 'pipe'] });
+let logs = '';
+server.stdout.on('data', chunk => logs += chunk); server.stderr.on('data', chunk => logs += chunk);
+let browser;
+try {
+  for (let i = 0; !await fetch(origin + '/healthz').then(r => r.ok).catch(() => false); i++) {
+    if (i > 100 || server.exitCode !== null) throw Error(logs);
+    await delay(100);
+  }
+  const login = await fetch(origin + '/api/auth/sign-in/username', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'studio', password: 'fixture-password' }) });
+  assert.equal(login.status, 200, await login.text());
+  const headers = { Origin: origin, Cookie: login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') };
+  const clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=320x180:r=30:d=4',
+    '-f', 'lavfi', '-i', 'sine=f=440:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
+  const assetId = '10000000-0000-4000-8000-000000000001';
+  const script = [
+    { op: 'scene', phase: 'desktop' }, { op: 'video.play', id: 'clip', src: 'asset:' + assetId },
+    { op: 'wait', ms: 700 }, { op: 'audio.silence', muted: true }, { op: 'wait', ms: 1000 },
+    { op: 'audio.silence', muted: false }, { op: 'wait', ms: 1000 }, { op: 'video.stop' },
+  ].map(step => JSON.stringify(step)).join('\n');
+  function form(value) {
+    const form = new FormData(); form.set('request', JSON.stringify(value));
+    form.set('asset:' + assetId, new Blob([clip], { type: 'video/mp4' }), 'clip.mp4');
+    return form;
+  }
+  const published = await fetch(origin + '/api/director/publish', { method: 'POST', headers, body: form({
+    projectId: 'media-verification', episodeId: 'episode:media-verification:1', episodeNumber: 1, projectTitle: '媒体验收', episodeTitle: '视频与静默',
+    projectDescription: '', episodeDescription: '', baseUrl: null, framing: { preset: '16:9', stageScale: 'normal' }, script,
+  }) });
+  const work = await published.json();
+  assert.equal(published.status, 201, JSON.stringify(work));
+  browser = await launch({ executablePath: browserPath, headless: true, pipe: true });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 800 });
+  await page.goto(new URL(work.episodes[0].replayUrl, origin).href);
+  await page.waitForSelector('[aria-label="播放"]:not(:disabled)');
+  await page.click('[aria-label="播放"]');
+  const stage = page.frames().find(frame => frame.url().includes('/stage'));
+  await stage.waitForSelector('[data-director-video="clip"]');
+  await stage.waitForFunction(() => document.querySelector('[data-director-video]').currentTime > .1);
+  await page.click('[aria-label="暂停"]');
+  const paused = await stage.$eval('[data-director-video]', video => video.currentTime);
+  await delay(200);
+  assert.ok(Math.abs(await stage.$eval('[data-director-video]', video => video.currentTime) - paused) < .1);
+  await page.click('[aria-label="继续播放"]');
+  await page.waitForSelector('[aria-label="重播"]');
+  await browser.close(); browser = undefined;
+  const posted = await fetch(origin + '/api/director/export', { method: 'POST', headers, body: form({ title: '媒体导出验收', preset: '16:9', baseUrl: null, script }) });
+  const initial = await posted.json(); assert.equal(posted.status, 202, JSON.stringify(initial));
+  let job;
+  for (let i = 0; i < 300; i++) {
+    job = await (await fetch(origin + '/api/director/export/' + initial.id, { headers })).json();
+    if (['failed', 'completed'].includes(job.status)) break;
+    await delay(400);
+  }
+  assert.equal(job.status, 'completed', JSON.stringify(job));
+  const path = join(temp, 'export.mp4');
+  await writeFile(path, new Uint8Array(await (await fetch(origin + '/api/director/export/' + initial.id + '/file', { headers })).arrayBuffer()));
+  const picture = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', path, '-frames:v', '1', '-vf', 'scale=32:18', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  let blue = 0;
+  for (let i = 0; i < picture.length; i += 3) if (picture[i + 2] > 150 && picture[i] < 70) blue++;
+  assert.ok(blue > 450, 'Server export lost video picture');
+  const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vn', '-ar', '48000', '-ac', '1', '-f', 'f32le', '-']);
+  const samples = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 4);
+  const rms = (start, end) => {
+    const values = samples.slice(start * 48000, end * 48000);
+    return Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
+  };
+  assert.ok(rms(.3, .6) > .01, 'Video audio absent before silence');
+  assert.ok(rms(1.05, 1.45) < .001, 'Master silence absent from exported AAC');
+  assert.ok(rms(2.1, 2.5) > .01, 'Video audio did not return after silence');
+  console.log('PASS: published video playback/pause/resume and server H.264/AAC export with all-channel silence');
+} catch (error) { console.error(logs.slice(-3000)); throw error; }
+finally {
+  await browser?.close();
+  server.kill(); await once(server, 'exit').catch(() => {});
+  await rm(temp, { recursive: true, force: true });
+}

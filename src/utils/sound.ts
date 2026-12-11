@@ -11,6 +11,7 @@ export interface OfflineSoundSink {
   play(id: string, url: string, gain: number, loop: boolean, wait: boolean): Promise<void>;
   stop(id?: string): void;
   volume(id: string, gain: number, duration: number): void;
+  silence(muted: boolean): void;
   generate(gain: number, duration: number, schedule: (context: BaseAudioContext, output: AudioNode, at: number, gain: number) => void, key?: string): void;
   loadMusic(sources: string[], title: string): Promise<AudioBuffer>;
   setMusic(buffer?: AudioBuffer, offset?: number, gain?: number): void;
@@ -21,7 +22,7 @@ class SoundEngine {
   public withEvidenceTrigger<T>(at: { id: string; at: number } | null, run: () => T): T { const previous = this.evidenceTrigger; this.evidenceTrigger = at; try { return run(); } finally { this.evidenceTrigger = previous; } }
   private observers = new Set<(event: PlaybackObservation) => void>();
   public observePlayback(listener: (event: PlaybackObservation) => void) { this.observers.add(listener); return () => { this.observers.delete(listener); }; }
-  private reportPlayback(event: PlaybackObservation) { for (const listener of this.observers) listener(event); }
+  private reportPlayback(event: PlaybackObservation) { for (const listener of this.observers) listener(this.sceneSilent ? { ...event, running: false, startAt: null } : event); }
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private bufferCache = new Map<SoundKey, AudioBuffer>();
@@ -41,12 +42,25 @@ class SoundEngine {
   public volume = 0.78;
   public muted = false;
   private muteOutput = false;
+  private sceneSilent = false;
+  private outputListeners = new Set<() => void>();
+  public onOutputChange(listener: () => void) { this.outputListeners.add(listener); return () => { this.outputListeners.delete(listener); }; }
+  public get sceneMuted() { return this.sceneSilent; }
+  public setSceneMuted(muted: boolean) {
+    this.sceneSilent = muted;
+    this.offlineSink?.silence(muted);
+    this.updateOutput();
+  }
+  private updateOutput() {
+    if (this.masterGain) this.masterGain.gain.value = this.outputMuted ? 0 : 1;
+    for (const listener of this.outputListeners) listener();
+  }
 
   // Keep the audio graph running for timing evidence while silencing its speaker output.
-  public get outputMuted() { return this.muteOutput; }
+  public get outputMuted() { return this.muteOutput || this.sceneSilent; }
   public set outputMuted(muted: boolean) {
     this.muteOutput = muted;
-    if (this.masterGain) this.masterGain.gain.value = muted ? 0 : 1;
+    this.updateOutput();
   }
 
   private getCtx(): AudioContext | null {

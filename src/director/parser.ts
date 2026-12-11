@@ -21,6 +21,7 @@ const REQUIRED_ARRAYS: Record<string, string> = {
 };
 
 const REQUIRED_BOOLEANS: Record<string, string> = {
+  'audio.silence': 'muted',
   'os.network': 'connected', 'qq.typing': 'active', 'camera.follow': 'enabled',
 };
 

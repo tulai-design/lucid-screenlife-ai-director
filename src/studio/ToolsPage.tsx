@@ -1,3 +1,4 @@
+import CustomVoiceManager from './CustomVoiceManager';
 import { useState } from 'react';
 import { Check, FileCode2, Globe2, ImagePlus, RotateCcw, Settings2, Trash2, Users, UsersRound, Wrench, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -117,6 +118,7 @@ function ServiceDialog({ tool, settings, update, onClose }: {
 export default function ToolsPage({ capabilities, roles }: { capabilities: ReturnType<typeof useCapabilities>; roles: RoleSettings }) {
   const { settings, updateTools, toolError } = capabilities;
   const [editing, setEditing] = useState<ExternalTool>();
+  const [voicesOpen, setVoicesOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
 
@@ -176,6 +178,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
             </>}
           </div>
           <div className="studio-capability-footer">
+            {id === 'generate_media' && <Button variant="ghost" size="sm" disabled={!settings?.image.configured} onClick={() => setVoicesOpen(true)}><Users size={14} />声音管理</Button>}
             <span className="studio-profile-state" data-connected={ready && enabled}>{!enabled && settings ? '已停用' : ready ? '已配置' : '待配置'}</span>
             <span className="studio-role-usage" title={usage(id)}><Users size={12} /> {usage(id)}</span>
             <Button variant="outline" size="sm" disabled={!settings || updating} onClick={() => setEditing(id)}><Settings2 size={14} /> 配置</Button>
@@ -198,6 +201,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
     </section>
     <p className="studio-index-foot">工具配置和 API Key 保存在导演服务的配置目录。角色授权可在模型设置里调整。</p>
     </div>
+    {voicesOpen && <CustomVoiceManager onClose={() => setVoicesOpen(false)} />}
     {editing && settings && <ServiceDialog tool={editing} settings={settings} update={updateTools} onClose={() => setEditing(undefined)} />}
   </section>;
 }

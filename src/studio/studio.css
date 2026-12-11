@@ -4572,3 +4572,9 @@
 .studio-media-player-controls { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 8px; background: var(--studio-inset); }
 .studio-media-player-controls span { margin-right: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
 .studio-media-generating { display: flex; gap: 10px; align-items: center; min-height: 80px; max-width: 520px; padding: 16px; background: var(--studio-inset); border-radius: 8px; font-size: 13px; }
+
+.studio-voice-manager { max-width: 640px; }
+.studio-voice-list { list-style: none; margin: 0; padding: 0; max-height: 55vh; overflow: auto; }
+.studio-voice-list li { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+.studio-voice-list li > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.studio-voice-list small { color: var(--studio-muted); overflow-wrap: anywhere; }

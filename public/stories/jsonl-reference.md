@@ -634,6 +634,12 @@ QQ 用 qq.chat.input:<好友ID>。validation 只追加正式内容；用 playbac
 - `wait` — 是否等待音频结束，默认 false；与 loop 互斥。
 - `triggerEventId` — 对应触发动作前的 // Event <编号>。编号由 1–100 个字母、数字、下划线、冒号或连字符组成。需要审片量化核对音画同步时提供。
 
+## `audio.silence`
+
+切换整个舞台的声音输出，包括系统、键鼠、应用、视频和自定义音轨。
+
+- `muted` — 必填布尔值。true 静默，false 恢复；播放时钟继续推进，每次新回放和手动停止后复位。
+
 ## `audio.stop`
 
 停止自定义音轨。

@@ -487,6 +487,7 @@ export type DirectorStep =
       op: 'audio.stop';
       id?: string;
     }
+  | { op: 'audio.silence'; muted: boolean }
   | { op: 'audio.volume'; id: string; volume: number; duration?: number }
   | { op: 'qq.recall'; friendId: string; messageId: string; text?: string }
   | { op: 'os.layout'; instanceId: string; x: number; y: number; width: number; height: number; focus?: boolean }

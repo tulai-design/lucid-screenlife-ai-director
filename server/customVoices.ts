@@ -1,13 +1,28 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { customVoiceSchema, type CustomVoiceRequest } from '../src/director/customVoices.ts';
+import { customVoiceSchema, customVoiceManagementSchema, type CustomVoiceRequest } from '../src/director/customVoices.ts';
 import { mediaReferenceChunkSchema } from '../src/director/mediaReferences.ts';
 import type { ArtifactRef } from '../src/director/artifactProtocol.ts';
 import { referenceUploads, type ReadReference } from './mediaReferenceUploads.ts';
 import { providerRequest } from './directorToolServices.ts';
 import { readProviderJson } from './localHttp.ts';
 import { directorConfigDirectory } from './directorConfigDirectory.ts';
+
+export async function manageVoiceAccount(connection: { baseUrl: string; apiKey: string }, raw: unknown, signal: AbortSignal) {
+  const input = customVoiceManagementSchema.parse(raw);
+  if (!connection.apiKey) throw new Error('请先配置 APIMart API Key');
+  const path = input.action === 'list' ? '/audios/voices?' + new URLSearchParams({ page: String(input.page ?? 1), page_size: String(input.page_size ?? 20) })
+    : '/audios/voices/' + encodeURIComponent(input.id);
+  return providerRequest(connection.baseUrl + path, { method: input.action === 'delete' ? 'DELETE' : 'GET', redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]), headers: { Authorization: 'Bearer ' + connection.apiKey },
+  }, connection.apiKey, () => '声音管理请求未完成，请刷新核对结果', async response => {
+    if (response.status === 204 && input.action === 'delete') return { deleted: true };
+    const data = await readProviderJson(response);
+    if (!response.ok || data.error) throw new Error(`声音管理失败（HTTP ${response.status}）：${String((data.error as { message?: string })?.message ?? '服务响应异常')}`);
+    return data;
+  });
+}
 
 export function customVoices(directory = join(directorConfigDirectory(), 'custom-voices')) {
   const uploads = referenceUploads(join(directory, 'uploads'));

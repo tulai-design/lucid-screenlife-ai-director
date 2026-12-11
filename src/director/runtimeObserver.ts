@@ -63,7 +63,7 @@ export class RuntimeObserver {
   };
   private sample() {
     if (document.hidden || this.bytes > 900_000 || this.data.samples.length >= 5999) { this.data.complete = false; return; }
-    if ([...document.querySelectorAll<HTMLMediaElement>('audio,video')].some(media => !media.paused && !media.muted && media.volume > 0)) this.data.unobservedMedia = true;
+    if (!soundEngine.sceneMuted && [...document.querySelectorAll<HTMLMediaElement>('audio,video')].some(media => !media.paused && !media.muted && media.volume > 0)) this.data.unobservedMedia = true;
     const textElements = [...document.querySelectorAll<HTMLElement>('[data-director-id]')].filter(el => /input|textarea|lastMsg/.test(el.dataset.directorSubid || el.dataset.directorId || ''));
     const windows = [...document.querySelectorAll<HTMLElement>('[data-director-id^="window:"]')].filter(el => !el.dataset.directorId?.includes('.'));
     const read = (el: HTMLElement, anchor: string) => {

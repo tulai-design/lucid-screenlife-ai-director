@@ -20,7 +20,7 @@ export const STAGE_CAPABILITIES = {
   audio: {
     name: '舞台声音', windows: [], anchors: [], sounds: BUILTIN_SOUND_CATALOG,
     actions: 'audio.sfx 播放目录内置音效；audio.play 使用真实素材 src、轨道 id、volume(0–1)、loop、wait。audio.volume 按轨道 id 调整音量，duration 指定线性淡变毫秒数，0 为立即调整。audio.stop 按 id 停止，省略 id 停止全部自定义轨道。',
-    limits: '循环轨不能 wait。雨声等非目录音效需要真实素材。audio.stop 仅处理自定义音轨，系统与应用声音独立。',
+    limits: '循环轨不能 wait。雨声等非目录音效需要真实素材。audio.stop 仅处理自定义音轨；audio.silence 的 muted:true 静默整个舞台，false 恢复，不暂停时间。',
   },
   video: {
     name: '舞台视频', windows: [], anchors: ['video:<视频ID>'],

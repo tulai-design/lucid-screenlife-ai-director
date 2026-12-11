@@ -1,6 +1,6 @@
 import { diagnosticSnapshot, diagnosticError, sanitizeDiagnostic } from './diagnostics.ts';
 import { mediaTasks } from './mediaGeneration.ts';
-import { customVoices } from './customVoices.ts';
+import { customVoices, manageVoiceAccount } from './customVoices.ts';
 import { customVoiceSchema } from '../src/director/customVoices.ts';
 import { generationRequest, mediaGenerationSchema } from '../src/director/mediaGeneration.ts';
 import { estimateTokens } from '../src/director/contextProtocol.ts';
@@ -957,6 +957,13 @@ export function createDirectorAgentHandler() {
         return;
       }
       if (path === '/tools' && request.method === 'GET') { json(response, 200, publicTools(await tools.load())); return; }
+      if (path === '/voices' && request.method === 'POST') {
+        const controller = new AbortController();
+        response.once('close', () => controller.abort());
+        const input = await readJson(request, 4000);
+        json(response, 200, await manageVoiceAccount((await tools.load()).image, input, controller.signal));
+        return;
+      }
       if (path === '/tools' && request.method === 'PUT') { json(response, 200, await tools.save(await readJson(request, 12000))); return; }
       if (path === '/models' && request.method === 'POST') { json(response, 200, { models: await models.catalog(await readJson(request, 12000)) }); return; }
       if (path === '/context/compact' && request.method === 'POST') {

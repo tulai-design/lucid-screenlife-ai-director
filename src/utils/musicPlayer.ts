@@ -826,6 +826,7 @@ function midiToFreq(midi: number): number {
 }
 
 class QQMusicPlayerEngine {
+  constructor() { soundEngine.onOutputChange(() => { if (!soundEngine.offlineSink) this.syncAudioGain(); }); }
   // Default playlist: 22 verified FULL-LENGTH (3-5 min) original tracks via Meting-API (no 30s VIP previews!)
   private playlist: MusicTrack[] = [
     QQMUSIC_LIBRARY[1], // 屋顶 - 周杰伦 / 温岚 (12.4MB 完整版)

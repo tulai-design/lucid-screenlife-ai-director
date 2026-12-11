@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { customVoices } from './customVoices.ts';
+import { customVoices, manageVoiceAccount } from './customVoices.ts';
 const ref = { kind: 'asset', id: 'asset:10000000-0000-4000-8000-000000000001', revision: 1, contentHash: 'sha256:' + 'a'.repeat(64), projectId: 'local-voice', episodeId: null };
 const scope = { projectId: ref.projectId, runId: '10000000-0000-4000-8000-000000000002' };
 const connection = { baseUrl: 'https://api.apimart.ai/v1', apiKey: 'fixture' };
@@ -39,4 +39,15 @@ test('voice samples outside the documented duration fail before external request
   await assert.rejects(customVoices('/tmp/unused-voice-test')(connection, { action: 'register', asset: ref.id, description: '旁白' },
     scope, [ref], async () => ({ ...await read(), durationSeconds: 31 }), new AbortController().signal), /2–30/);
   assert.equal(call.mock.callCount(), 0);
+});
+
+test('voice management deletes only the explicitly selected ID and accepts an empty 204 response', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(String(url), 'https://api.apimart.ai/v1/audios/voices/voice-abc');
+    assert.equal(options.method, 'DELETE');
+    return new Response(null, { status: 204 });
+  });
+  assert.deepEqual(await manageVoiceAccount(connection, { action: 'delete', id: 'voice-abc' }, new AbortController().signal), { deleted: true });
+  await assert.rejects(manageVoiceAccount(connection, { action: 'delete', id: '../other' }, new AbortController().signal));
+  assert.equal(fetch.mock.callCount(), 1);
 });

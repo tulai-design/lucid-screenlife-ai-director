@@ -14,6 +14,7 @@ const wave = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f
 const video = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=128x72:r=25:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
 let mediaPosts = 0, uploadPosts = 0, voicePosts = 0;
 let sourceAssets;
+let voiceDeleted = false;
 
 const submittedRequests = new Map();
 const provider = createServer(async (request, response) => {
@@ -38,7 +39,9 @@ const provider = createServer(async (request, response) => {
       assert.equal(JSON.parse(raw).url, 'https://cdn.example/audio/reference');
       voicePosts++;
     }
-    response.end(JSON.stringify({ id: 'voice-test', reference: 'file://voice-test', status: request.method === 'POST' ? 'processing' : 'active' }));
+    if (request.method === 'DELETE') { voiceDeleted = true; response.writeHead(204); response.end(); return; }
+    const voice = { id: 'voice-test', reference: 'file://voice-test', description: '测试旁白', status: request.method === 'POST' ? 'processing' : 'active' };
+    response.end(JSON.stringify(request.url.includes('?') ? { data: voiceDeleted ? [] : [voice] } : voice));
     return;
   }
   let raw = '';
@@ -222,6 +225,16 @@ try {
   assert.deepEqual(saved.origins.filter(item => item.model === 'suno').map(item => item.resultIndex).sort(), [1, 2, 3]);
   assert.equal(saved.origins.find(item => item.model === 'suno').credits, .68);
   assert.equal(mediaPosts, 11);
+  await page.goto(origin + '/studio/tools?story=' + fixture.projectId);
+  await page.waitForSelector('[aria-label="生成音频与视频"]');
+  await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('声音管理')).click());
+  await page.waitForSelector('.studio-voice-list li');
+  assert.match(await page.$eval('.studio-voice-list', element => element.textContent), /测试旁白/);
+  await page.click('[aria-label="删除声音 voice-test"]');
+  assert.equal(voiceDeleted, false, 'Opening confirmation must not delete the voice');
+  await page.evaluate(() => [...document.querySelectorAll('.studio-voice-manager button')].find(button => button.textContent.includes('确认删除')).click());
+  await page.waitForFunction(() => document.querySelector('.studio-voice-manager')?.textContent.includes('暂无自定义声音'));
+  assert.equal(voiceDeleted, true);
   assert.deepEqual(errors, []);
   console.log('Verified model generation, durable provider receipt, all tracks saved, inline playback and reload persistence');
 

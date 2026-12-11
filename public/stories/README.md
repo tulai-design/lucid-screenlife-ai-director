@@ -58,3 +58,5 @@ public/stories/
 - `qq.incoming` 和 `qq.history` 的消息可指定 id。`{"op":"qq.recall","friendId":"lin","messageId":"clue"}` 只撤回对应消息。
 - `os.layout` 使用实际窗口 instanceId 和 x/y/width/height 设置窗口布局。实例 ID 来自试跑快照，不能用 appId 猜测。小于窗口最小尺寸时返回错误。
 - 系统通知的锚点为 `desktop.notification`，仅在通知出现时可定位。
+
+- 全舞台静默使用 `{"op":"audio.silence","muted":true}`，恢复使用 muted:false。覆盖系统提示、键鼠、应用音乐、自定义音轨和视频声音，保持播放时间继续推进。每次新回放、失败或手动停止后复位。
