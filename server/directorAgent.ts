@@ -46,9 +46,6 @@ import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citatio
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
 
 const MAX_SCRIPT_LENGTH = STAGE_CHECK_MAX_SCRIPT;
-const MAX_AGENT_STEPS = 10;
-const MAX_MEMBER_ASSIGNMENTS = 3;
-const MAX_MANUSCRIPT_SAVES = 4;
 const RETRYABLE_MODEL_STATUS = new Set([408, 500, 502, 503, 504, 529]);
 const usageUnsupported = new WeakSet<Provider>();
 const CONTINUE_MESSAGE = '群主要求动手制作。对照群主的要求和工具结果，完成本轮仍能推进的步骤。需要交付 JSONL 时请提交可审阅提案。已完成时交付结果；确实需要群主决定或提供素材时，指出具体问题。';
@@ -433,7 +430,7 @@ async function runAgent(
   const manuscriptCatalog = new Map((input.manuscriptCatalog ?? []).map(item => [item.id, item]));
   let finalizationProposed = false;
   const members = new Set(input.team?.members);
-  const assignments = new Map<SpecialistRole, { active?: { task: string; result: Promise<MemberDelivery> }; attempts: Map<string, { count: number; delivery?: MemberDelivery }> }>();
+  const assignments = new Map<SpecialistRole, { active?: { task: string; result: Promise<MemberDelivery> }; deliveries: Map<string, MemberDelivery> }>();
   const drafts = new Map<SpecialistRole, { id: string; text: string }>();
   const recentDeliveries = new Map<SpecialistRole, string>();
   const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
@@ -453,15 +450,12 @@ async function runAgent(
   const userContext = input.messages.slice(0, -1).filter(message => message.role === 'user').slice(-6).map(message => message.text.slice(0, 1800)).join('\n');
   const latestWriterDraft = input.messages.slice(0, -1).findLast(message => message.member === 'writer')?.text.slice(0, 7000);
   let proposal: ScriptProposal | undefined;
-  let searchCount = 0;
   const citations = new Map<string, SearchSource>();
   if (input.research?.length) input = { ...input, research: input.research.flatMap(source => registerCitation(citations, source) ?? []) };
   const citationRules = (access: ReturnType<typeof capability>) => access.names.has('web_search') || citations.size ? `\n${CITATION_INSTRUCTIONS}` : '';
   function emitSources(id: string) {
     if (citations.size) emit({ type: 'citation-sources', id, sources: [...citations.values()] });
   }
-  let imageRequested = false;
-  let manuscriptSaveCount = 0;
   const savedManuscripts = new Map<string, string[]>();
   const saveRequested = wantsManuscript(ownerRequest);
   const directRequested = !input.episode?.manuscript && Boolean((input.episode?.directScript ?? wantsDirectScript(input.messages)) || scriptRequested);
@@ -552,26 +546,21 @@ async function runAgent(
   async function delegate(member: SpecialistRole, task: string, invitedBy: 'owner' | 'director'): Promise<MemberDelivery> {
     signal.throwIfAborted();
     if (!task || task.length > 2000) throw new Error('派工内容须在 1 到 2000 字符之间');
-    const state = assignments.get(member) ?? { attempts: new Map<string, { count: number; delivery?: MemberDelivery }>() };
+    const state = assignments.get(member) ?? { deliveries: new Map<string, MemberDelivery>() };
     assignments.set(member, state);
     const key = task.replace(/\s+/g, ' ').trim();
-    const attempt = state.attempts.get(key) ?? { count: 0 };
-    if (attempt.delivery) return attempt.delivery;
+    const previous = state.deliveries.get(key);
+    if (previous) return previous;
     if (state.active) {
       if (state.active.task === key) return state.active.result;
       await state.active.result.catch(() => {});
       return delegate(member, task, invitedBy);
     }
-    if (attempt.count >= 2 || [...state.attempts.values()].reduce((total, item) => total + item.count, 0) >= MAX_MEMBER_ASSIGNMENTS) {
-      throw new Error(`${STUDIO_ROLES[member].name}的派工已达到本轮上限，请利用已交付的结果继续。`);
-    }
-    attempt.count++;
-    state.attempts.set(key, attempt);
     const pending = completeAssignment(member, task, invitedBy);
     state.active = { task: key, result: pending };
     try {
       const delivery = await pending;
-      attempt.delivery = delivery;
+      state.deliveries.set(key, delivery);
       return delivery;
     } finally { state.active = undefined; }
   }
@@ -623,15 +612,15 @@ async function runAgent(
       ];
       let problem = '';
       let nudgedToSave = false;
-      const maxSteps = access.names.has('test_scene') ? 7 : 4;
-      for (let step = 0; step < maxSteps; step++) {
+      for (let step = 0; ; step++) {
+        memberSignal.throwIfAborted();
         const reply = await streamReply(model, conversation, memberSignal, { id, member, emit, step, idleSeconds: modelIdleSeconds }, text, access.tools);
         text = reply.text;
         if (!reply.toolCalls.length) {
           const checked = checkedDelivery();
           if (checked) return checked;
           const saved = savedManuscripts.get(id);
-          if (deliverManuscript && !saved && !nudgedToSave && step + 1 < maxSteps) {
+          if (deliverManuscript && !saved && !nudgedToSave) {
             nudgedToSave = true;
             conversation.push({ role: 'assistant', content: reply.content || null, ...reply.continuation }, { role: 'user', content: CONTINUE_MANUSCRIPT });
             continue;
@@ -655,9 +644,6 @@ async function runAgent(
           if (checked) return checked;
         }
       }
-      const checked = checkedDelivery();
-      if (checked) return checked;
-      throw new Error(problem || '成员的工具调用已达到上限');
     } catch (error) {
       signal.throwIfAborted();
       const checked = checkedDelivery();
@@ -812,10 +798,8 @@ async function runAgent(
         output = { valid: true, changes: proposal.edits.length };
         detail = `${proposal.edits.length} 处改动，JSONL 校验通过`;
       } else if (name === 'save_manuscript') {
-        if (manuscriptSaveCount >= MAX_MANUSCRIPT_SAVES) throw new Error(`本轮最多保存 ${MAX_MANUSCRIPT_SAVES} 份原稿`);
         const draft: unknown = JSON.parse(args);
         if (!isManuscriptDraft(draft)) throw new Error(`请提供标题（最多 ${EPISODE_TITLE_LIMIT} 字符）和完整正文（最多 ${MANUSCRIPT_TEXT_LIMIT} 字符）`);
-        manuscriptSaveCount++;
         const result = await saveManuscript(messageId, { title: draft.title.trim(), text: draft.text }, toolSignal);
         if (!result.saved) throw new Error(result.error);
         if (canProposeFinalization) manuscriptCatalog.set(result.id, result);
@@ -840,17 +824,13 @@ async function runAgent(
         output = { name: skill.name, instructions: skill.instructions };
         detail = skill.name;
       } else if (name === 'web_search') {
-        if (searchCount >= 3) throw new Error('本轮最多搜索三次');
-        searchCount++;
         const result = await searchWeb(config, JSON.parse(args), toolSignal);
         const searchedAt = Date.now();
         sources = result.results.flatMap(({ title, url, snippet }) => registerCitation(citations, { title, url, snippet, provider: result.service, searchedAt }) ?? []);
         output = { service: result.service, results: sources, ...(sources.length && { citations: CITATION_INSTRUCTIONS }) };
         detail = `${result.service} · ${sources.length} 个来源`;
       } else if (name === 'generate_image') {
-        if (imageRequested) throw new Error('本轮最多提交一项生图任务');
         const imageArgs: unknown = JSON.parse(args);
-        imageRequested = true;
         const { image, taskId } = await generateImage(config, imageArgs, toolSignal, running);
         const asset = { ref: `asset:${image.id}`, name: image.name, type: image.type };
         emit({ type: 'generated-image', id: messageId, image });
@@ -901,7 +881,8 @@ async function runAgent(
   let text = '';
   let id: string | undefined;
   let nudgedForDelivery = false;
-  for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+  for (let step = 0; ; step++) {
+    signal.throwIfAborted();
     id ??= startDirectorMessage();
     const messageId = id;
     let reply: Awaited<ReturnType<typeof streamReply>>;
@@ -923,7 +904,7 @@ async function runAgent(
       const missingManuscript = deliverManuscript && !savedManuscripts.size;
       const missingFinalization = deliverFinalization && !finalizationProposed;
       const missingExport = exportIntent && !reviseBeforeExport && !exportRequested && input.script.trim();
-      if ((deliverScript || missingManuscript || missingFinalization || unfinishedHandoff || missingExport) && !finalizationProposed && !nudgedForDelivery && step + 1 < MAX_AGENT_STEPS) {
+      if ((deliverScript || missingManuscript || missingFinalization || unfinishedHandoff || missingExport) && !finalizationProposed && !nudgedForDelivery) {
         nudgedForDelivery = true;
         messages.push({ role: 'assistant', content: reply.content || null, ...reply.continuation },
           { role: 'user', content: missingFinalization ? (manuscriptCatalog.size ? CONTINUE_FINALIZATION : '群主确认了之前的故事稿。请先用 save_manuscript 保存被确认的完整大纲或原稿，再调用 propose_manuscript 供确认。不要重新写故事或 JSONL。') : missingManuscript ? CONTINUE_MANUSCRIPT :
@@ -972,16 +953,6 @@ async function runAgent(
       emit({ type: 'message-end', id: messageId, text: text.trim() });
       id = undefined;
       text = '';
-    }
-    if (step === MAX_AGENT_STEPS - 1) {
-      const checked = latestCheckedProposal();
-      if (checked) {
-        publishProposal(id ?? startDirectorMessage(), checked, text.trim());
-        return;
-      }
-      const failure = lastProblem ? `达到本轮步骤上限。最后的工具问题：${lastProblem}` : '达到本轮步骤上限，尚有工作未完成。';
-      emit({ type: 'message-end', id: id ?? startDirectorMessage(), text: text.trim(), failure });
-      emit({ type: 'done' });
     }
   }
 }

@@ -122,7 +122,7 @@ const TEAM_TOOLS = [
     } },
   } },
   { type: 'function', function: {
-    name: 'delegate_to_member', description: '让成员完成一项明确任务。相同任务会复用结果；失败可重派一次，也可以在成员完成后派发不同的任务。',
+    name: 'delegate_to_member', description: '让成员完成一项明确任务。相同任务会复用已交付的结果；遇到可恢复的失败时，可以重派，也可以在成员完成后派发不同的任务。',
     parameters: { type: 'object', additionalProperties: false, required: ['member', 'task'], properties: {
       member: { type: 'string', enum: SPECIALIST_ROLES },
       task: { type: 'string', description: '交付内容、相关场次和需要遵守的要求。最多 2000 字符。' },

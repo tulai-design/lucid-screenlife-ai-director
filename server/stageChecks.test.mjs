@@ -36,3 +36,14 @@ test('parallel requests run in browser order, and cancelled checks release their
   assert.equal(checks.accept(events[1].check.checkId, passed), 'ok');
   assert.deepEqual(await next, passed);
 });
+
+test('stage checks can continue beyond the former six-check round limit', async () => {
+  const checks = stageChecks();
+  const run = checks.runner(event => {
+    assert.equal(checks.accept(event.check.checkId, passed), 'ok');
+  });
+  const signal = new AbortController().signal;
+  for (let index = 0; index < 8; index++) {
+    assert.deepEqual(await run('message', { script }, signal), passed);
+  }
+});
