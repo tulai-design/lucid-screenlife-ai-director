@@ -1,3 +1,4 @@
+import { fixtureReport } from './fixtures/stageEvidence.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { agentVideoExports } from './agentVideoExports.ts';
@@ -64,9 +65,9 @@ test('4:3 1440p high reserves sampling for motion and keeps the full output reso
   assert.ok(capture.width * capture.height * captureFrameRate <= 2400 * 1800 * 30);
 });
 
-test('a failing run on one framing does not invalidate an already verified candidate on another', () => {
+test('a failing run on one framing does not invalidate an already verified candidate on another', async () => {
   const script = '{"op":"scene","phase":"desktop"}';
-  const passed = { status: 'passed', checkedSteps: 1, throughLine: 1, issues: [] };
+  const passed = await fixtureReport(script, { preset: '4:3', stageScale: 'large' });
   const failed = { status: 'failed', checkedSteps: 0, throughLine: 1, issues: [{ line: 1, code: 'anchor', message: '目标在画面外' }] };
   const tool = (stageCheck, framing, stageCheckId) => ({ name: 'test_scene', state: stageCheck.status === 'passed' ? 'done' : 'error',
     stageCheckId, stageCheck, stageCheckSnapshot: { script, framing } });

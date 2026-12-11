@@ -1,3 +1,4 @@
+import type { StageEvidence, EvidenceRunInput } from './stageEvidence';
 import type { DirectorStatus } from './types';
 import type { StageCheckIssue } from './stageCheckProtocol';
 import { APP_NAME } from '../branding.ts';
@@ -107,9 +108,9 @@ export function exportGeometry({ preset, resolution = '1080p', stageScale, quali
   return { viewport, capture, output, captureFrameRate };
 }
 
-export type DirectorRunResult =
+export type DirectorRunResult = (
   | { status: 'completed' | 'stopped' }
-  | { status: 'failed'; line: number; message: string; diagnostic?: Pick<StageCheckIssue, 'code' | 'target'> };
+  | { status: 'failed'; line: number; message: string; diagnostic?: Pick<StageCheckIssue, 'code' | 'target'> }) & { evidence?: StageEvidence };
 
 export interface StageProgress {
   status: DirectorStatus;
@@ -127,6 +128,7 @@ export interface StageRunOptions {
   baseUrl?: string | null;
   throughLine?: number;
   validate?: boolean;
+  evidence?: EvidenceRunInput;
 }
 
 export interface DirectorStageApi {

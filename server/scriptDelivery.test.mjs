@@ -1,3 +1,4 @@
+import { fixtureReport, fixtureReview } from './fixtures/stageEvidence.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -8,9 +9,10 @@ import { completeStageCheck, proposalFromCandidate } from '../src/director/scrip
 import { contextHistory, prepareContextInput } from '../src/studio/chatContext.ts';
 import { isProposalStale, passedCandidates, reviewedCandidate } from '../src/studio/projectStore.ts';
 
-const script = '// ===== 开场 =====\r\n{"op":"scene","phase":"desktop"}\r\n{"op":"wait","ms":200}\r\n';
-const report = { status: 'passed', throughLine: 3, checkedSteps: 2, issues: [] };
+const script = '// ===== 开场 =====\r\n{"op":"wait","ms":0}\r\n{"op":"wait","ms":200}\r\n';
+const report = await fixtureReport(script);
 const candidate = { checkId: randomUUID(), script, report };
+const review = await fixtureReview(candidate.checkId, script);
 
 test('an episode without a manuscript can deliver a playable script while respecting tool permissions', () => {
   const direct = '确认第 1 集无需原稿，直接制作 QQ 运镜测试剧本。';
@@ -64,7 +66,8 @@ test('review recovers exact JSONL from an old complete trial and retains version
   assert.throws(() => proposalFromCandidate('', { ...candidate, report: newerPartial }), /尚未完成全稿试跑/);
 
   const episode = { id: 'episode-1', revision: 0, script: '' };
-  const proposal = reviewedCandidate(episode, candidate);
+  assert.throws(() => reviewedCandidate(episode, candidate), /盲审/);
+  const proposal = reviewedCandidate(episode, { ...candidate, qcReview: { ...review, rules: { ...review.rules, audio_sync: 'not_applicable' } } });
   assert.equal(proposal.script, script);
   assert.equal(proposal.edits[0].replacement, script);
   assert.equal(proposal.checkId, candidate.checkId);

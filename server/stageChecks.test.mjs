@@ -1,16 +1,18 @@
+import { fixtureReport } from './fixtures/stageEvidence.mjs';
+const waitFor = async predicate => { for (let i = 0; !predicate(); i++) { if (i > 200) throw new Error('event missing'); await new Promise(resolve => setTimeout(resolve, 2)); } };
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { stageChecks } from './stageChecks.ts';
 
 const script = '{"op":"wait","ms":150}';
-const passed = { status: 'passed', checkedSteps: 1, throughLine: 1, issues: [] };
+const passed = await fixtureReport(script);
 
 test('a one-time browser report resumes just its waiting tool call', async () => {
   const checks = stageChecks();
   const events = [];
   const run = checks.runner(event => events.push(event));
   const pending = run('message', { script, throughLine: 1 }, new AbortController().signal);
-  await Promise.resolve();
+  await waitFor(() => events.length > 0);
   assert.equal(events[0].type, 'stage-check');
   const id = events[0].check.checkId;
   assert.equal(checks.accept(id, { status: 'passed' }), 'invalid');
@@ -26,12 +28,13 @@ test('parallel requests run in browser order, and cancelled checks release their
   const run = checks.runner(event => events.push(event));
   const pending = run('message', { script }, controller.signal);
   const next = run('another', { script }, new AbortController().signal);
-  await Promise.resolve();
+  await waitFor(() => events.length > 0);
   assert.equal(events.length, 1);
   const firstId = events[0].check.checkId;
   controller.abort();
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(checks.accept(firstId, passed), 'missing');
+  await waitFor(() => events.length === 2);
   assert.equal(events[1].id, 'another');
   assert.equal(checks.accept(events[1].check.checkId, passed), 'ok');
   assert.deepEqual(await next, passed);

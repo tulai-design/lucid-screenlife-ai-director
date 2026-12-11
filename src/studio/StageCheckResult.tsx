@@ -35,6 +35,13 @@ export default function StageCheckResult({ id, report, label, framing, onOpenLin
   const displayName = [label ?? '剧本检查结果', framing && `${framing.preset} · ${STAGE_SCALE_LABELS[framing.stageScale ?? 'normal']}`].filter(Boolean).join(' · ');
   return <div className="studio-stage-check-card"><AITestResults className="studio-stage-check-result" command="场次试跑" summary={summary} openSuites={report.status === 'passed' && Boolean(onOpenLine)}
     suites={[{ id, name: displayName, tests }]} />
+    {report.evidence && <div className="studio-check-evidence">
+      <p>{report.evidence.coverage === 'full' ? '全稿' : '局部'}验证 · {report.evidence.sceneStates.length} 场状态 · {report.evidence.mode === 'validation' ? '加速静音试跑，未验证真实音画同步' : '播放采样'}</p>
+      {report.evidence.sceneStates.map((scene, index) => <div key={index}>
+        <strong>{scene.sceneId} · L{scene.line}</strong><p>窗口 {scene.world.windows.map(window => window.title).join('、') || '无'} · 镜头 {scene.camera.scale.toFixed(2)}× · {scene.world.clock.time ?? '系统时间'}</p>
+        <p>声音 {scene.audioTracks.map(track => `${track.trackId}${track.mode === 'validation_silent' ? '（静音验证）' : ''}`).join('、') || '无自定义轨道'}</p>
+      </div>)}
+    </div>}
     {onReview && <div className="studio-checked-candidate-actions"><Button size="xs" variant="outline" disabled={reviewDisabled} onClick={() => void onReview()}>审阅此版</Button></div>}
   </div>;
 }

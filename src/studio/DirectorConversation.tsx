@@ -34,7 +34,7 @@ import type { useDirectorRuns } from './useDirectorRuns';
 import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
-  isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
+  isProposalStale, sourceUrl, reviewedCandidate, passedCandidates, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
   type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
@@ -138,7 +138,7 @@ function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[
   });
 }
 
-function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOpenCheckLine, onCandidate, candidateDisabled, currentScript }: {
+function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOpenCheckLine, onCandidate, candidateDisabled, currentScript, reviewedCandidates }: {
   tools: ProjectToolCall[];
   inheritedSources?: SearchSource[];
   savedUrls: ReadonlySet<string>;
@@ -146,6 +146,7 @@ function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOp
   onRecover(tool: AgentToolCall, taskId: string): Promise<void>;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   onCandidate(candidate: ScriptCandidate): Promise<void>;
+  reviewedCandidates: ScriptCandidate[];
   candidateDisabled: boolean;
   currentScript: string;
 }) {
@@ -209,10 +210,10 @@ function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOp
       const report = tool.stageCheck;
       if (!report) return null;
       const check = tool.stageCheckSnapshot;
-      const candidate = stageCandidateForTool(tool);
+      const candidate = reviewedCandidates.find(candidate => candidate.checkId === tool.stageCheckId) ?? stageCandidateForTool(tool);
       return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene} framing={check?.framing}
         onOpenLine={check ? line => onOpenCheckLine(check, line) : undefined}
-        onReview={candidate && candidate.script !== currentScript ? () => onCandidate(candidate) : undefined} reviewDisabled={candidateDisabled} />;
+        onReview={candidate && candidate.script !== currentScript ? () => onCandidate(candidate) : undefined} reviewDisabled={candidateDisabled || !candidate?.qcReview} />;
     })}
     {error && <p className="studio-member-error" role="status">{error}</p>}
   </>;
@@ -410,6 +411,7 @@ export default function DirectorConversation({
   }
 
   async function offerCandidate(candidate: ScriptCandidate) {
+    candidate = passedCandidates({ ...chat, messages: conversation }).find(item => item.checkId === candidate.checkId) ?? candidate;
     if (active || applying || candidate.script === episode.script) return;
     setApplying(true);
     setError('');
@@ -595,7 +597,7 @@ export default function DirectorConversation({
         inheritedSources={item.text.includes('](#source-') && !tools?.some(tool => tool.sources?.length) ? item.citationSources : undefined}
         savedUrls={savedUrls} onSave={onSaveResearch}
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
-        onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
+        reviewedCandidates={passedCandidates({ ...chat, messages: conversation })} onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
       {item.workspaceDeletions?.map(proposal => <WorkspaceDeletionCard key={proposal.id} proposal={proposal}
         busy={active} exists={proposal.projectId === project.id && (!proposal.episodeId || workspaceEpisodes.some(row => row.id === proposal.episodeId))}
         onDecision={approved => approved ? onDeleteWorkspace(proposal) : onCommit(stored => ({
@@ -613,6 +615,7 @@ export default function DirectorConversation({
           return status === 'submitted' || status === 'expired' && result.status === 'released'
             ? { ...message, videoExport: result } : message;
         }) }))} />}
+      {item.qcReview && <div className="studio-qc-verdict" role="status"><strong>{item.qcReview.verdict === 'PASS' ? '审片通过' : '需要修订'}</strong><p>{item.qcReview.explanation}</p>{item.qcReview.findings.map((finding, index) => <p key={index}>{finding.severity} · L{finding.line} · {finding.message}</p>)}</div>}
       {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
       {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
       {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}

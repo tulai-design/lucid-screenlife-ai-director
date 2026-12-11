@@ -19,14 +19,14 @@ export function startStageCheckFrame(api: DirectorStageApi) {
     });
     let report: StageCheckReport;
     try {
-      const result = await api.run(request.script, { throughLine: request.throughLine, validate: true });
+      const result = await api.run(request.script, { throughLine: request.throughLine, validate: true, evidence: request.capture });
       if (result.status === 'failed') {
         report = {
-          status: 'failed', checkedSteps, throughLine: request.throughLine, failedAtLine: result.line,
+          status: 'failed', checkedSteps, evidence: result.evidence, throughLine: request.throughLine, failedAtLine: result.line,
           issues: [{ line: result.line, code: result.diagnostic?.code ?? 'step', target: result.diagnostic?.target?.slice(0, 250), message: result.message.slice(0, 500) }],
         };
       } else if (result.status === 'completed') {
-        report = { status: 'passed', checkedSteps, throughLine: request.throughLine, issues: [] };
+        report = { status: 'passed', evidence: result.evidence, checkedSteps, throughLine: request.throughLine, issues: [] };
       } else {
         report = { status: 'unavailable', checkedSteps, throughLine: request.throughLine,
           issues: [{ line: Math.max(0, line), code: 'stage', message: '舞台试跑已停止' }] };

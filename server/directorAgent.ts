@@ -1,3 +1,6 @@
+import { isolatedMemberRequest } from '../src/director/memberContext.ts';
+import { hashContract } from '../src/director/productionContract.ts';
+import { validateCandidateReview } from '../src/director/candidateReview.ts';
 import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
 import { CREW_ROLES } from '../src/director/crewProtocol.ts';
 import { randomUUID } from 'node:crypto';
@@ -42,7 +45,7 @@ import {
 import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CHARS, MAX_COMPACTION_BATCH_CHARS,
   measureContext, compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
 import { isReasoningEffort, MODEL_PROTOCOL_LABELS, supportedEffort } from '../src/director/modelReasoning';
-import { wantsDirectScript, wantsScriptDelivery, wantsExistingScript, wantsLatestCandidate, wantsManuscriptFinalization, requestsScriptRevision } from '../src/director/creationIntent';
+import { wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
@@ -218,14 +221,6 @@ function applyScriptEdits(source: string, changes: unknown) {
   return { edits, script };
 }
 
-function validatedProposal(raw: string, input: AgentInput, assets: AgentInput['assets']): ScriptProposal {
-  const value = JSON.parse(raw) as { summary?: unknown; edits?: ScriptEdit[] } | null;
-  if (!value || typeof value.summary !== 'string' || !value.summary.trim()) throw new Error('提案须包含摘要以及 1 到 24 处修改');
-  const { edits, script } = applyScriptEdits(input.script, value.edits);
-  if (!script.trim() || script === input.script) throw new Error('提案未产生可用变更');
-  validateDeliveredScript(script, assets, input.script);
-  return { summary: value.summary.trim().slice(0, 300), script, edits };
-}
 
 type Emit = (event: AgentEvent) => void;
 
@@ -449,7 +444,6 @@ async function runAgent(
   const stageFraming = exportIntent ?? input.stageFraming ?? input.videoExport ?? { preset: DEFAULT_FRAME_PRESET };
   const checkFraming = { preset: stageFraming.preset, stageScale: stageFraming.stageScale };
   input = { ...input, stageFraming: checkFraming };
-  const checkBeforeProposal = checkBeforeExport || /(?:完整试跑|全稿试跑|试跑通过)[^。；\n]{0,20}(?:再|后)?(?:提交|交付|保存|确认)/.test(ownerRequest);
   const reviseBeforeExport = Boolean(exportIntent && scriptRequested);
   const passedScripts = new Set<string>();
   const candidates = new Map((input.scriptCandidates ?? []).map(candidate => [candidate.checkId, candidate]));
@@ -487,14 +481,6 @@ async function runAgent(
     return id;
   }
 
-  function publishProposal(messageId: string, value: ScriptProposal, text = '') {
-    emit({ type: 'message-end', id: messageId, text, proposal: value, exportAfterApply: exportIntent });
-    emit({ type: 'done' });
-  }
-
-  const checkedForExport = (candidate: ScriptCandidate) => !checkBeforeExport ||
-    Boolean(candidate.framing && sameStageFraming(candidate.framing, checkFraming));
-
   function finishWithReason(failure: string) {
     emit({ type: 'message-end', id: startDirectorMessage(), failure });
     emit({ type: 'done' });
@@ -506,19 +492,6 @@ async function runAgent(
   }
 
   const previousCandidate = candidates.values().next().value;
-  const adoptPrevious = wantsExistingScript(ownerRequest) || !input.script.trim() && (directRequested || requestedVideo) && wantsLatestCandidate(ownerRequest);
-  if (canProposeScript && !finalizingStory && previousCandidate && previousCandidate.script !== input.script && adoptPrevious && checkedForExport(previousCandidate)) {
-    try {
-      const checked = checkedProposal(previousCandidate);
-      publishProposal(startDirectorMessage(), checked, requestedVideo && !exportIntent
-        ? '已找到试跑通过的版本，请先写入本集剧本。群聊导出还需要可用的渲染服务及导演的 MP4 导出权限。'
-        : '已找到群聊中之前试跑通过的版本，请确认写入本集剧本。');
-    } catch (error) {
-      finishWithReason(error instanceof Error ? error.message : '无法审阅这份候选稿');
-    }
-    return;
-  }
-
   if (requestedVideo && !scriptRequested && !input.script.trim()) {
     finishWithReason(previousCandidate ? '请先从全稿试跑结果点击「审阅此版」，再应用到本集剧本。' : '本集剧本为空，请先编排并应用 JSONL，再导出 MP4。');
     return;
@@ -592,7 +565,7 @@ async function runAgent(
       return { member: STUDIO_ROLES[member].name, draft, checkedCandidate: { checkId: candidate.checkId, checkedSteps: candidate.report.checkedSteps } };
     }
     try {
-      const receives: AgentDelivery[] = [...drafts].map(([role, draft]) => ({ id: draft.id, member: role }));
+      const receives: AgentDelivery[] = member === 'qc_reviewer' ? [] : [...drafts].map(([role, draft]) => ({ id: draft.id, member: role }));
       emit({ type: 'message-start', id, member, task, assignedBy: invitedBy, modelLabel: label, receives });
       emitSources(id);
       if (!model || !providerReady(model)) throw new Error(`${STUDIO_ROLES[member].name}的模型待连接，请前往模型设置`);
@@ -603,7 +576,8 @@ async function runAgent(
       }).join('\n');
       const access = capabilitiesFor(member, { ...input, scriptCandidates: [...candidates.values()] }, settings);
       const deliverManuscript = access.names.has('save_manuscript') && (wantsManuscript(task) || invitedBy === 'owner' && saveRequested);
-      const request = userPrompt([
+      const isolated = ['qc_reviewer', 'script_engineer', 'cinematographer'].includes(member);
+      const request = isolated ? await isolatedMemberRequest(member, input, [...candidates.values()], task) : userPrompt([
         ...projectPromptParts(input),
         promptPart('request', `本次派工：${task}\n群主要求：${ownerRequest}`),
         assetPromptPart(input, access.names.has('list_assets'), assets, catalog.size),
@@ -625,6 +599,21 @@ async function runAgent(
         const reply = await streamReply(model, conversation, memberSignal, { id, member, emit, step, idleSeconds: modelIdleSeconds }, text, access.tools);
         text = reply.text;
         if (!reply.toolCalls.length) {
+          if (member === 'qc_reviewer') {
+            if (!input.episode?.manuscript) throw new Error('没有群主确认的定稿，无法完成盲审');
+            let raw: unknown;
+            try { raw = JSON.parse(reply.content); } catch { throw new Error('审片未返回规定的 JSON 验收单'); }
+            const checkId = (raw as { checkId?: string })?.checkId;
+            const target = access.candidates.find(candidate => candidate.checkId === checkId);
+            if (!target) throw new Error('审片没有选择被指派候选');
+            const review = await validateCandidateReview(raw, { script: target.script, checkId: target.checkId, evidence: target.report.evidence, manuscript: input.episode.manuscript });
+            candidates.set(target.checkId, { ...target, qcReview: review });
+            emit({ type: 'qc-review', id, review });
+            const draft = `${review.verdict}：${review.explanation}`;
+            recentDeliveries.set(member, id);
+            emit({ type: 'message-end', id, text: draft });
+            return { member: STUDIO_ROLES[member].name, draft };
+          }
           const checked = checkedDelivery();
           if (checked) return checked;
           const saved = savedManuscripts.get(id);
@@ -753,6 +742,7 @@ async function runAgent(
           stageCheckId = randomUUID();
           stageCheck = await checkStage(messageId, { script, scene: sceneMatch?.label, throughLine: end, framing: checkFraming }, toolSignal, stageCheckId);
         }
+        if (stageCheck.evidence && stageCheck.evidence.sourceHash !== await hashContract(script)) throw new Error('试跑回执与候选原文不一致');
         const complete = completeStageCheck(script, stageCheck);
         if (complete) {
           const candidate = { checkId: stageCheckId, script, report: stageCheck, framing: checkFraming };
@@ -802,15 +792,14 @@ async function runAgent(
         if (waitingOnTools) throw new Error('等成员和素材任务交付后，单独提交合稿提案');
         if (proposal) throw new Error('每轮可以提交一份提案');
         const value = JSON.parse(args) as { summary?: unknown; checkId?: unknown; edits?: unknown } | null;
+        if (value && Object.keys(value).some(key => !['summary', 'checkId'].includes(key))) throw new Error('最终提案只接受已试跑和审片的 checkId');
         if (!value || typeof value.summary !== 'string' || !value.summary.trim()) throw new Error('请填写剧本提案摘要');
         const checked = typeof value.checkId === 'string' ? candidates.get(value.checkId) : undefined;
-        if (value.checkId !== undefined && (!checked || value.edits !== undefined)) throw new Error('请选择一个全稿试跑通过的 checkId，或提供 edits');
-        const candidate = checked ? checkedProposal(checked, value.summary) : validatedProposal(args, input, [...catalog.values()]);
-        if (!candidate.checkReport) {
-          const exact = [...candidates.values()].find(item => item.script === candidate.script && checkedForExport(item));
-          if (exact) { candidate.checkId = exact.checkId; candidate.checkReport = exact.report; candidate.checkFraming = exact.framing; }
-        }
-        if (checkBeforeProposal && !candidate.checkReport) throw new Error('群主要求全稿试跑通过，请完整试跑这份候选剧本，再提交提案');
+        if (!checked) throw new Error('请选择一个全稿试跑通过的 checkId');
+        if (!checked || !input.episode?.manuscript) throw new Error('必须先确认原稿，再全稿试跑和盲审指定候选');
+        await validateCandidateReview(checked.qcReview, { script: checked.script, checkId: checked.checkId, evidence: checked.report.evidence, manuscript: input.episode.manuscript });
+        if (!checked.report.evidence || !sameStageFraming(checked.report.evidence.framing, checkFraming)) throw new Error('当前画幅已改变，请重新试跑和审片');
+        const candidate = checkedProposal(checked, value.summary);
         if (checkBeforeExport && (!candidate.checkFraming || !sameStageFraming(candidate.checkFraming, checkFraming))) {
           throw new Error('请按本轮指定的画幅和内容大小试跑这份剧本，再提交提案');
         }
@@ -828,7 +817,7 @@ async function runAgent(
         output = result;
         detail = `已存入原稿库 · ${result.title}`;
       } else if (name === 'propose_manuscript') {
-        if (!finalizingStory && (directRequested || scriptRequested)) throw new Error('本轮需要的是 JSONL 剧本交付，请使用提交剧本提案工具。');
+        if (input.episode?.manuscript && !finalizingStory && (directRequested || scriptRequested)) throw new Error('本轮需要的是 JSONL 剧本交付，请使用提交剧本提案工具。');
         const argsValue = JSON.parse(args) as { resourceId?: unknown; reason?: unknown } | null;
         const original = typeof argsValue?.resourceId === 'string' ? manuscriptCatalog.get(argsValue.resourceId) : undefined;
         if (finalizationProposed) throw new Error('本轮已经有一份待确认的定稿建议');
@@ -896,12 +885,6 @@ async function runAgent(
   const directorEffort = input.reasoningEffort === undefined ? provider.reasoningEffort : supportedEffort(provider, input.reasoningEffort);
   const directorProvider = directorEffort === provider.reasoningEffort ? provider : { ...provider, reasoningEffort: directorEffort };
 
-  function latestCheckedProposal() {
-    if (!deliverScript) return;
-    const candidate = [...checksByMessage.values()].reverse().find(item => item.script !== input.script && candidates.has(item.checkId));
-    return candidate && checkedProposal(candidate);
-  }
-
   let lastProblem = '';
   let toolCompleted = false;
   let text = '';
@@ -911,21 +894,10 @@ async function runAgent(
     signal.throwIfAborted();
     id ??= startDirectorMessage();
     const messageId = id;
-    let reply: Awaited<ReturnType<typeof streamReply>>;
-    try {
-      reply = await streamReply(directorProvider, messages, signal, { id: messageId, member: 'director', emit, step, idleSeconds: modelIdleSeconds }, text, director.tools);
-    } catch (error) {
-      signal.throwIfAborted();
-      const checked = latestCheckedProposal();
-      if (!checked) throw error;
-      publishProposal(messageId, checked);
-      return;
-    }
+    const reply = await streamReply(directorProvider, messages, signal, { id: messageId, member: 'director', emit, step, idleSeconds: modelIdleSeconds }, text, director.tools);
     text = reply.text;
     const calls = reply.toolCalls;
     if (!calls.length) {
-      const checked = latestCheckedProposal();
-      if (checked) { publishProposal(messageId, checked, text.trim()); return; }
       const unfinishedHandoff = ACTION_REQUEST.test(ownerRequest) && DEFERRED_HANDOFF.test(reply.content);
       const missingManuscript = deliverManuscript && !savedManuscripts.size;
       const missingFinalization = deliverFinalization && !finalizationProposed;
@@ -1043,7 +1015,7 @@ export function createDirectorAgentHandler() {
       }
       const checkId = /^\/stage-check\/([a-f0-9-]{36})$/.exec(path)?.[1];
       if (checkId && request.method === 'POST') {
-        const accepted = checks.accept(checkId, await readJson(request, 20000));
+        const accepted = checks.accept(checkId, await readJson(request, 4 * 1024 * 1024));
         json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
         return;
       }
@@ -1080,6 +1052,9 @@ export function createDirectorAgentHandler() {
       }
       if (path !== '/run' || request.method !== 'POST') { json(response, 404, { message: '找不到导演服务接口' }); return; }
       const input = parseInput(await readJson(request, 10 * 1024 * 1024));
+      for (const candidate of input.scriptCandidates ?? []) {
+        if (candidate.report.evidence?.sourceHash !== await hashContract(candidate.script)) throw new BodyError('候选凭证不对应剧本原文');
+      }
       const [providers, toolConfig] = await Promise.all([models.load(), tools.load()]);
       const provider = providers.get(input.profileId);
       if (!provider || !providerReady(provider)) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }

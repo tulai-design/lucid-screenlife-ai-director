@@ -1,3 +1,4 @@
+import type { StageWorldState } from './stageEvidence';
 import { AeroColorId, AppId, BsodConfig, ScreensaverId, SystemDialogIcon, SystemDialogRequest, SystemPhase, WallpaperId } from '../types/os';
 import { QQ2010SkinId, QQFriend, QQStatus } from '../types/qq';
 
@@ -570,6 +571,7 @@ export interface SogouImeState {
 export type DirectorStatus = 'idle' | 'playing' | 'paused';
 
 export interface DirectorBridge {
+  getWorldState: () => StageWorldState;
   getPhase: () => SystemPhase;
   setPhase: (phase: SystemPhase) => void;
   startBoot: (from: 'bios' | 'video' | 'welcome') => void;

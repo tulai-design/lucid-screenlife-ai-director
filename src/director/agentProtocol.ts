@@ -1,3 +1,4 @@
+import type { CandidateReview } from './candidateReview';
 import { CREW_ROLES, ROLE_PRESETS, SPECIALIST_CREW_ROLES, type AgentRoleId, type SpecialistCrewRole } from './crewProtocol.ts';
 import { PRODUCTION_PROTOCOL } from './productionContract.ts';
 import type { DirectorSkill, DirectorToolId } from './capabilities';
@@ -70,6 +71,7 @@ export interface ScriptProposal {
   checkId?: string;
   checkReport?: StageCheckReport;
   checkFraming?: StageFraming;
+  qcReview?: CandidateReview;
 }
 
 export interface AgentToolCall {
@@ -212,6 +214,7 @@ export interface AgentInput {
 }
 
 export type AgentEvent =
+  | { type: 'qc-review'; id: string; review: CandidateReview }
   | { type: 'message-start'; id: string; member: StudioRole; modelLabel: string; task?: string; assignedBy?: 'director' | 'owner'; receives?: AgentDelivery[] }
   | { type: 'member-joined'; id: string; member: SpecialistRole; invitedBy: 'director' | 'owner' }
   | { id: string; type: 'text-delta'; delta: string }

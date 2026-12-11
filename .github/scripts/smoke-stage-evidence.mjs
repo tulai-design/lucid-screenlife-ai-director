@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { launch } from 'puppeteer-core';
+const temp = await mkdtemp(join(tmpdir(), 'lucid-evidence-'));
+const reserve = createServer(); reserve.listen(0, '127.0.0.1'); await once(reserve, 'listening');
+const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
+const screenshots = process.env.CREW_SCREENSHOT_DIR;
+if (screenshots) await mkdir(screenshots, { recursive: true });
+const origin = `http://127.0.0.1:${port}`;
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  env: { ...process.env, DIRECTOR_AI_CONFIG_DIR: temp }, stdio: ['ignore', 'pipe', 'pipe'],
+});
+let logs = ''; vite.stdout.on('data', value => { logs += value; }); vite.stderr.on('data', value => { logs += value; });
+let browser;
+try {
+  for (let i = 0; !await fetch(origin).then(r => r.ok).catch(() => false); i++) { if (i > 100) throw new Error(logs); await new Promise(r => setTimeout(r, 100)); }
+  browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
+  const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.setViewport({ width: 1440, height: 960 }); await page.goto(`${origin}/studio`);
+  await page.waitForSelector('.studio-chat-welcome');
+  const result = await page.evaluate(async () => {
+    const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
+    const { hashContract } = await import('/src/director/productionContract.ts');
+    const { completeStageCheck } = await import('/src/director/scriptDelivery.ts');
+    const { stageEvidenceSchema } = await import('/src/director/stageEvidence.ts');
+    const imageId = crypto.randomUUID(), audioId = crypto.randomUUID();
+    const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
+    const pcm = new ArrayBuffer(44 + 1600);
+    const view = new DataView(pcm);
+    const label = (offset, value) => [...value].forEach((letter, index) => view.setUint8(offset + index, letter.charCodeAt(0)));
+    label(0, 'RIFF'); view.setUint32(4, pcm.byteLength - 8, true); label(8, 'WAVE'); label(12, 'fmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 8000, true); view.setUint32(28, 16000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    label(36, 'data'); view.setUint32(40, 1600, true);
+    const audio = new Blob([pcm], { type: 'audio/wav' });
+    const library = new Map([[imageId, { id: imageId, name: 'wall.jpg', type: 'image/jpeg', file: image }], [audioId, { id: audioId, name: 'rain.wav', type: 'audio/wav', file: audio }]]);
+    const script = ['// ===== Scene 01 =====', '// Beat 01',
+      { op: 'scene', phase: 'desktop', clearWindows: true, wallpaperUrl: `asset:${imageId}` },
+      { op: 'os.config', clockTime: '02:07' },
+      { op: 'os.open', appId: 'notepad', payload: { title: '402房租明细.txt', content: '' } },
+      { op: 'type', target: 'notepad.textarea', text: '402', cps: 20, ime: false },
+      { op: 'audio.play', id: 'rain', src: `asset:${audioId}`, loop: true, volume: .25 },
+      { op: 'camera.focus', target: 'window:notepad', zoom: 1.35, duration: 300 },
+      { op: 'wait', ms: 3600 },
+      '// ===== Scene 02 =====',
+      { op: 'os.config', clockTime: '02:08' },
+      { op: 'audio.stop', id: 'rain' },
+      { op: 'camera.reset', duration: 300 },
+      { op: 'wait', ms: 800 },
+    ].map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n');
+    const context = { baseUrl: null, library, preset: '16:9', stageScale: 'large' };
+    const check = { checkId: crypto.randomUUID(), script };
+    const full = await checkStagePlayback(check, context, AbortSignal.timeout(50000));
+    const partial = await checkStagePlayback({ ...check, checkId: crypto.randomUUID(), throughLine: 9 }, context, AbortSignal.timeout(50000));
+    library.set(audioId, { id: audioId, name: 'broken.wav', type: 'audio/wav', file: new Blob([new Uint8Array(10)], { type: 'audio/wav' }) });
+    const brokenAudio = await checkStagePlayback({ checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'audio.play', src: `asset:${audioId}`, loop: true }) }, context, AbortSignal.timeout(15000));
+    return { full, partial, brokenAudio, complete: completeStageCheck(script, full), partialComplete: completeStageCheck(script, partial), sourceHash: await hashContract(script),
+      schema: full.evidence && stageEvidenceSchema.safeParse(full.evidence), imageId, script };
+  });
+  assert.equal(result.full.status, 'passed', JSON.stringify(result.full));
+  assert.equal(result.brokenAudio.status, 'failed', JSON.stringify(result.brokenAudio));
+  assert.ok(result.brokenAudio.issues.some(issue => issue.message.includes('解码')));
+  assert.equal(result.schema.success, true, JSON.stringify(result.schema));
+  assert.equal(result.complete, true);
+  assert.equal(result.partialComplete, false);
+  const evidence = result.full.evidence;
+  assert.equal(evidence.sourceHash, result.sourceHash);
+  assert.equal(evidence.sceneStates.length, 2);
+  const [first, second] = evidence.sceneStates;
+  assert.equal(first.world.clock.time, '02:07'); assert.equal(second.world.clock.time, '02:08');
+  assert.equal(first.world.wallpaperRef, `asset:${result.imageId}`);
+  assert.ok(first.world.windows.some(win => win.title === '402房租明细.txt' && win.instanceId === first.world.focusedWindowId));
+  assert.equal(first.camera.scale, 1.35); assert.equal(second.camera.scale, 1);
+  assert.equal(first.audioTracks[0].trackId, 'rain'); assert.equal(first.audioTracks[0].mode, 'validation_silent');
+  assert.equal(second.audioTracks.length, 0);
+  assert.ok(evidence.steps.some(step => step.visibleText.some(sample => sample.text.includes('402'))));
+  const wait = evidence.steps.find(step => step.op === 'wait');
+  assert.equal(wait.endMs - wait.startMs, 3600); assert.ok(wait.elapsedWallMs < 1500, JSON.stringify(wait));
+  assert.equal(result.partial.evidence.coverage, 'partial');
+  const application = await page.evaluate(async () => {
+    const db = await import('/src/studio/projectStore.ts');
+    const { hashContract } = await import('/src/director/productionContract.ts');
+    const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
+    const { reviewedCandidate } = db;
+    const projectId = 'local-g02-application';
+    await db.createProject({ id: projectId, title: 'G02', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    const [episode] = await db.listEpisodes(projectId); const [chat] = await db.listChats(projectId);
+    const writerMessage = crypto.randomUUID();
+    await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [{ id: writerMessage, member: 'writer', role: 'assistant', text: '定稿' }] }));
+    const manuscript = await db.saveAgentManuscript(projectId, chat.id, writerMessage, crypto.randomUUID(), { title: '静默', text: '保持空白等待。' });
+    await db.selectEpisodeManuscript(projectId, episode.id, manuscript.id);
+    const current = await db.getEpisodeForExport(projectId, episode.id);
+    const candidateScript = '// Scene 01 / Beat 01\n{"op":"wait","ms":3600}';
+    const checkId = crypto.randomUUID();
+    const framing = { preset: '16:9', stageScale: 'large' };
+    const report = await checkStagePlayback({ checkId, script: candidateScript }, { baseUrl: null, library: new Map(), ...framing }, AbortSignal.timeout(15000));
+    if (report.status !== 'passed') throw Error(JSON.stringify(report));
+    const qcReview = { checkId, candidateHash: await hashContract(candidateScript), manuscriptHash: await hashContract({ title: manuscript.title, text: manuscript.text }),
+      verdict: 'PASS', findings: [], rules: { reading: 'not_applicable', motion: 'not_applicable', occlusion: 'not_applicable', audio_sync: 'not_applicable' }, explanation: '仅含静默等待的测试', preserve: [] };
+    const proposal = reviewedCandidate(current, { checkId, script: candidateScript, report, framing, qcReview });
+    const messageId = crypto.randomUUID();
+    await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [...value.messages, { id: messageId, role: 'assistant', member: 'director', text: '', proposal: { ...proposal, qcReview: undefined } }] }));
+    let blocked = false;
+    try { await db.applyChatProposal(projectId, chat.id, messageId, 'applied'); } catch { blocked = true; }
+    if (!blocked) throw Error('Unreviewed proposal was applied');
+    await db.updateChat(projectId, chat.id, value => ({ ...value, messages: value.messages.map(message => message.id === messageId ? { ...message, proposal } : message) }));
+    await db.applyChatProposal(projectId, chat.id, messageId, 'applied');
+    const saved = await db.getEpisodeForExport(projectId, episode.id);
+    return { blocked, matches: saved.script === candidateScript, revision: saved.revision };
+  });
+  const inspection = await page.evaluate(async result => {
+    const db = await import('/src/studio/projectStore.ts');
+    const projectId = 'local-g02-evidence-display';
+    await db.createProject({ id: projectId, title: '场末状态验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    const [chat] = await db.listChats(projectId);
+    await db.updateChat(projectId, chat.id, current => ({ ...current, members: ['script_engineer'], messages: [
+      { id: crypto.randomUUID(), role: 'user', text: '试跑两场，核对桌面和声音状态。' },
+      { id: crypto.randomUUID(), role: 'assistant', member: 'script_engineer', text: '两场执行通过。实际音画同步尚未测量。', tools: [{ id: 'trial', name: 'test_scene', state: 'done', stageCheckId: crypto.randomUUID(), stageCheck: result.full, stageCheckSnapshot: { script: result.script, framing: result.full.evidence.framing }, detail: '全稿试跑完成' }] },
+    ] }));
+    return { projectId, chatId: chat.id };
+  }, result);
+  await page.goto(`${origin}/studio?story=${inspection.projectId}&chat=${inspection.chatId}`);
+  await page.waitForSelector('button[aria-label="查看脚本的工作详情"]');
+  await page.click('button[aria-label="查看脚本的工作详情"]');
+  await page.waitForSelector('.studio-check-evidence');
+  await page.$eval('.studio-check-evidence', el => el.scrollIntoView({ block: 'center' }));
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'g02-stage-evidence.png') });
+  assert.equal(application.blocked, true); assert.equal(application.matches, true); assert.equal(application.revision, 1);
+  assert.equal(evidence.steps[0].beatId, 'Beat 01');
+  assert.deepEqual(errors, []);
+  console.log('PASS: real two-scene iframe trial, desktop/focus/wallpaper/camera/audio state, durable refs, source hash, logical vs accelerated time, partial rejection and IndexedDB application gate.');
+} catch (error) { console.error(logs.slice(-3000)); throw error; }
+finally { await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {}); await rm(temp, { force: true, recursive: true }); }

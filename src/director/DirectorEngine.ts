@@ -1,3 +1,4 @@
+import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from './stageEvidence';
 import { soundEngine } from '../utils/sound';
 import {
   CameraEasing,
@@ -68,6 +69,27 @@ export class DirectorEngine {
   private lastHoveredEl: HTMLElement | null = null;
   private storyBaseUrl: string | null = null;
   private validating = false;
+  private logicalTimeMs = 0;
+  private evidenceBytes = 0;
+  private evidence: StageEvidence | undefined;
+  private currentAudioEvents: StageStepEvidence['audioEvents'] = [];
+  private observedSubtitle: SubtitleState = { ...INITIAL_SUBTITLE_STATE };
+
+  private evidenceCamera() { const camera = this.cb.getCamera(); return { scale: camera.scale, x: camera.tx, y: camera.ty }; }
+  private visibleText(): StageStepEvidence['visibleText'] {
+    return [...document.querySelectorAll<HTMLElement>('[data-director-id]')].flatMap(el => {
+      const anchor = el.dataset.directorSubid || el.dataset.directorId || '';
+      if (!/input|textarea|lastMsg|clock|header/.test(anchor)) return [];
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height || getComputedStyle(el).visibility !== 'visible') return [];
+      const text = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.innerText;
+      return text?.trim() ? [{ anchor: anchor.slice(0, 250), text: text.slice(0, 2000), bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } }] : [];
+    }).slice(0, 30);
+  }
+  private subtitle(updater: (previous: SubtitleState) => SubtitleState) {
+    this.observedSubtitle = updater(this.observedSubtitle);
+    this.cb.setSubtitle(() => this.observedSubtitle);
+  }
   private creepRaf: number | null = null;
   private shakeRaf: number | null = null;
   private followFocalX = 0;
@@ -127,7 +149,7 @@ export class DirectorEngine {
     const keepRatio = this.cb.getCamera().aspectRatio;
     this.cb.setCamera(() => ({ ...INITIAL_CAMERA_STATE, aspectRatio: keepRatio, durationMs: 350 }));
     this.cb.setCursor(() => ({ ...INITIAL_CURSOR_STATE }));
-    this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+    this.subtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
     this.cb.setIme(() => ({ ...INITIAL_IME_STATE }));
     this.cb.onStatusChange('idle');
     this.cb.onStepChange(-1, 0, -1);
@@ -153,10 +175,17 @@ export class DirectorEngine {
     }
   }
 
-  public async play(steps: ParsedDirectorStep[], validate = false): Promise<DirectorRunResult> {
+  public async play(steps: ParsedDirectorStep[], validate = false, capture?: EvidenceRunInput): Promise<DirectorRunResult> {
     this.runId += 1;
     const myRun = this.runId;
     this.validating = validate;
+    this.logicalTimeMs = 0;
+    this.evidenceBytes = 0;
+    soundEngine.stopCustomUrl();
+    this.evidence = capture ? { version: STAGE_EVIDENCE_VERSION, engineVersion: STAGE_ENGINE_VERSION, sourceHash: capture.sourceHash,
+      framing: capture.framing, mode: validate ? 'validation' : 'playback', coverage: capture.coverage, totalSteps: capture.totalSteps,
+      steps: [], sceneStates: [], limitations: [...(validate ? ['accelerated_timing'] as const : []), 'audio_not_observed', ...(capture.coverage === 'partial' ? ['partial_coverage'] as const : []), 'sampling_not_continuous'],
+    } : undefined;
     this.status = 'playing';
     this.cb.onStatusChange('playing');
 
@@ -169,7 +198,38 @@ export class DirectorEngine {
         line = item.line;
         this.cb.onStepChange(i, steps.length, item.line);
         this.cb.onLog?.(`[L${item.line}] ${item.step.op}`);
+        const beforeCamera = this.evidenceCamera();
+        const beforeText = this.evidence ? this.visibleText() : [];
+        const started = performance.now();
+        const startMs = this.logicalTimeMs;
+        this.currentAudioEvents = [];
         await this.executeStep(item.step, myRun);
+        const duration = declaredStepDuration(item.step as unknown as Record<string, unknown>);
+        this.logicalTimeMs += Math.max(0, Math.round(duration.ms));
+        if (this.evidence && capture) {
+          // Let state mutations reach React before sampling the committed desktop.
+          await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          const marker = capture.markers.find(marker => item.line >= marker.line && item.line <= marker.throughLine);
+          const sceneId = marker?.sceneId ?? 'Scene 01';
+          const beatId = capture.beatByLine?.[item.line] ?? null;
+          const subtitleRect = document.querySelector('.director-subtitle-box')?.getBoundingClientRect();
+          const sample: StageStepEvidence = { line: item.line, op: item.step.op, sceneId, beatId, startMs, endMs: this.logicalTimeMs,
+            timing: duration.timing, elapsedWallMs: Math.round(performance.now() - started), beforeCamera, afterCamera: this.evidenceCamera(),
+            subtitleBounds: subtitleRect && subtitleRect.width > 0 ? { x: subtitleRect.x, y: subtitleRect.y, width: subtitleRect.width, height: subtitleRect.height } : null,
+            declaredSubtitle: item.step.op === 'subtitle' ? { text: item.step.text.slice(0, 2000), durationMs: item.step.duration ?? 2600, position: item.step.position ?? 'bottom', blocking: item.step.blocking ?? false } : null,
+            beforeText, visibleText: this.visibleText(), subtitle: { text: this.observedSubtitle.text.slice(0, 2000), position: this.observedSubtitle.position, visible: this.observedSubtitle.visible },
+            audioEvents: [...this.currentAudioEvents],
+          };
+          this.evidenceBytes += new TextEncoder().encode(JSON.stringify(sample)).byteLength;
+          if (this.evidenceBytes > 2_500_000 || this.evidence.steps.length >= 5000) throw new StageCheckFailure('试跑证据过大，请缩小检查范围', { code: 'stage' });
+          this.evidence.steps.push(sample);
+          if (duration.timing !== 'exact' && !this.evidence.limitations.includes('timing_estimated')) this.evidence.limitations.push('timing_estimated');
+          if (!marker || marker.throughLine === item.line || i === steps.length - 1) {
+            this.evidence.sceneStates.push({ sceneId, beatId, line: item.line, logicalTimeMs: this.logicalTimeMs, candidateHash: capture.sourceHash,
+              world: this.bridge.getWorldState(), camera: this.evidenceCamera(), audioTracks: soundEngine.getStoryTracks(),
+            });
+          }
+        }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -188,7 +248,7 @@ export class DirectorEngine {
       }
       this.status = 'idle';
       this.cb.onStatusChange('idle');
-      return result;
+      return { ...result, ...(this.evidence && { evidence: this.evidence }) };
     }
     return { status: 'stopped' };
   }
@@ -1821,10 +1881,10 @@ export class DirectorEngine {
           this.subtitleTimer = null;
         }
         if (!step.text) {
-          this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+          this.subtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
           return;
         }
-        this.cb.setSubtitle(() => ({
+        this.subtitle(() => ({
           visible: true,
           text: step.text,
           speaker: step.speaker,
@@ -1833,10 +1893,10 @@ export class DirectorEngine {
         const dur = step.duration ?? 2600;
         if (step.blocking) {
           await this.sleep(dur, myRun);
-          this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+          this.subtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
         } else if (dur > 0) {
           this.subtitleTimer = window.setTimeout(() => {
-            this.cb.setSubtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
+            this.subtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
           }, dur);
         }
         return;
@@ -1848,6 +1908,7 @@ export class DirectorEngine {
       }
 
       case 'audio.sfx': {
+        this.currentAudioEvents.push({ action: 'builtin', sourceRef: step.sound, mode: this.validating ? 'validation_silent' : 'audible' });
         switch (step.sound) {
           case 'startup': soundEngine.playXpStartup(); break;
           case 'shutdown': soundEngine.playXpShutdown(); break;
@@ -1865,10 +1926,11 @@ export class DirectorEngine {
       }
 
       case 'audio.play': {
-        if (this.validating) return;
         const url = this.resolveAsset(step.src);
         if (url) {
+          this.currentAudioEvents.push({ action: 'play', sourceRef: url, mode: this.validating ? 'validation_silent' : 'audible' });
           await soundEngine.playCustomUrl(url, {
+            validation: this.validating, logicalTimeMs: this.logicalTimeMs,
             id: step.id,
             volume: step.volume,
             loop: step.loop,
@@ -1879,6 +1941,7 @@ export class DirectorEngine {
       }
 
       case 'audio.stop': {
+        this.currentAudioEvents.push({ action: 'stop', sourceRef: step.id || '*', mode: this.validating ? 'validation_silent' : 'audible' });
         soundEngine.stopCustomUrl(step.id);
         return;
       }

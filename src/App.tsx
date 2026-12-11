@@ -1678,6 +1678,13 @@ export const App: React.FC = () => {
 
   // Keep DirectorBridge synced with latest React state callbacks every render
   directorBridgeRef.current = {
+    getWorldState: () => ({
+      phase, clock: { time: clockTimeOverride, date: clockDateOverride },
+      wallpaperRef: customWallpaperUrl || wallpaper,
+      focusedWindowId: activeWinId,
+      windows: windows.map(win => ({ instanceId: win.id, appId: win.appId, title: win.title,
+        bounds: { x: win.x, y: win.y, width: win.width, height: win.height }, zIndex: win.zIndex, minimized: win.minimized, maximized: win.maximized })),
+    }),
     getPhase: () => phaseRef.current,
     setPhase: (nextPhase) => {
       if (nextPhase === 'desktop') enteredDesktopOnce.current = true;
@@ -2008,6 +2015,7 @@ export const App: React.FC = () => {
   // Instantiate DirectorEngine once and expose window.__SIM_DIRECTOR__ for Playwright/CLI rendering
   useEffect(() => {
     const proxyBridge: DirectorBridge = {
+      getWorldState: () => directorBridgeRef.current!.getWorldState(),
       getPhase: () => directorBridgeRef.current?.getPhase() || 'desktop',
       setPhase: (...a) => directorBridgeRef.current?.setPhase(...a),
       startBoot: (...a) => directorBridgeRef.current?.startBoot(...a),
@@ -2078,7 +2086,7 @@ export const App: React.FC = () => {
         if (runSteps.length === 0) return { status: 'failed', line: 0, message: '剧本没有可运行的步骤' };
         engine.setStoryBaseUrl(options?.baseUrl ?? null);
         publish({ ...INITIAL_STAGE_PROGRESS, totalSteps: runSteps.length });
-        const result = await engine.play(runSteps, checkMode && options?.validate === true);
+        const result = await engine.play(runSteps, checkMode && options?.validate === true, options?.evidence);
         if (replayMode) soundEngine.stopCustomUrl();
         return result;
       },

@@ -1,3 +1,4 @@
+import { validateCandidateReview, type CandidateReview } from '../director/candidateReview.ts';
 import { PRODUCTION_WORKSPACE } from '../director/productionContract.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { isLocalProject, type WorkspaceDeletion } from '../director/workspaceTools.ts';
@@ -55,6 +56,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   workspaceDeletions?: WorkspaceDeletion[];
   failure?: string;
   thoughts?: MessageThought[];
+  qcReview?: CandidateReview;
   modelUsage?: ContextUsage[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
   manuscriptProposal?: ManuscriptProposal & { episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected' };
@@ -402,7 +404,20 @@ export function settleQueuedMessage(projectId: string, id: string, entryId: stri
 }
 
 export async function applyChatProposal(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
-  return write(['episodes', 'chats'], async tx => {
+  let approvedManuscript: ManuscriptResource | undefined;
+  let verifiedProposal: NonNullable<ProjectMessage['proposal']> | undefined;
+  if (status === 'applied') {
+    const chat = await getChat(projectId, chatId);
+    const episode = await getEpisodeForExport(projectId, chat.episodeId);
+    const proposal = chat.messages.find(message => message.id === messageId)?.proposal;
+    const manuscript = (await listResources(projectId)).find(resource => resource.id === episode.selectedManuscriptId && resource.kind === 'manuscript');
+    if (!proposal || manuscript?.kind !== 'manuscript' || !proposal.checkId || !proposal.checkReport?.evidence) throw new Error('缺少确认定稿、完整试跑或审片凭证');
+    await validateCandidateReview(proposal.qcReview, { script: proposal.script, checkId: proposal.checkId, evidence: proposal.checkReport.evidence, manuscript: { title: manuscript.title, text: manuscript.text } });
+    if (proposal.qcReview?.verdict !== 'PASS' || !completeStageCheck(proposal.script, proposal.checkReport) || proposal.checkFraming && !sameStageFraming(proposal.checkFraming, proposal.checkReport.evidence.framing)) throw new Error('该候选尚未完成试跑和盲审');
+    approvedManuscript = manuscript;
+    verifiedProposal = proposal;
+  }
+  return write(['episodes', 'chats', 'resources'], async tx => {
     const chats = tx.objectStore('chats');
     const chat: StudioChat | undefined = await result(chats.get(chatId));
     if (!chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
@@ -410,6 +425,10 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     const proposal = chat.messages.find(message => message.id === messageId)?.proposal;
     if (!proposal || proposal.status !== 'pending') return { episode, chat };
     const applied = status === 'applied';
+    if (applied) {
+      const current = await result<ProjectResource | undefined>(tx.objectStore('resources').get(episode.selectedManuscriptId ?? ''));
+      if (!approvedManuscript || current?.kind !== 'manuscript' || current.id !== approvedManuscript.id || current.text !== approvedManuscript.text || current.title !== approvedManuscript.title || JSON.stringify(proposal) !== JSON.stringify(verifiedProposal)) throw new Error('审批期间定稿或提案已变化，请重新审片');
+    }
     if (applied && isProposalStale(episode, proposal)) {
       throw new Error('本集定稿或剧本已更新，请让导演重新提出改动');
     }
@@ -473,7 +492,8 @@ export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
       if (!candidate) continue;
       const framing = candidate.framing;
       if (failed.get(script)?.some(check => !check || !framing || sameStageFraming(check, framing))) continue;
-      accepted.push(candidate);
+      const review = [...chat.messages].reverse().find(message => message.member === 'qc_reviewer' && message.qcReview?.checkId === candidate.checkId)?.qcReview;
+      accepted.push(review ? { ...candidate, qcReview: review } : candidate);
       seen.add(script);
       if (accepted.length === 4) return accepted;
     }

@@ -1,3 +1,4 @@
+import type { StageAudioState } from '../director/stageEvidence';
 // Authentic Windows 7, QQ 2010 & Mechanical Keyboard/Mouse Foley Audio Engine
 // Plays real PCM WAV / MP3 samples via Web Audio API AudioBuffers with capture stream fan-out.
 
@@ -69,6 +70,8 @@ class SoundEngine {
   private loadingPromises = new Map<SoundKey, Promise<AudioBuffer | null>>();
   private customUrlCache = new Map<string, AudioBuffer>();
   private activeCustomTracks = new Map<string, AudioBufferSourceNode>();
+  private storyTracks = new Map<string, StageAudioState>();
+  public getStoryTracks() { return [...this.storyTracks.values()].map(track => ({ ...track })); }
   private preloaded = false;
   private playbackPaused = false;
   private lastKeyIdx = -1;
@@ -357,27 +360,30 @@ class SoundEngine {
   // ==================== CUSTOM STORY AUDIO TRACKS (BGM / VOICEOVER) ====================
   public async playCustomUrl(
     url: string,
-    opts?: { id?: string; volume?: number; loop?: boolean; wait?: boolean }
+    opts?: { id?: string; volume?: number; loop?: boolean; wait?: boolean; validation?: boolean; logicalTimeMs?: number }
   ): Promise<void> {
-    if (this.muted || this.volume <= 0) return;
-    const ctx = this.getCtx();
-    if (!ctx) return;
-
     const trackId = opts?.id || url;
     this.stopCustomUrl(trackId);
+    const metadata: StageAudioState = { trackId, sourceRef: url, volume: opts?.volume ?? .85, loop: Boolean(opts?.loop), startedAtMs: opts?.logicalTimeMs ?? 0, mode: opts?.validation ? 'validation_silent' : 'audible' };
+    if (!opts?.validation && (this.muted || this.volume <= 0)) return;
+    const ctx = this.getCtx();
+    if (!ctx) { if (opts?.validation) throw new Error('无法初始化音频解码'); return; }
 
     let buf = this.customUrlCache.get(url);
     if (!buf) {
       try {
         const res = await fetch(url);
-        if (!res.ok) return;
+        if (!res.ok) { if (opts?.validation) throw new Error('音频素材读取失败'); return; }
         const ab = await res.arrayBuffer();
         buf = await ctx.decodeAudioData(ab);
         this.customUrlCache.set(url, buf);
       } catch {
+        if (opts?.validation) throw new Error('音频素材无法解码');
         return;
       }
     }
+
+    if (opts?.validation) { if (opts.loop) this.storyTracks.set(trackId, metadata); return; }
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -389,11 +395,13 @@ class SoundEngine {
     src.connect(gainNode);
     gainNode.connect(this.getOut(ctx));
     this.activeCustomTracks.set(trackId, src);
+    this.storyTracks.set(trackId, metadata);
 
     const done = new Promise<void>((resolve) => {
       src.onended = () => {
         if (this.activeCustomTracks.get(trackId) === src) {
           this.activeCustomTracks.delete(trackId);
+          this.storyTracks.delete(trackId);
         }
         resolve();
       };
@@ -406,6 +414,7 @@ class SoundEngine {
   }
 
   public stopCustomUrl(id?: string) {
+    if (id) this.storyTracks.delete(id); else this.storyTracks.clear();
     if (id) {
       const node = this.activeCustomTracks.get(id);
       if (node) {

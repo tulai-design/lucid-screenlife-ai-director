@@ -1,3 +1,4 @@
+import { stageEvidenceSchema, type EvidenceRunInput, type StageEvidence } from './stageEvidence.ts';
 import type { StageFraming } from './stageApi.ts';
 import { APP_NAME } from '../branding.ts';
 
@@ -13,6 +14,7 @@ export interface StageCheckRequest {
   framing?: StageFraming;
   throughLine?: number;
   scene?: string;
+  capture?: EvidenceRunInput;
 }
 
 export interface StageCheckIssue {
@@ -28,13 +30,14 @@ export interface StageCheckReport {
   throughLine?: number;
   failedAtLine?: number;
   issues: StageCheckIssue[];
+  evidence?: StageEvidence;
 }
 
 export function isStageCheckReport(value: unknown): value is StageCheckReport {
   if (!value || typeof value !== 'object') return false;
   const report = value as StageCheckReport;
   const lineNumber = (line: number) => Number.isInteger(line) && line >= 0 && line <= STAGE_CHECK_MAX_SCRIPT;
-  return ['passed', 'failed', 'unavailable'].includes(report.status) && lineNumber(report.checkedSteps)
+  return (report.evidence === undefined ? report.status !== 'passed' : stageEvidenceSchema.safeParse(report.evidence).success) && ['passed', 'failed', 'unavailable'].includes(report.status) && lineNumber(report.checkedSteps)
     && (report.throughLine === undefined || lineNumber(report.throughLine))
     && (report.failedAtLine === undefined || lineNumber(report.failedAtLine))
     && Array.isArray(report.issues) && report.issues.length <= STAGE_CHECK_MAX_ISSUES

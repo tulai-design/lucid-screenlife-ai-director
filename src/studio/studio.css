@@ -4407,3 +4407,7 @@
 .studio-crew-portrait[data-role='qc_reviewer'] .studio-crew-role { background: #eaf1e9; color: #637f69; }
 .studio-role-name small { font-size: 11px; color: var(--studio-quiet); }
 .studio-members-list { max-height: min(45dvh, 340px); overflow-y: auto; }
+
+.studio-check-evidence { display: grid; gap: 7px; padding: 10px 2px; color: var(--studio-muted); font-size: 11px; line-height: 1.5; }
+.studio-check-evidence strong { font-weight: 550; color: var(--studio-ink); }
+.studio-qc-verdict { display: grid; gap: 5px; padding-block: 10px; color: var(--studio-muted); font-size: 12px; }

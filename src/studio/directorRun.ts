@@ -137,6 +137,9 @@ export async function runDirectorConversation(message: ComposerMessage, context:
           run.set(update.id, { ...current, modelUsage: [...(current.modelUsage ?? []).filter(usage => usage.step !== update.usage.step), update.usage] });
         }
         break;
+      case 'qc-review':
+        if (current?.member === 'qc_reviewer') run.set(update.id, { ...current, qcReview: update.review });
+        break;
       case 'context-summary':
         break;
       case 'text-delta':

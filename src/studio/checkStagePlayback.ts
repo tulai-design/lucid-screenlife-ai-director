@@ -1,3 +1,5 @@
+import { hashContract } from '../director/productionContract';
+import { evidenceLayout } from '../director/stageEvidence';
 import { parseDirectorScript } from '../director/parser';
 import { ASSET_ID, SCRIPT_MEDIA_FIELDS } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
@@ -133,7 +135,22 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
     }
     if (issues.length) return failed(issues);
     const throughLine = steps.at(-1)?.line;
-    return await runFrame({ ...check, throughLine, script: lines.slice(0, throughLine).join('\n') }, context, lifetime);
+    const sourceHash = await hashContract(check.script);
+    const capture = { sourceHash, framing: { preset: context.preset, stageScale: context.stageScale ?? 'normal' }, totalSteps: parsed.steps.length,
+      coverage: (steps.length === parsed.steps.length ? 'full' : 'partial') as 'full' | 'partial',
+      ...evidenceLayout(check.script, parsed.steps),
+    };
+    const report = await runFrame({ ...check, throughLine, capture, script: lines.slice(0, throughLine).join('\n') }, context, lifetime);
+    // Blob URLs exist only inside this trial; store durable asset references instead.
+    const refs = new Map([...objectUrls].map(([id, url]) => [url, `asset:${id}`]));
+    if (report.evidence) {
+      for (const scene of report.evidence.sceneStates) {
+        scene.world.wallpaperRef = refs.get(scene.world.wallpaperRef) ?? scene.world.wallpaperRef;
+        for (const track of scene.audioTracks) track.sourceRef = refs.get(track.sourceRef) ?? track.sourceRef;
+      }
+      for (const step of report.evidence.steps) for (const audio of step.audioEvents) audio.sourceRef = refs.get(audio.sourceRef) ?? audio.sourceRef;
+    }
+    return report;
   } catch (error) {
     signal.throwIfAborted();
     if (lifetime.aborted) {
