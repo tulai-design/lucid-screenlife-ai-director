@@ -1,3 +1,19 @@
+# 当前接续进度 · 2026-12-11
+
+- 分支 `main`；G04 已提交：`aabc7c6`。G03 基线：`4973e67`。
+- 已完成 G00–G04：七角色、舞台证据、版本化工件、结构化派工、L1/L2/L3 隔离、8/12 工具批次预算。92 项自动测试、三组浏览器回归、客户端/服务端构建通过。
+- 主计划：[专业制作组开发计划](docs/plans/professional-crew-development-plan.md)；下一阶段 **G05：四项量化 QC、两轮定点返工**，尚未开始。
+- P2/G08 音乐和视频供应商已确定为 APIMart，见 [接入基线](docs/plans/apimart-media-baseline.md)。没有运行收费生成。
+- 用户插入的头像 UI 任务已完成：参考 `/Users/xiaomengdao/Downloads/gemini-code-1796975742013.html`，现有 boring-avatars Beam 头像增加错峰眨眼、指针跟随和分层轻微位移；只在首屏上方剧组和正在执行的消息/协作条启用，其他头像静态。空会话隐藏右上角成员栏与“成员工作”，聊天后恢复；首屏头像及加号仍可管理成员。
+- UI 验证：真实浏览器检查动态/静态范围、指针跟随、减少动态效果偏好、任务停止后的复位、首屏邀请与移动端成员栏；客户端构建通过。下一步回 G05，不重做 G00–G04。
+- 动画逻辑：`src/studio/useAvatarMotion.ts`，仅增强已安装组件的 SVG；共享指针监听，停稳/离屏/切到后台暂停，卸载清理。可用 `AVATAR_MOTION_CAPTURE=1 CREW_SCREENSHOT_DIR=/tmp/lucid-avatar-review` 运行 `test:crew-smoke` 获取动效截图序列。
+- 所有命令用 `/Users/xiaomengdao/.nvm/versions/node/v24.11.0/bin/pnpm`，不运行 Runtime 捆绑 pnpm。文件链接用绝对路径 Markdown；优先 `rg`。不迁移历史数据。
+- Kokonut 对话输入组件保持原样，Studio CSS 与模拟桌面隔离。避免增加边框、阴影、嵌套卡片和多余说明。所有交互控件使用已安装组件库。
+
+---
+
+以下为较早的 UI 设计参考归档；其中提交状态、命令权限与“下一步”已过时，以以上接续记录及 AGENTS.md 为准。保留原 DOM/CSS 参考。
+
 # Studio redesign handoff
 
 Project: `/Users/xiaomengdao/WebstormProjects/sim-qq` ("入戏" AI Director Studio), branch `main`.

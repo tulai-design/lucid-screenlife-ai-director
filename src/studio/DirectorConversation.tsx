@@ -522,7 +522,7 @@ export default function DirectorConversation({
     const streaming = isStreaming(item);
     const copied = copiedId === item.id;
     return <div className="studio-message-model" data-author={member}>
-      <MemberIcon member={member} working={streaming} />
+      <MemberIcon member={member} working={streaming} animated={streaming} />
       <strong>{STUDIO_ROLES[member].name}</strong>
       {item.modelLabel && <span className="studio-byline-model">{item.modelLabel}</span>}
       {!streaming && copyText?.trim() && <Button variant="ghost" size="icon-xs" className="studio-message-copy"
@@ -691,7 +691,7 @@ export default function DirectorConversation({
     onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />;
 
   return <section ref={conversationRef} className="studio-conversation" data-welcome={isEmpty} data-live-panel={liveOpen && !compact} aria-label="创作群聊">
-    <StudioTeam title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
+    <StudioTeam showActions={!isEmpty} title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
       detailsOpen={teamOpen} onDetailsOpenChange={setTeamOpen}
       onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} onDeleteChat={onDeleteChat} />
@@ -737,7 +737,7 @@ export default function DirectorConversation({
         {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
           <span className="studio-working-label">正在协作</span>
           {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip" onClick={event => openWork(undefined, event.currentTarget)}>
-            <MemberIcon member={role} working /><span>{STUDIO_ROLES[role].name}</span>
+            <MemberIcon member={role} working animated /><span>{STUDIO_ROLES[role].name}</span>
           </Button>)}
         </div>}
         <AIMessageQueue className="studio-message-queue" running={active} paused={Boolean(queue?.paused)} waiting={queueStatus}

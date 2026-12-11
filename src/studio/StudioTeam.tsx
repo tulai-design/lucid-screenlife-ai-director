@@ -1,5 +1,6 @@
+import { useAvatarMotion } from './useAvatarMotion';
 import { ROLE_PRESETS } from '../director/crewProtocol';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Avatar from 'boring-avatars';
 import { Activity, ChevronDown, Pencil, Settings2, Trash2, UserRoundPlus, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,11 +12,13 @@ import { MAX_CHAT_TITLE_LENGTH } from './projectStore';
 
 type Member = StudioRole | 'owner';
 
-export function MemberIcon({ member, working = false }: { member: Member; working?: boolean }) {
+export function MemberIcon({ member, working = false, animated = false }: { member: Member; working?: boolean; animated?: boolean }) {
   const seed = member === 'owner' ? 'Studio Host' : ROLE_PRESETS[member].portrait.seed;
   const colors = member === 'owner' ? ['#e9e7e2', '#a9a59a', '#7f8794', '#d7dce3', '#f6eee3']
     : ROLE_PRESETS[member].portrait.colors;
-  return <span className="studio-member-icon" data-member={member} data-working={working} aria-hidden="true">
+  const ref = useRef<HTMLSpanElement>(null);
+  useAvatarMotion(ref, animated && member !== 'owner', seed);
+  return <span ref={ref} className="studio-member-icon" data-member={member} data-working={working} aria-hidden="true">
     <Avatar name={seed} colors={colors} variant={member === 'owner' ? 'marble' : 'beam'} size="100%" />
     {working && <span className="studio-member-presence" />}
   </span>;
@@ -23,6 +26,7 @@ export function MemberIcon({ member, working = false }: { member: Member; workin
 
 interface Props {
   title: string;
+  showActions: boolean;
   members: SpecialistRole[];
   profiles: ModelProfile[];
   roles: RoleSettings;
@@ -40,7 +44,7 @@ interface Props {
   onDetailsOpenChange(open: boolean): void;
 }
 
-export default function StudioTeam({ title, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename, onDeleteChat, detailsOpen: open, onDetailsOpenChange: setOpen }: Props) {
+export default function StudioTeam({ title, showActions, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename, onDeleteChat, detailsOpen: open, onDetailsOpenChange: setOpen }: Props) {
   const [inviting, setInviting] = useState<SpecialistRole>();
   const [error, setError] = useState('');
   const [name, setName] = useState(title);
@@ -84,7 +88,7 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
         </Button>
       </h1>
       <Dialog open={open} onOpenChange={setOpen}>
-        <div className="studio-team-actions" aria-label="对话成员与动态">
+        {showActions && <div className="studio-team-actions" aria-label="对话成员与动态">
           <DialogTrigger asChild>
             <Button variant="ghost" size="sm" className="studio-roster-trigger" data-can-invite={waiting.length > 0 || undefined}
               aria-label={waiting.length ? `管理和邀请群成员（当前 ${roster.length} 人）` : `查看群成员（当前 ${roster.length} 人）`}
@@ -110,7 +114,7 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
             <span className="studio-live-label">成员工作</span>
             {working.size > 0 && <span className="studio-live-dot" aria-hidden="true" />}
           </Button>
-        </div>
+        </div>}
       <DialogContent className="studio-dialog studio-members-dialog">
         <DialogHeader>
           <DialogTitle>群聊详情</DialogTitle>

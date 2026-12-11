@@ -9,10 +9,10 @@ import { useObjectUrl } from './MediaPreviewDialog';
 
 const ROLE_ICONS = { clapperboard: Clapperboard, pen: PenLine, palette: Palette, camera: Camera, audio: AudioLines, code: CodeXml, check: CheckCheck };
 
-function CrewPortrait({ role, available = true }: { role: StudioRole; available?: boolean }) {
+function CrewPortrait({ role, available = true, animated = false }: { role: StudioRole; available?: boolean; animated?: boolean }) {
   const Icon = ROLE_ICONS[ROLE_PRESETS[role].portrait.icon];
   return <span className="studio-crew-portrait" data-role={role} data-joined={available}>
-    <MemberIcon member={role} /><span className="studio-crew-role" aria-hidden="true"><Icon size={11} /></span>
+    <MemberIcon member={role} animated={animated} /><span className="studio-crew-role" aria-hidden="true"><Icon size={11} /></span>
   </span>;
 }
 
@@ -24,7 +24,7 @@ export function WelcomeCrew({ members, onManage }: { members: SpecialistRole[]; 
       <div className="studio-welcome-stack" aria-label="本群 AI 剧组">
         {roster.slice(0, 5).map(role => <Tooltip key={role}><TooltipTrigger asChild>
           <Button variant="ghost" size="icon" className="studio-welcome-person" aria-label={`查看${STUDIO_ROLES[role].name}的成员配置`} onClick={onManage}>
-            <CrewPortrait role={role} />
+            <CrewPortrait role={role} animated />
           </Button>
         </TooltipTrigger><TooltipContent>{STUDIO_ROLES[role].name}</TooltipContent></Tooltip>)}
         {roster.length > 5 && <Button variant="ghost" size="icon" className="studio-welcome-overflow" aria-label={`查看全部 ${roster.length} 位 AI 成员`} onClick={onManage}>+{roster.length - 5}</Button>}

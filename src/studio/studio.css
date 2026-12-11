@@ -1073,9 +1073,22 @@
 [data-chat-message]:is(:hover, :focus-within) .studio-message-copy { opacity: 1; }
 .studio-member-icon { position: relative; display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--studio-inset); }
 .studio-member-icon > svg { display: block; width: 100%; height: 100%; }
-.studio-member-icon[data-working='true'] { box-shadow: 0 0 0 3px #dae6fc; animation: studio-avatar-working 1.75s ease-in-out infinite; }
+.studio-member-icon[data-working='true'] { box-shadow: 0 0 0 2px #e5ecf9; }
 .studio-member-presence { position: absolute; right: -1px; bottom: 0; width: 8px; height: 8px; border-radius: 50%; background: #4174c8; box-shadow: 0 0 0 2px white; }
-@keyframes studio-avatar-working { 50% { box-shadow: 0 0 0 4px #e9effc; } }
+/* The Beam variant of boring-avatars 2.x: eyes are the two rects in its face group.
+   These rules only apply to opt-in portraits; the library keeps its seeded geometry. */
+.studio-member-icon[data-motion] > svg > g > g > rect {
+  transform-box: fill-box; transform-origin: center;
+  animation: studio-avatar-blink var(--avatar-blink-duration, 4.5s) var(--avatar-blink-delay, 0s) infinite;
+}
+.studio-member-icon[data-motion='paused'] > svg > g > g > rect { animation-play-state: paused; }
+@keyframes studio-avatar-blink {
+  0%, 90%, 96%, 100% { scale: 1 1; }
+  93% { scale: 1 .1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-member-icon > svg * { animation: none !important; translate: none !important; }
+}
 .studio-owner-name { display: flex; align-items: center; gap: 5px; margin: 0 3px -3px auto; color: var(--studio-muted); font-size: 11.5px; }
 .studio-owner-name .studio-member-icon { width: 20px; height: 20px; }
 .studio-owner-name span { margin-left: 2px; color: var(--studio-quiet); }

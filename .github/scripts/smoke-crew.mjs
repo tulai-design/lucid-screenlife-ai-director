@@ -169,6 +169,25 @@ try {
   const url = `${origin}/studio?story=${created.id}&chat=${created.chat}`;
   await page.goto(url); await page.waitForSelector('.studio-chat-welcome');
   assert.equal(await page.$$eval('.studio-starter-card', els => els.length), 7);
+  assert.equal(await page.$('.studio-team-actions'), null, 'Welcome state duplicates its member controls');
+  await page.waitForSelector('.studio-welcome-stack .studio-member-icon[data-motion="active"]');
+  assert.equal(await page.$('.studio-starter-card .studio-member-icon[data-motion]'), null);
+  const faceSelector = '.studio-welcome-stack .studio-member-icon > svg > g > g';
+  const portrait = await page.$eval('.studio-welcome-stack .studio-member-icon', element => { const rect = element.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; });
+  await page.mouse.move(portrait.x + 150, portrait.y + 60);
+  await page.waitForFunction(selector => parseFloat(document.querySelector(selector).style.translate) > 1, {}, faceSelector);
+  await page.mouse.move(portrait.x - 150, portrait.y - 60);
+  await page.waitForFunction(selector => parseFloat(document.querySelector(selector).style.translate) < -1, {}, faceSelector);
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await page.waitForFunction(() => !document.querySelector('.studio-member-icon[data-motion]'));
+  assert.equal(await page.$eval(faceSelector, element => element.style.translate), '');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  await page.waitForSelector('.studio-welcome-stack .studio-member-icon[data-motion="active"]');
+  await page.click('button[aria-label="邀请剧组成员"]'); await page.waitForSelector('.studio-members-dialog');
+  assert.equal(await page.$('.studio-members-dialog .studio-member-icon[data-motion]'), null);
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.studio-members-dialog'));
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar-welcome.png') });
+
   for (const role of roles) {
     await page.click(`.studio-starter-card[data-role=${role}]`);
     await page.waitForFunction(count => document.querySelector('.studio-welcome-roster')?.textContent.includes(`${count} 位 AI`), {}, roles.indexOf(role) + 2);
@@ -177,6 +196,17 @@ try {
   assert.equal(await page.$('button[aria-label="邀请剧组成员"]'), null);
   assert.equal(await page.$eval('.studio-welcome-overflow', el => el.textContent), '+2');
   if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-seven-crew.png') });
+  if (screenshots && process.env.AVATAR_MOTION_CAPTURE === '1') {
+    const bounds = await page.$eval('.studio-chat-welcome', element => { const rect = element.getBoundingClientRect(); return { x: Math.round(rect.x + rect.width / 2 - 260), y: Math.round(rect.y - 16), width: 520, height: Math.round(rect.height + 32) }; });
+    await mkdir(join(screenshots, 'frames'), { recursive: true });
+    for (let index = 0; index < 60; index++) {
+      const angle = index / 60 * Math.PI * 2;
+      await page.mouse.move(bounds.x + 260 + Math.cos(angle) * 240, bounds.y + 35 + Math.sin(angle) * 140);
+      await new Promise(resolve => setTimeout(resolve, 80));
+      await page.screenshot({ path: join(screenshots, 'frames', `${String(index).padStart(3, '0')}.png`), clip: bounds });
+    }
+  }
+
   await page.click('.studio-welcome-overflow'); await page.waitForSelector('.studio-members-dialog');
   assert.equal(await page.$$eval('.studio-members-list li', els => els.length), 8);
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.studio-members-dialog'));
@@ -185,6 +215,8 @@ try {
   await page.waitForFunction(async data => (await (await import('/src/studio/projectStore.ts')).getEpisodeForExport(data.id, data.episode)).publicationArtwork?.cover?.ref === `asset:${data.asset}`, {}, created);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   assert.ok(await page.$('[data-chat-message=assistant]'));
+  assert.ok(await page.$('.studio-team-actions'));
+  assert.equal(await page.$('.studio-member-icon[data-motion]'), null, 'Completed replies kept animating');
   await page.goto(`${origin}/studio/settings?story=${created.id}`); await page.waitForSelector('.studio-role-row');
   assert.equal(await page.$$eval('.studio-role-row', els => els.length), 7);
   assert.ok(!await page.evaluate(() => document.body.innerText.includes('fake-old-model')));
@@ -233,11 +265,15 @@ try {
     const { database, result } = await import('/src/studio/workspaceDatabase.ts'); const db = await database();
     return (await result(db.transaction('taskAttempts').objectStore('taskAttempts').index('projectId').getAll(data.id))).some(item => item.envelope?.objective.includes('STOP_PROBE') && item.state === 'running');
   }, {}, created);
+  await page.waitForSelector('.studio-message-model[data-author="writer"] .studio-member-icon[data-motion="active"]');
+  assert.equal(await page.$('.studio-team-actions .studio-member-icon[data-motion]'), null);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar-running.png') });
   await page.click('button[aria-label="停止回复"]');
   await page.waitForFunction(async data => {
     const { database, result } = await import('/src/studio/workspaceDatabase.ts'); const db = await database();
     return (await result(db.transaction('taskAttempts').objectStore('taskAttempts').index('projectId').getAll(data.id))).some(item => item.envelope?.objective.includes('STOP_PROBE') && item.state === 'cancelled');
   }, {}, created);
+  await page.waitForFunction(() => !document.querySelector('.studio-member-icon[data-motion]'));
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await page.goto(url); await page.waitForSelector('.studio-team-bar');
   await page.click('.studio-roster-trigger'); await page.waitForSelector('.studio-members-dialog');
