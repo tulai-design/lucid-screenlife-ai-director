@@ -1,3 +1,4 @@
+import type { WorkspaceAction } from './workspaceActions';
 import { useEffect, useRef } from 'react';
 import { STUDIO_STORAGE_NAMESPACE } from '../branding';
 import type { ModelProfile, RoleSettings } from '../director/agentProtocol';
@@ -21,6 +22,7 @@ interface Inputs {
   profiles: ModelProfile[];
   modelsAvailable: boolean;
   roles: RoleSettings;
+  onWorkspace: WorkspaceAction;
   skills: DirectorSkill[];
   disabledSkills: readonly string[];
   framing: StageFraming;
@@ -94,7 +96,7 @@ export function useMessageQueues(input: Inputs) {
       }
       const entry = nextQueuedMessage(chat, episode);
       if (!entry || !current.current.modelsAvailable) return;
-      const { profiles, roles, framing, videoExport, skills, disabledSkills } = current.current;
+      const { profiles, roles, framing, videoExport, skills, disabledSkills, onWorkspace } = current.current;
       const reason = modelProblem(profiles, entry.model, entry.reasoningEffort);
       if (reason) {
         await projects.updateMessageQueue(scope, queue => ({ ...queue, paused: 'failed' }));
@@ -109,7 +111,7 @@ export function useMessageQueues(input: Inputs) {
       if (signal.aborted) return;
       const flight = runs.start(scope.id, (runSignal, publish) => runDirectorConversation(entry, {
         project, episode, assets, bundled: bundledAgentAssets(project), resources, manuscriptEpisodes, framing, videoExport,
-        roles, skills, disabledSkills, reasoningEffort: entry.reasoningEffort,
+        roles, skills, disabledSkills, onWorkspace, reasoningEffort: entry.reasoningEffort,
         onAddFiles: files => projects.addFiles(scope.projectId, files),
         onGeneratedImage: image => projects.addGeneratedImage(scope.projectId, image),
         onSaveManuscript: (messageId, saveId, draft) => projects.saveManuscript(scope.projectId, scope.id, messageId, saveId, draft),

@@ -1,3 +1,5 @@
+import type { WorkspaceDeletion } from '../director/workspaceTools';
+import { createWorkspaceAction } from './workspaceActions';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   RiArrowLeftLine, RiCheckboxCircleLine, RiCloseLine, RiCodeBoxLine,
@@ -241,8 +243,27 @@ export default function StudioPage() {
     } else show();
   };
   const video = useVideoExport();
+  const latestRoles = useRef(models.roles);
+  latestRoles.current = models.roles;
+  const onWorkspace = createWorkspaceAction(projects, capabilities, () => latestRoles.current);
+
+  async function deleteWorkspace(target: Pick<WorkspaceDeletion, 'projectId' | 'episodeId'>) {
+    if (projects.chatSummaries.some(item => item.projectId === target.projectId &&
+      (!target.episodeId || item.episodeId === target.episodeId) && runs.isRunning(item.id))) {
+      throw new Error('请先结束或停止删除范围内正在运行的群聊。');
+    }
+    if (target.projectId === project.id && (!target.episodeId || target.episodeId === episode?.id)) {
+      closeStage();
+      resetEpisodeControls();
+      setPublication(undefined);
+    }
+    if (target.episodeId) await projects.removeEpisode(target.projectId, target.episodeId);
+    else await projects.removeProject(target.projectId);
+    setNotice(target.episodeId ? '已删除剧集' : '已删除项目');
+  }
+
   const messageQueues = useMessageQueues({ projects, runs, profiles: models.profiles, modelsAvailable: models.available, roles: models.roles,
-    skills: capabilities.skills, disabledSkills: capabilities.disabledSkills, framing,
+    onWorkspace, skills: capabilities.skills, disabledSkills: capabilities.disabledSkills, framing,
     videoExport: video.availability?.available ? videoSettings : undefined,
   });
   const exportSubmissions = useRef(new Set<string>());
@@ -306,16 +327,15 @@ export default function StudioPage() {
   }, [startingPreview, stageReady]);
 
   useEffect(() => {
-    if (!project.id || !episode || !chat || loadingProject) return;
+    if (loadingProject) return;
     const url = new URL(location.href);
-    if (url.searchParams.get('story') !== project.id || url.searchParams.get('episode') !== episode.id || url.searchParams.get('chat') !== chat.id) {
-      url.searchParams.set('story', project.id);
-      url.searchParams.set('episode', episode.id);
-      url.searchParams.set('chat', chat.id);
-      history.replaceState(null, '', url);
+    for (const [key, value] of [['story', project.id], ['episode', episode?.id], ['chat', chat?.id]] as const) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
     }
-    if (route.projectId === project.id && route.episodeId === episode.id && route.chatId === chat.id) return;
-    setRoute(current => ({ ...current, projectId: project.id, episodeId: episode.id, chatId: chat.id }));
+    if (url.href !== location.href) history.replaceState(null, '', url);
+    if (route.projectId === project.id && route.episodeId === episode?.id && route.chatId === chat?.id) return;
+    setRoute(current => ({ ...current, projectId: project.id, episodeId: episode?.id, chatId: chat?.id }));
   }, [project.id, episode?.id, chat?.id, route.projectId, route.episodeId, route.chatId, loadingProject]);
 
   useEffect(() => {
@@ -687,11 +707,13 @@ export default function StudioPage() {
 
         {section === 'projects' && <ProjectLibrary key={project.id} project={project} library={projects.library} builtIns={projects.builtIns} loading={loadingProject}
           onOpen={id => void chooseProject(id)} onCreate={() => setNewProjectOpen(true)}
-          onUpdate={(title, description) => projects.updateProjectDetails(project.id, title, description)} />}
+          onUpdate={(title, description) => projects.updateProjectDetails(project.id, title, description)}
+          onDelete={id => deleteWorkspace({ projectId: id })} />}
         {section === 'episodes' && <EpisodeLibrary key={project.id} project={project} episode={episode} episodes={projects.episodes}
           manuscripts={manuscripts} projectPicker={projectPicker('episodes')} loading={loadingProject} onSelect={id => chooseEpisode(id, 'episodes')}
           onOpenChat={() => navigate('create')} onWriteScript={writeEpisodeScript} onOpenScript={() => navigate('create', { view: 'script' })}
           onPublish={id => setPublication({ episodeId: id })}
+          onDelete={id => deleteWorkspace({ projectId: project.id, episodeId: id })}
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={setNotice} />}
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} resources={projects.resources}
@@ -704,7 +726,7 @@ export default function StudioPage() {
         {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
-              runs={runs} messageQueues={messageQueues} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
+              runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
                 const number = projects.episodes.find(item => item.id === thread.episodeId)?.number;
                 return number === undefined ? [] : [[thread.id, number] as const];

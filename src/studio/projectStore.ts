@@ -1,6 +1,7 @@
+import { isLocalProject, type WorkspaceDeletion } from '../director/workspaceTools.ts';
 import {
   EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, isManuscriptDraft,
-  type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
+  type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type RoleConfig, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol.ts';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
 import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExportOptions } from '../director/stageApi.ts';
@@ -48,6 +49,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   startedAt?: number;
   endedAt?: number;
   videoExport?: ProjectVideoExport;
+  workspaceDeletions?: WorkspaceDeletion[];
   failure?: string;
   thoughts?: MessageThought[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
@@ -68,6 +70,7 @@ export interface StudioProject {
   description: string;
   baseUrl: string | null;
   bundledAssets: string[];
+  lastEpisodeNumber?: number;
   updatedAt: number;
 }
 
@@ -114,6 +117,7 @@ export interface StudioChat {
   title: string;
   messages: ProjectMessage[];
   members: SpecialistRole[];
+  memberSettings?: Partial<Record<SpecialistRole, Omit<RoleConfig, 'profileId'>>>;
   updatedAt: number;
   pinned?: boolean;
   contextSummary?: ContextSummary;
@@ -289,16 +293,20 @@ function episodeFields(title: string, summary: string) {
 export async function createEpisode(projectId: string, title: string, summary: string) {
   const fields = episodeFields(title, summary);
   return write(['projects', 'episodes', 'chats'], async tx => {
-    if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
+    const projects = tx.objectStore('projects');
+    const project: StudioProject | undefined = await result(projects.get(projectId));
+    if (!project) throw new Error('本地项目不存在');
     const store = tx.objectStore('episodes');
     const others: StudioEpisode[] = await result(store.index('project').getAll(projectId));
-    const number = others.reduce((latest, episode) => Math.max(latest, episode.number), 0) + 1;
+    const number = others.reduce((latest, episode) => Math.max(latest, episode.number), project.lastEpisodeNumber ?? 0) + 1;
     const episode: StudioEpisode = {
       ...defaultEpisode(projectId, Date.now()), ...fields, id: crypto.randomUUID(), number,
       scriptFile: `episode-${String(number).padStart(2, '0')}.jsonl`,
     };
     const chat = blankChat(projectId, episode.id);
-    await Promise.all([result(store.add(episode)), result(tx.objectStore('chats').add(chat))]);
+    await Promise.all([
+      result(store.add(episode)), result(tx.objectStore('chats').add(chat)), result(projects.put({ ...project, lastEpisodeNumber: number })),
+    ]);
     return { episode, chat };
   });
 }
@@ -323,9 +331,10 @@ export async function getEpisodeForExport(projectId: string, episodeId: string) 
   return ownedEpisode(db.transaction('episodes'), projectId, episodeId);
 }
 
-export function updateEpisodeInfo(projectId: string, id: string, title: string, summary: string) {
-  const fields = episodeFields(title, summary);
-  return updateEpisode(projectId, id, episode => ({ ...episode, ...fields }));
+export function updateEpisodeInfo(projectId: string, id: string, title?: string, summary?: string) {
+  return updateEpisode(projectId, id, episode => ({
+    ...episode, ...episodeFields(title ?? episode.title, summary ?? episode.summary),
+  }));
 }
 
 export async function selectEpisodeManuscript(projectId: string, episodeId: string, resourceId: string | undefined) {
@@ -517,15 +526,48 @@ export function stageCandidateForTool(tool: ProjectToolCall): ScriptCandidate | 
   }
 }
 
-export async function updateProjectInfo(id: string, title: string, description: string): Promise<StudioProject> {
-  const fields = episodeFields(title, description);
+export async function updateProjectInfo(id: string, title?: string, description?: string): Promise<StudioProject> {
   return write('projects', async tx => {
     const store = tx.objectStore('projects');
     const project: StudioProject | undefined = await result(store.get(id));
     if (!project) throw new Error('本地项目不存在');
+    const fields = episodeFields(title ?? project.title, description ?? project.description);
     const next = { ...project, title: fields.title, description: fields.summary, updatedAt: Date.now() };
     await result(store.put(next));
     return next;
+  });
+}
+
+export async function deleteLocalProject(projectId: string) {
+  if (!isLocalProject(projectId)) throw new Error('只能删除本地项目');
+  const childStores = ['episodes', 'chats', 'resources', 'assets'];
+  await write(['projects', ...childStores], async tx => {
+    const projects = tx.objectStore('projects');
+    if (!await result(projects.getKey(projectId))) throw new Error('本地项目已删除或不存在');
+    await Promise.all(childStores.map(async name => {
+      const store = tx.objectStore(name);
+      const keys = await result(store.index('project').getAllKeys(projectId));
+      await Promise.all(keys.map(key => result(store.delete(key))));
+    }));
+    await result(projects.delete(projectId));
+  });
+}
+
+export async function deleteEpisode(projectId: string, episodeId: string) {
+  return write(['projects', 'episodes', 'chats'], async tx => {
+    const episode = await ownedEpisode(tx, projectId, episodeId);
+    const projects = tx.objectStore('projects');
+    const project: StudioProject | undefined = await result(projects.get(projectId));
+    if (!project) throw new Error('本地项目不存在');
+    const chats = tx.objectStore('chats');
+    const rows: StudioChat[] = await result(chats.index('project').getAll(projectId));
+    const removed = rows.filter(chat => chat.episodeId === episodeId).map(chat => chat.id);
+    await Promise.all([
+      result(tx.objectStore('episodes').delete(episodeId)),
+      result(projects.put({ ...project, lastEpisodeNumber: Math.max(project.lastEpisodeNumber ?? 0, episode.number) })),
+      ...removed.map(id => result(chats.delete(id))),
+    ]);
+    return removed;
   });
 }
 

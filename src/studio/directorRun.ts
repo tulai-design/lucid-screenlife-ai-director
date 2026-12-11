@@ -1,3 +1,5 @@
+import type { WorkspaceResult } from '../director/workspaceTools';
+import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import type { ComposerMessage } from '@/components/kokonutui/ai-composer';
 import {
   MANUSCRIPT_REASON_LIMIT, STUDIO_ROLES, isSpecialistRole,
@@ -8,7 +10,7 @@ import { bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
 import { contextHistory, historyTooLarge, prepareContextInput, type BundledAgentAsset } from './chatContext';
 import type { StageFraming } from '../director/stageApi';
-import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
+import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitWorkspaceReceipt, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
 import {
@@ -33,6 +35,7 @@ export function bundledAgentAssets({ baseUrl, bundledAssets }: Pick<Parameters<t
 
 type DirectorRunContext = Parameters<typeof prepareContextInput>[0] & {
   framing: StageFraming;
+  onWorkspace: WorkspaceAction;
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
@@ -99,6 +102,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
   const base = episode;
   const roundId = queued?.entry.id ?? crypto.randomUUID();
   let sent = false;
+  let chatId = '';
   let error = '';
   let status: DirectorRunOutcome['status'] = 'completed';
 
@@ -158,6 +162,30 @@ export async function runDirectorConversation(message: ComposerMessage, context:
           showRun();
           void persist().catch(() => {});
         });
+      case 'workspace-request':
+        return (async () => {
+          let receipt: WorkspaceResult;
+          try {
+            if (current?.member !== 'director') throw new Error('只有导演可以管理工作区');
+            signal.throwIfAborted();
+            receipt = await context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId }, update.command, signal, async proposal => {
+              signal.throwIfAborted();
+              const reply = run.get(update.id);
+              if (!reply) throw new Error('找不到删除提案来源');
+              run.set(update.id, { ...reply, workspaceDeletions: [...reply.workspaceDeletions ?? [], { ...proposal, status: 'pending' }] });
+              try { await persist(); }
+              catch (error) {
+                const latest = run.get(update.id);
+                if (latest) run.set(update.id, { ...latest, workspaceDeletions: latest.workspaceDeletions?.filter(item => item.id !== proposal.id) });
+                throw error;
+              }
+              showRun();
+            });
+          } catch (error) {
+            receipt = { error: (error instanceof Error ? error.message : '工作区操作失败').slice(0, 500) };
+          }
+          await submitWorkspaceReceipt(update.requestId, receipt, signal);
+        })();
       case 'save-manuscript':
         return (async () => {
           let outcome: ManuscriptSaveResult;
@@ -309,12 +337,14 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     const saved = queued ? (await queued.begin(append, signal))?.chat : await onAddFiles(message.files).then(added => onCommit(stored => append(stored, added)));
     if (!saved) return { sent: false, status: 'completed' };
     sent = true;
+    chatId = saved.id;
     signal.throwIfAborted();
     showRun();
     const history = contextHistory(saved);
     // Current attachments already travel in the dedicated assets/research fields.
     history[history.length - 1] = { role: 'user', text: user.text };
-    await requestDirector(prepareContextInput(context, saved, message.model, history, preparedAssets, research, mentions), signal, receive);
+    const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions);
+    await requestDirector({ ...input, workspaceTools: true }, signal, receive);
     signal.throwIfAborted();
     cancelTimers();
     await persist();

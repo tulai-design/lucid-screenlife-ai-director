@@ -62,7 +62,13 @@ export function useCapabilities() {
     setToolError('');
   }
 
+  function getSkillLibrary() {
+    const { custom, disabled } = current.current;
+    return { skills: [...BUILTIN_SKILLS, ...custom], disabled };
+  }
+
   return {
+    getSkillLibrary,
     skills: [...BUILTIN_SKILLS, ...library.custom], disabledSkills: library.disabled, saveSkill, setSkillEnabled, removeSkill,
     settings, toolError, updateTools,
   };

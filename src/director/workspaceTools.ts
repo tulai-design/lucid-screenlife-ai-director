@@ -1,0 +1,111 @@
+import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, isSpecialistRole, type RoleConfig, type SpecialistRole } from './agentProtocol.ts';
+import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, toolsForRole, type DirectorSkill, type DirectorToolId } from './capabilities.ts';
+
+export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
+export type WorkspaceCommand =
+  | { name: 'inspect_workspace' }
+  | { name: 'update_workspace_info'; target: WorkspaceTarget; title?: string; summary?: string }
+  | { name: 'delete_workspace_item'; target: WorkspaceTarget }
+  | { name: 'configure_member'; member: SpecialistRole; addTools?: DirectorToolId[]; removeTools?: DirectorToolId[];
+      addSkills?: string[]; removeSkills?: string[]; duties?: string; constraints?: string }
+  | { name: 'create_skill'; skill: Omit<DirectorSkill, 'id'> };
+
+export type WorkspaceResult = { detail: string; output: Record<string, unknown>; configured?: {
+  role: Omit<RoleConfig, 'profileId'>; skills: DirectorSkill[];
+} } | { error: string };
+
+export type WorkspaceDeletion = {
+  id: string;
+  projectId: string;
+  episodeId?: string;
+  label: string;
+  status: 'pending' | 'declined';
+};
+
+export function isLocalProject(id: string) {
+  return id === 'draft' || id.startsWith('local-');
+}
+
+const targetFields = {
+  scope: { type: 'string', enum: ['project', 'episode'] },
+  episodeNumber: { type: 'integer', minimum: 1, description: '指定集号。scope 为 episode 时，省略表示聊天所属剧集。' },
+};
+const stringField = (maxLength: number) => ({ type: 'string', maxLength });
+const toolList = { type: 'array', uniqueItems: true, items: { type: 'string', enum: TOOL_IDS } };
+const skillList = { type: 'array', uniqueItems: true, items: { type: 'string' } };
+
+export const WORKSPACE_TOOLS = [
+  { name: 'inspect_workspace', description: '读取当前项目、剧集、群聊角色配置及技能目录。用返回的集号、角色和技能 ID 配置或修改。', properties: {} },
+  { name: 'update_workspace_info', description: '修改标题或简介。至少提供一项。省略的字段沿用当前值，空简介可清除简介。', required: ['scope'],
+    properties: { ...targetFields, title: stringField(EPISODE_TITLE_LIMIT), summary: stringField(EPISODE_SUMMARY_LIMIT) } },
+  { name: 'delete_workspace_item', description: '仅在群主要求删除时提交确认卡。可删除当前本地项目或本项目的指定剧集。提交卡片后请等待群主确认。', required: ['scope'], properties: targetFields },
+  { name: 'configure_member', description: '按增量修改当前群聊中指定角色的工具、技能、职责或约束。先查询 inspect_workspace。空职责或约束可清除本群自定义文本。',
+    required: ['member'], properties: { member: { type: 'string', enum: SPECIALIST_ROLES },
+      addTools: toolList, removeTools: toolList, addSkills: skillList, removeSkills: skillList,
+      duties: stringField(ROLE_INSTRUCTION_LIMIT), constraints: stringField(ROLE_INSTRUCTION_LIMIT) } },
+  { name: 'create_skill', description: '创建一条浏览器技能库记录，返回技能 ID。正文使用 Markdown。', required: ['name', 'description', 'instructions'],
+    properties: { name: stringField(64), description: stringField(240), instructions: stringField(MAX_SKILL_TEXT) } },
+].map(({ name, description, required, properties }) => ({
+  type: 'function', function: { name, description, parameters: { type: 'object', additionalProperties: false, properties, required } },
+}));
+
+export function isWorkspaceTool(name: string): name is WorkspaceCommand['name'] {
+  return WORKSPACE_TOOLS.some(tool => tool.function.name === name);
+}
+
+export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unknown): WorkspaceCommand {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('工作区工具参数无效');
+  const args = value as Record<string, unknown>;
+  const schema = WORKSPACE_TOOLS.find(tool => tool.function.name === name)!.function.parameters;
+  if (Object.keys(args).some(key => !Object.prototype.hasOwnProperty.call(schema.properties, key))) throw new Error('工作区工具包含未知参数');
+  function text(key: string, limit: number, required = false) {
+    const input = args[key];
+    if (input === undefined && !required) return undefined;
+    if (typeof input !== 'string' || input.trim().length > limit || required && !input.trim()) throw new Error(`字段 ${key} 无效`);
+    return input.trim();
+  }
+  function list<T extends string>(key: string, check: (item: unknown) => item is T, limit: number) {
+    const input = args[key];
+    if (input === undefined) return undefined;
+    if (!Array.isArray(input) || input.length > limit || !input.every(check)) throw new Error(`字段 ${key} 包含无效 ID`);
+    return [...new Set(input)];
+  }
+
+  if (name === 'inspect_workspace') return { name };
+  if (name === 'create_skill') return { name, skill: {
+    name: text('name', 64, true)!, description: text('description', 240, true)!, instructions: text('instructions', MAX_SKILL_TEXT, true)!,
+  } };
+  if (name === 'configure_member') {
+    const member = args.member;
+    if (!isSpecialistRole(member)) throw new Error('请选择编剧、视觉或脚本角色');
+    const allowsTool = (id: unknown): id is DirectorToolId => toolsForRole(member).some(tool => tool === id);
+    const skillId = (id: unknown): id is string => typeof id === 'string' && (LOCAL_SKILL_ID.test(id) || BUILTIN_SKILLS.some(skill => skill.id === id));
+    const addTools = list('addTools', allowsTool, TOOL_IDS.length);
+    const removeTools = list('removeTools', allowsTool, TOOL_IDS.length);
+    const addSkills = list('addSkills', skillId, MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length);
+    const removeSkills = list('removeSkills', skillId, MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length);
+    const duties = text('duties', ROLE_INSTRUCTION_LIMIT);
+    const constraints = text('constraints', ROLE_INSTRUCTION_LIMIT);
+    if (duties === undefined && constraints === undefined && ![addTools, removeTools, addSkills, removeSkills].some(items => items?.length)) {
+      throw new Error('请提供至少一项成员配置改动');
+    }
+    if (addTools?.some(id => removeTools?.includes(id)) || addSkills?.some(id => removeSkills?.includes(id))) throw new Error('同一个 ID 不能同时新增和移除');
+    return { name, member, addTools, removeTools, addSkills, removeSkills, duties, constraints };
+  }
+
+  const { scope, episodeNumber } = args;
+  if (scope !== 'project' && scope !== 'episode' ||
+    episodeNumber !== undefined && (scope !== 'episode' || typeof episodeNumber !== 'number' || !Number.isSafeInteger(episodeNumber) || episodeNumber < 1)) {
+    throw new Error('请选择当前项目或有效剧集');
+  }
+  const target: WorkspaceTarget = scope === 'project' ? { scope } : { scope, episodeNumber };
+  if (name === 'delete_workspace_item') return { name, target };
+  const title = text('title', EPISODE_TITLE_LIMIT);
+  const summary = text('summary', EPISODE_SUMMARY_LIMIT);
+  if (title === '' || title === undefined && summary === undefined) throw new Error('请填写非空标题或提供简介');
+  return { name, target, title, summary };
+}
+
+export function workspaceToolLabel(name: WorkspaceCommand['name']) {
+  return DIRECTOR_TOOLS[name].name;
+}

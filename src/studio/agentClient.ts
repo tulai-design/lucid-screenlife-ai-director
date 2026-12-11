@@ -1,3 +1,4 @@
+import type { WorkspaceResult } from '../director/workspaceTools';
 import {
   AGENT_PATH, type AgentAsset, type AgentEvent, type AgentInput, type GeneratedImage, type ManuscriptSaveResult, type ModelProfile, type ModelSettings,
   type VideoExportReceipt,
@@ -111,6 +112,13 @@ export async function submitStageCheck(checkId: string, report: StageCheckReport
   await readResponse(response);
 }
 
+export async function submitWorkspaceReceipt(id: string, result: WorkspaceResult, signal: AbortSignal) {
+  const response = await fetch(`${AGENT_PATH}/workspace-receipt/${encodeURIComponent(id)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result), signal,
+  });
+  if (response.status !== 410) await readResponse(response);
+}
+
 export async function submitManuscriptSave(saveId: string, result: ManuscriptSaveResult, signal: AbortSignal) {
   const response = await fetch(`${AGENT_PATH}/manuscript-save/${encodeURIComponent(saveId)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result), signal,
@@ -183,7 +191,7 @@ async function requestAgentEvents(path: string, input: AgentInput | CompactionIn
         }
         if (event.type === 'error') throw new Error(event.message);
         const completion = onUpdate(event);
-        if (completion && (event.type === 'stage-check' || event.type === 'save-manuscript' || event.type === 'video-export')) {
+        if (completion && (event.type === 'stage-check' || event.type === 'save-manuscript' || event.type === 'workspace-request' || event.type === 'video-export')) {
           // Browser tools acknowledge their own events while the stream stays open for other members.
           const task = completion.catch(error => {
             if (!updateFailed) {

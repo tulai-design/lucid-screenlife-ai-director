@@ -73,7 +73,7 @@ interface AIToolApprovalProps {
   onRespond?: (id: string, approved: boolean, always: boolean) => void;
   className?: string;
   allowAlways?: boolean;
-  labels?: { allow: string; deny: string };
+  labels?: { allow: string; deny: string; hold?: string; destructiveHint?: string };
 }
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -294,7 +294,7 @@ function ToolInput({ input }: { input: ToolCall["input"] }) {
  * Allow for destructive calls. The red fill wipes across while held and
  * runs back quickly when let go early, so a slip never confirms.
  */
-function HoldToAllow({ onConfirm }: { onConfirm: () => void }) {
+function HoldToAllow({ onConfirm, disabled, label = "Hold to allow" }: { onConfirm: () => void; disabled?: boolean; label?: string }) {
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -324,10 +324,10 @@ function HoldToAllow({ onConfirm }: { onConfirm: () => void }) {
     []
   );
 
-  const label = "Hold to allow";
   return (
     <button
-      aria-label="Allow. Press and hold to confirm"
+      aria-label={label}
+      disabled={disabled}
       className="relative h-8 select-none overflow-hidden rounded-full bg-red-50 px-3.5 font-medium text-red-700 text-sm outline-hidden ring-1 ring-red-600/15 focus-visible:ring-2 focus-visible:ring-red-500 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20"
       onBlur={stop}
       onContextMenu={(event) => event.preventDefault()}
@@ -379,7 +379,7 @@ function ApprovalCard({
   call: ToolCall;
   onRespond: (approved: boolean, always: boolean) => void;
   allowAlways: boolean;
-  labels: { allow: string; deny: string };
+  labels: NonNullable<AIToolApprovalProps["labels"]>;
 }) {
   const [always, setAlways] = useState(false);
   const alwaysId = useId();
@@ -434,7 +434,7 @@ function ApprovalCard({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {call.destructive ? (
           <span className="text-xs text-zinc-400 dark:text-zinc-500">
-            Asks every time
+            {labels.destructiveHint ?? "Asks every time"}
           </span>
         ) : allowAlways && (
           <label
@@ -486,7 +486,7 @@ function ApprovalCard({
             {labels.deny}
           </button>
           {call.destructive ? (
-            <HoldToAllow onConfirm={() => onRespond(true, false)} />
+            <HoldToAllow disabled={call.disabled} label={labels.hold} onConfirm={() => onRespond(true, false)} />
           ) : (
             <button
               className="h-8 rounded-full bg-zinc-900 px-4 font-medium text-sm text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(0_0_0/0.16)] outline-hidden transition-colors duration-150 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-zinc-400/60 focus-visible:ring-offset-1 active:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:focus-visible:ring-offset-zinc-900 dark:hover:bg-zinc-200"

@@ -5,6 +5,8 @@ import type { CompactionResult, ContextUsage } from './contextProtocol';
 import type { ScriptCandidate } from './scriptDelivery';
 import type { ModelProtocol, ReasoningEffort } from './modelReasoning';
 
+import type { WorkspaceCommand } from './workspaceTools';
+
 export const AGENT_PATH = '/api/director/agent';
 export const AGENT_ASSET_CATALOG_LIMIT = 200;
 export const MANUSCRIPT_TEXT_LIMIT = 60_000;
@@ -214,6 +216,7 @@ export interface AgentInput {
   stageCheck?: boolean;
   stageFraming?: StageFraming;
   manuscriptStorage?: boolean;
+  workspaceTools?: boolean;
   manuscriptCatalog?: ManuscriptReference[];
   manuscriptCandidate?: ManuscriptDraft;
   videoExport?: VideoExportOptions;
@@ -229,6 +232,7 @@ export type AgentEvent =
   | { id: string; type: 'context-summary'; result: CompactionResult }
   | { id: string; type: 'tool'; tool: AgentToolCall }
   | { id: string; type: 'citation-sources'; sources: SearchSource[] }
+  | { id: string; type: 'workspace-request'; requestId: string; command: WorkspaceCommand }
   | { id: string; type: 'generated-image'; image: GeneratedImage }
   | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }

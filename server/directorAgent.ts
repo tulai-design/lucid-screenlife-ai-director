@@ -27,6 +27,8 @@ import { readNativeCompletion } from './nativeModelStream';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
 import { generateImage, recoverGeneratedImage, searchWeb } from './directorToolServices';
+import { workspaceRequests, type RequestWorkspace } from './workspaceRequests';
+import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../src/director/workspaceTools';
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
 import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
@@ -174,7 +176,7 @@ function parseInput(value: unknown): AgentInput {
     },
     research: research?.map(({ title, url, snippet }) => ({ title, url, snippet })),
     assetCatalog: catalog?.map(({ ref, name, type }) => ({ ref, name, type })),
-    stageCheck: input.stageCheck === true, manuscriptStorage: input.manuscriptStorage === true,
+    workspaceTools: input.workspaceTools === true, stageCheck: input.stageCheck === true, manuscriptStorage: input.manuscriptStorage === true,
     stageFraming: framing && { preset: framing.preset, stageScale: framing.stageScale },
     scriptCandidates,
     manuscriptCatalog: manuscriptCatalog?.map(({ id, title, excerpt, episodeNumber }) => ({ id, title, excerpt, episodeNumber })),
@@ -417,7 +419,7 @@ function exportOptions(raw: string, defaults: VideoExportOptions) {
 
 async function runAgent(
   provider: Provider, providers: Map<string, Provider>, config: ToolConfig, input: AgentInput, emit: Emit, signal: AbortSignal,
-  checkStage: RequestStageCheck, saveManuscript: RequestManuscriptSave, requestVideoExport: RequestVideoExport,
+  checkStage: RequestStageCheck, saveManuscript: RequestManuscriptSave, requestVideoExport: RequestVideoExport, requestWorkspace: RequestWorkspace,
 ) {
   const { memberMaxMinutes, modelIdleSeconds } = config.agentTiming;
   const assets = input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
@@ -680,7 +682,27 @@ async function runAgent(
     let failure: string | undefined;
     try {
       if (!access.names.has(name)) throw new Error('该工具未对这个角色启用');
-      if (name === 'read_script') {
+      if (isWorkspaceTool(name)) {
+        const command = parseWorkspaceCommand(name, JSON.parse(args || '{}'));
+        if (command.name === 'configure_member' && command.addTools?.some(id => settings.disabled.includes(id))) {
+          throw new Error('全局停用的工具需由群主在工具设置中启用');
+        }
+        const receipt = await requestWorkspace(messageId, command, toolSignal);
+        if ('error' in receipt) throw new Error(receipt.error);
+        detail = receipt.detail || workspaceToolLabel(name);
+        output = receipt.output;
+        if (command.name === 'configure_member') {
+          const configured = receipt.configured;
+          if (!configured?.role) throw new Error('浏览器没有返回成员配置');
+          const { member } = command;
+          const team = parseTeam({ members: [], mentions: [], roles: { [member]: configured.role } })!;
+          const { skills, constraints, skillIds, toolIds } = team.roles[member]!;
+          const updatedSkills = parseSkills(configured.skills);
+          input.skills = [...new Map([...(input.skills ?? []), ...updatedSkills].map(skill => [skill.id, skill])).values()];
+          roles[member] = { ...roles[member], skills, constraints, skillIds, toolIds };
+          input.team ??= { members: [], mentions: [], roles };
+        }
+      } else if (name === 'read_script') {
         const script = numberedScript(input.script, args);
         output = script;
         detail = `${script.returnedLines} 行`;
@@ -927,8 +949,12 @@ async function runAgent(
     const handingOff = authorized.includes('invite_member') || authorized.includes('delegate_to_member');
     const waitingOnTools = handingOff || authorized.includes('generate_image');
     const changesPending = authorized.some(name => name === 'test_scene' || name === 'propose_script_edits' || name === 'propose_manuscript');
-    const outputs = await Promise.all(calls.map(call => executeTool(call, messageId, step, director, signal, waitingOnTools ||
-      call.function.name === 'export_mp4' && changesPending)));
+    const execute = (call: ToolCall) => executeTool(call, messageId, step, director, signal, waitingOnTools ||
+      call.function.name === 'export_mp4' && changesPending);
+    const outputs: Awaited<ReturnType<typeof execute>>[] = [];
+    if (authorized.some(isWorkspaceTool)) {
+      for (const call of calls) outputs.push(await execute(call));
+    } else outputs.push(...await Promise.all(calls.map(execute)));
     for (const { message, error } of outputs) {
       messages.push(message);
       if (error) lastProblem = error;
@@ -975,6 +1001,7 @@ export function createDirectorAgentHandler() {
   const tools = openToolStore();
   const checks = stageChecks();
   const manuscripts = manuscriptSaves();
+  const workspace = workspaceRequests();
   const videoExports = agentVideoExports();
   const settings = async (): Promise<ModelSettings> => ({ available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
 
@@ -1023,6 +1050,12 @@ export function createDirectorAgentHandler() {
         json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
         return;
       }
+      const workspaceId = /^\/workspace-receipt\/([a-f0-9-]{36})$/.exec(path)?.[1];
+      if (workspaceId && request.method === 'POST') {
+        const accepted = workspace.accept(workspaceId, await readJson(request, 2 * 1024 * 1024));
+        json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
+        return;
+      }
       const saveId = /^\/manuscript-save\/([a-f0-9-]{36})$/.exec(path)?.[1];
       if (saveId && request.method === 'POST') {
         const accepted = manuscripts.accept(saveId, await readJson(request, 4000));
@@ -1062,7 +1095,7 @@ export function createDirectorAgentHandler() {
       const emit = stream.emit;
       const { roundMaxMinutes } = toolConfig.agentTiming;
       const deadline = startAgentDeadline(controller.signal, roundMaxMinutes * 60_000, `本轮群聊达到 ${roundMaxMinutes} 分钟的总时限`);
-      try { await runAgent(provider, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit)); }
+      try { await runAgent(provider, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit)); }
       catch (error) {
         if (!controller.signal.aborted) emit({ type: 'error', message: error instanceof Error ? error.message : '模型调用失败' });
       } finally {

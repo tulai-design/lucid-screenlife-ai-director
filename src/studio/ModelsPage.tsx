@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, type ModelProfile, type RoleConfig, type StudioRole } from '../director/agentProtocol';
 import {
-  AGENT_TIMING_RANGES, DEFAULT_AGENT_TIMING, DIRECTOR_TOOLS, connectionReady, isAgentTiming, selectedRoleTools, toolsForRole,
+  AGENT_TIMING_RANGES, DEFAULT_AGENT_TIMING, DIRECTOR_TOOLS, connectionReady, isAgentTiming, selectedRoleSkills, selectedRoleTools, toolsForRole,
   type AgentTiming,
 } from '../director/capabilities';
 import { MODEL_PROVIDERS, MODEL_PROVIDER_IDS, type ModelProviderId } from '../director/modelProviders';
@@ -83,7 +83,7 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
 }) {
   const [skills, setSkills] = useState(instructions?.skills ?? '');
   const [constraints, setConstraints] = useState(instructions?.constraints ?? '');
-  const [skillIds, setSkillIds] = useState(instructions?.skillIds ?? []);
+  const [skillIds, setSkillIds] = useState(selectedRoleSkills(role, instructions?.skillIds));
   const [toolIds, setToolIds] = useState(() => selectedRoleTools(role, instructions?.toolIds));
   const { settings } = capabilities;
   const definition = STUDIO_ROLES[role];

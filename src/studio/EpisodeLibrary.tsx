@@ -1,5 +1,6 @@
+import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowRight, Check, Clapperboard, CodeXml, FileText, MessageCircle, Pencil, Plus } from 'lucide-react';
+import { ArrowRight, Check, Clapperboard, CodeXml, FileText, MessageCircle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -73,6 +74,7 @@ interface EpisodeLibraryProps {
   onWriteScript(): void;
   onOpenScript(): void;
   onPublish(id: string): void;
+  onDelete(id: string): Promise<unknown>;
   onCreate(title: string, summary: string): Promise<unknown>;
   onUpdate(id: string, title: string, summary: string): Promise<unknown>;
   onChooseManuscript(id: string, resourceId?: string): Promise<unknown>;
@@ -81,14 +83,15 @@ interface EpisodeLibraryProps {
 
 export default function EpisodeLibrary({
   project, episode, episodes, manuscripts, projectPicker, loading, onSelect, onOpenChat, onWriteScript, onOpenScript,
-  onCreate, onUpdate, onChooseManuscript, onNotice, onPublish,
+  onCreate, onUpdate, onChooseManuscript, onNotice, onPublish, onDelete,
 }: EpisodeLibraryProps) {
   const [editor, setEditor] = useState<'new' | 'edit'>();
+  const [deleting, setDeleting] = useState<StudioEpisode>();
   const [candidateId, setCandidateId] = useState('');
   const [choosing, setChoosing] = useState(false);
   const selected = manuscripts.find(item => item.id === episode?.selectedManuscriptId);
   const candidate = manuscripts.find(item => item.id === candidateId);
-  const nextNumber = (episodes.at(-1)?.number ?? 0) + 1;
+  const nextNumber = Math.max(project.lastEpisodeNumber ?? 0, episodes.at(-1)?.number ?? 0) + 1;
 
   async function saveInfo(title: string, summary: string) {
     if (editor === 'new') {
@@ -112,7 +115,7 @@ export default function EpisodeLibrary({
       <div><Clapperboard size={22} /><h1>剧集</h1>{projectPicker}</div>
       <Button disabled={loading || !project.id} onClick={() => setEditor('new')}><Plus size={17} /> 新建剧集</Button>
     </header>
-    {loading ? <p className="studio-index-empty">正在读取剧集…</p> : episode && <div className="studio-collection-layout">
+    {loading ? <p className="studio-index-empty">正在读取剧集…</p> : !episode ? <p className="studio-index-empty">本项目暂无剧集。</p> : <div className="studio-collection-layout">
       <nav className="studio-index-section studio-collection-list" aria-label="剧集列表">
         <h2>本项目 <small>{episodes.length} 集</small></h2>
         <ul>{episodes.map(item => <li key={item.id}>
@@ -132,7 +135,9 @@ export default function EpisodeLibrary({
               {episode.title !== `第 ${episode.number} 集` && <p className="studio-episode-kicker">第 {episode.number} 集</p>}
               <h2>{episode.title}</h2>
             </div>
-            <Button variant="ghost" size="icon-sm" title="编辑剧集信息" aria-label="编辑剧集信息" onClick={() => setEditor('edit')}><Pencil size={15} /></Button>
+            <div className="studio-detail-actions"><Button variant="ghost" size="icon-sm" title="编辑剧集信息" aria-label="编辑剧集信息" onClick={() => setEditor('edit')}><Pencil size={15} /></Button>
+              <Button variant="ghost" size="icon-sm" title="删除剧集" aria-label="删除剧集" onClick={() => setDeleting(episode)}><Trash2 size={15} /></Button>
+            </div>
           </header>
           {episode.summary && <p className="studio-episode-summary">{episode.summary}</p>}
           <div className="studio-detail-actions">
@@ -170,6 +175,8 @@ export default function EpisodeLibrary({
         </section>
       </div>
     </div>}
+    {deleting && <WorkspaceDeleteDialog label={`${project.title} · ${episodeLabel(deleting)}`} episode
+      onDelete={() => onDelete(deleting.id)} onClose={() => setDeleting(undefined)} />}
     {(editor === 'new' || editor === 'edit' && episode) && <DetailsDialog
       title={editor === 'new' ? '新建剧集' : '编辑剧集信息'}
       description={editor === 'new' ? '新一集会创建一个创作群聊。整个项目共用一个资源库。' : '剧集名称和简介会用于本集创作。'}

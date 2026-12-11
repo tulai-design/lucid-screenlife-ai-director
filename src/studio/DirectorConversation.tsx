@@ -1,3 +1,6 @@
+import type { WorkspaceDeletion } from '../director/workspaceTools';
+import { chatRoles, type WorkspaceAction } from './workspaceActions';
+import WorkspaceDeletionCard from './WorkspaceDeletionCard';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
@@ -50,6 +53,11 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   propose_manuscript: ['正在评估定稿', '已提出定稿建议'],
   invite_member: ['正在邀请成员', '已邀请成员'],
   delegate_to_member: ['成员正在处理任务', '成员已交付'],
+  inspect_workspace: ['正在读取工作区', '已读取工作区'],
+  update_workspace_info: ['正在保存基本信息', '已保存基本信息'],
+  delete_workspace_item: ['正在准备删除提案', '已提交删除提案'],
+  configure_member: ['正在配置群聊成员', '已配置群聊成员'],
+  create_skill: ['正在保存技能', '已保存技能'],
   read_skill: ['正在读取技能', '已读取技能'],
   web_search: ['正在搜索网页', '已返回搜索来源'],
   generate_image: ['正在生成图片', '已生成图片'],
@@ -84,6 +92,9 @@ interface Props {
   onConfigureCapacity(profileId?: string): void;
   onAssets(): void;
   onImportImage(url: string): void;
+  onWorkspace: WorkspaceAction;
+  workspaceEpisodes: StudioEpisode[];
+  onDeleteWorkspace(proposal: WorkspaceDeletion): Promise<unknown>;
   onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
   onSaveResearch(source: SearchSource): Promise<unknown>;
   onChatList(opener: HTMLButtonElement): void;
@@ -223,7 +234,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 export default function DirectorConversation({
   runs, messageQueues, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, onPublishExport, models, roles, skills, toolSettings,
-  disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onSaveResearch, onChatList, onRename,
+  disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onSaveResearch, onChatList, onRename,
   onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
@@ -357,7 +368,7 @@ export default function DirectorConversation({
       return runDirectorConversation(message, {
         ...context,
         reasoningEffort: effortFor(models.find(profile => profile.id === message.model)),
-        onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
+        onAddFiles, onGeneratedImage, onSaveManuscript, onWorkspace, onCommit,
       }, signal, publish);
     });
     if (!started) void queueMessage(message, 'next').catch(error => {
@@ -437,7 +448,7 @@ export default function DirectorConversation({
       if (status === 'applied' && continueScript && model?.configured && decided.episode.selectedManuscriptId === message.manuscriptProposal.resourceId) {
         runs.start(chat.id, (signal, publish) => runDirectorConversation({
           text: '已确认本集故事定稿。请依据这份定稿继续编排本集可回放 JSONL，完整试跑后提交剧本提案供我确认。', model: model.id, sources: [], files: [],
-        }, { ...context, episode: decided.episode, reasoningEffort: effortFor(model), onAddFiles, onGeneratedImage, onSaveManuscript, onCommit }, signal, publish));
+        }, { ...context, episode: decided.episode, reasoningEffort: effortFor(model), onAddFiles, onGeneratedImage, onSaveManuscript, onWorkspace, onCommit }, signal, publish));
       }
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
@@ -511,6 +522,13 @@ export default function DirectorConversation({
         savedUrls={savedUrls} onSave={onSaveResearch}
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
         onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
+      {item.workspaceDeletions?.map(proposal => <WorkspaceDeletionCard key={proposal.id} proposal={proposal}
+        busy={active} exists={proposal.projectId === project.id && (!proposal.episodeId || workspaceEpisodes.some(row => row.id === proposal.episodeId))}
+        onDecision={approved => approved ? onDeleteWorkspace(proposal) : onCommit(stored => ({
+          ...stored, messages: stored.messages.map(message => message.id === item.id ? {
+            ...message, workspaceDeletions: message.workspaceDeletions?.map(row => row.id === proposal.id ? { ...row, status: 'declined' } : row),
+          } : message),
+        }))} />)}
       {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
         submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
         onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}
@@ -560,7 +578,7 @@ export default function DirectorConversation({
   }
 
   return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
-    <StudioTeam title={chat.title} members={members} roles={roles} profiles={models} director={model} working={working} busy={active}
+    <StudioTeam title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
       onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} />
     <AIChat

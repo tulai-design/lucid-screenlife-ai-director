@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { LOCAL_SKILL_ID, MAX_SKILL_TEXT, type DirectorSkill } from '../director/capabilities';
+import { LOCAL_SKILL_ID, MAX_SKILL_TEXT, selectedRoleSkills, type DirectorSkill } from '../director/capabilities';
 import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings } from '../director/agentProtocol';
 import MessageMarkdown from './MessageMarkdown';
 import type { useCapabilities } from './useCapabilities';
@@ -82,7 +82,7 @@ export default function SkillsPage({ capabilities, roles }: { capabilities: Retu
   const input = useRef<HTMLInputElement>(null);
   const skill = skills.find(item => item.id === selected) ?? skills[0];
   const custom = LOCAL_SKILL_ID.test(skill.id);
-  const assigned = (['director', ...SPECIALIST_ROLES] as const).filter(role => roles[role]?.skillIds?.includes(skill.id));
+  const assigned = (['director', ...SPECIALIST_ROLES] as const).filter(role => selectedRoleSkills(role, roles[role]?.skillIds).includes(skill.id));
 
   return <section className="studio-index studio-capability-page">
     <header className="studio-index-heading studio-capability-heading">

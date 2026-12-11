@@ -1,7 +1,7 @@
 import { AGENT_ASSET_CATALOG_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
   isSpecialistRole, type AgentAsset, type AgentInput, type AgentMessage, type RoleSettings, type SpecialistRole,
 } from '../director/agentProtocol.ts';
-import { LOCAL_SKILL_ID, type DirectorSkill } from '../director/capabilities.ts';
+import { LOCAL_SKILL_ID, selectedRoleSkills, type DirectorSkill } from '../director/capabilities.ts';
 import { MAX_COMPACTION_BATCH_CHARS, MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, estimateTokens, compactionBudget,
   type ContextSummary, type CompactionInput, type CompactionResult, MAX_CONTEXT_SUMMARY_CHARS } from '../director/contextProtocol.ts';
 import type { StageFraming, VideoExportOptions } from '../director/stageApi.ts';
@@ -147,7 +147,7 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
   }).sort((first, second) => Number(second.episodeNumber === episode.number) - Number(first.episodeNumber === episode.number)).slice(0, MANUSCRIPT_CATALOG_LIMIT);
   const enabled = new Set(skills.filter(skill => !disabledSkills.includes(skill.id)).map(skill => skill.id));
   const activeRoles: RoleSettings = Object.fromEntries((['director', ...SPECIALIST_ROLES] as const).map(role => [
-    role, { ...roles[role], skillIds: roles[role]?.skillIds?.filter(id => enabled.has(id)) },
+    role, { ...roles[role], skillIds: selectedRoleSkills(role, roles[role]?.skillIds).filter(id => enabled.has(id)) },
   ]));
   const assigned = new Set(Object.values(activeRoles).flatMap(role => role.skillIds ?? []));
   const assetCatalog = [

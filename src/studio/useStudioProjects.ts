@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '../director/storyLoader';
 import {
-  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, getProject, listAssets, listChatSummaries, listChats,
+  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, deleteEpisode, deleteLocalProject, getProject, listAssets, listChatSummaries, listChats,
   listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, selectEpisodeManuscript,
   getChat, getEpisodeForExport, sendQueuedMessage, settleQueuedMessage, summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
   type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
@@ -130,7 +130,7 @@ export function useStudioProjects(report: (message: string) => void) {
     });
   }
 
-  function updateProjectDetails(id: string, title: string, description: string) {
+  function updateProjectDetails(id: string, title?: string, description?: string) {
     return save(id, () => updateProjectInfo(id, title, description), next => {
       const { id, title, updatedAt } = next;
       setLibrary(items => [{ id, title, updatedAt }, ...items.filter(item => item.id !== id)]);
@@ -231,6 +231,44 @@ export function useStudioProjects(report: (message: string) => void) {
     } finally { switching.current = false; setLoading(false); }
   }
 
+  async function removeProject(id: string) {
+    if (switching.current) throw new Error('正在打开项目，请稍候');
+    switching.current = true;
+    setLoading(true);
+    try {
+      await save(id, () => deleteLocalProject(id), () => {
+        setLibrary(items => items.filter(item => item.id !== id));
+        setChatSummaries(items => items.filter(item => item.projectId !== id));
+        if (current.current === id) show(BLANK, { assets: [], chats: [], episodes: [], resources: [] });
+      });
+      if (id === 'draft') {
+        try { localStorage.removeItem('win7-stage:studio:draft'); } catch { /* Legacy storage may be unavailable. */ }
+      }
+      if (current.current) return;
+      const stored = await listProjects();
+      const fallback = stored.find(item => item.id.startsWith('local-'))?.id ?? builtIns[0]?.id;
+      if (fallback) {
+        try { await showOpenedProject(await loadProject(fallback)); }
+        catch { report('项目已删除，无法打开下一个项目'); }
+      }
+    } finally {
+      switching.current = false;
+      setLoading(false);
+    }
+  }
+
+  function removeEpisode(projectId: string, id: string) {
+    return save(projectId, () => deleteEpisode(projectId, id), removed => {
+      setChatSummaries(items => items.filter(item => item.episodeId !== id || item.projectId !== projectId));
+      if (current.current !== projectId) return;
+      const deleted = episodeState.current.find(item => item.id === id);
+      if (deleted) setProject(item => ({ ...item, lastEpisodeNumber: Math.max(item.lastEpisodeNumber ?? 0, deleted.number) }));
+      episodeState.current = episodeState.current.filter(item => item.id !== id);
+      setEpisodes(episodeState.current);
+      setChats(items => items.filter(item => !removed.includes(item.id)));
+    });
+  }
+
   function addFiles(id: string, files: File[], source?: ProjectAsset['source']) {
     if (!files.length) return Promise.resolve([]);
     return save(id, () => addProjectFiles(id, files, source), saved => {
@@ -255,7 +293,7 @@ export function useStudioProjects(report: (message: string) => void) {
     });
   }
 
-  function updateEpisodeDetails(projectId: string, id: string, title: string, summary: string) {
+  function updateEpisodeDetails(projectId: string, id: string, title?: string, summary?: string) {
     return save(projectId, () => updateEpisodeInfo(projectId, id, title, summary), showEpisode);
   }
 
@@ -272,7 +310,7 @@ export function useStudioProjects(report: (message: string) => void) {
   }
 
   return {
-    project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create,
+    project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode,
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails,
     selectManuscript, saveManuscript, saveResearch, decideManuscript,
     updateMessageQueue, readQueuedConversation, beginQueuedMessage, finishQueuedMessage,

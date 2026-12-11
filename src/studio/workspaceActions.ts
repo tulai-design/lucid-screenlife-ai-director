@@ -1,0 +1,101 @@
+import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings } from '../director/agentProtocol';
+import { DIRECTOR_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
+import { isLocalProject, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
+import { episodeLabel } from './EpisodeLibrary';
+import type { ChatScope } from './messageQueue';
+import { getChat, getProject, listEpisodes, type StudioChat } from './projectStore';
+import type { useCapabilities } from './useCapabilities';
+import type { useStudioProjects } from './useStudioProjects';
+
+export type WorkspaceAction = (scope: ChatScope, command: WorkspaceCommand, signal: AbortSignal,
+  proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>) => Promise<WorkspaceResult>;
+
+export function chatRoles(roles: RoleSettings, chat: StudioChat): RoleSettings {
+  return {
+    ...roles, ...Object.fromEntries(SPECIALIST_ROLES.map(member => [member, { ...roles[member], ...chat.memberSettings?.[member] }])),
+  };
+}
+
+function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: readonly T[] = []): T[] {
+  return [...new Set([...current, ...added])].filter(id => !removed.includes(id));
+}
+
+export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
+  readRoles: () => RoleSettings): WorkspaceAction {
+  return async ({ projectId, episodeId, id: chatId }, command, signal, proposeDeletion) => {
+    const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
+    signal.throwIfAborted();
+    if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
+    const { skills, disabled } = capabilities.getSkillLibrary();
+    const roles = readRoles();
+    const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
+
+    if (command.name === 'inspect_workspace') {
+      const effective = chatRoles(roles, chat);
+      return { detail: '已读取项目与群聊配置', output: {
+        project: { title: project.title, summary: project.description, canDelete: isLocalProject(projectId) },
+        currentEpisode: episodes.find(item => item.id === episodeId)?.number,
+        episodes: episodes.map(({ number, title, summary }) => ({ number, title, summary })),
+        members: SPECIALIST_ROLES.map(member => ({
+          member, name: STUDIO_ROLES[member].name, joined: chat.members.includes(member),
+          defaultDuties: STUDIO_ROLES[member].description, duties: effective[member]?.skills, constraints: effective[member]?.constraints,
+          toolIds: selectedRoleTools(member, effective[member]?.toolIds),
+          availableToolIds: toolsForRole(member).filter(id => !capabilities.settings?.disabled.includes(id)),
+          skillIds: selectedRoleSkills(member, effective[member]?.skillIds),
+        })),
+        skills: skills.map(({ id, name, description }) => ({ id, name, description, enabled: !disabled.includes(id) })),
+        tools: Object.entries(DIRECTOR_TOOLS).map(([id, tool]) => ({ id, name: tool.name })),
+      } };
+    }
+
+    if (command.name === 'create_skill') {
+      const draft = command.skill;
+      const existing = skills.find(skill => skill.name.toLowerCase() === draft.name.toLowerCase());
+      if (existing && (existing.description !== draft.description || existing.instructions !== draft.instructions)) throw new Error('同名技能已存在，请换一个名称');
+      const skill = existing ?? { id: `local:${crypto.randomUUID()}`, ...draft };
+      if (!existing) capabilities.saveSkill(skill);
+      return { detail: `${existing ? '已找到' : '已创建'}技能 · ${skill.name}`, output: { skillId: skill.id, name: skill.name } };
+    }
+
+    if (command.name === 'configure_member') {
+      const { member, addSkills, removeSkills, addTools, removeTools, duties, constraints } = command;
+      if (addSkills?.some(id => !enabledSkills.some(skill => skill.id === id))) throw new Error('只能分配技能库中已启用的技能');
+      if (addTools?.some(id => capabilities.settings?.disabled.includes(id))) throw new Error('全局停用的工具需由群主在工具设置中启用');
+      const saved = await projects.commitChat(projectId, chatId, stored => {
+        signal.throwIfAborted();
+        const previous = chatRoles(readRoles(), stored)[member];
+        const patch = { ...stored.memberSettings?.[member] };
+        if (addTools?.length || removeTools?.length) patch.toolIds = changeIds(selectedRoleTools(member, previous?.toolIds), addTools, removeTools);
+        if (addSkills?.length || removeSkills?.length) patch.skillIds = changeIds(selectedRoleSkills(member, previous?.skillIds), addSkills, removeSkills);
+        if (duties !== undefined) patch.skills = duties;
+        if (constraints !== undefined) patch.constraints = constraints;
+        return { ...stored, memberSettings: { ...stored.memberSettings, [member]: patch } };
+      });
+      const effective = chatRoles(readRoles(), saved)[member];
+      const skillIds = selectedRoleSkills(member, effective?.skillIds).filter(id => enabledSkills.some(skill => skill.id === id));
+      const role = { skills: effective?.skills, constraints: effective?.constraints, skillIds, toolIds: selectedRoleTools(member, effective?.toolIds) };
+      return { detail: `已配置本群${STUDIO_ROLES[member].name}`, output: { member, ...role },
+        configured: { role, skills: enabledSkills.filter(skill => skill.id.startsWith('local:') && skillIds.includes(skill.id)) } };
+    }
+
+    const scope = command.target;
+    const target = scope.scope === 'episode'
+      ? episodes.find(item => scope.episodeNumber === undefined ? item.id === episodeId : item.number === scope.episodeNumber)
+      : undefined;
+    if (scope.scope === 'episode' && !target) throw new Error('当前项目中找不到指定集号');
+
+    if (command.name === 'delete_workspace_item') {
+      if (!target && !isLocalProject(projectId)) throw new Error('示例项目中的剧集可单独删除，示例项目本身保留在目录中');
+      const label = target ? `${project.title} · ${episodeLabel(target)}` : project.title;
+      await proposeDeletion({ id: crypto.randomUUID(), projectId, episodeId: target?.id, label });
+      return { detail: `等待群主确认 · ${label}`, output: { status: 'approval-required', target: label } };
+    }
+
+    if (target) {
+      const saved = await projects.updateEpisodeDetails(projectId, target.id, command.title, command.summary);
+      return { detail: `已保存 · ${episodeLabel(saved)}`, output: { episodeNumber: saved.number, title: saved.title, summary: saved.summary } };
+    }
+    const saved = await projects.updateProjectDetails(projectId, command.title, command.summary);
+    return { detail: `已保存项目 · ${saved.title}`, output: { title: saved.title, summary: saved.description } };
+  };
+}
