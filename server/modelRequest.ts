@@ -8,7 +8,7 @@ type MessagePart = { type: 'text'; text: string } | { type: 'image_url'; image_u
 type TextMessage = { role: 'user'; content: string | MessagePart[] } | { role: 'system'; content: string };
 export type ProviderMessage = (TextMessage
   | ({ role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; nativeItems?: Record<string, unknown>[] } & ProviderReasoning)
-  | { role: 'tool'; tool_call_id: string; content: string }) & { contextParts?: PromptPart[] };
+  | { role: 'tool'; tool_call_id: string; content: string }) & { contextParts?: PromptPart[]; cacheable?: boolean };
 
 type ModelConnection = { model: string; baseUrl: string; apiKey: string; protocol?: ModelProtocol; reasoningEffort?: ReasoningEffort };
 
@@ -36,8 +36,8 @@ function responsesInput(messages: ProviderMessage[]) {
   return input;
 }
 
-function claudeInput(messages: ProviderMessage[]) {
-  const system: string[] = [];
+function claudeInput(messages: ProviderMessage[], caching = false) {
+  const system: { type: string; text: string; cache_control?: { type: string } }[] = [];
   const conversation: { role: 'user' | 'assistant'; content: object[] }[] = [];
   function add(role: 'user' | 'assistant', blocks: object[]) {
     if (!blocks.length) return;
@@ -46,7 +46,7 @@ function claudeInput(messages: ProviderMessage[]) {
     else conversation.push({ role, content: blocks });
   }
   for (const message of messages) {
-    if (message.role === 'system') system.push(message.content);
+    if (message.role === 'system') system.push({ type: 'text', text: message.content, ...(caching && message.cacheable && { cache_control: { type: 'ephemeral' } }) });
     else if (message.role === 'tool') add('user', [{ type: 'tool_result', tool_use_id: message.tool_call_id, content: message.content }]);
     else if (message.role === 'assistant' && message.nativeItems?.length) add('assistant', message.nativeItems);
     else if (message.role === 'user' && Array.isArray(message.content)) add('user', message.content.map(part => {
@@ -56,7 +56,7 @@ function claudeInput(messages: ProviderMessage[]) {
     }));
     else if (typeof message.content === 'string' && message.content) add(message.role, [{ type: 'text', text: message.content }]);
   }
-  return { ...(system.length && { system: system.join('\n\n') }), messages: conversation };
+  return { ...(system.length && { system: caching ? system : system.map(block => block.text).join('\n\n') }), messages: conversation };
 }
 
 function geminiInput(messages: ProviderMessage[]) {
@@ -127,7 +127,7 @@ export function buildModelRequest(provider: ModelConnection, messages: ProviderM
     headers['anthropic-version'] = gateway === 'apimart' ? '2025-10-01' : '2023-06-01';
     const apiBase = url.hostname === 'api.anthropic.com' && url.pathname === '/' ? `${url.origin}/v1` : base;
     return { protocol, effort, headers, url: `${apiBase}/messages`, body: {
-      model: provider.model, stream: true, ...claudeInput(messages), ...parameters,
+      model: provider.model, stream: true, ...claudeInput(messages, url.hostname === 'api.anthropic.com'), ...parameters,
       ...(tools?.length && { tool_choice: { type: 'auto' }, tools: tools.map(({ function: { name, description, parameters: input_schema } }) => ({ name, description, input_schema })) }),
     } };
   }
@@ -144,7 +144,7 @@ export function buildModelRequest(provider: ModelConnection, messages: ProviderM
   }
   return { protocol, effort, headers, url: `${base}/chat/completions`, body: {
     model: provider.model, stream: true, ...parameters,
-    messages: messages.map(({ contextParts: _context, ...message }) => message),
+    messages: messages.map(({ contextParts: _context, cacheable: _cache, ...message }) => message),
     ...(tools?.length && { tools, tool_choice: 'auto' }),
     ...(includeUsage && { stream_options: { include_usage: true } }),
   } };

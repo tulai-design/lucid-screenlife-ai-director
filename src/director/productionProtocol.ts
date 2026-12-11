@@ -13,12 +13,13 @@ export const taskScopeSchema = z.strictObject({ ...runScopeSchema.shape, taskId:
 export const handoffEnvelopeSchema = z.strictObject({
   protocolVersion: z.literal(PRODUCTION_PROTOCOL), ...taskScopeSchema.shape,
   targetRole: specialistCrewRoleSchema, stage: productionStageSchema,
-  sceneScope: z.array(sceneIdSchema).min(1).max(200), objective: textSchema(2000),
+  sceneScope: z.array(sceneIdSchema).max(200), objective: textSchema(2000),
   inputArtifacts: z.array(artifactRefSchema.extend({ summary: textSchema(150) })).max(200),
   constraints: z.array(textSchema(1000)).max(50), expectedOutput: z.enum(['artifact_ref', 'qc_report', 'plan_summary']),
   outputSchemaVersion: z.literal(ARTIFACT_SCHEMA_VERSION), idempotencyKey: uuidSchema,
   permissionRevision: revisionSchema, execution: executionStampSchema,
 }).superRefine((input, ctx) => {
+  if (!input.sceneScope.length && input.targetRole !== 'writer') ctx.addIssue({ code: 'custom', path: ['sceneScope'], message: '只有新原稿创作可以尚未分场' });
   if (new Set(input.sceneScope).size !== input.sceneScope.length) ctx.addIssue({ code: 'custom', path: ['sceneScope'], message: '重复场次' });
   if (new Set(input.inputArtifacts.map(ref => ref.id)).size !== input.inputArtifacts.length) ctx.addIssue({ code: 'custom', path: ['inputArtifacts'], message: '派工必须锁定唯一上游版本' });
   for (const reference of input.inputArtifacts) {

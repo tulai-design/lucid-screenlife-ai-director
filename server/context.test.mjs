@@ -10,7 +10,7 @@ function sampleChat() {
   const messages = [];
   for (let i = 0; i < 15; i++) {
     messages.push({ id: `u${i}`, role: 'user', text: `第 ${i} 轮，保留我指定的开场和结尾。` });
-    messages.push({ id: `a${i}`, role: 'assistant', member: 'writer', text: '这一轮交付的原稿内容。'.repeat(60) });
+    messages.push({ id: `a${i}`, role: 'assistant', member: 'director', text: '这一轮交付的原稿内容。'.repeat(60) });
   }
   messages[1].tools = [{ id: 'search', name: 'web_search', state: 'done', sources: [{ title: '资料', url: 'https://example.com/reference', snippet: '校核年份' }] }];
   messages[1].attachments = [{ ref: 'asset:original-file', name: '秋天的照片.jpg', type: 'image/jpeg' }];
@@ -22,7 +22,7 @@ test('uncompressed history keeps messages older than the previous 20-message cut
   const history = contextHistory(chat);
   assert.equal(history.length, 30);
   assert.match(history[0].text, /第 0 轮/);
-  assert.match(history[1].text, /https:\/\/example.com\/reference/);
+  assert.doesNotMatch(history[1].text, /校核年份/);
   assert.match(history[1].text, /asset:original-file/);
 });
 
@@ -88,7 +88,7 @@ test('large historical messages are split into complete, bounded compaction batc
   assert.equal(batches.join(''), '[消息 large]\n' + entries[0].text + '\n\n');
 });
 
-test('the shared prompt measures only payload actually sent and includes the historical summary for every role', () => {
+test('the shared prompt measures only payload actually sent and includes the historical summary for the director', () => {
   const input = { profileId: 'm', title: '秋天', script: 'not sent automatically', assets: [], messages: [{ role: 'user', text: '写下一场' }],
     contextSummary: '先前确认的故事背景', team: { members: ['writer'], mentions: [], roles: {} } };
   const access = capabilitiesFor('director', input);

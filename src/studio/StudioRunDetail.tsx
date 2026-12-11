@@ -18,7 +18,7 @@ const timestamp = (ms?: number) => ms === undefined ? '—' : new Date(ms).toLoc
 
 function stepsFor(message: ProjectMessage, running: boolean): RunStep[] {
   const member = STUDIO_ROLES[message.member ?? 'director'].name;
-  const state = message.failure || message.replyStatus === 'interrupted' ? 'failed'
+  const state = message.failure || message.handoff?.state === 'blocked' || message.replyStatus === 'interrupted' ? 'failed'
     : message.replyStatus === 'stopped' ? 'stopped' : message.replyStatus === 'streaming' ? running ? 'active' : 'failed' : 'done';
   const usage = message.modelUsage ?? [];
   const knownUsage = usage.length > 0 && usage.every(item => item.reportedInputTokens !== undefined && item.reportedOutputTokens !== undefined);
@@ -37,7 +37,7 @@ function stepsFor(message: ProjectMessage, running: boolean): RunStep[] {
   ];
   return [{
     id: message.id, label: member, kind: 'reply', state, start: message.startedAt, end: message.endedAt,
-    input: message.task, output: message.failure || message.text, tokens,
+    input: message.handoff ? JSON.stringify({ objective: message.handoff.envelope.objective, sceneScope: message.handoff.envelope.sceneScope, stage: message.handoff.envelope.stage, attempt: message.handoff.envelope.attempt, toolRounds: `${message.handoff.toolRounds} / 12`, outcome: message.handoff.outcome?.status, inputArtifacts: message.handoff.envelope.inputArtifacts }, null, 2) : message.task, output: message.failure || message.internalText || message.text, tokens,
   }, ...children.sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity))];
 }
 

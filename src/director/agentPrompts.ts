@@ -1,3 +1,5 @@
+import { projectBibleContext } from './productionContext.ts';
+import { delegationSchema } from './handoffProtocol.ts';
 import { STAGE_CAPABILITY_VERSION } from './stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
 import { saveManuscriptSchema } from './artifactValidation.ts';
@@ -117,13 +119,7 @@ const TEAM_TOOLS = [
       member: { type: 'string', enum: SPECIALIST_ROLES },
     } },
   } },
-  { type: 'function', function: {
-    name: 'delegate_to_member', description: '让成员完成一项明确任务。相同任务会复用已交付的结果；遇到可恢复的失败时，可以重派，也可以在成员完成后派发不同的任务。',
-    parameters: { type: 'object', additionalProperties: false, required: ['member', 'task'], properties: {
-      member: { type: 'string', enum: SPECIALIST_ROLES },
-      task: { type: 'string', description: '交付内容、相关场次和需要遵守的要求。最多 2000 字符。' },
-    } },
-  } },
+  { type: 'function', function: { name: 'delegate_to_member', description: '结构化派工：阻塞回执的 route 指定下一步负责角色，先修复上游或补齐能力；不要反复向原角色重派同一任务。明确 objective、Scene 范围、输入工件 ID 和约束。produce 需要真实工件交付，consult 仅咨询。按题材模板执行前置依赖，返回结构化状态和工件引用。', parameters: z.toJSONSchema(delegationSchema, { target: 'draft-07', unrepresentable: 'any' }) } },
 ];
 
 const SERVICE_TOOLS = [
@@ -248,6 +244,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   const citationRules = current?.citationRules ?? (access.names.has('web_search') || input.research?.length ? `\n${CITATION_INSTRUCTIONS}` : '');
   return [
     { role: 'system' as const, content: `${INSTRUCTIONS}${access.names.has('propose_script_edits') || access.names.has('test_scene') ? PROJECT_SYNTAX : ''}\n${TOOL_GUIDANCE + (access.names.has('inspect_workspace') ? WORKSPACE_GUIDANCE : '')}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
+    ...(input.artifactScope ? [{ role: 'system' as const, cacheable: true, content: `L1 已确认项目设定\n${projectBibleContext(input.projectBible, input)}` }] : []),
     ...input.messages.slice(0, -1).map(({ role, text, member }) => ({
       role, content: member && member !== 'director' ? `【${STUDIO_ROLES[member].name}】${text}` : text,
     })),
@@ -267,5 +264,5 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
   const stageGuidance = member === 'qc_reviewer' ? `\n只读检查被指派候选。调用 submit_qc_report 保存验收单，body.review 必须匹配以下 Schema：${JSON.stringify(z.toJSONSchema(candidateReviewSchema, { unrepresentable: 'any' }))}。使用输入目录中的候选与试跑工件引用；保存完成后只用短消息汇报。candidateHash 使用试跑 sourceHash，manuscriptHash 使用输入值。未测量写 unavailable，不能通过。`  : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
 如果原剧本有 0 行，直接用 test_scene 的 candidate 试跑完整候选稿，省略场次名。一次只试跑一个版本。先用 inspect_stage 查询相关应用的可执行示例，根据返回的行号修正。全稿试跑通过后，工具会把检查编号和对应的原文交给导演。` : '');
-  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
+  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档，结束时只给出 500 字以内交付摘要或 JSON {status,summary,outputArtifacts,issues}。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX；禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

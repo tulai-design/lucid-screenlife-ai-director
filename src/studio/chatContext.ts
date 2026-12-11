@@ -39,14 +39,20 @@ export function activeSummary(chat: StudioChat) {
 }
 
 function messageContext(message: ProjectMessage): AgentMessage | undefined {
+  if (message.role === 'assistant' && message.member && message.member !== 'director') {
+    const outcome = message.handoff?.outcome;
+    const refs = message.artifactDeliveries?.map(item => item.ref) ?? [];
+    if (!outcome && !refs.length) return;
+    return { role: 'assistant', member: message.member, text: JSON.stringify({ role: message.member, status: outcome?.status ?? '交付已保存', summary: outcome?.summary, artifacts: outcome?.outputArtifacts ?? refs, issues: outcome?.issues ?? [] }) };
+  }
   if (message.role === 'system' || !message.text.trim() && !message.attachments?.length && !message.tools?.length &&
       !message.proposal && !message.manuscriptProposal && !message.failure && !message.videoExport) return;
   // Keep user decisions, file references and tool receipts available even in a
   // round where a member delivered exclusively through tools.
   const details = [
     message.attachments?.length ? `引用资源：${JSON.stringify(message.attachments)}` : '',
-    message.tools?.length ? `工具回执：${JSON.stringify(message.tools.map(({ name, state, detail, sources, stageCheck }) => ({
-      name, state, detail, sources, stageCheck,
+    message.tools?.length ? `工具回执：${JSON.stringify(message.tools.map(({ name, state }) => ({
+      name, state,
     })))}` : '',
     message.proposal ? `剧本提案：${message.proposal.summary}（${message.proposal.status}）` : '',
     message.manuscriptProposal ? `定稿建议：${JSON.stringify(message.manuscriptProposal)}` : '',

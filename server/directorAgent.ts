@@ -1,19 +1,24 @@
+import { artifactSlice } from '../src/director/artifactSlices.ts';
+import { fetchArtifact } from './artifactAccess.ts';
+import { MemberTasks } from './memberTasks.ts';
+import { executeToolBatch } from './toolExecution.ts';
+import { delegationSchema, routeHandoff, type Delegation } from '../src/director/handoffProtocol.ts';
+import { projectBibleContext } from '../src/director/productionContext.ts';
+import { streamReply } from './agentModelLoop.ts';
 import { artifactRefSchema, artifactSchema, artifactRef, sameArtifact } from '../src/director/artifactProtocol.ts';
 import { isArtifactTool } from '../src/director/artifactTools.ts';
 import { artifactFailure, artifactIssues, bodyRefs, manuscriptMarkdown, saveManuscriptSchema, ArtifactValidationError, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
-import { scopeSchema, uuidSchema } from '../src/director/productionContract.ts';
-import { isolatedMemberRequest } from '../src/director/memberContext.ts';
+import { sceneIdSchema, scopeSchema, uuidSchema } from '../src/director/productionContract.ts';
 import { hashContract } from '../src/director/productionContract.ts';
 import { validateCandidateReview } from '../src/director/candidateReview.ts';
 import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
 import { CREW_ROLES } from '../src/director/crewProtocol.ts';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import {
   AGENT_ASSET_CATALOG_LIMIT, AGENT_PATH, APIMART_TASK_ID, EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT,
-  MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, isManuscriptDraft, isManuscriptReference,
+  MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, isManuscriptReference,
   RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
   type AgentToolCall, type AgentDelivery, type AgentEpisode, type AgentEvent, type AgentInput, type ModelSettings, type RoleSettings,
   type ScriptEdit, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
@@ -30,9 +35,8 @@ import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from
 import { DEFAULT_FRAME_PRESET, isStageFraming, isVideoExportOptions, sameStageFraming, type VideoExportOptions } from '../src/director/stageApi';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline';
 import { BodyError, json, localOrigin, readJson } from './localHttp';
-import { ChatCompletionError, readChatCompletion, type ToolCall } from './chatCompletion';
-import { buildModelRequest, type ProviderMessage } from './modelRequest';
-import { readNativeCompletion } from './nativeModelStream';
+import { type ToolCall } from './chatCompletion';
+import { type ProviderMessage } from './modelRequest';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
 import { generateImage, recoverGeneratedImage, searchWeb } from './directorToolServices';
@@ -43,12 +47,12 @@ import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
 import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, requestedExport, requiresPassedStageCheck } from './exportIntent';
 import {
-  awaitingManuscript, capabilitiesFor, declinesManuscriptSave, directorMessages, memberSystemPrompt, projectPromptParts, assetPromptPart,
+  awaitingManuscript, capabilitiesFor, declinesManuscriptSave, directorMessages,
   type AgentTool,
 } from '../src/director/agentPrompts';
 import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CHARS, MAX_COMPACTION_BATCH_CHARS,
-  measureContext, compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
-import { isReasoningEffort, MODEL_PROTOCOL_LABELS, supportedEffort } from '../src/director/modelReasoning';
+  compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
+import { isReasoningEffort, supportedEffort } from '../src/director/modelReasoning';
 import { wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
@@ -59,8 +63,6 @@ function tracePreview(text: string) {
 }
 
 const MAX_SCRIPT_LENGTH = STAGE_CHECK_MAX_SCRIPT;
-const RETRYABLE_MODEL_STATUS = new Set([408, 500, 502, 503, 504, 529]);
-const usageUnsupported = new WeakSet<Provider>();
 const CONTINUE_MESSAGE = '群主要求动手制作。对照群主的要求和工具结果，完成本轮仍能推进的步骤。需要交付 JSONL 时请提交可审阅提案。已完成时交付结果；确实需要群主决定或提供素材时，指出具体问题。';
 const CONTINUE_MANUSCRIPT = '群主要求交付或保存原稿。正文完成时，调用 save_manuscript 保存完整正文和标题。若已保存，简要交付结果；确实需要群主决定时，请说明阻塞。';
 const CONTINUE_FINALIZATION = '群主希望在群聊确认定稿。根据已有原稿或刚保存的原稿调用 propose_manuscript。稿件不足时，说明需要补什么。';
@@ -121,6 +123,7 @@ function validEpisode(episode: AgentEpisode) {
   return episode && Number.isSafeInteger(episode.number) && episode.number > 0 &&
     typeof episode.title === 'string' && episode.title.length <= EPISODE_TITLE_LIMIT &&
     typeof episode.summary === 'string' && episode.summary.length <= EPISODE_SUMMARY_LIMIT &&
+    (episode.sceneIds === undefined || Array.isArray(episode.sceneIds) && episode.sceneIds.length > 0 && episode.sceneIds.length <= 200 && episode.sceneIds.every(id => sceneIdSchema.safeParse(id).success)) &&
     (episode.directScript === undefined || typeof episode.directScript === 'boolean') &&
     (manuscript === undefined || (manuscript && typeof manuscript.title === 'string' && manuscript.title.length <= EPISODE_TITLE_LIMIT &&
       typeof manuscript.text === 'string' && manuscript.text.trim() && manuscript.text.length <= MANUSCRIPT_TEXT_LIMIT && artifactRefSchema.safeParse(manuscript.artifact).success));
@@ -179,10 +182,12 @@ function parseInput(value: unknown): AgentInput {
   if (manuscriptCatalog !== undefined && (!Array.isArray(manuscriptCatalog) || manuscriptCatalog.length > MANUSCRIPT_CATALOG_LIMIT ||
       !manuscriptCatalog.every(isManuscriptReference))) throw new BodyError('项目原稿目录无效');
   if (!input.artifactScope || !scopeSchema.safeParse({ projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId }).success || !uuidSchema.safeParse(input.artifactScope.runId).success || !Array.isArray(input.artifacts) || input.artifacts.some(item => !artifactRefSchema.safeParse(item.ref).success || item.ref.projectId !== input.artifactScope?.projectId || item.ref.episodeId && item.ref.episodeId !== input.artifactScope?.episodeId || typeof item.summary !== 'string')) throw new BodyError('工件目录或作用域无效');
+  if (input.projectBible && (!artifactSchema.safeParse(input.projectBible).success || input.projectBible.kind !== 'project_bible')) throw new BodyError('项目设定工件无效');
+  projectBibleContext(input.projectBible, input as AgentInput);
   return {
-    protocolVersion: PRODUCTION_PROTOCOL, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
+    protocolVersion: PRODUCTION_PROTOCOL, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
     episode: episode && {
-      number: episode.number, title: episode.title, summary: episode.summary,
+      number: episode.number, title: episode.title, summary: episode.summary, sceneIds: episode.sceneIds,
       directScript: episode.directScript,
       manuscript: episode.manuscript && { title: episode.manuscript.title, text: episode.manuscript.text, artifact: episode.manuscript.artifact },
     },
@@ -227,10 +232,6 @@ function applyScriptEdits(source: string, changes: unknown) {
 
 type Emit = (event: AgentEvent) => void;
 
-function messageContent(text: string, images: string[] = []): Extract<ProviderMessage, { role: 'user' }>['content'] {
-  return images.length ? [{ type: 'text', text }, ...images.map(url => ({ type: 'image_url' as const, image_url: { url } }))] : text;
-}
-
 function numberedScript(script: string, args: string) {
   const lines = script ? script.split(/\r?\n/) : [];
   const selection = JSON.parse(args || '{}') as { startLine?: number; endLine?: number } | null;
@@ -245,139 +246,6 @@ function numberedScript(script: string, args: string) {
     lines: selected.map((line, index) => `${index + start}: ${line}`).join('\n'), lineCount: lines.length, returnedLines: selected.length,
     ...(scenes.length && { scenes: scenes.slice(0, 100).map(scene => ({ ...scene, label: scene.label.slice(0, 160) })) }),
   };
-}
-
-async function streamReply(
-  provider: Provider, messages: ProviderMessage[], parentSignal: AbortSignal,
-  trace: { emit: Emit; id: string; member: StudioRole; step: number; idleSeconds: number }, text = '', tools?: AgentTool[],
-) {
-  const { emit, id, member, step, idleSeconds } = trace;
-  const counts = measureContext(messages, tools);
-  const initialRequest = buildModelRequest(provider, messages, tools, !usageUnsupported.has(provider));
-  let usage: ContextUsage = { member, profileId: provider.id, model: provider.model, modelLabel: provider.label,
-    reasoningEffort: initialRequest.effort, contextWindow: provider.contextWindow, step, counts, status: 'streaming', updatedAt: Date.now() };
-  function reportUsage(change: Partial<ContextUsage> = {}) {
-    usage = { ...usage, ...change, updatedAt: Date.now() };
-    emit({ type: 'context-usage', id, usage });
-  }
-  reportUsage();
-  let lastUsageUpdate = Date.now();
-  let thoughtStart: number | undefined;
-  let writing = false;
-  const finishThought = () => {
-    if (thoughtStart === undefined) return;
-    emit({ type: 'reasoning-end', id, step, durationMs: Math.round(performance.now() - thoughtStart) });
-    thoughtStart = undefined;
-  };
-  const onDelta = (kind: 'text' | 'reasoning', chunk: string) => {
-    if (kind === 'reasoning') {
-      thoughtStart ??= performance.now();
-      emit({ type: 'reasoning-delta', id, step, delta: chunk });
-      return;
-    }
-    finishThought();
-    const delta = !writing && text ? `\n\n${chunk}` : chunk;
-    writing = true;
-    text += delta;
-    emit({ type: 'text-delta', id, delta });
-  };
-  const idle = startAgentDeadline(parentSignal, idleSeconds * 1000, `模型连续 ${idleSeconds} 秒未返回进展，已停止等待`);
-  const { signal } = idle;
-  let requestId: string | undefined;
-  let request = initialRequest;
-  try {
-    let retryAllowed = true;
-    for (;;) {
-      requestId = undefined;
-      try {
-        const response = await fetch(request.url, {
-          method: 'POST', redirect: 'error', signal,
-          headers: request.headers,
-          body: JSON.stringify(request.body),
-        }).catch(() => {
-          signal.throwIfAborted();
-          throw new ChatCompletionError('stream', '无法连接模型服务，请检查 API 地址', true);
-        });
-        requestId = ['x-request-id', 'request-id', 'x-aihubmix-request-id']
-          .map(header => response.headers.get(header))
-          .find((value): value is string => Boolean(value && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)));
-        if (!response.ok) {
-          // Older compatible gateways may reject this optional argument. A
-          // rejected HTTP request has not streamed any output to replay.
-          const badRequest = response.status === 400 || response.status === 422;
-          if (badRequest) {
-            const detail = await readProviderError(response);
-            if (request.protocol === 'chat-completions' && !usageUnsupported.has(provider) && /stream[_ ]options|include[_ ]usage/i.test(detail)) {
-              usageUnsupported.add(provider);
-              request = buildModelRequest(provider, messages, tools, false);
-              continue;
-            }
-            if (/reasoning[_ .-]effort|think(?:ing)?[_ .-]?(?:level|budget|config)|output_config|budget_tokens/i.test(detail)) {
-              throw new ChatCompletionError('upstream', `供应商拒绝了当前思考设置（${MODEL_PROTOCOL_LABELS[request.protocol]}）。请检查模型档位和接口协议`);
-            }
-          }
-          await response.body?.cancel().catch(() => {});
-          const advice = response.status === 429 ? '，服务商限流，请稍后再试'
-            : response.status === 401 || response.status === 403 ? '，请检查 API Key 和模型权限'
-            : response.status === 404 || response.status === 405 ? `，请核对模型 ID 及 ${MODEL_PROTOCOL_LABELS[request.protocol]} 接口` : '';
-          throw new ChatCompletionError('upstream', `模型请求失败（HTTP ${response.status}）${advice}`, RETRYABLE_MODEL_STATUS.has(response.status));
-        }
-        const onProgress = (output: number) => {
-          idle.refresh();
-          counts.output = output;
-          if (Date.now() - lastUsageUpdate >= 200) {
-            lastUsageUpdate = Date.now();
-            reportUsage({ counts: { ...counts } });
-          }
-        };
-        const reply = request.protocol === 'chat-completions'
-          ? await readChatCompletion(response, onDelta, onProgress)
-          : await readNativeCompletion(response, request.protocol, onDelta, onProgress);
-        signal.throwIfAborted();
-        reportUsage({ counts: { ...counts, output: reply.estimatedOutputTokens }, resolvedModel: reply.model,
-          contextWindow: reply.model && reply.model !== provider.model ? undefined : provider.contextWindow,
-          reportedInputTokens: reply.usage?.inputTokens, reportedOutputTokens: reply.usage?.outputTokens, status: 'complete' });
-        if (reply.finishReason === 'length') throw new ChatCompletionError('upstream', '模型输出达到长度上限，请缩小本次修改范围');
-        if (reply.finishReason === 'content_filter' && !reply.content) throw new ChatCompletionError('upstream', '模型服务停止了本次生成，没有返回可显示的正文');
-        return { ...reply, text };
-      } catch (failure) {
-        signal.throwIfAborted();
-        if (retryAllowed && failure instanceof ChatCompletionError && failure.retryable) {
-          retryAllowed = false;
-          await delay(350, undefined, { signal });
-          continue;
-        }
-        const reason = failure instanceof ChatCompletionError || (failure instanceof Error && failure.message === '模型回复超过大小上限')
-          ? failure.message : '模型响应格式解析失败';
-        throw new Error(`${reason}${requestId ? ` · 请求 ID ${requestId}` : ''}`);
-      } finally { finishThought(); }
-    }
-  } catch (failure) {
-    if (usage.status === 'streaming') reportUsage({ counts: { ...usage.counts, output: counts.output ?? usage.counts.output }, status: 'interrupted' });
-    parentSignal.throwIfAborted();
-    const reason = signal.reason;
-    if (requestId && reason instanceof AgentTimeoutError) {
-      throw new AgentTimeoutError(`${reason.message} · 请求 ID ${requestId}`);
-    }
-    signal.throwIfAborted();
-    throw failure;
-  } finally { idle.clear(); }
-}
-
-async function readProviderError(response: Response) {
-  const reader = response.body?.getReader();
-  if (!reader) return '';
-  let message = '';
-  const decoder = new TextDecoder();
-  try {
-    while (message.length < 4000) {
-      const item = await reader.read();
-      if (item.done) break;
-      message += decoder.decode(item.value, { stream: true });
-    }
-    return message.slice(0, 4000);
-  } catch { return ''; }
-  finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
 async function compactContext(provider: Provider, value: { previous?: string; transcript: string }, signal: AbortSignal, idleSeconds: number) {
@@ -436,8 +304,6 @@ async function runAgent(
   const manuscriptCatalog = new Map((input.manuscriptCatalog ?? []).map(item => [item.id, item]));
   let finalizationProposed = false;
   const members = new Set(input.team?.members);
-  const assignments = new Map<SpecialistRole, { active?: { task: string; result: Promise<MemberDelivery> }; deliveries: Map<string, MemberDelivery> }>();
-  const drafts = new Map<SpecialistRole, { id: string; text: string }>();
   const recentDeliveries = new Map<SpecialistRole, string>();
   const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
   const exportIntent = videoDefaults && requestedExport(ownerRequest, videoDefaults);
@@ -450,10 +316,7 @@ async function runAgent(
   const reviseBeforeExport = Boolean(exportIntent && scriptRequested);
   const passedScripts = new Set<string>();
   const candidates = new Map((input.scriptCandidates ?? []).map(candidate => [candidate.checkId, candidate]));
-  const checksByMessage = new Map<string, ScriptCandidate>();
   let exportRequested = false;
-  const userContext = input.messages.slice(0, -1).filter(message => message.role === 'user').slice(-6).map(message => message.text.slice(0, 1800)).join('\n');
-  const latestWriterDraft = input.messages.slice(0, -1).findLast(message => message.member === 'writer')?.text.slice(0, 7000);
   let proposal: ScriptProposal | undefined;
   const citations = new Map<string, SearchSource>();
   if (input.research?.length) input = { ...input, research: input.research.flatMap(source => registerCitation(citations, source) ?? []) };
@@ -462,7 +325,6 @@ async function runAgent(
     if (citations.size) emit({ type: 'citation-sources', id, sources: [...citations.values()] });
   }
   const savedManuscripts = new Map<string, string[]>();
-  const savedQc = new Map<string, string>();
   const saveRequested = wantsManuscript(ownerRequest);
   const directRequested = !input.episode?.manuscript && Boolean((input.episode?.directScript ?? wantsDirectScript(input.messages)) || scriptRequested);
   const finalizingStory = wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested;
@@ -507,130 +369,14 @@ async function runAgent(
     emit({ type: 'member-joined', id: randomUUID(), member, invitedBy });
   }
 
-  type MemberDelivery = { member: string; draft: string; savedManuscripts?: string[]; checkedCandidate?: { checkId: string; checkedSteps: number } };
-
-  async function delegate(member: SpecialistRole, task: string, invitedBy: 'owner' | 'director'): Promise<MemberDelivery> {
-    signal.throwIfAborted();
-    if (!task || task.length > 2000) throw new Error('派工内容须在 1 到 2000 字符之间');
-    const state = assignments.get(member) ?? { deliveries: new Map<string, MemberDelivery>() };
-    assignments.set(member, state);
-    const permissions = capabilitiesFor(member, { ...input, scriptCandidates: [...candidates.values()] }, settings);
-    const key = await hashContract({ scope: input.artifactScope, member, task: task.replace(/\s+/g, ' ').trim(),
-      artifacts: input.artifacts.map(item => item.ref).sort((a, b) => a.id.localeCompare(b.id)),
-      framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
-      permissions: { tools: [...permissions.names].sort(), skills: permissions.skills.map(({ id, instructions }) => ({ id, instructions })),
-        profileId: roles[member]?.profileId ?? input.profileId, responsibilities: roles[member]?.responsibilities ?? '', constraints: roles[member]?.constraints ?? '' } });
-    const previous = state.deliveries.get(key);
-    if (previous) return previous;
-    if (state.active) {
-      if (state.active.task === key) return state.active.result;
-      await state.active.result.catch(() => {});
-      return delegate(member, task, invitedBy);
-    }
-    const pending = completeAssignment(member, task, invitedBy);
-    state.active = { task: key, result: pending };
-    try {
-      const delivery = await pending;
-      state.deliveries.set(key, delivery);
-      return delivery;
-    } finally { state.active = undefined; }
-  }
-
-  async function completeAssignment(member: SpecialistRole, task: string, invitedBy: 'owner' | 'director'): Promise<MemberDelivery> {
-    const profileId = roles[member]?.profileId;
-    const model = profileId ? providers.get(profileId) : provider;
-    invite(member, invitedBy);
-    const id = randomUUID();
-    const label = model?.label ?? '未连接模型';
-    const deadline = startAgentDeadline(signal, memberMaxMinutes * 60_000, `成员派工达到 ${memberMaxMinutes} 分钟的总时限`);
-    const memberSignal = deadline.signal;
-    let text = '';
-    function checkedDelivery(): MemberDelivery | undefined {
-      const candidate = member === 'script_engineer' ? checksByMessage.get(id) : undefined;
-      if (!candidate || !candidates.has(candidate.checkId)) return;
-      const draft = `已交付完整候选稿，试跑通过 ${candidate.report.checkedSteps} 步。候选稿编号：${candidate.checkId}。导演使用 propose_script_edits 的 checkId 提交原样版本。`;
-      drafts.set(member, { id, text: draft });
-      recentDeliveries.set(member, id);
-      emit({ type: 'message-end', id, text: text.trim() });
-      return { member: STUDIO_ROLES[member].name, draft, checkedCandidate: { checkId: candidate.checkId, checkedSteps: candidate.report.checkedSteps } };
-    }
-    try {
-      const receives: AgentDelivery[] = member === 'qc_reviewer' ? [] : [...drafts].map(([role, draft]) => ({ id: draft.id, member: role }));
-      emit({ type: 'message-start', id, member, task, assignedBy: invitedBy, modelLabel: label, receives });
-      emitSources(id);
-      if (!model || !providerReady(model)) throw new Error(`${STUDIO_ROLES[member].name}的模型待连接，请前往模型设置`);
-      const priorDrafts = [...drafts].map(([role, draft]) => `【${STUDIO_ROLES[role].name}】${draft.text}`).join('\n');
-      const recentContext = input.messages.slice(0, -1).filter(message => message.role === 'assistant' && message.member !== 'writer').slice(-4).map(message => {
-        const role = STUDIO_ROLES[message.member ?? 'director'].name;
-        return `【${role}】${message.text.slice(0, message.member === member ? 4000 : 2400)}`;
-      }).join('\n');
-      const access = capabilitiesFor(member, { ...input, scriptCandidates: [...candidates.values()] }, settings);
-      const deliverManuscript = access.names.has('save_manuscript') && (wantsManuscript(task) || invitedBy === 'owner' && saveRequested);
-      const isolated = ['qc_reviewer', 'script_engineer', 'cinematographer'].includes(member);
-      const request = isolated ? await isolatedMemberRequest(member, input, [...candidates.values()], task) : userPrompt([
-        ...projectPromptParts(input),
-        promptPart('request', `本次派工：${task}\n群主要求：${ownerRequest}`),
-        assetPromptPart(input, access.names.has('list_assets'), assets, catalog.size),
-        promptPart('history', userContext && `群主近期要求和决定：\n${userContext}`),
-        promptPart('history', !drafts.has('writer') && latestWriterDraft && `上轮的编剧草案：\n${latestWriterDraft}`),
-        promptPart('history', recentContext && `近期群聊背景：\n${recentContext}`),
-        promptPart('results', priorDrafts && `本轮已交付的草案：\n${priorDrafts}`),
-        promptPart('results', citations.size > 0 && `本轮可用网页来源：${JSON.stringify([...citations.values()])}`),
-      ]);
-      const images = member === 'art_director' ? input.assets.flatMap(asset => asset.image ? [asset.image] : []) : [];
-      const conversation: ProviderMessage[] = [
-        memberSystemPrompt(member, input, access, citationRules(access)),
-        { ...request, content: messageContent(request.content, images) },
-      ];
-      let problem = '';
-      let nudgedToSave = false;
-      for (let step = 0; ; step++) {
-        memberSignal.throwIfAborted();
-        const reply = await streamReply(model, conversation, memberSignal, { id, member, emit, step, idleSeconds: modelIdleSeconds }, text, access.tools);
-        text = reply.text;
-        if (!reply.toolCalls.length) {
-          if (member === 'qc_reviewer') {
-            const delivery = savedQc.get(id);
-            if (!delivery) throw new Error('审片尚未通过 submit_qc_report 保存报告');
-            recentDeliveries.set(member, id);
-            emit({ type: 'message-end', id, text: delivery });
-            return { member: STUDIO_ROLES[member].name, draft: delivery };
-          }
-          const checked = checkedDelivery();
-          if (checked) return checked;
-          const saved = savedManuscripts.get(id);
-          if (deliverManuscript && !saved && !nudgedToSave) {
-            nudgedToSave = true;
-            conversation.push({ role: 'assistant', content: reply.content || null, ...reply.continuation }, { role: 'user', content: CONTINUE_MANUSCRIPT });
-            continue;
-          }
-          const answer = text.trim() || (saved ? `已保存原稿「${saved.join('」「')}」。` : '');
-          if (!answer) throw new Error(problem || '成员没有返回草案');
-          const draft = answer.slice(0, 8000);
-          drafts.set(member, { id, text: draft });
-          recentDeliveries.set(member, id);
-          emit({ type: 'message-end', id, text: text.trim() });
-          return { member: STUDIO_ROLES[member].name, draft, ...(saved && { savedManuscripts: saved }) };
-        }
-        conversation.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.toolCalls, ...reply.continuation });
-        const outputs = await Promise.all(reply.toolCalls.map(call => executeTool(call, id, step, access, memberSignal)));
-        for (const { message, error } of outputs) {
-          conversation.push(message);
-          if (error) problem = error;
-        }
-        if (deliverScript && member === 'script_engineer' && /完整|全稿|可回放|JSONL/i.test(task)) {
-          const checked = checkedDelivery();
-          if (checked) return checked;
-        }
-      }
-    } catch (error) {
-      signal.throwIfAborted();
-      const checked = checkedDelivery();
-      if (checked) return checked;
-      const failure = error instanceof Error ? error.message : '成员模型调用失败';
-      emit({ type: 'message-end', id, failure });
-      throw new Error(failure);
-    } finally { deadline.clear(); }
+  const tasks = new MemberTasks({
+    input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], mentions: [] } }),
+    provider, providers, config, signal, emit, invite, request: requestWorkspace, execute: executeTool,
+  });
+  async function delegate(draft: Delegation, by: 'owner' | 'director') {
+    const outcome = await tasks.run(draft, by);
+    recentDeliveries.set(draft.member, outcome.taskId);
+    return { handoff: outcome, route: routeHandoff(outcome) };
   }
 
   async function executeTool(call: ToolCall, messageId: string, step: number, access: ReturnType<typeof capability>, toolSignal: AbortSignal, waitingOnTools = false) {
@@ -654,7 +400,7 @@ async function runAgent(
         const value = JSON.parse(args || '{}');
         const allowed = name === 'read_script' ? ['checkId', 'startLine', 'endLine'] : ['checkId'];
         if (!value || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('审片只能读取或复验指定候选，不能修改剧本');
-        const assigned = access.candidates.find(candidate => candidate.checkId === value.checkId);
+        const assigned = access.candidates.find(candidate => candidate.checkId === value.checkId && candidate.artifacts && tasks.allowed(messageId, candidate.artifacts.candidate));
         if (!assigned) throw new Error('该候选未分配给审片');
         readSource = assigned.script;
         args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script });
@@ -663,21 +409,25 @@ async function runAgent(
       if (isWorkspaceTool(name)) {
         const command = parseWorkspaceCommand(name, JSON.parse(args || '{}'));
         if (isArtifactTool(name)) {
+          if ('data' in command) for (const ref of command.name === 'read_artifact' ? [command.data.ref] : 'body' in command.data ? bodyRefs(command.data.body) : []) if (!tasks.allowed(messageId, ref)) artifactFailure('PERMISSION_DENIED', '工件不属于本次派工白名单');
           if (command.name === 'read_artifact') {
             if (!input.artifacts.some(item => item.ref.id === command.data.ref.id && item.ref.revision === command.data.ref.revision && item.ref.contentHash === command.data.ref.contentHash)) throw new Error('工件不在本轮任务目录');
-            if (access.member === 'qc_reviewer' && !access.candidates.some(candidate => [candidate.artifacts?.candidate.id, candidate.artifacts?.check.id, input.episode?.manuscript?.artifact.id].includes(command.data.ref.id))) throw new Error('审片不能读取非指定候选工件');
+            if (access.member === 'qc_reviewer' && !tasks.allowed(messageId, command.data.ref)) throw new Error('审片不能读取非指定候选工件');
           } else if ('data' in command) {
             const kind = name === 'save_storyboard' ? 'storyboard' : name === 'save_audio_cue' ? 'audio_cue' : 'qc_report';
-            validateArtifactCapabilities(kind, command.data.body, input.artifacts.map(item => item.ref));
-            if (command.name === 'submit_qc_report' && !access.candidates.some(candidate => candidate.artifacts && sameArtifact(candidate.artifacts.candidate, command.data.body.candidate) && sameArtifact(candidate.artifacts.check, command.data.body.check) && candidate.checkId === command.data.body.review.checkId)) throw new Error('报告必须对应分配的候选与凭证');
-            const dependencies = [];
-            for (const ref of bodyRefs(command.data.body)) {
-              const saved = await requestWorkspace(messageId, { name: 'read_artifact', data: { ref } }, toolSignal);
-              if ('error' in saved) throw saved.issues ? new ArtifactValidationError(saved.issues) : new Error(saved.error);
-              const artifact = artifactSchema.parse(saved.output.artifact);
-              if (!sameArtifact(ref, artifactRef(artifact)) || await hashContract(artifact.body) !== ref.contentHash) throw new Error('上游工件回执不一致');
-              dependencies.push(artifact);
+            const task = tasks.records.get(messageId);
+            if (task && (command.name === 'save_storyboard' || command.name === 'save_audio_cue')) {
+              const scenes = command.name === 'save_storyboard' ? command.data.body.scenes.map(scene => scene.sceneId) : [...command.data.body.cues, ...command.data.body.silence].map(cue => cue.beat.sceneId);
+              if (scenes.some(scene => !task.envelope.sceneScope.includes(scene))) artifactFailure('PERMISSION_DENIED', '保存内容越出本次派工场次', ['sceneScope']);
             }
+            if (command.name === 'submit_qc_report' && command.data.body.review.verdict === 'PASS' && task) {
+              const candidate = access.candidates.find(item => item.checkId === command.data.body.review.checkId);
+              if (candidate?.report.evidence?.sceneStates.some(scene => !task.envelope.sceneScope.includes(scene.sceneId))) artifactFailure('EVIDENCE_MISSING', '局部场次审片不能提交全稿 PASS', ['sceneScope']);
+            }
+            validateArtifactCapabilities(kind, command.data.body, input.artifacts.map(item => item.ref));
+            if (command.name === 'submit_qc_report' && ![...candidates.values()].some(candidate => candidate.artifacts && sameArtifact(candidate.artifacts.candidate, command.data.body.candidate) && sameArtifact(candidate.artifacts.check, command.data.body.check) && candidate.checkId === command.data.body.review.checkId)) throw new Error('报告必须对应分配的候选与凭证');
+            const dependencies = [];
+            for (const ref of bodyRefs(command.data.body)) dependencies.push(await fetchArtifact(requestWorkspace, messageId, ref, toolSignal));
             validateArtifactDependencies(kind, command.data.body, dependencies);
           }
         }
@@ -691,15 +441,17 @@ async function runAgent(
         if (command.name === 'read_artifact') {
           const artifact = artifactSchema.parse(receipt.output.artifact);
           if (!sameArtifact(artifactRef(artifact), command.data.ref) || await hashContract(artifact.body) !== artifact.contentHash) throw new Error('工件正文 hash 不一致');
+          const task = tasks.records.get(messageId);
+          if (task) output = artifactSlice(artifact, task.envelope.sceneScope);
         } else if (isArtifactTool(command.name)) {
           const ref = artifactRefSchema.parse(receipt.output.artifact);
-          input.artifacts = [...input.artifacts.filter(item => item.ref.id !== ref.id), { ref, summary: receipt.detail }];
-          emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: receipt.detail });
+          input.artifacts = [...input.artifacts.filter(item => item.ref.id !== ref.id), { ref, summary: receipt.detail, authorRole: access.member }];
+          tasks.register(messageId, ref); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: receipt.detail });
           if (command.name === 'submit_qc_report') {
             const target = [...candidates.values()].find(candidate => candidate.artifacts?.candidate.id === command.data.body.candidate.id);
             if (!target) throw new Error('报告未对应本轮候选');
             candidates.set(target.checkId, { ...target, qcReview: command.data.body.review, artifacts: { ...target.artifacts!, qc: ref } });
-            savedQc.set(messageId, `${command.data.body.review.verdict}：${receipt.detail}`);
+            tasks.review(messageId, command.data.body.review.verdict, command.data.body.review.explanation);
           }
         }
         if (command.name === 'configure_member') {
@@ -714,14 +466,23 @@ async function runAgent(
           input.team ??= { members: [], mentions: [], roles };
         }
       } else if (name === 'read_script') {
+        const task = tasks.records.get(messageId);
+        if (task) {
+          const ref = task.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
+          if (!ref) artifactFailure('PERMISSION_DENIED', '本任务未锁定可读 JSONL 候选，请读取原稿或分镜工件');
+          const source = await fetchArtifact(requestWorkspace, messageId, ref, toolSignal);
+          output = artifactSlice(source, task.envelope.sceneScope);
+          detail = '已读取锁定场次原始行号';
+        } else {
         const script = numberedScript(readSource, args);
         output = script;
         detail = `${script.returnedLines} 行`;
+        }
       } else if (name === 'list_assets') {
         const { query, offset = 0 } = (JSON.parse(args || '{}') ?? {}) as { query?: string; offset?: number };
         if ((query !== undefined && (typeof query !== 'string' || query.length > 150)) || !Number.isInteger(offset) || offset < 0 || offset > AGENT_ASSET_CATALOG_LIMIT + 6) throw new Error('素材查询参数无效');
         const needle = query?.trim().toLowerCase();
-        const matching = [...catalog.values()].filter(asset => !needle || `${asset.name} ${asset.ref} ${asset.type}`.toLowerCase().includes(needle));
+        const matching = [...catalog.values()].filter(asset => !tasks.records.has(messageId) || !asset.ref.startsWith('asset:') || tasks.records.get(messageId)!.envelope.inputArtifacts.some(ref => ref.id === asset.ref)).filter(asset => !needle || `${asset.name} ${asset.ref} ${asset.type}`.toLowerCase().includes(needle));
         const page = matching.slice(offset, offset + 30);
         output = { assets: page, total: matching.length, nextOffset: offset + page.length < matching.length ? offset + page.length : null, referencedThisTurn: assets.map(asset => asset.ref), catalogProvided: input.assetCatalog !== undefined };
         detail = `素材库 ${matching.length} 项 · 本轮引用或生成 ${assets.length} 项`;
@@ -761,17 +522,16 @@ async function runAgent(
         const complete = completeStageCheck(script, stageCheck);
         if (complete && stageCheck.artifacts) {
           const candidate = { checkId: stageCheckId, script, report: stageCheck, framing: checkFraming, artifacts: stageCheck.artifacts };
-          if (stageCheck.artifacts) for (const ref of Object.values(stageCheck.artifacts)) { input.artifacts.push({ ref, summary: ref.kind }); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: ref.kind }); }
+          if (stageCheck.artifacts) for (const ref of Object.values(stageCheck.artifacts)) { input.artifacts.push({ ref, summary: ref.kind, authorRole: ref.kind === 'script_check' ? 'stage' : access.member }); tasks.register(messageId, ref); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: ref.kind }); }
           passedScripts.add(script);
-          candidates.set(stageCheckId, candidate);
-          checksByMessage.delete(messageId);
-          checksByMessage.set(messageId, candidate);
+          const olderCandidates = [...candidates.entries()].filter(([id]) => id !== stageCheckId);
+          candidates.clear(); candidates.set(stageCheckId, candidate);
+          for (const [id, previous] of olderCandidates) candidates.set(id, previous);
         } else if (stageCheck.status === 'failed') {
           passedScripts.delete(script);
           for (const [id, candidate] of candidates) {
             if (candidate.script === script && (!candidate.framing || sameStageFraming(candidate.framing, checkFraming))) candidates.delete(id);
           }
-          if (checksByMessage.get(messageId)?.script === script) checksByMessage.delete(messageId);
         }
         output = { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming };
         detail = stageCheckSummary(stageCheck);
@@ -782,10 +542,10 @@ async function runAgent(
         output = { member: STUDIO_ROLES[member].name, joined: true };
         detail = `${STUDIO_ROLES[member].name}已在群里`;
       } else if (name === 'delegate_to_member') {
-        const { member, task } = teamRequest(args);
-        const delivery = await delegate(member, task, 'director');
+        const draft = delegationSchema.parse(JSON.parse(args));
+        const delivery = await delegate(draft, 'director');
         output = citations.size ? { ...delivery, citationSources: [...citations.values()] } : delivery;
-        detail = delivery.checkedCandidate ? `已交付全稿试跑通过的候选 · ${delivery.checkedCandidate.checkedSteps} 步` : `${delivery.member}已交付草案`;
+        detail = `${STUDIO_ROLES[draft.member].name} · ${delivery.handoff.status}`;
       } else if (name === 'export_mp4') {
         if (!videoDefaults) throw new Error('本轮没有可用的导出服务');
         if (waitingOnTools) throw new Error('请等本步的成员、素材和试跑交付后再提交导出');
@@ -817,13 +577,7 @@ async function runAgent(
         if (!checked.report.evidence || !sameStageFraming(checked.report.evidence.framing, checkFraming)) throw new Error('当前画幅已改变，请重新试跑和审片');
         if (!checked.artifacts?.qc) throw new Error('最终提案缺少持久化工件');
         const persisted = [];
-        for (const ref of [...Object.values(checked.artifacts), input.episode.manuscript.artifact]) {
-          const saved = await requestWorkspace(messageId, { name: 'read_artifact', data: { ref } }, toolSignal);
-          if ('error' in saved) throw saved.issues ? new ArtifactValidationError(saved.issues) : new Error(saved.error);
-          const artifact = artifactSchema.parse(saved.output.artifact);
-          if (!sameArtifact(artifactRef(artifact), ref) || await hashContract(artifact.body) !== ref.contentHash) throw new Error('提案工件已变化');
-          persisted.push(artifact);
-        }
+        for (const ref of [...Object.values(checked.artifacts), input.episode.manuscript.artifact]) persisted.push(await fetchArtifact(requestWorkspace, messageId, ref, toolSignal));
         const source = persisted.find(item => item.kind === 'script_candidate');
         const proof = persisted.find(item => item.kind === 'script_check');
         const review = persisted.find(item => item.kind === 'qc_report');
@@ -843,8 +597,8 @@ async function runAgent(
         const result = await saveManuscript(messageId, draft, toolSignal);
         if (!result.saved) throw result.issues ? new ArtifactValidationError(result.issues) : new Error(result.error);
         if (canProposeFinalization) manuscriptCatalog.set(result.id, result);
-        input.artifacts.push({ ref: result.artifact, summary: result.title });
-        emit({ type: 'artifact-saved', id: messageId, artifact: result.artifact, summary: result.title });
+        input.artifacts.push({ ref: result.artifact, summary: result.title, authorRole: access.member });
+        tasks.register(messageId, result.artifact); emit({ type: 'artifact-saved', id: messageId, artifact: result.artifact, summary: result.title });
         savedManuscripts.set(messageId, [...(savedManuscripts.get(messageId) ?? []), result.title]);
         output = result;
         detail = `已存入原稿库 · ${result.title}`;
@@ -881,8 +635,8 @@ async function runAgent(
         if ('error' in saved) throw new Error(saved.error);
         const ref = artifactRefSchema.parse(saved.output.artifact);
         if (ref.id !== asset.ref || ref.projectId !== input.artifactScope.projectId) throw new Error('生成图片回执不一致');
-        input.artifacts.push({ ref, summary: image.name });
-        emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: image.name });
+        input.artifacts.push({ ref, summary: image.name, authorRole: access.member });
+        tasks.register(messageId, ref); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: image.name });
         imageResult.assetRef = asset.ref;
         assets.push(asset);
         catalog.set(asset.ref, asset);
@@ -909,7 +663,7 @@ async function runAgent(
   }
 
   const directMentions = await Promise.all((input.team?.mentions ?? []).map(async member => {
-    try { return await delegate(member, '群主在本条消息中点名你。按你的职责回应其中与你有关的要求。', 'owner'); }
+    try { return await delegate({ member, objective: ownerRequest.slice(0,2000) || '回应群主本次要求', constraints: [], purpose: member === 'writer' && saveRequested || member === 'script_engineer' && scriptRequested ? 'produce' : 'consult' }, 'owner'); }
     catch (error) {
       signal.throwIfAborted();
       return { member: STUDIO_ROLES[member].name, error: error instanceof Error ? error.message : '成员模型调用失败' };
@@ -955,7 +709,7 @@ async function runAgent(
         : missingManuscript ? lastProblem || '本轮原稿尚未保存到资源库'
         : missingExport ? lastProblem || '本轮尚未提交 MP4 导出'
         : unfinishedHandoff ? '本轮仍有制作步骤尚未交付'
-        : !answer && !toolCompleted && !drafts.size && !exportRequested ? lastProblem || '模型没有返回可显示的回复' : undefined;
+        : !answer && !toolCompleted && !directMentions.length && !exportRequested ? lastProblem || '模型没有返回可显示的回复' : undefined;
       emit({ type: 'message-end', id: messageId, text: answer, failure });
       emit({ type: 'done' });
       return;
@@ -968,9 +722,7 @@ async function runAgent(
     const execute = (call: ToolCall) => executeTool(call, messageId, step, director, signal, waitingOnTools ||
       call.function.name === 'export_mp4' && changesPending);
     const outputs: Awaited<ReturnType<typeof execute>>[] = [];
-    if (authorized.some(isWorkspaceTool)) {
-      for (const call of calls) outputs.push(await execute(call));
-    } else outputs.push(...await Promise.all(calls.map(execute)));
+    outputs.push(...await executeToolBatch(calls, execute));
     for (const { message, error } of outputs) {
       messages.push(message);
       if (error) lastProblem = error;
@@ -1089,6 +841,7 @@ export function createDirectorAgentHandler() {
       }
       if (path !== '/run' || request.method !== 'POST') { json(response, 404, { message: '找不到导演服务接口' }); return; }
       const input = parseInput(await readJson(request, 10 * 1024 * 1024));
+      if (input.projectBible && await hashContract(input.projectBible.body) !== input.projectBible.contentHash) throw new BodyError('Project Bible 正文 hash 无效');
       for (const candidate of input.scriptCandidates ?? []) {
         if (candidate.report.evidence?.sourceHash !== await hashContract(candidate.script)) throw new BodyError('候选凭证不对应剧本原文');
       }

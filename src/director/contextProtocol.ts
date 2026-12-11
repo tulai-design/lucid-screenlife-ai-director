@@ -37,6 +37,11 @@ export interface ContextUsage {
   contextWindow?: number;
   step: number;
   counts: ContextCounts;
+  prefixKey?: string;
+  l1Tokens?: number;
+  cacheStatus?: 'reported' | 'not_reported';
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
   reportedInputTokens?: number;
   reportedOutputTokens?: number;
   status: 'streaming' | 'complete' | 'interrupted';

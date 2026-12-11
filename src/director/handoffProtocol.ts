@@ -1,0 +1,64 @@
+import { z } from 'zod';
+import { artifactRefSchema, type ArtifactRef } from './artifactProtocol.ts';
+import { CREW_TEMPLATES, specialistCrewRoleSchema, type SpecialistCrewRole } from './crewProtocol.ts';
+import { handoffEnvelopeSchema, handoffOutcomeSchema } from './productionProtocol.ts';
+import { contentHashSchema, contractIssueSchema, sceneIdSchema, textSchema } from './productionContract.ts';
+
+export const delegationSchema = z.strictObject({
+  member: specialistCrewRoleSchema, objective: textSchema(2000),
+  sceneScope: z.array(sceneIdSchema).min(1).max(200).optional(),
+  inputIds: z.array(z.string().min(1).max(100)).max(200).optional(),
+  constraints: z.array(textSchema(1000)).max(30).default([]),
+  template: z.enum(['dialogue', 'suspense', 'multimedia']).optional(),
+  purpose: z.enum(['produce', 'consult']).default('produce'),
+});
+export type Delegation = z.infer<typeof delegationSchema>;
+export const memberOutcomeSchema = z.strictObject({
+  status: z.enum(['DONE', 'REVISE', 'BLOCKED_MISSING_CAPABILITY', 'NEED_UPSTREAM_FIX']),
+  summary: textSchema(500), outputArtifacts: z.array(artifactRefSchema).max(30), issues: z.array(contractIssueSchema).max(30),
+});
+export type HandoffOutcome = z.infer<typeof handoffOutcomeSchema>;
+export const handoffRecordSchema = z.strictObject({
+  id: z.uuid(), projectId: z.string(), key: contentHashSchema, permissionHash: contentHashSchema,
+  template: z.enum(['dialogue', 'suspense', 'multimedia']), bible: artifactRefSchema.optional(), envelope: handoffEnvelopeSchema, purpose: z.enum(['produce', 'consult']),
+  state: z.enum(['running', 'completed', 'blocked', 'cancelled']),
+  toolRounds: z.number().int().min(0).max(12), softReminderIssued: z.boolean(),
+  outputArtifacts: z.array(artifactRefSchema).max(30), outcome: handoffOutcomeSchema.optional(), updatedAt: z.number(),
+}).superRefine((record, ctx) => {
+  if (record.bible && record.bible.projectId !== record.projectId) ctx.addIssue({ code: 'custom', path: ['bible'], message: 'L1 不属于当前项目' });
+  if (record.id !== record.envelope.taskId || record.projectId !== record.envelope.projectId) ctx.addIssue({ code: 'custom', path: ['envelope'], message: '任务记录与派工不一致' });
+  if (record.toolRounds >= 8 && !record.softReminderIssued) ctx.addIssue({ code: 'custom', path: ['softReminderIssued'], message: '缺少第 8 轮预算提醒' });
+  if (record.state === 'completed' && record.outcome?.status !== 'DONE') ctx.addIssue({ code: 'custom', path: ['outcome'], message: '完成必须有 DONE 回执' });
+});
+export type HandoffRecord = z.infer<typeof handoffRecordSchema>;
+export type ProductionTemplate = keyof typeof CREW_TEMPLATES;
+export function templateFor(members: readonly string[]): ProductionTemplate {
+  return members.includes('art_director') ? 'multimedia' : members.some(role => ['cinematographer', 'sound_designer'].includes(role)) ? 'suspense' : 'dialogue';
+}
+export const ROLE_INPUTS: Record<SpecialistCrewRole, readonly ArtifactRef['kind'][]> = {
+  writer: ['project_bible', 'manuscript'], art_director: ['project_bible', 'manuscript', 'asset'],
+  sound_designer: ['project_bible', 'manuscript', 'asset', 'audio_cue'],
+  cinematographer: ['project_bible', 'manuscript', 'asset', 'audio_cue', 'storyboard', 'script_check'],
+  script_engineer: ['project_bible', 'manuscript', 'asset', 'storyboard', 'audio_cue', 'script_candidate', 'script_check', 'qc_report'],
+  qc_reviewer: ['manuscript', 'script_candidate', 'script_check', 'qc_report'],
+};
+export const ROLE_STAGE = { writer: 'INIT', art_director: 'MANUSCRIPT_SAVED', sound_designer: 'MANUSCRIPT_SAVED', cinematographer: 'ASSETS_READY', script_engineer: 'STORYBOARD_READY', qc_reviewer: 'SCRIPT_CHECKED' } as const;
+export function missingPrerequisite(role: SpecialistCrewRole, refs: readonly ArtifactRef[], template: ProductionTemplate) {
+  const required: ArtifactRef['kind'][] = role === 'writer' ? [] : ['manuscript'];
+  if (['cinematographer', 'script_engineer'].includes(role)) {
+    if (CREW_TEMPLATES[template].preparation.includes('sound_designer' as never)) required.push('audio_cue');
+    if (template === 'multimedia') required.push('asset');
+  }
+  if (role === 'script_engineer' && CREW_TEMPLATES[template].needsStoryboard) required.push('storyboard');
+  if (role === 'qc_reviewer') required.push('script_candidate', 'script_check');
+  return required.filter(kind => !refs.some(ref => ref.kind === kind));
+}
+export function routeHandoff(outcome: HandoffOutcome) {
+  if (outcome.status === 'DONE') return undefined;
+  if (outcome.status === 'BLOCKED_MISSING_CAPABILITY') return { role: 'director', action: 'resolve_capability', issues: outcome.issues };
+  const paths = outcome.issues.map(issue => issue.path.join('.')).join(' ');
+  const role = /audio|sound|cue/i.test(paths) ? 'sound_designer' : /asset|image/i.test(paths) ? 'art_director'
+    : /manuscript|dialogue/i.test(paths) ? 'writer' : /storyboard|camera|layout|anchor/i.test(paths) ? 'cinematographer'
+    : outcome.targetRole === 'qc_reviewer' ? 'script_engineer' : 'director';
+  return { role, action: 'repair_upstream', issues: outcome.issues };
+}

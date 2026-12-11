@@ -2,7 +2,7 @@
 
 2026 年 12 月 11 日 · 面向技术评审 · 源码基线 `16fa8a1`
 
-本文记录 `16fa8a1` 时的四角色实现；当前已完成 G00–G03：七角色、舞台证据和版本化工件，参见 [G01 交付记录](plans/g01-seven-role-runtime.md)、[G02 记录](plans/g02-stage-evidence-and-review.md)与 [G03 记录](plans/g03-versioned-artifacts.md)。七角色制作组、工件交接、审片与断点恢复的目标方案见[升级开发计划](plans/professional-crew-development-plan.md)，其中不包含历史数据兼容。
+本文记录 `16fa8a1` 时的四角色实现；当前已完成 G00–G04：七角色、舞台证据和版本化工件，参见 [G01 交付记录](plans/g01-seven-role-runtime.md)、[G02 记录](plans/g02-stage-evidence-and-review.md)、[G03 记录](plans/g03-versioned-artifacts.md)及 [G04 记录](plans/g04-structured-handoffs.md)。七角色制作组、工件交接、审片与断点恢复的目标方案见[升级开发计划](plans/professional-crew-development-plan.md)，其中不包含历史数据兼容。
 
 入戏 Lucid 是一套屏幕故事创作与发布系统。创作者在群聊中和 AI 导演、编剧、视觉、脚本成员一起写故事，把对白、窗口、鼠标、镜头、字幕和音频编排成可执行的 JSONL 剧本。Windows 7 模拟舞台在浏览器里执行剧本。观众打开公开作品就能回放，创作者也可以另行导出 MP4。
 

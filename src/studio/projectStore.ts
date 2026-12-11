@@ -61,6 +61,8 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   workspaceDeletions?: WorkspaceDeletion[];
   failure?: string;
   thoughts?: MessageThought[];
+  internalText?: string;
+  handoff?: import('../director/handoffProtocol').HandoffRecord;
   artifactDeliveries?: { ref: ArtifactRef; summary: string }[];
   modelUsage?: ContextUsage[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';

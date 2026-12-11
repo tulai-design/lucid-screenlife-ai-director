@@ -78,6 +78,8 @@ function UsageDetails({ usage, active }: { usage: ContextUsage; active: boolean 
     <strong>{usage.modelLabel} · {usage.resolvedModel ?? usage.model}</strong>
     <small>{label}</small>
     {usage.reasoningEffort && <small>思考强度 {REASONING_LABELS[usage.reasoningEffort]}</small>}
+    {usage.l1Tokens !== undefined && <small>L1 估算 {usage.l1Tokens} / 1500 Token</small>}
+    {usage.cacheStatus && <small>{usage.cacheStatus === 'not_reported' ? '供应商未返回缓存统计' : `缓存读取 ${usage.cachedInputTokens ?? 0} · 写入 ${usage.cacheWriteTokens ?? 0} Token`}</small>}
     {usage.reportedInputTokens !== undefined && <small>实际输入 {usage.reportedInputTokens.toLocaleString()} Token</small>}
     {usage.reportedOutputTokens !== undefined && <small>实际输出 {usage.reportedOutputTokens.toLocaleString()} Token</small>}
     {reported && <small>分类占比按请求内容估算。</small>}

@@ -8,7 +8,7 @@ type JsonObject = Record<string, unknown>;
 
 type ModelDelta = (kind: 'text' | 'reasoning', text: string) => void;
 type ModelProgress = (outputTokens: number) => void;
-interface ModelUsage { inputTokens?: number; outputTokens?: number }
+interface ModelUsage { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number; cacheWriteTokens?: number }
 
 function object(value: unknown): JsonObject {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : {};
@@ -46,18 +46,18 @@ export async function readNativeCompletion(response: Response, protocol: NativeP
     onDelta(kind, text);
   }
 
-  function measure(input: unknown, generated: unknown) {
+  function measure(input: unknown, generated: unknown, cached?: unknown, created?: unknown) {
     const inputTokens = tokens(input);
     const outputTokens = tokens(generated);
     if (inputTokens !== undefined || outputTokens !== undefined) usage = {
-      inputTokens: inputTokens ?? usage?.inputTokens, outputTokens: outputTokens ?? usage?.outputTokens,
+      ...usage, ...(tokens(cached) !== undefined && { cachedInputTokens: tokens(cached) }), ...(tokens(created) !== undefined && { cacheWriteTokens: tokens(created) }), inputTokens: inputTokens ?? usage?.inputTokens, outputTokens: outputTokens ?? usage?.outputTokens,
     };
   }
 
   function applyResponsesResult(message: JsonObject, status: unknown) {
     model = string(message.model) || model;
     const reported = object(message.usage);
-    measure(reported.input_tokens, reported.output_tokens);
+    measure(reported.input_tokens, reported.output_tokens, object(reported.input_tokens_details).cached_tokens);
     if (status === 'failed' || status === 'cancelled') throw new ChatCompletionError('upstream', 'Responses API 未能完成模型请求');
     if (Array.isArray(message.output)) nativeItems = list(message.output);
     else nativeItems = [...blocks.entries()].sort(([a], [b]) => a - b).map(([, block]) => block);
@@ -100,7 +100,7 @@ export async function readNativeCompletion(response: Response, protocol: NativeP
       model = string(message.model) || model;
       const initial = object(message.usage);
       const input = tokens(initial.input_tokens);
-      measure(input === undefined ? undefined : input + (tokens(initial.cache_read_input_tokens) ?? 0) + (tokens(initial.cache_creation_input_tokens) ?? 0), initial.output_tokens);
+      measure(input === undefined ? undefined : input + (tokens(initial.cache_read_input_tokens) ?? 0) + (tokens(initial.cache_creation_input_tokens) ?? 0), initial.output_tokens, initial.cache_read_input_tokens, initial.cache_creation_input_tokens);
       list(message.content).forEach((block, index) => { blocks.set(index, block); showClaudeBlock(block); });
       if (event.type === 'message') { finishReason = string(message.stop_reason) || 'stop'; ended = true; }
       return;
@@ -143,7 +143,7 @@ export async function readNativeCompletion(response: Response, protocol: NativeP
     const reported = object(event.usageMetadata);
     const candidates = tokens(reported.candidatesTokenCount);
     const thoughts = tokens(reported.thoughtsTokenCount);
-    measure(reported.promptTokenCount, thoughts !== undefined && candidates !== undefined ? candidates + thoughts : candidates ?? thoughts);
+    measure(reported.promptTokenCount, thoughts !== undefined && candidates !== undefined ? candidates + thoughts : candidates ?? thoughts, reported.cachedContentTokenCount);
     const candidate = list(event.candidates).find(item => item.index === 0 || item.index === undefined);
     if (!candidate) {
       if (object(event.promptFeedback).blockReason) { finishReason = 'content_filter'; ended = true; }

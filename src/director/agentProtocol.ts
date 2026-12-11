@@ -1,5 +1,5 @@
 import { saveManuscriptSchema } from './artifactValidation.ts';
-import { artifactRefSchema, type ArtifactRef } from './artifactProtocol.ts';
+import { artifactRefSchema, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
 import type { z } from 'zod';
 import type { CandidateReview } from './candidateReview';
 import { CREW_ROLES, ROLE_PRESETS, SPECIALIST_CREW_ROLES, type AgentRoleId, type SpecialistCrewRole } from './crewProtocol.ts';
@@ -118,6 +118,7 @@ export interface SearchSource {
 }
 
 export interface AgentEpisode {
+  sceneIds?: string[];
   number: number;
   title: string;
   summary: string;
@@ -187,7 +188,8 @@ export interface AgentAsset {
 
 export interface AgentInput {
   protocolVersion: typeof PRODUCTION_PROTOCOL;
-  artifacts: { ref: ArtifactRef; summary: string }[];
+  projectBible?: Extract<ProductionArtifact, { kind: 'project_bible' }>;
+  artifacts: { ref: ArtifactRef; summary: string; authorRole?: StudioRole | 'owner' | 'stage' }[];
   artifactScope: { projectId: string; episodeId: string; runId: string };
   profileId: string;
   reasoningEffort?: ReasoningEffort | 'default';
@@ -216,6 +218,8 @@ export interface AgentInput {
 }
 
 export type AgentEvent =
+  | { type: 'handoff'; id: string; record: import('./handoffProtocol').HandoffRecord }
+  | { type: 'member-text'; id: string; delta: string }
   | { type: 'artifact-saved'; id: string; artifact: ArtifactRef; summary: string }
   | { type: 'message-start'; id: string; member: StudioRole; modelLabel: string; task?: string; assignedBy?: 'director' | 'owner'; receives?: AgentDelivery[] }
   | { type: 'member-joined'; id: string; member: SpecialistRole; invitedBy: 'director' | 'owner' }

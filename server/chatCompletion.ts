@@ -59,7 +59,7 @@ export async function readChatCompletion(
   let content = '';
   let finishReason: string | null = null;
   let model: string | undefined;
-  let usage: { inputTokens?: number; outputTokens?: number } | undefined;
+  let usage: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number; cacheWriteTokens?: number } | undefined;
   let reasoningContent = '';
   let reasoning = '';
   let signature: ProviderReasoning['extra_content'];
@@ -73,12 +73,13 @@ export async function readChatCompletion(
     if (chunk.error) throw new ChatCompletionError('upstream', '模型服务在流中返回了错误');
     if (typeof chunk.model === 'string' && chunk.model.length <= 200) model = chunk.model;
     if (chunk.usage && typeof chunk.usage === 'object') {
-      const { prompt_tokens, completion_tokens } = chunk.usage as Record<string, unknown>;
+      const { prompt_tokens, completion_tokens, prompt_tokens_details } = chunk.usage as Record<string, unknown>;
       const tokenCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
       const inputTokens = tokenCount(prompt_tokens);
       const outputTokens = tokenCount(completion_tokens);
       if (inputTokens !== undefined || outputTokens !== undefined) {
-        usage = { inputTokens: inputTokens ?? usage?.inputTokens, outputTokens: outputTokens ?? usage?.outputTokens };
+        const cached = prompt_tokens_details && typeof prompt_tokens_details === 'object' ? (prompt_tokens_details as Record<string, unknown>).cached_tokens : undefined;
+        usage = { ...usage, ...(typeof cached === 'number' && Number.isSafeInteger(cached) && cached >= 0 && { cachedInputTokens: cached }), inputTokens: inputTokens ?? usage?.inputTokens, outputTokens: outputTokens ?? usage?.outputTokens };
       }
     }
     if (chunk.choices !== undefined && !Array.isArray(chunk.choices)) throw new ChatCompletionError('format', '模型返回了无效的 choices');

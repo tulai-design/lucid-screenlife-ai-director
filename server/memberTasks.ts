@@ -1,0 +1,143 @@
+import { randomUUID } from 'node:crypto';
+import { capabilitiesFor, memberSystemPrompt } from '../src/director/agentPrompts.ts';
+import type { AgentEvent, AgentInput, SpecialistRole } from '../src/director/agentProtocol.ts';
+import { artifactIssues, ArtifactValidationError } from '../src/director/artifactValidation.ts';
+import { artifactRef, type ArtifactRef } from '../src/director/artifactProtocol.ts';
+import { ARTIFACT_SCHEMA_VERSION, hashContract, PRODUCTION_PROTOCOL, type ContractIssue } from '../src/director/productionContract.ts';
+import { handoffEnvelopeSchema, handoffOutcomeSchema } from '../src/director/productionProtocol.ts';
+import { handoffRecordSchema, memberOutcomeSchema, missingPrerequisite, ROLE_STAGE, templateFor, type Delegation, type HandoffOutcome, type HandoffRecord } from '../src/director/handoffProtocol.ts';
+import { memberContext, roleReferences } from '../src/director/productionContext.ts';
+import { STAGE_CAPABILITY_VERSION } from '../src/director/stageCapabilities.ts';
+import { STAGE_ENGINE_VERSION } from '../src/director/stageEvidence.ts';
+import { streamReply } from './agentModelLoop.ts';
+import { TaskBudget, TaskScheduler } from './taskScheduler.ts';
+import { executeToolBatch } from './toolExecution.ts';
+import { startAgentDeadline } from './agentDeadline.ts';
+import { providerReady, type Provider } from './directorModels.ts';
+import { publicTools, type ToolConfig } from './directorToolSettings.ts';
+import type { RequestWorkspace } from './workspaceRequests.ts';
+import type { ProviderMessage } from './modelRequest.ts';
+import type { ToolCall } from './chatCompletion.ts';
+
+type Access = ReturnType<typeof capabilitiesFor>;
+interface Environment {
+  input(): AgentInput; provider: Provider; providers: Map<string, Provider>; config: ToolConfig; signal: AbortSignal;
+  emit(event: AgentEvent): void; invite(role: SpecialistRole, by: 'director' | 'owner'): void;
+  request: RequestWorkspace;
+  execute(call: ToolCall, id: string, step: number, access: Access, signal: AbortSignal): Promise<{ message: Extract<ProviderMessage, { role: 'tool' }>; error?: string }>;
+}
+
+export class MemberTasks {
+  private scheduler = new TaskScheduler<HandoffOutcome>();
+  readonly records = new Map<string, HandoffRecord>();
+  private outputs = new Map<string, ArtifactRef[]>();
+  private reviewSummaries = new Map<string, string>();
+  private savedReviews = new Map<string, 'PASS' | 'REVISE'>();
+  constructor(private env: Environment) {}
+  register(id: string, ref: ArtifactRef) { if (this.records.get(id)?.envelope.inputArtifacts.some(item => item.id === ref.id && item.revision === ref.revision && item.contentHash === ref.contentHash)) return; this.outputs.set(id, [...(this.outputs.get(id) ?? []).filter(item => item.id !== ref.id), ref]); }
+  review(id: string, verdict: 'PASS' | 'REVISE', summary: string) { this.savedReviews.set(id, verdict); this.reviewSummaries.set(id, `${verdict} · ${summary}`); }
+  allowed(id: string, ref: ArtifactRef) {
+    const record = this.records.get(id);
+    return !record || [...record.envelope.inputArtifacts, ...this.outputs.get(id) ?? []].some(item => item.id === ref.id && item.revision === ref.revision && item.contentHash === ref.contentHash);
+  }
+  async run(draft: Delegation, by: 'director' | 'owner') {
+    const input = this.env.input();
+    const access = capabilitiesFor(draft.member, input, publicTools(this.env.config));
+    const permissionHash = await hashContract({ tools: [...access.names].sort(), skills: access.skills.map(({ id, instructions }) => ({ id, instructions })), role: input.team?.roles[draft.member] ? JSON.parse(JSON.stringify(input.team.roles[draft.member])) : {} });
+    const refs = roleReferences(draft.member, input, draft.inputIds);
+    const sceneScope = draft.sceneScope ?? input.episode?.sceneIds ?? (draft.member === 'writer' ? [] : ['Scene 01']);
+    const key = await hashContract({ bible: input.projectBible ? artifactRef(input.projectBible) : null, projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId, role: draft.member,
+      sceneScope, refs, permissionHash, framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
+      objective: draft.objective.replace(/\s+/g, ' ').trim(), constraints: draft.constraints, purpose: draft.purpose, template: draft.template ?? templateFor(input.team?.members ?? []) });
+    return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute(draft, by, key, permissionHash));
+  }
+  private async execute(draft: Delegation, by: 'director' | 'owner', key: string, permissionHash: string) {
+    const { signal, emit, config, request } = this.env;
+    const input = this.env.input(), member = draft.member, id = randomUUID();
+    const model = input.team?.roles[member]?.profileId ? this.env.providers.get(input.team.roles[member]!.profileId!) : this.env.provider;
+    const refs = roleReferences(member, input, draft.inputIds);
+    const template = draft.template ?? templateFor(input.team?.members ?? []);
+    const envelope = handoffEnvelopeSchema.parse({ protocolVersion: PRODUCTION_PROTOCOL, ...input.artifactScope, taskId: id, attempt: 1, targetRole: member,
+      stage: ROLE_STAGE[member], sceneScope: draft.sceneScope ?? input.episode?.sceneIds ?? (draft.member === 'writer' ? [] : ['Scene 01']), objective: draft.objective,
+      inputArtifacts: refs.map(ref => ({ ...ref, summary: input.artifacts.find(item => item.ref.id === ref.id)?.summary.slice(0,150) || ref.kind })), constraints: draft.constraints,
+      expectedOutput: member === 'qc_reviewer' ? 'qc_report' : draft.purpose === 'consult' ? 'plan_summary' : 'artifact_ref', outputSchemaVersion: ARTIFACT_SCHEMA_VERSION,
+      idempotencyKey: id, permissionRevision: 1, execution: { framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' }, engineVersion: STAGE_ENGINE_VERSION, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 } });
+    let record = handoffRecordSchema.parse({ id, projectId: input.artifactScope.projectId, key, permissionHash, envelope, template, purpose: draft.purpose,
+      ...(input.projectBible && { bible: artifactRef(input.projectBible) }), state: 'running', toolRounds: 0, softReminderIssued: false, outputArtifacts: [], updatedAt: Date.now() });
+    this.env.invite(member, by);
+    emit({ type: 'message-start', id, member, task: draft.objective, assignedBy: by, modelLabel: model?.label ?? '未连接模型', receives: [] });
+    const deadline = startAgentDeadline(signal, config.agentTiming.memberMaxMinutes * 60000, '成员任务达到总时限');
+    const taskSignal = deadline.signal;
+    let started = false, text = '', lastIssues: ContractIssue[] = [];
+    const budget = new TaskBudget();
+    const makeOutcome = (status: HandoffOutcome['status'], summary: string, issues: ContractIssue[] = []): HandoffOutcome => handoffOutcomeSchema.parse({
+      protocolVersion: PRODUCTION_PROTOCOL, projectId: envelope.projectId, episodeId: envelope.episodeId, runId: envelope.runId, taskId: id,
+      attempt: record.envelope.attempt, targetRole: member, status, summary: summary.slice(0,500) || '任务已结束', outputArtifacts: this.outputs.get(id) ?? [], issues,
+    });
+    const checkpoint = async (outcome?: HandoffOutcome, persistSignal = taskSignal) => {
+      const receipt = await request(id, { name: 'checkpoint_handoff', toolRounds: budget.rounds, softReminderIssued: budget.reminded, ...(outcome && { outcome }) }, persistSignal);
+      if ('error' in receipt) throw new ArtifactValidationError(receipt.issues ?? artifactIssues(new Error(receipt.error)));
+      record = handoffRecordSchema.parse(receipt.output.record); this.records.set(id, record); emit({ type: 'handoff', id, record });
+    };
+    const finish = async (outcome: HandoffOutcome) => {
+      if (started) await checkpoint(outcome);
+      emit({ type: 'message-end', id, text: outcome.summary });
+      return outcome;
+    };
+    const delivery = () => {
+      const output = this.outputs.get(id) ?? [];
+      if (member === 'qc_reviewer') return this.savedReviews.has(id);
+      const expected = { writer: 'manuscript', art_director: 'asset', sound_designer: 'audio_cue', cinematographer: 'storyboard', script_engineer: 'script_check' } as const;
+      return draft.purpose === 'consult' || output.some(ref => ref.kind === expected[member]);
+    };
+    try {
+      if (!model || !providerReady(model)) throw new Error('成员模型未连接');
+      const missing = draft.purpose === 'produce' ? missingPrerequisite(member, refs, template) : [];
+      if (missing.length) return await finish(makeOutcome('NEED_UPSTREAM_FIX', '前置交付尚未完成', missing.map(kind => ({ code: 'EVIDENCE_MISSING', path: ['upstream', kind], message: `缺少 ${kind}` }))));
+      const receipt = await request(id, { name: 'begin_handoff', record }, taskSignal);
+      if ('error' in receipt) throw new ArtifactValidationError(receipt.issues ?? artifactIssues(new Error(receipt.error)));
+      record = handoffRecordSchema.parse(receipt.output.record);
+      if (receipt.output.reused && record.outcome) { emit({ type: 'handoff', id, record }); emit({ type: 'message-end', id, text: `沿用已完成交付：${record.outcome.summary}` }); return record.outcome; }
+      started = true; this.records.set(id, record); emit({ type: 'handoff', id, record });
+      budget.rounds = record.toolRounds; budget.reminded = record.softReminderIssued;
+      const access = capabilitiesFor(member, input, publicTools(config));
+      const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`);
+      const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];
+      if (budget.rounds > 0) conversation.push({ role: 'user', content: `此任务此前已消耗 ${budget.rounds} / 12 轮工具交互，剩余 ${12 - budget.rounds} 轮；新 attempt 不会重置预算。` });
+      for (let step = 0; ; step++) {
+        taskSignal.throwIfAborted();
+        if (budget.rounds >= 12) {
+          if (delivery() && (this.outputs.get(id)?.length ?? 0) > 0) return await finish(makeOutcome(this.savedReviews.get(id) === 'REVISE' ? 'REVISE' : 'DONE', '已保存本次交付', this.savedReviews.get(id) === 'REVISE' ? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
+          return await finish(makeOutcome('NEED_UPSTREAM_FIX', '本次派工已达到 12 轮预算', [{ code: 'BUDGET_EXCEEDED', path: ['toolRounds'], message: '已保留完成的工件，请调整任务或上游输入' }]));
+        }
+        const reply = await streamReply(model, conversation, taskSignal, { id, member, emit, step, idleSeconds: config.agentTiming.modelIdleSeconds, prefixKey: context.prefixKey, l1Tokens: context.l1Tokens }, text, access.tools);
+        text = reply.text;
+        if (!reply.toolCalls.length) {
+          let declared: ReturnType<typeof memberOutcomeSchema.parse> | undefined;
+          try { declared = memberOutcomeSchema.parse(JSON.parse(reply.content)); } catch { /* Plain consultation or saved-artifact acknowledgement. */ }
+          if (declared && declared.status !== 'DONE') return await finish(makeOutcome(declared.status, declared.summary, declared.issues.length ? declared.issues : [{ code: 'EVIDENCE_MISSING', path: [], message: '成员报告阻塞' }]));
+          if (!delivery()) return await finish(makeOutcome(lastIssues.some(issue => issue.code === 'CAPABILITY_MISSING') ? 'BLOCKED_MISSING_CAPABILITY' : 'NEED_UPSTREAM_FIX', '本次任务未形成要求的持久化交付', lastIssues.length ? lastIssues : [{ code: 'EVIDENCE_MISSING', path: ['outputArtifacts'], message: '缺少已保存的交付工件' }]));
+          const revise = this.savedReviews.get(id) === 'REVISE';
+          return await finish(makeOutcome(revise ? 'REVISE' : 'DONE', this.reviewSummaries.get(id) ?? declared?.summary ?? (reply.content.trim().slice(0,500) || '已保存交付'), revise ? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
+        }
+        budget.reserve();
+        const remind = budget.reminder();
+        await checkpoint(); // Persist reservation before model-requested side effects.
+        conversation.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.toolCalls, ...reply.continuation });
+        const outputs = await executeToolBatch(reply.toolCalls, call => this.env.execute(call, id, step, access, taskSignal));
+        for (const output of outputs) {
+          conversation.push(output.message);
+          if (output.error) { try { lastIssues = JSON.parse(output.message.content).issues ?? artifactIssues(new Error(output.error)); } catch { lastIssues = artifactIssues(new Error(output.error)); } }
+        }
+        if (remind) conversation.push({ role: 'user', content: '本次派工已使用 8 轮工具交互，最多 12 轮。请收束交付；缺能力返回 BLOCKED_MISSING_CAPABILITY，上游问题返回 NEED_UPSTREAM_FIX，不要猜测未支持的操作。' });
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      const issues = artifactIssues(error);
+      const outcome = makeOutcome(issues.some(issue => issue.code === 'CAPABILITY_MISSING') ? 'BLOCKED_MISSING_CAPABILITY' : 'NEED_UPSTREAM_FIX', error instanceof Error ? error.message : '派工失败', issues);
+      if (started) { try { await checkpoint(outcome, AbortSignal.any([signal, AbortSignal.timeout(5000)])); } catch { /* A failed receipt cannot be promoted to success. */ } }
+      emit({ type: 'message-end', id, failure: outcome.summary });
+      return outcome;
+    } finally { deadline.clear(); }
+  }
+}

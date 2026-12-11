@@ -1,0 +1,125 @@
+import { artifactSlice } from '../src/director/artifactSlices.ts';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { TaskScheduler, TaskBudget } from './taskScheduler.ts';
+import { executeToolBatch } from './toolExecution.ts';
+import { memberContext, roleReferences, projectBibleContext } from '../src/director/productionContext.ts';
+import { contextHistory, compactionPlan } from '../src/studio/chatContext.ts';
+import { missingPrerequisite, routeHandoff } from '../src/director/handoffProtocol.ts';
+import { artifactRef } from '../src/director/artifactProtocol.ts';
+import { finalFixture, envelope, makeArtifact, id } from './fixtures/productionContracts.mjs';
+import { readChatCompletion } from './chatCompletion.ts';
+import { readNativeCompletion } from './nativeModelStream.ts';
+import { buildModelRequest } from './modelRequest.ts';
+
+const fixture = await finalFixture();
+const refs = [fixture.manuscript, fixture.candidate, fixture.check, fixture.qc].map(artifactRef);
+const input = { title: '已确认项目', artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId },
+  artifacts: refs.map(ref => ({ ref, summary: ref.kind })), stageFraming: fixture.execution.framing,
+  episode: { manuscript: { title: '原稿', text: '已确认正文', artifact: refs[0] } },
+  scriptCandidates: [{ checkId: fixture.check.body.checkId, artifacts: { candidate: refs[1], check: refs[2], qc: refs[3] } }],
+  messages: [{ role: 'assistant', member: 'script_engineer', text: 'COMPILER_SECRET' }], contextSummary: 'SUMMARY_SECRET', script: 'SCRIPT_SECRET' };
+
+test('L1 is bounded and never silently truncates confirmed facts', async () => {
+  const small = await makeArtifact('project_bible', { framing: fixture.execution.framing, characters: [], facts: [], timeline: [], constraints: ['只使用桌面'], assetIndex: [] }, { episodeId: null });
+  assert.match(projectBibleContext(small, input), /只使用桌面/);
+  const large = structuredClone(small); large.body.constraints = ['已确认关键事实'.repeat(2000)];
+  assert.throws(() => projectBibleContext(large, input), /1500/);
+});
+test('every member receives stable L1 then scoped L2, never old chat, compaction, scripts or other members output', async () => {
+  for (const role of ['writer','art_director','cinematographer','sound_designer','script_engineer','qc_reviewer']) {
+    const allowed = roleReferences(role, input);
+    const task = { ...envelope(allowed), targetRole: role, expectedOutput: role === 'qc_reviewer' ? 'qc_report' : 'artifact_ref' };
+    const ctx = await memberContext(input, task, { purpose: 'produce' }, 'model/version');
+    assert.doesNotMatch(JSON.stringify(ctx), /SECRET/);
+    assert.ok(ctx.l1Tokens <= 1500);
+    const next = await memberContext(input, { ...task, objective: '另一个目标', taskId: id(91) }, { purpose: 'produce' }, 'model/version');
+    assert.equal(ctx.prefixKey, next.prefixKey);
+    assert.notEqual(ctx.prefixKey, (await memberContext(input, task, { purpose: 'produce' }, 'other-model')).prefixKey);
+  }
+});
+test('QC excludes director instructions but can reference its own previous QC report', async () => {
+  const task = { ...envelope(refs), targetRole: 'qc_reviewer', objective: 'COMPILER_DEFENSE_SECRET', constraints: ['DIRECTOR_SECRET'], expectedOutput: 'qc_report' };
+  const ctx = await memberContext(input, task, { purpose: 'produce' }, 'model');
+  assert.doesNotMatch(ctx.dynamic.content, /SECRET/);
+  assert.match(ctx.dynamic.content, /qc:/);
+  assert.throws(() => roleReferences('writer', input, [refs[1].id]), /白名单/);
+});
+test('history and compaction retain member artifact references but never L3 bodies or tool traces', () => {
+  const chat = { messages: [{ id: 'u', role: 'user', text: '请制作' }, { id: 'm', role: 'assistant', member: 'writer', text: 'BODY_SECRET', internalText: 'TRACE_SECRET', thoughts: [{ text: 'THOUGHT_SECRET' }], tools: [{ name: 'save_manuscript', state: 'done', trace: { output: 'TOOL_SECRET' } }], artifactDeliveries: [{ ref: refs[0], summary: '原稿' }] }, { id: 'u2', role: 'user', text: '继续' }] };
+  assert.doesNotMatch(JSON.stringify(contextHistory(chat)), /SECRET/);
+  assert.match(JSON.stringify(contextHistory(chat)), /ms:/);
+  assert.doesNotMatch(JSON.stringify(compactionPlan(chat)), /SECRET/);
+  assert.equal(chat.messages[1].internalText, 'TRACE_SECRET');
+});
+test('same-role tasks serialize and coalesce while different preparation roles run concurrently', async () => {
+  const scheduler = new TaskScheduler(); const signal = new AbortController().signal; const events = []; let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const first = scheduler.schedule('art_director', 'a', signal, async () => { events.push('art:start'); await gate; events.push('art:end'); return 1; });
+  const duplicate = scheduler.schedule('art_director', 'a', signal, async () => { throw Error('duplicate'); });
+  const second = scheduler.schedule('art_director', 'b', signal, async () => { events.push('art:second'); return 2; });
+  await scheduler.schedule('sound_designer', 's', signal, async () => { events.push('sound'); return 3; });
+  assert.deepEqual(events, ['art:start', 'sound']); release();
+  assert.deepEqual(await Promise.all([first, duplicate, second]), [1,1,2]);
+  assert.deepEqual(events, ['art:start','sound','art:end','art:second']);
+});
+test('queued role work is discarded after a manual stop', async () => {
+  const scheduler = new TaskScheduler(); const abort = new AbortController(); let release;
+  const running = scheduler.schedule('writer', 'a', abort.signal, () => new Promise(resolve => { release = resolve; }));
+  await Promise.resolve(); await Promise.resolve();
+  let invoked = false;
+  const queued = scheduler.schedule('writer', 'b', abort.signal, async () => { invoked = true; });
+  abort.abort(); release(); await running;
+  await assert.rejects(queued, { name: 'AbortError' }); assert.equal(invoked, false);
+});
+test('stage dependencies and tool batches order preparation before camera, compilation and QC', async () => {
+  assert.deepEqual(missingPrerequisite('writer', [], 'dialogue'), []);
+  assert.deepEqual(missingPrerequisite('script_engineer', [refs[0]], 'dialogue'), []);
+  assert.deepEqual(missingPrerequisite('script_engineer', [refs[0]], 'multimedia'), ['audio_cue','asset','storyboard']);
+  const calls = ['qc_reviewer','script_engineer','cinematographer','sound_designer','art_director'].map(member => ({ id: member, function: { name: 'delegate_to_member', arguments: JSON.stringify({ member }) } }));
+  const events = [];
+  await executeToolBatch(calls, async call => { events.push(call.id); });
+  assert.deepEqual(events, ['sound_designer','art_director','cinematographer','script_engineer','qc_reviewer']);
+});
+test('8/12 counts tool batches once, keeps a single reminder and retains consumed rounds on retry', () => {
+  const budget = new TaskBudget(); let reminders = 0;
+  for (let round = 1; round <= 12; round++) { assert.equal(budget.reserve(), true); for (let poll=0;poll<100;poll++) assert.equal(budget.rounds, round); if (budget.reminder()) reminders++; }
+  assert.equal(budget.reserve(), false); assert.equal(reminders, 1);
+  const retry = new TaskBudget(8, true); assert.equal(retry.reminder(), false); for (let i=0;i<4;i++) assert.equal(retry.reserve(), true); assert.equal(retry.reserve(), false);
+});
+test('missing capabilities and upstream problems route to responsible roles', () => {
+  assert.equal(routeHandoff({ status: 'BLOCKED_MISSING_CAPABILITY', targetRole: 'script_engineer', issues: [] }).role, 'director');
+  assert.equal(routeHandoff({ status: 'NEED_UPSTREAM_FIX', issues: [{ path: ['audio_cue'], message: '缺音源' }] }).role, 'sound_designer');
+  assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: [] }).role, 'script_engineer');
+});
+test('cache accounting uses reported values, including zero; unknown providers are not labelled cache hits', async () => {
+  const sse = data => new Response('data: '+JSON.stringify(data)+'\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  const reply = await readChatCompletion(sse({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 0 } } }), () => {});
+  assert.equal(reply.usage.cachedInputTokens, 0);
+  const anthropic = { protocol: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', model: 'claude', apiKey: 'fixture' };
+  const messages = [{ role: 'system', content: '稳定 L1', cacheable: true }, { role: 'user', content: '动态 L2' }];
+  assert.equal(buildModelRequest(anthropic, messages).body.system[0].cache_control.type, 'ephemeral');
+  const compatible = buildModelRequest({ ...anthropic, baseUrl: 'https://gateway.test/v1' }, messages);
+  assert.equal(typeof compatible.body.system, 'string');
+  const openai = buildModelRequest({ protocol: 'chat-completions', baseUrl: 'https://gateway.test/v1', model: 'model', apiKey: '' }, messages);
+  assert.equal('cacheable' in openai.body.messages[0], false);
+});
+
+test('scene views preserve canonical identity and original lines while excluding other scenes', () => {
+  const source = structuredClone(fixture.candidate);
+  source.sceneIds = ['Scene 01', 'Scene 02'];
+  source.body.script = '// first\n{"op":"wait","ms":10}\n// second\n{"op":"wait","ms":20}';
+  source.body.lineMap = [{ beat: { sceneId: 'Scene 01', beatId: 'Beat 01' }, lines: { start: 2, end: 2 } }, { beat: { sceneId: 'Scene 02', beatId: 'Beat 01' }, lines: { start: 4, end: 4 } }];
+  const view = artifactSlice(source, ['Scene 02']);
+  assert.equal(view.ref.contentHash, source.contentHash); assert.equal(view.partial, true);
+  assert.deepEqual(view.body.lines, [{ line: 4, text: '{"op":"wait","ms":20}' }]);
+  assert.equal('script' in view.body, false);
+});
+
+test('native usage reports retain cache reads and writes without inventing hits', async () => {
+  const response = new Response('data: ' + JSON.stringify({ type: 'message', model: 'claude', content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 30, cache_creation_input_tokens: 0 } }) + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  const reply = await readNativeCompletion(response, 'anthropic-messages', () => {});
+  assert.equal(reply.usage.inputTokens, 40); assert.equal(reply.usage.cachedInputTokens, 30); assert.equal(reply.usage.cacheWriteTokens, 0);
+  const gemini = new Response('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 2, cachedContentTokenCount: 80 } }) + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  assert.equal((await readNativeCompletion(gemini, 'gemini-native', () => {})).usage.cachedInputTokens, 80);
+});

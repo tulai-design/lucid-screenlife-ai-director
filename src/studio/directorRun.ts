@@ -1,3 +1,5 @@
+import { prepareProjectBible } from './projectBible';
+import { cancelHandoffs } from './handoffStore';
 import { artifactIssues } from '../director/artifactValidation';
 import { listArtifacts } from './artifactStore';
 import { artifactCandidates, persistTrial } from './productionArtifacts';
@@ -140,6 +142,12 @@ export async function runDirectorConversation(message: ComposerMessage, context:
           run.set(update.id, { ...current, modelUsage: [...(current.modelUsage ?? []).filter(usage => usage.step !== update.usage.step), update.usage] });
         }
         break;
+      case 'member-text':
+        if (current) run.set(update.id, { ...current, internalText: (current.internalText ?? '') + update.delta });
+        break;
+      case 'handoff':
+        if (current) run.set(update.id, { ...current, handoff: update.record });
+        break;
       case 'artifact-saved':
         if (current) run.set(update.id, { ...current, artifactDeliveries: [...current.artifactDeliveries ?? [], { ref: update.artifact, summary: update.summary }] });
         break;
@@ -168,7 +176,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
           try {
             if (!current?.member) throw new Error('找不到工作区操作来源');
             signal.throwIfAborted();
-            receipt = await context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId, runId: roundId, taskId: update.id }, update.command, signal, async proposal => {
+            receipt = await context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId, runId: roundId, taskId: update.id }, update.command.name === 'checkpoint_handoff' && update.command.outcome ? { ...update.command, archive: { text: run.get(update.id)?.internalText ?? '', tools: run.get(update.id)?.tools ?? [], thoughts: run.get(update.id)?.thoughts ?? [] } } : update.command, signal, async proposal => {
               signal.throwIfAborted();
               const reply = run.get(update.id);
               if (!reply) throw new Error('找不到删除提案来源');
@@ -364,7 +372,8 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     // Current attachments already travel in the dedicated assets/research fields.
     history[history.length - 1] = { role: 'user', text: user.text };
     const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions.filter(member => saved.members.includes(member)), await artifactCandidates(project.id, episode.id));
-    await requestDirector({ ...input, artifactScope: { projectId: project.id, episodeId: episode.id, runId: roundId }, artifacts: (await listArtifacts(project.id)).filter(item => item.status === 'current' && (!item.ref.episodeId || item.ref.episodeId === episode.id)).map(({ ref, summary }) => ({ ref, summary })), workspaceTools: true }, signal, receive);
+    const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing);
+    await requestDirector({ ...input, projectBible: confirmed?.bible, episode: input.episode && { ...input.episode, manuscript: confirmed?.approved ? input.episode.manuscript : undefined, sceneIds: confirmed?.sceneIds }, artifactScope: { projectId: project.id, episodeId: episode.id, runId: roundId }, artifacts: (await listArtifacts(project.id)).filter(item => item.status === 'current' && (!item.ref.episodeId || item.ref.episodeId === episode.id)).map(({ ref, summary, authorRole }) => ({ ref, summary, authorRole })), workspaceTools: true }, signal, receive);
     signal.throwIfAborted();
     cancelTimers();
     await persist();
@@ -373,6 +382,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     if (directorReply?.failure) status = 'failed';
   } catch (failure) {
     browserTools.abort();
+    await cancelHandoffs(project.id, roundId).catch(() => {});
     cancelTimers();
     for (const usage of Object.values(contextUsage)) if (usage.status === 'streaming') contextUsage[usage.member] = { ...usage, status: 'interrupted' };
     if (run.size) {

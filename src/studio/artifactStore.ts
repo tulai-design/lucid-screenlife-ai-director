@@ -1,3 +1,4 @@
+import { handoffRecordSchema } from '../director/handoffProtocol.ts';
 import { artifactRunCheckpointSchema, artifactTaskCheckpointSchema, artifactTraceSchema } from '../director/artifactJournal.ts';
 import { artifactRef, artifactSchema, ARTIFACT_PREFIX, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { ARTIFACT_SCHEMA_VERSION, PRODUCTION_PROTOCOL, hashContract } from '../director/productionContract.ts';
@@ -72,7 +73,7 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
   signal?.throwIfAborted();
   if (request.previous && (request.previous.projectId !== scope.projectId || request.previous.episodeId && request.previous.episodeId !== scope.episodeId || request.previous.kind !== request.kind)) artifactFailure('SCOPE_MISMATCH', '不能修订其他项目、剧集或类型的工件');
   const upstreamRefs = bodyRefs(request.body);
-  const dependencies = await Promise.all(upstreamRefs.map(ref => readArtifact({ ...scope, actor: 'owner' }, ref)));
+  const dependencies = await Promise.all(upstreamRefs.map(ref => readArtifact({ ...scope, episodeId: request.kind === 'project_bible' ? ref.episodeId ?? scope.episodeId : scope.episodeId, actor: 'owner' }, ref)));
   validateArtifactDependencies(request.kind, request.body, dependencies);
   const id = request.previous?.id ?? `${ARTIFACT_PREFIX[request.kind]}:${request.kind === 'asset' && request.media ? request.media.id : crypto.randomUUID()}`;
   const payload = artifactSchema.parse({
@@ -111,7 +112,10 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     signal?.throwIfAborted();
     const { episode } = await scoped(tx, scope);
     const manuscriptRef = upstreamRefs.find(ref => ref.kind === 'manuscript') ?? dependencies.find(item => item.kind === 'script_candidate')?.body.manuscript;
-    if (manuscriptRef) await requireManuscriptApproval(tx, episode, manuscriptRef);
+    if (request.kind === 'project_bible') {
+      const approvals = await result(tx.objectStore('approvals').index('projectId').getAll(scope.projectId));
+      for (const ref of upstreamRefs.filter(ref => ref.kind === 'manuscript')) if (!approvals.some(approval => approval.status === 'approved' && sameArtifact(approval.target, ref))) artifactFailure('APPROVAL_REQUIRED', '项目设定只能引用已确认原稿');
+    } else if (manuscriptRef) await requireManuscriptApproval(tx, episode, manuscriptRef);
     const previousWrite = await result<{ requestHash: string; ref: ArtifactRef } | undefined>(tx.objectStore('artifactWrites').get(writeKey));
     if (previousWrite) {
       if (previousWrite.requestHash !== requestHash) artifactFailure('INVALID_CONTRACT', '相同幂等键的内容发生变化');
@@ -121,7 +125,7 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     if (request.previous ? !head || !sameArtifact(head, request.previous) : Boolean(head)) artifactFailure('STALE_ARTIFACT', '保存前工件版本已变化');
     for (const ref of upstreamRefs) {
       const current = await currentArtifact(tx, ref);
-      if (current.projectId !== scope.projectId || current.episodeId && current.episodeId !== scope.episodeId) artifactFailure('SCOPE_MISMATCH', '跨项目或剧集引用');
+      if (current.projectId !== scope.projectId || request.kind !== 'project_bible' && current.episodeId && current.episodeId !== scope.episodeId) artifactFailure('SCOPE_MISMATCH', '跨项目或剧集引用');
     }
     const heads = await result<ArtifactRef[]>(tx.objectStore('artifactHeads').index('projectId').getAll(scope.projectId));
     validateArtifactCapabilities(request.kind, payload.body, heads);
@@ -136,7 +140,11 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     const run = await result(tx.objectStore('productionRuns').get(scope.runId));
     await result(tx.objectStore('productionRuns').put(artifactRunCheckpointSchema.parse({ id: scope.runId, runId: scope.runId, projectId: scope.projectId, episodeId: scope.episodeId,
       protocolVersion: PRODUCTION_PROTOCOL, lastArtifact: ref, revision: (run?.revision ?? 0) + 1, updatedAt: Date.now() })));
-    await result(tx.objectStore('taskAttempts').put(artifactTaskCheckpointSchema.parse({ id: scope.taskId, projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, actor: scope.actor, lastArtifact: ref, status: 'persisted' })));
+    const task = await result(tx.objectStore('taskAttempts').get(scope.taskId));
+    if (task?.envelope) {
+      if (task.state !== 'running') artifactFailure('INVALID_CONTRACT', '任务已结束，不能写入迟到工件');
+      await result(tx.objectStore('taskAttempts').put(handoffRecordSchema.parse({ ...task, outputArtifacts: [...task.outputArtifacts.filter((item: ArtifactRef) => item.id !== ref.id), ref], updatedAt: Date.now() })));
+    } else await result(tx.objectStore('taskAttempts').put(artifactTaskCheckpointSchema.parse({ id: scope.taskId, projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, actor: scope.actor, lastArtifact: ref, status: 'persisted' })));
     await result(tx.objectStore('traceEvents').add(artifactTraceSchema.parse({ id: crypto.randomUUID(), projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, taskId: scope.taskId, type: 'artifact-saved', ref, at: Date.now() })));
     signal?.throwIfAborted();
     return payload;

@@ -1,3 +1,4 @@
+import { beginHandoff, checkpointHandoff } from './handoffStore';
 import { artifactRef } from '../director/artifactProtocol';
 import { readArtifact, saveArtifact } from './artifactStore';
 import { validateCandidateReview } from '../director/candidateReview';
@@ -33,12 +34,21 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
-    const permission = command.name === 'persist_generated_image' ? 'generate_image' : command.name;
-    if (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission)) {
+    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'persist_generated_image' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
+    const internal = command.name === 'begin_handoff' || command.name === 'checkpoint_handoff';
+    if (!internal && (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission))) {
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
     const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor };
+    if (command.name === 'begin_handoff') {
+      signal.throwIfAborted();
+      return { detail: '派工已登记', output: await beginHandoff(artifactScope, command.record) };
+    }
+    if (command.name === 'checkpoint_handoff') {
+      signal.throwIfAborted();
+      return { detail: '派工状态已保存', output: { record: await checkpointHandoff(artifactScope, command) } };
+    }
     if (command.name === 'persist_generated_image') {
       const asset = await saveGeneratedImage(projectId, command.image, { scope: artifactScope, taskId: command.taskId });
       const entries = await import('./artifactStore').then(module => module.listArtifacts(projectId));

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixtureReport, fixtureReview } from './fixtures/stageEvidence.mjs';
 import { stageEvidenceSchema, declaredStepDuration, evidenceLayout } from '../src/director/stageEvidence.ts';
-import { isolatedMemberRequest } from '../src/director/memberContext.ts';
 import { validateCandidateReview, reviewMatchesEvidence } from '../src/director/candidateReview.ts';
 import { completeStageCheck, proposalFromCandidate } from '../src/director/scriptDelivery.ts';
 import { stageChecks } from './stageChecks.ts';
@@ -23,18 +22,6 @@ test('logical evidence labels timing uncertainty and captures stable scene/beat 
   assert.equal(layout.markers[1].sceneId, 'Scene 02'); assert.equal(layout.beatByLine[4], 'Beat 03');
   const falseAudio = structuredClone(report.evidence); falseAudio.limitations = [];
   assert.equal(stageEvidenceSchema.safeParse(falseAudio).success, false);
-});
-
-test('blind QC and script input whitelist excludes compiler rationale, previous chat and summary', async () => {
-  const input = { title: '片名', episode: { number: 1, title: '第一集', manuscript }, stageFraming: candidate.framing,
-    script: 'OLD_SCRIPT_SECRET', assets: [], assetCatalog: [], contextSummary: 'SUMMARY_SECRET', messages: [{ role: 'assistant', member: 'script_engineer', text: 'RATIONALE_SECRET' }] };
-  const qcRequest = await isolatedMemberRequest('qc_reviewer', input, [candidate], 'TASK_WITH_COMPILER_SECRET');
-  assert.doesNotMatch(qcRequest.content, /SECRET/);
-  assert.match(qcRequest.content, /锁定原稿/);
-  assert.doesNotMatch(qcRequest.content, /3600/);
-  assert.match(qcRequest.content, /checkId/);
-  const scriptRequest = await isolatedMemberRequest('script_engineer', input, [candidate], '编译本场');
-  assert.doesNotMatch(scriptRequest.content, /SECRET/); assert.match(scriptRequest.content, /previousStates/);
 });
 
 test('final proposals require same-script complete trial and a valid QC pass', async () => {
