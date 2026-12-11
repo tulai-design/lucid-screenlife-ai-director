@@ -429,10 +429,19 @@
 .studio-team-roster { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
 .studio-roster-member { display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px 3px 3px; border-radius: 7px; color: var(--studio-muted); font-size: 12px; white-space: nowrap; }
 .studio-roster-member[data-working='true'] { background: var(--studio-blue-wash); color: var(--studio-ink); }
-.studio-thread { --studio-chat-width: 760px; height: 100%; max-width: none; }
+.studio-thread { --studio-chat-width: 760px; --studio-message-avatar: 26px; --studio-message-gutter: 9px; height: 100%; max-width: none; }
 .studio-thread [data-chat-viewport] { scrollbar-color: #ccd0d7 transparent; }
 .studio-thread [data-chat-transcript], .studio-conversation-footer { width: 100%; max-width: calc(var(--studio-chat-width) + 2 * var(--studio-padding)); margin-inline: auto; padding-inline: var(--studio-padding); }
 .studio-thread [data-chat-transcript] { padding-top: 18px; }
+.studio-thread [data-chat-message='assistant'] { padding-inline-start: calc(var(--studio-message-avatar) + var(--studio-message-gutter)); }
+.studio-thread [data-chat-message='assistant'] .studio-message-model { position: relative; min-height: var(--studio-message-avatar); }
+.studio-thread [data-chat-message='assistant'] .studio-message-model .studio-member-icon {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: calc(-1 * (var(--studio-message-avatar) + var(--studio-message-gutter)));
+  width: var(--studio-message-avatar);
+  height: var(--studio-message-avatar);
+}
 .studio-thread:where([data-empty='true']) { padding-block: min(13dvh, 135px) 12px; overflow: auto; }
 .studio-thread:where([data-empty='true']) [data-chat-body] { flex: none; }
 .studio-thread:where([data-empty='true']) [data-chat-viewport] { overflow: visible; mask-image: none; }
@@ -475,8 +484,8 @@
 .studio-chat-attachments[data-owner='true'] { align-self: flex-end; }
 .studio-chat-attachments :is(span, a, button) { display: inline-flex; align-items: center; height: auto; gap: 5px; padding: 3px 7px; border-radius: var(--studio-radius-button); background: var(--studio-inset); color: var(--studio-muted); overflow-wrap: anywhere; font-size: 11px; }
 .studio-chat-attachments :is(a, button):hover { background: var(--studio-hover); color: var(--studio-blue); }
-.studio-message-model { display: flex; align-items: center; gap: 7px; margin: 0 0 1px; color: var(--studio-muted); font-size: 11px; }
-.studio-message-model strong { color: var(--studio-ink); font-size: 13px; font-weight: 650; }
+.studio-message-model { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 2px 7px; margin: 0; color: var(--studio-muted); font-size: 11px; }
+.studio-message-model strong { flex: none; color: var(--studio-ink); font-size: 13px; font-weight: 650; }
 .studio-message-model span { overflow-wrap: anywhere; }
 .studio-member-icon { position: relative; display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--studio-inset); }
 .studio-member-icon > svg { display: block; width: 100%; height: 100%; }
@@ -487,14 +496,18 @@
 .studio-owner-name .studio-member-icon { width: 20px; height: 20px; }
 .studio-owner-name span { margin-left: 3px; color: var(--studio-quiet); }
 .studio-member-brief { color: var(--studio-muted); font-size: 12px; overflow-wrap: anywhere; }
-.studio [data-slot='button'].studio-member-summary { display: flex; width: fit-content; min-width: 0; max-width: 100%; height: auto; gap: 8px; padding: 6px 9px; background: var(--studio-canvas); color: var(--studio-muted); text-align: start; }
-.studio [data-slot='button'].studio-member-summary:is(:hover, [aria-expanded='true']) { background: var(--studio-blue-wash); color: var(--studio-ink); }
-.studio-member-summary > svg { flex: none; color: var(--studio-blue); }
-.studio-member-summary-copy { display: grid; min-width: 0; gap: 1px; }
-.studio-member-summary-copy > span { color: var(--studio-ink); font-size: 12px; }
-.studio-member-summary-copy small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.studio-member-message { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.studio-member-message-progress { color: var(--studio-muted); font-size: 12px; overflow-wrap: anywhere; }
+.studio-member-message-body { max-width: 100%; margin: 0; color: var(--studio-ink); font-size: 15px; line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
+.studio-member-message[data-failed='true'] .studio-member-message-body { color: var(--studio-danger); }
+.studio [data-slot='button'].studio-member-message-link { height: 27px; padding-inline: 0 5px; gap: 3px; color: var(--studio-blue); font-size: 11px; }
+.studio [data-slot='button'].studio-member-message-link[aria-expanded='true'] { background: var(--studio-blue-wash); }
+.studio-group-join { margin-block: 3px; color: var(--studio-muted); }
+.studio-group-join strong { color: var(--studio-ink); font-weight: 650; }
+.studio-group-join .studio-member-icon { width: 20px; height: 20px; }
+.studio-group-inviter { color: var(--studio-quiet); }
 .studio-message-handoffs { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.studio-handoff { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 3px 7px; border-radius: var(--studio-radius-button); background: var(--studio-inset); color: var(--studio-muted); font-size: 11px; cursor: pointer; }
+.studio-handoff { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 2px 4px 2px 0; border-radius: 4px; color: var(--studio-muted); font-size: 12px; cursor: pointer; }
 .studio-handoff:hover { background: var(--studio-hover); }
 .studio-handoff :is(svg, .studio-member-icon, .studio-handoff-member) { flex: none; }
 .studio-handoff .studio-member-icon { width: 17px; height: 17px; }
@@ -517,7 +530,7 @@
 .studio-member-error { color: var(--studio-danger); font-size: 12px; }
 .studio-group-event { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--studio-quiet); font-size: 12px; }
 .studio-reasoning { max-width: min(100%, 39rem); min-width: 0; }
-.studio-reasoning > div:first-child, .studio-tool-trace > div:first-child { padding-inline: 3px; }
+
 .studio-tool-trace ol { border: 0; }
 .studio-tool-trace ol > li > div { height: auto; min-height: 32px; }
 .studio-tool-trace ol > li > div > span:last-child { min-width: 0; flex-shrink: 1; text-align: right; overflow-wrap: anywhere; }

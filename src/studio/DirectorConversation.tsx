@@ -2,11 +2,11 @@ import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles, UserRoundPlus } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, ExternalLink, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
-import AIHandoff from '@/components/kokonutui/ai-handoff';
+import AIHandoff, { HandoffJoinedNotice } from '@/components/kokonutui/ai-handoff';
 import AIMessageQueue from '@/components/kokonutui/ai-message-queue';
 import AIModelSelector from '@/components/kokonutui/ai-model-selector';
 import AIReasoning from '@/components/kokonutui/ai-reasoning';
@@ -458,7 +458,7 @@ export default function DirectorConversation({
   const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
   const transcript = useMemo(() => conversation.map(message => message.role === 'assistant' && isSpecialistRole(message.member)
-    ? { id: message.id, role: 'system' as const, text: '' } : message), [conversation]);
+    ? { id: message.id, role: 'assistant' as const, text: '' } : message), [conversation]);
 
   function openWork(id?: string, opener?: HTMLElement) {
     if (!liveOpen) panelOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -470,19 +470,47 @@ export default function DirectorConversation({
     setLiveOpen(false);
   }
 
+  function renderByline(item: ProjectMessage, status?: ReactNode) {
+    const member = item.member ?? 'director';
+    return <p className="studio-message-model" data-author={member}>
+      <MemberIcon member={member} working={isStreaming(item)} />
+      <strong>{STUDIO_ROLES[member].name}</strong>
+      {item.modelLabel && <span>{item.modelLabel}</span>}
+      {status}
+    </p>;
+  }
+
   function renderIdentity(item: ProjectMessage) {
     const member = item.member ?? 'director';
     const streaming = isStreaming(item);
     return <>
-      <p className="studio-message-model" data-author={member}><MemberIcon member={member} working={streaming} /><strong>{STUDIO_ROLES[member].name}</strong>{item.modelLabel && <span>{item.modelLabel}</span>}</p>
+      {renderByline(item)}
       {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : '导演派工'} · {item.task}</p>}
       {item.receives?.length ? <div className="studio-message-handoffs">{item.receives.map(delivery => <AIHandoff key={delivery.id}
         transfer={{ from: STUDIO_ROLES[delivery.member].name, to: STUDIO_ROLES[member].name,
-          avatar: <MemberIcon member={delivery.member} />, task: messages.get(delivery.id)?.task,
+          task: messages.get(delivery.id)?.task,
           onOpen: () => openWork(delivery.id) }} />)}</div> : null}
       {item.thoughts?.length ? <ReasoningPanel thoughts={item.thoughts} streaming={streaming} /> : null}
       {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && <p className="studio-review-state" role="status">正在接收回复…</p>}
     </>;
+  }
+
+  function renderMemberMessage(item: ProjectMessage, member: SpecialistRole) {
+    const running = isStreaming(item);
+    const label = memberWorkStatus(item, running);
+    const summary = running ? undefined : summarizeMemberWork(item);
+    return <article className="studio-member-message" data-running={running} data-failed={Boolean(item.failure)}>
+      {renderByline(item, running && <span role="status">正在处理</span>)}
+      {running ? <p className="studio-member-message-progress">{item.task || label}</p> : <>
+        {summary?.text && <p className="studio-member-message-body">{summary.text}</p>}
+        {label !== '已汇报' && <p className="studio-member-message-progress">{label}</p>}
+      </>}
+      <Button variant="ghost" size="sm" className="studio-member-message-link"
+        aria-label={`查看${STUDIO_ROLES[member].name}的工作详情`}
+        aria-expanded={liveOpen && workId === item.id} onClick={event => openWork(item.id, event.currentTarget)}>
+        {summary?.excerpt && !item.failure ? '查看完整交付' : '工作详情'}<ArrowUpRight size={13} aria-hidden="true" />
+      </Button>
+    </article>;
   }
 
   function renderReply(item: ProjectMessage, streaming: boolean) {
@@ -594,24 +622,17 @@ export default function DirectorConversation({
       beforeMessage={message => {
         const item = messages.get(message.id);
         if (item?.role === 'user') return <p className="studio-owner-name">你 <span>群主</span><MemberIcon member="owner" /></p>;
-        return item?.role === 'assistant' && renderIdentity(item);
+        if (item?.role !== 'assistant') return null;
+        return isSpecialistRole(item.member) ? renderMemberMessage(item, item.member) : renderIdentity(item);
       }}
       renderSystem={message => {
         const item = messages.get(message.id);
-        if (item?.role !== 'assistant' || !isSpecialistRole(item.member)) {
-          return <p className="studio-group-event"><UserRoundPlus size={14} aria-hidden="true" /> {message.text}</p>;
-        }
-        const running = isStreaming(item);
-        const label = memberWorkStatus(item, running);
-        const summary = summarizeMemberWork(item, running);
-        return <Button variant="ghost" className="studio-member-summary" aria-label={`查看${STUDIO_ROLES[item.member].name}的工作详情：${label}`}
-          aria-expanded={liveOpen && workId === item.id} onClick={event => openWork(item.id, event.currentTarget)}>
-          <MemberIcon member={item.member} working={running} />
-          <span className="studio-member-summary-copy"><span><strong>{STUDIO_ROLES[item.member].name}</strong> · {label}</span>
-            {summary && <small title={summary}>{summary}</small>}
-          </span>
-          <ArrowUpRight size={15} aria-hidden="true" />
-        </Button>;
+        if (!isSpecialistRole(item?.member)) return <p className="studio-group-event">{message.text}</p>;
+        const name = STUDIO_ROLES[item.member].name;
+        const inviter = item.text.startsWith('你邀请了') ? '你' : item.text.startsWith('导演邀请了') ? '导演' : undefined;
+        return <HandoffJoinedNotice className="studio-group-join" avatar={<MemberIcon member={item.member} />}>
+          <strong>{name}</strong> 加入群聊{inviter && <span className="studio-group-inviter"> · {inviter}邀请</span>}
+        </HandoffJoinedNotice>;
       }}
       renderUser={message => <MessageMarkdown text={message.text} />}
       renderReply={(message, streaming) => {
@@ -620,7 +641,7 @@ export default function DirectorConversation({
       }}
       afterMessage={message => {
         const item = messages.get(message.id);
-        return item && renderDetails(item);
+        return item && !isSpecialistRole(item.member) && renderDetails(item);
       }}
       composer={<div className="studio-conversation-footer">
         {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}

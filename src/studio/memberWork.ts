@@ -8,12 +8,17 @@ export function memberWorkStatus(message: ProjectMessage, running: boolean) {
   return '已汇报';
 }
 
-export function summarizeMemberWork(message: ProjectMessage, running: boolean) {
-  const source = running ? message.task : message.failure || message.text || message.task;
-  if (!source) return;
-  const text = source.slice(0, 640).replace(/```[\s\S]*?(?:```|$)/g, ' ')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*#{1,6}\s+/gm, '')
-    .replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
-  const chars = Array.from(text);
-  return chars.length > 96 ? `${chars.slice(0, 96).join('')}…` : text || message.task;
+export function summarizeMemberWork(message: ProjectMessage) {
+  const source = message.failure || message.text;
+  const prose = source.replace(/^[ \t]*```[^\n]*\n[\s\S]*?(?:^[ \t]*```[^\n]*|(?![\s\S]))/gm, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+)/gm, '')
+    .replace(/\*\*|__|`/g, '').trim();
+  const limit = 140;
+  const parts = Array.from(prose);
+  if (parts.length > limit) return { text: `${parts.slice(0, limit).join('').trimEnd()}…`, excerpt: true };
+  if (prose) return { text: prose, excerpt: prose !== source.trim() };
+  if (source.trim()) return { text: '已交付内容，可在工作详情中查看。', excerpt: true };
+  const result = message.tools?.filter(tool => tool.state === 'done' && tool.detail).at(-1)?.detail;
+  return { text: result ?? '', excerpt: false };
 }

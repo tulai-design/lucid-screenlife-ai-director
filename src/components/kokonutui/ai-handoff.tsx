@@ -181,6 +181,14 @@ function useQueue(
   return { status, setStatus, line };
 }
 
+export function HandoffJoinedNotice({ avatar, children, className }: { avatar: ReactNode; children: ReactNode; className?: string }) {
+  return <div className={cn("flex items-center gap-3 text-[12px] text-zinc-500 dark:text-zinc-400", className)}>
+    <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-black/[0.08] dark:bg-white/10" />
+    <span className="flex min-w-0 items-center gap-2">{avatar}<span>{children}</span></span>
+    <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-black/[0.08] dark:bg-white/10" />
+  </div>;
+}
+
 export default function AIHandoff({ transfer, ...props }: AIHandoffProps) {
   if (transfer) {
     return <button type="button" className={cn("studio-handoff", props.className)} onClick={transfer.onOpen}
