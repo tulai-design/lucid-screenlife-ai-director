@@ -5,6 +5,7 @@ import { STAGE_CAPABILITY_VERSION } from './stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
 import { saveManuscriptSchema } from './artifactValidation.ts';
 import { ARTIFACT_TOOLS } from './artifactTools.ts';
+import { MEDIA_GENERATION_TOOLS } from './mediaGeneration.ts';
 import { manuscriptBodySchema } from './artifactProtocol.ts';
 import {
   EPISODE_TITLE_LIMIT, MANUSCRIPT_TEXT_LIMIT, MANUSCRIPT_REASON_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
@@ -159,7 +160,7 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
     (id !== 'test_scene' || input.stageCheck) && (id !== 'save_manuscript' || canSaveManuscript) &&
     (id !== 'export_mp4' || input.videoExport !== undefined) &&
     (id !== 'propose_manuscript' || (input.episode && input.manuscriptCatalog !== undefined)));
-  const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...WORKSPACE_TOOLS, ...ARTIFACT_TOOLS]
+  const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...MEDIA_GENERATION_TOOLS, ...WORKSPACE_TOOLS, ...ARTIFACT_TOOLS]
     .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name) && (!isWorkspaceTool(tool.function.name) || input.workspaceTools));
   if (member === 'qc_reviewer') {
     const checkIds = assignedQcCandidates(input, handoff?.inputArtifacts).map(candidate => candidate.checkId);

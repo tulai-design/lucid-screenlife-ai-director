@@ -1,4 +1,5 @@
 import { providerOperationSchema } from '../director/recoveryProtocol';
+import { mediaOperationSchema } from '../director/mediaGeneration';
 import { requestVisualApproval } from './visualApprovalStore';
 import { estimateMediaQuote } from '../director/mediaQuoteTool';
 import { assertRunFence } from './runFence';
@@ -43,13 +44,26 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
-    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
+    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'media_operation' || command.name === 'persist_generated_media' ? 'generate_media' : command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
     const internal = command.name === 'begin_handoff' || command.name === 'checkpoint_handoff';
     if (!internal && (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission))) {
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
     const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor, fence };
+    if (command.name === 'media_operation') {
+      const operation = mediaOperationSchema.parse(command.operation);
+      if (operation.projectId !== projectId || operation.episodeId !== episodeId || operation.runId !== runId || operation.actor !== actor) throw new Error('媒体任务作用域不一致');
+      await write(['providerOperations', 'runLeases'], async tx => { if (fence) await assertRunFence(tx, fence); await result(tx.objectStore('providerOperations').put(operation)); });
+      return { detail: '媒体任务已登记', output: { taskId: operation.providerTaskId, state: operation.state } };
+    }
+    if (command.name === 'persist_generated_media') {
+      if (actor === 'sound_designer' && !command.media.type.startsWith('audio/') || actor === 'art_director' && !command.media.type.startsWith('video/')) throw new Error('角色与媒体类型不符');
+      const asset = await projects.addGeneratedMedia(projectId, command.media, artifactScope);
+      const artifact = (await import('./artifactStore').then(module => module.listArtifacts(projectId))).find(item => item.ref.id === 'asset:' + asset.id)?.ref;
+      if (!artifact) throw new Error('媒体尚未保存为工件');
+      return { detail: asset.name, output: { artifact } };
+    }
     if (command.name === 'estimate_media_cost') {
       const quote = estimateMediaQuote(command.data);
       return { detail: quote.status === 'estimated' ? `约 ${quote.credits} Credits（约 $${quote.approximateUsd}）` : '费用未知，请补齐计价信息', output: { quote } };

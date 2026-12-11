@@ -1,3 +1,4 @@
+import StudioMediaPlayer from './StudioMediaPlayer';
 import ArtifactLibrary from './ArtifactLibrary';
 import MediaPreviewDialog, { formatBytes, formatMimeLabel, triggerDownload, useObjectUrl, type MediaEntry } from './MediaPreviewDialog';
 import {
@@ -284,8 +285,8 @@ function FinderFileArt({ file, variant }: { file: FinderFile; variant: 'icon' | 
 function InspectorAudioPlayer({ entry }: { entry: MediaEntry }) {
   const blobUrl = useObjectUrl(entry.kind === 'local' ? entry.asset.file : undefined);
   const src = entry.kind === 'local' ? blobUrl : entry.url;
-  if (!entry.isAudio || !src) return null;
-  return <audio key={src} className="studio-finder-inline-audio" controls src={src} preload="metadata" />;
+  if ((!entry.isAudio && !entry.type.startsWith('video/')) || !src) return null;
+  return <StudioMediaPlayer key={src} src={src} name={entry.name} video={entry.type.startsWith('video/')} />;
 }
 
 function QuickLookDocumentDialog({ file, onOpenEpisode, onDelete, onClose }: {

@@ -1,3 +1,4 @@
+import ChatMedia from './ChatMedia';
 import RunRecovery from './RunRecoveryNotice';
 import DiagnosticDetails from './DiagnosticDetails';
 import { diagnosticSummary, stageFailureSummary, toolDiagnosticSections } from './diagnosticPresentation';
@@ -632,6 +633,7 @@ export default function DirectorConversation({
         savedUrls={savedUrls} onSave={onSaveResearch}
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
         reviewedCandidates={storedCandidates} onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
+      <ChatMedia message={item} assets={assets} />
       {item.workspaceDeletions?.map(proposal => <WorkspaceDeletionCard key={proposal.id} proposal={proposal}
         busy={active} exists={proposal.projectId === project.id && (!proposal.episodeId || workspaceEpisodes.some(row => row.id === proposal.episodeId))}
         onDecision={approved => approved ? onDeleteWorkspace(proposal) : onCommit(stored => ({

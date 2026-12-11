@@ -3,7 +3,7 @@ import type { RunFence } from '../director/recoveryProtocol.ts';
 import { requireCurrentReview } from './repairStore.ts';
 import { approvalSchema } from '../director/productionProtocol.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
-import { saveArtifact, readArtifact, ARTIFACT_STORES, currentArtifact, requireManuscriptApproval, mediaArtifact, putMediaArtifact, type ArtifactScope } from './artifactStore.ts';
+import { listArtifacts, saveArtifact, readArtifact, ARTIFACT_STORES, currentArtifact, requireManuscriptApproval, mediaArtifact, putMediaArtifact, type ArtifactScope } from './artifactStore.ts';
 import { artifactRef, sameArtifact, type ArtifactRef } from '../director/artifactProtocol.ts';
 import { manuscriptMarkdown } from '../director/artifactValidation.ts';
 import { validateCandidateReview } from '../director/candidateReview.ts';
@@ -14,7 +14,7 @@ import {
   EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, isManuscriptDraft,
   type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type RoleConfig, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol.ts';
-import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
+import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
 import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExportOptions } from '../director/stageApi.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
@@ -699,4 +699,26 @@ async function approveManuscript(tx: IDBTransaction, episode: StudioEpisode, ref
     episodeId: episode.id, runId: artifact.runId, action: 'manuscript', target: ref, status: 'approved', requestedBy: 'director', decidedBy: 'owner', decidedAt: Date.now() });
   await result(tx.objectStore('approvals').add(approval));
   return approval.id;
+}
+
+export async function saveGeneratedMedia(projectId: string, media: import('../director/mediaGeneration').GeneratedMedia, scope: ArtifactScope) {
+  const maximum = media.type.startsWith('video/') ? MAX_RENDER_ASSET_BYTES : MAX_PROJECT_ASSET_BYTES;
+  if (!ASSET_ID.test(media.id) || !isSupportedAsset(media.type) || !/^(audio|video)\//.test(media.type) ||
+      media.base64.length > Math.ceil(maximum / 3) * 4) throw new Error('生成媒体格式或大小无效');
+  const existing = (await listAssets(projectId)).find(asset => asset.id === media.id);
+  if (existing) {
+    const artifact = await readArtifact({ ...scope, actor: 'owner' }, (await listArtifacts(projectId)).find(item => item.ref.id === 'asset:' + media.id)!.ref);
+    if (artifact.kind !== 'asset' || artifact.body.origin.kind !== 'generated' || artifact.body.origin.taskId !== media.providerTaskId) throw new Error('媒体来源冲突');
+    return existing;
+  }
+  const bytes = Uint8Array.from(atob(media.base64), char => char.charCodeAt(0));
+  if (!bytes.length || bytes.length > maximum) throw new Error('生成媒体超出素材容量');
+  const asset: ProjectAsset = { id: media.id, projectId, name: media.name, type: media.type, file: new Blob([bytes], { type: media.type }), addedAt: Date.now(), source: { kind: 'generated' } };
+  const artifact = await mediaArtifact(asset);
+  if (!artifact || artifact.kind !== 'asset') throw new Error('无法创建媒体工件');
+  const origin = JSON.parse(JSON.stringify({ kind: 'generated', provider: 'APIMart', taskId: media.providerTaskId, model: media.model,
+    resultIndex: media.resultIndex, durationSeconds: media.durationSeconds, credits: media.credits, cost: media.cost, lyrics: media.lyrics }));
+  await saveArtifact(scope, { kind: 'asset', body: { ...artifact.body, origin }, summary: media.name,
+    idempotencyKey: 'media:' + media.providerTaskId + ':' + media.id, media: asset });
+  return asset;
 }

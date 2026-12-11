@@ -49,6 +49,7 @@ export const CREW_TOOL_MATRIX = {
   create_skill:           [E, D, D, D, D, D, D],
   web_search:             [O, O, O, D, O, D, D],
   generate_image:         [O, D, O, D, D, D, D],
+  generate_media:         [O, D, O, D, O, D, D],
   read_artifact:          [E, E, E, E, E, E, E],
   save_storyboard:        [D, D, D, E, D, D, D],
   save_audio_cue:         [D, D, D, D, E, D, D],

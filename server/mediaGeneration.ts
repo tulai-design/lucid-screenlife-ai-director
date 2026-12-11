@@ -1,0 +1,149 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, readdir, rename } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { generationRequest, mediaOperationSchema, type MediaGeneration, type MediaOperation, type GeneratedMedia } from '../src/director/mediaGeneration.ts';
+import { hashContract } from '../src/director/productionContract.ts';
+import { MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets.ts';
+import { directorConfigDirectory } from './directorConfigDirectory.ts';
+import { providerRequest, ToolUpstreamError } from './directorToolServices.ts';
+import { diagnosticError, diagnosticSnapshot } from './diagnostics.ts';
+import { readProviderBytes, readProviderJson } from './localHttp.ts';
+
+const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+const nonnegative = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+type Connection = { baseUrl: string; apiKey: string };
+type Identity = Pick<MediaOperation, 'projectId' | 'episodeId' | 'runId' | 'taskId' | 'actor'>;
+export function parseMediaResults(input: MediaGeneration, task: Record<string, unknown>) {
+  const result = record(task.result);
+  const raw = input.kind === 'music'
+    ? array(result.music).map((item, index) => ({ ...record(item), url: record(item).audio_url, index: index + 1 }))
+    : array(input.kind === 'sound' ? result.audios : result.videos).flatMap((group, groupIndex) => {
+      const row = record(group);
+      const urls = Array.isArray(row.url) ? row.url : [row.url];
+      return urls.map((url, index) => ({ ...record(array(row.items)[index]), url, index: index + 1, groupIndex }));
+    });
+  if (!raw.length || raw.some(item => typeof item.url !== 'string')) throw new Error('供应商完成任务但未返回可下载的媒体文件');
+  return raw.map((item, position) => ({ url: String(item.url), index: input.kind === 'music' ? item.index : position + 1, name: typeof record(item).title === 'string' ? String(record(item).title) : undefined,
+    lyrics: typeof record(item).lyrics === 'string' ? String(record(item).lyrics) : undefined,
+    durationSeconds: nonnegative(record(item).duration), cost: nonnegative(task.cost), credits: nonnegative(task.credits_cost) }));
+}
+export function mediaTasks(directory = join(directorConfigDirectory(), 'media-operations'), pollMs = 5000) {
+  async function save(key: string, value: MediaOperation, exclusive = false) {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const target = join(directory, key + '.json');
+    const path = exclusive ? target : target + '.' + randomUUID() + '.tmp';
+    const handle = await open(path, 'wx', 0o600);
+    try { await handle.writeFile(JSON.stringify(mediaOperationSchema.parse(value))); await handle.sync(); } finally { await handle.close(); }
+    if (!exclusive) await rename(path, target);
+    const folder = await open(directory, 'r');
+    try { await folder.sync(); } finally { await folder.close(); }
+  }
+  async function list(identity: Pick<Identity, 'projectId' | 'episodeId' | 'runId'>) {
+    const files = await readdir(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    const rows = await Promise.all(files.filter(file => /^[a-f0-9]{64}\.json$/.test(file)).map(async file => mediaOperationSchema.parse(JSON.parse(await readFile(join(directory, file), 'utf8')))));
+    return rows.filter(row => row.projectId === identity.projectId && row.episodeId === identity.episodeId && row.runId === identity.runId);
+  }
+  async function json(connection: Connection, path: string, signal: AbortSignal, body?: object) {
+    return providerRequest(connection.baseUrl + path, {
+      method: body ? 'POST' : 'GET', signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]), redirect: 'error',
+      headers: { Authorization: 'Bearer ' + connection.apiKey, 'Content-Type': 'application/json' },
+      ...(body && { body: JSON.stringify(body) }),
+    }, connection.apiKey, () => '媒体供应商请求未完成，请保留原任务查询', async response => {
+      const data = await readProviderJson(response);
+      if (!response.ok || typeof data.code === 'number' && data.code !== 200) throw new Error(`媒体请求失败（HTTP ${response.status}）：${String(record(data.error).message ?? '供应商拒绝请求')}`);
+      return data;
+    });
+  }
+  async function generate(connection: Connection, input: MediaGeneration, identity: Identity, signal: AbortSignal,
+    progress: (message: string) => void, onRecord: (row: MediaOperation) => Promise<void>, recovering = false): Promise<GeneratedMedia[]> {
+    const prepared = generationRequest(input);
+    if (!connection.apiKey) throw new Error('请先配置 APIMart API Key');
+    if (identity.actor === 'art_director' ? input.kind !== 'video' : identity.actor === 'sound_designer' ? input.kind === 'video' : false) throw new Error('该角色不能生成此类媒体');
+    const { taskId: _taskId, ...requestScope } = identity;
+    const key = (await hashContract({ ...requestScope, input, baseUrl: connection.baseUrl })).slice(7);
+    let operation: MediaOperation = { ...identity, id: randomUUID(), input, baseUrl: connection.baseUrl, providerTaskId: null, state: 'submitting', updatedAt: Date.now(), reason: '' };
+    let created = false;
+    if (recovering) {
+      operation = mediaOperationSchema.parse(JSON.parse(await readFile(join(directory, key + '.json'), 'utf8')));
+    } else {
+      try { await save(key, operation, true); created = true; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; operation = mediaOperationSchema.parse(JSON.parse(await readFile(join(directory, key + '.json'), 'utf8'))); }
+    }
+    if (created) {
+      try {
+        await onRecord(operation);
+        signal.throwIfAborted();
+        const submitted = await json(connection, prepared.endpoint, signal, prepared.body);
+        const id = record(array(submitted.data)[0]).task_id;
+        if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(id)) throw new Error('供应商没有返回有效任务号，提交结果待核对');
+        operation = { ...operation, providerTaskId: id, state: 'submitted', updatedAt: Date.now() };
+        await save(key, operation);
+      } catch (error) {
+        operation = { ...operation, state: 'unknown', reason: error instanceof Error ? error.message.slice(0, 500) : '提交结果未知', updatedAt: Date.now() };
+        await save(key, operation);
+        await onRecord(operation).catch(() => {});
+        throw error;
+      }
+    }
+    await onRecord(operation);
+    if (!operation.providerTaskId) throw new Error('原媒体提交结果未知，已保留记录，请核对供应商任务后处理');
+    const taskId = operation.providerTaskId;
+    const query = input.kind === 'music' ? '/music/tasks/' : '/tasks/';
+    const queryUrl = connection.baseUrl + query + encodeURIComponent(taskId) + '?language=zh';
+    function taskError(message: string, task: Record<string, unknown>) {
+      const failure = new Error(message);
+      return new ToolUpstreamError(message, { endpoint: queryUrl, httpStatus: 200,
+        request: diagnosticSnapshot({ method: 'GET', url: queryUrl }), response: diagnosticSnapshot(task, [connection.apiKey]),
+        error: diagnosticError(failure) }, failure);
+    }
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(20 * 60 * 1000)]);
+    let task: Record<string, unknown>;
+    for (;;) {
+      await delay(pollMs, undefined, { signal: deadline });
+      task = record((await json(connection, query + encodeURIComponent(taskId) + '?language=zh', deadline)).data);
+      if (task.status === 'completed') break;
+      if (task.status === 'failed' || task.status === 'cancelled') {
+        operation = { ...operation, state: 'failed', reason: String(record(task.error).message ?? '媒体生成失败').slice(0, 500), updatedAt: Date.now() };
+        await save(key, operation); await onRecord(operation);
+        throw taskError(operation.reason + ' · ' + taskId, task);
+      }
+      if (!['pending', 'processing', 'submitted', 'queued'].includes(String(task.status))) {
+        operation = { ...operation, state: 'unknown', reason: '供应商任务状态未知，保留任务号继续查询', updatedAt: Date.now() };
+        await save(key, operation); await onRecord(operation);
+        throw taskError(operation.reason + ' · ' + taskId, task);
+      }
+      progress(`${task.status === 'processing' ? '正在生成媒体' : '媒体任务排队中'} · ${taskId}`);
+    }
+    let outputs: ReturnType<typeof parseMediaResults>;
+    try { outputs = parseMediaResults(input, task); }
+    catch (error) { throw taskError(error instanceof Error ? error.message : '媒体结果无效', task); }
+    const files: GeneratedMedia[] = [];
+    for (const [index, item] of outputs.entries()) {
+      const url = new URL(item.url);
+      const allowed = ['upload.apimart.ai', 'getapib.org', 'cdn1.suno.ai', 'cdn2.suno.ai'];
+      if (url.protocol !== 'https:' || url.username || url.password || !allowed.some(host => url.hostname === host || url.hostname.endsWith('.' + host))) throw new Error('媒体下载域名尚未支持，原任务已保留 · ' + url.hostname);
+      const bytes = await providerRequest(url, { redirect: 'error', signal: deadline }, '', () => '媒体下载失败，原任务可继续查询', async response => {
+        if (!response.ok) throw new Error('媒体下载失败（HTTP ' + response.status + '）');
+        return readProviderBytes(response, input.kind === 'video' ? MAX_RENDER_ASSET_BYTES : MAX_PROJECT_ASSET_BYTES);
+      });
+      const mp4 = bytes.toString('ascii', 4, 8) === 'ftyp';
+      const wav = bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE';
+      const ogg = bytes.toString('ascii', 0, 4) === 'OggS';
+      const mp3 = bytes.toString('ascii', 0, 3) === 'ID3' || bytes[0] === 255 && (bytes[1] & 224) === 224;
+      const type = input.kind === 'video' ? mp4 ? 'video/mp4' : undefined : wav ? 'audio/wav' : ogg ? 'audio/ogg' : mp4 ? 'audio/mp4' : mp3 ? 'audio/mpeg' : undefined;
+      if (!type) throw new Error('供应商媒体文件格式无效或不受支持');
+      const hash = createHash('sha256').update(`apimart:${taskId}:${index}`).digest('hex');
+      const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+      const ext = type === 'audio/mpeg' ? 'mp3' : type === 'audio/mp4' ? 'm4a' : type.split('/')[1];
+      files.push({ id, name: (item.name ?? `${input.request.model}-${index + 1}`).slice(0, 180) + '.' + ext,
+        type, base64: bytes.toString('base64'), providerTaskId: taskId, model: input.request.model,
+        resultIndex: item.index, durationSeconds: item.durationSeconds, lyrics: item.lyrics, cost: item.cost, credits: item.credits });
+    }
+    operation = { ...operation, state: 'completed', updatedAt: Date.now() };
+    await save(key, operation); await onRecord(operation);
+    return files;
+  }
+  return { generate, list };
+}

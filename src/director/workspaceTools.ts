@@ -10,6 +10,8 @@ import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_S
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
 export type WorkspaceCommand = ArtifactCommand
+  | { name: 'media_operation'; operation: import('./mediaGeneration').MediaOperation }
+  | { name: 'persist_generated_media'; media: import('./mediaGeneration').GeneratedMedia }
   | { name: 'estimate_media_cost'; data: MediaQuoteRequest }
   | { name: 'request_visual_approval'; data: VisualRequest }
   | { name:'provider_operation'; operation:import('./recoveryProtocol').ProviderOperation }
@@ -89,7 +91,7 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
   if (name === 'estimate_media_cost') return { name, data: mediaQuoteToolSchema.parse(value).request };
   if (name === 'request_visual_approval') return { name, data: visualRequestSchema.parse(value) };
   if (isArtifactTool(name)) return parseArtifactCommand(name, value);
-  if (name === 'provider_operation' || name === 'persist_generated_image' || name === 'begin_handoff' || name === 'checkpoint_handoff') throw new Error('内部持久化操作不能由模型直接调用');
+  if (name === 'provider_operation' || name === 'persist_generated_image' || name === 'media_operation' || name === 'persist_generated_media' || name === 'begin_handoff' || name === 'checkpoint_handoff') throw new Error('内部持久化操作不能由模型直接调用');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('工作区工具参数无效');
   const args = value as Record<string, unknown>;
   const schema = WORKSPACE_TOOLS.find(tool => tool.function.name === name)!.function.parameters;
@@ -158,5 +160,5 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
 }
 
 export function workspaceToolLabel(name: WorkspaceCommand['name']) {
-  return name === 'provider_operation' ? '保存供应商任务' : name === 'persist_generated_image' ? '保存生成图片' : name === 'begin_handoff' || name === 'checkpoint_handoff' ? '保存派工状态' : DIRECTOR_TOOLS[name].name;
+  return name === 'media_operation' ? '记录媒体任务' : name === 'persist_generated_media' ? '保存生成媒体' : name === 'provider_operation' ? '保存供应商任务' : name === 'persist_generated_image' ? '保存生成图片' : name === 'begin_handoff' || name === 'checkpoint_handoff' ? '保存派工状态' : DIRECTOR_TOOLS[name].name;
 }

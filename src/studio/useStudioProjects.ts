@@ -9,6 +9,9 @@ import {
   type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import type { GeneratedImage, ManuscriptDraft, SearchSource } from '../director/agentProtocol';
+import { saveGeneratedMedia } from './projectStore';
+import type { GeneratedMedia } from '../director/mediaGeneration';
+import type { ArtifactScope } from './artifactStore';
 import { EMPTY_QUEUE, type ChatMessageQueue, type ChatScope, type QueuePause } from './messageQueue';
 
 const BLANK: StudioProject = {
@@ -342,6 +345,9 @@ export function useStudioProjects(report: (message: string) => void) {
   }
 
   return {
+    addGeneratedMedia: (id: string, media: GeneratedMedia, scope: ArtifactScope) => save(id, () => saveGeneratedMedia(id, media, scope), saved => {
+      if (current.current === id) setAssets(items => items.some(asset => asset.id === saved.id) ? items : [...items, saved]);
+    }),
     project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode, removeChat, removeResource, removeAsset,
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
     selectManuscript, saveManuscript, saveResearch, decideManuscript,

@@ -96,12 +96,12 @@ export const scriptCheckBodySchema = z.strictObject({
 });
 export const qcReportBodySchema = z.strictObject({ candidate: typedRef('script_candidate'), check: typedRef('script_check'), review: candidateReviewSchema });
 export const assetBodySchema = z.strictObject({
-  name: textSchema(255), mediaType: z.enum(['image', 'audio']), mime: textSchema(80), byteLength: z.number().int().positive().max(96 * 1024 * 1024),
+  name: textSchema(255), mediaType: z.enum(['image', 'audio', 'video']), mime: textSchema(80), byteLength: z.number().int().positive().max(96 * 1024 * 1024),
   fileHash: contentHashSchema, purpose: textSchema(1000),
   origin: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('upload') }),
     z.strictObject({ kind: z.literal('builtin'), path: textSchema(300) }),
-    z.strictObject({ kind: z.literal('generated'), provider: textSchema(80), taskId: textSchema(160) }),
+    z.strictObject({ kind: z.literal('generated'), provider: textSchema(80), taskId: textSchema(160), model: textSchema(160).optional(), resultIndex: z.number().int().positive().optional(), durationSeconds: z.number().nonnegative().optional(), cost: z.number().nonnegative().optional(), credits: z.number().nonnegative().optional(), lyrics: z.string().max(20000).optional() }),
     z.strictObject({ kind: z.literal('web'), url: z.url() }),
   ]),
 });
@@ -127,10 +127,11 @@ export const artifactSchema = z.discriminatedUnion('kind', variants).superRefine
   if (!artifact.id.startsWith(`${ARTIFACT_PREFIX[artifact.kind]}:`)) ctx.addIssue({ code: 'custom', path: ['id'], message: '工件种类与 ID 前缀不一致' });
   const writers: Record<typeof artifact.kind, readonly string[]> = {
     project_bible: ['director', 'owner'], manuscript: ['director', 'writer', 'owner'], storyboard: ['cinematographer'],
-    audio_cue: ['sound_designer'], asset: ['director', 'art_director', 'owner'], script_candidate: ['director', 'script_engineer', 'owner'],
+    audio_cue: ['sound_designer'], asset: ['director', 'art_director', 'sound_designer', 'owner'], script_candidate: ['director', 'script_engineer', 'owner'],
     script_check: ['stage'], qc_report: ['qc_reviewer'],
   };
   if (!writers[artifact.kind].includes(artifact.authorRole)) ctx.addIssue({ code: 'custom', path: ['authorRole'], message: '该角色不能生产此类工件' });
+  if (artifact.kind === 'asset' && artifact.authorRole === 'sound_designer' && artifact.body.mediaType !== 'audio') ctx.addIssue({ code: 'custom', path: ['body', 'mediaType'], message: '音效角色只能交付音频素材' });
   if (artifact.authorRole !== 'owner' && (!artifact.runId || !artifact.taskId)) ctx.addIssue({ code: 'custom', path: ['taskId'], message: 'Agent 或舞台工件必须归属运行和任务' });
   if (!['project_bible', 'asset'].includes(artifact.kind) && !artifact.episodeId) ctx.addIssue({ code: 'custom', path: ['episodeId'], message: '制作工件必须属于具体剧集' });
   if (new Set(artifact.sceneIds).size !== artifact.sceneIds.length) ctx.addIssue({ code: 'custom', path: ['sceneIds'], message: '场次范围重复' });

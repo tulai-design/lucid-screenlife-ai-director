@@ -1,3 +1,4 @@
+import StudioMediaPlayer from './StudioMediaPlayer';
 import { useEffect, useState } from 'react';
 import { AudioLines, ChevronLeft, ChevronRight, Download, ExternalLink, FileImage, FolderOpen, Globe, Link2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -109,11 +110,11 @@ export default function MediaPreviewDialog({ items, index, onChangeIndex, onDele
             : src ? <img key={src} src={src} alt={item.name}
               onLoad={event => setImageInfo({ src, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
               onError={() => setFailedSrc(src)} /> : <FileImage size={32} />
-        ) : item.isAudio ? (
+        ) : item.isAudio || item.type.startsWith('video/') ? (
           <div className="studio-audio-preview-card">
             <span className="studio-audio-preview-icon"><AudioLines size={28} /></span>
             <strong title={item.name}>{item.name}</strong>
-            {src && <audio key={src} controls src={src} preload="metadata" />}
+            {src && <StudioMediaPlayer key={src} src={src} name={item.name} video={item.type.startsWith('video/')} />}
           </div>
         ) : (
           <div className="studio-audio-preview-card">

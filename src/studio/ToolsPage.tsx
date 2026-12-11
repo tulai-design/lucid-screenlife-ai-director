@@ -14,7 +14,7 @@ import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings } from '../director/a
 import { MODEL_PROVIDERS } from '../director/modelProviders';
 import type { useCapabilities } from './useCapabilities';
 
-type ExternalTool = 'web_search' | 'generate_image';
+type ExternalTool = 'web_search' | 'generate_image' | 'generate_media';
 
 function ServiceDialog({ tool, settings, update, onClose }: {
   tool: ExternalTool;
@@ -48,8 +48,8 @@ function ServiceDialog({ tool, settings, update, onClose }: {
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
     <DialogContent className="studio-dialog studio-capability-dialog" showCloseButton={false}>
       <DialogHeader>
-        <DialogTitle>{search ? '配置搜索服务' : '配置 APIMart 生图'}</DialogTitle>
-        <DialogDescription>{search ? '每家服务的地址和密钥独立保存。' : '指定生成图片时使用的模型、线路和分辨率。'}</DialogDescription>
+        <DialogTitle>{search ? '配置搜索服务' : tool === 'generate_media' ? '配置 APIMart 媒体生成' : '配置 APIMart 生图'}</DialogTitle>
+        <DialogDescription>{search ? '每家服务的地址和密钥独立保存。' : tool === 'generate_media' ? '音频、视频和图片生成共用 APIMart 地址与密钥。' : '指定生成图片时使用的模型、线路和分辨率。'}</DialogDescription>
       </DialogHeader>
       <form className="studio-dialog-form" onSubmit={event => { event.preventDefault(); void save(); }}>
         {search ? <>
@@ -75,6 +75,7 @@ function ServiceDialog({ tool, settings, update, onClose }: {
             <SelectContent className="studio-model-options" position="popper" align="start">{MODEL_PROVIDERS.apimart.urls.map((url, index) =>
               <SelectItem key={url} value={url}>{index === 0 ? '主地址' : `备用 ${index}`} · {new URL(url).host}</SelectItem>)}</SelectContent>
           </Select>
+          {tool === 'generate_media' ? <p className="studio-config-help">与图片生成共用 APIMart 地址和密钥。生成模型及参数在每次工具调用中指定，角色授权默认关闭。</p> : <>
           <Label htmlFor="studio-image-model">图片模型</Label>
           <Select value={image.model} disabled={saving} onValueChange={value => setImage({ ...image, model: value as ImageOptions['model'] })}>
             <SelectTrigger id="studio-image-model"><SelectValue /></SelectTrigger>
@@ -94,6 +95,7 @@ function ServiceDialog({ tool, settings, update, onClose }: {
               </Select>
             </div>
           </div>
+          </>}
         </>}
         <Label htmlFor="studio-service-key">API Key</Label>
         <div className="studio-key-field">
@@ -145,10 +147,10 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
     {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取工具配置…</p>}
     <div className="studio-group-header">
       <h2>外部服务</h2>
-      <span className="studio-count-pill">2</span>
+      <span className="studio-count-pill">3</span>
     </div>
     <div className="studio-service-grid">
-      {(['web_search', 'generate_image'] as const).map(id => {
+      {(['web_search', 'generate_image', 'generate_media'] as const).map(id => {
         const info = DIRECTOR_TOOLS[id];
         const Icon = id === 'web_search' ? Globe2 : ImagePlus;
         const ready = connectionReady(settings, id);
@@ -170,7 +172,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
               </Select>
             </> : <>
               <span className="studio-config-help">APIMart · {settings ? new URL(settings.image.baseUrl).host : '生图模型'}</span>
-              <strong>{settings ? IMAGE_MODELS[settings.image.model] : IMAGE_MODELS['gpt-image-2.6-ext']}</strong>
+              <strong>{id === 'generate_media' ? 'Suno · Seed Audio · 三种视频模型' : settings ? IMAGE_MODELS[settings.image.model] : IMAGE_MODELS['gpt-image-2.6-ext']}</strong>
             </>}
           </div>
           <div className="studio-capability-footer">

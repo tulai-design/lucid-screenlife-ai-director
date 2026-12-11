@@ -4564,3 +4564,11 @@
 .studio-visual-approval-image[data-slot='button'] { display: block; height: auto; padding: 0; overflow: hidden; border-radius: 8px; }
 .studio-visual-approval-image img { display: block; max-height: 340px; width: 100%; object-fit: contain; }
 .studio-visual-approval p { margin: 0; font-size: 13px; line-height: 1.6; }
+
+.studio-chat-media { margin: 14px 0; max-width: 520px; }
+.studio-chat-media figcaption { font-size: 13px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.studio-media-player { width: 100%; }
+.studio-media-player video { display: block; width: 100%; max-height: 65vh; border-radius: 8px; background: #17191d; }
+.studio-media-player-controls { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 8px; background: var(--studio-inset); }
+.studio-media-player-controls span { margin-right: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.studio-media-generating { display: flex; gap: 10px; align-items: center; min-height: 80px; max-width: 520px; padding: 16px; background: var(--studio-inset); border-radius: 8px; font-size: 13px; }

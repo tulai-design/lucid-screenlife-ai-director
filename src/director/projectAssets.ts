@@ -1,6 +1,7 @@
 export const ASSET_TYPES = [
   'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif',
   'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/flac',
+  'video/mp4',
 ] as const;
 
 export const MAX_PROJECT_ASSET_BYTES = 25 * 1024 * 1024;

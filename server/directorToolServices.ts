@@ -8,7 +8,7 @@ import { readProviderBytes, readProviderJson } from './localHttp.ts';
 import { diagnosticError, diagnosticSnapshot, observeResponse, responseMetadata, sanitizeDiagnostic } from './diagnostics.ts';
 import type { UpstreamDiagnostic } from '../src/director/modelDiagnostics.ts';
 
-class ToolUpstreamError extends Error {
+export class ToolUpstreamError extends Error {
   constructor(message: string, readonly diagnostic: UpstreamDiagnostic, cause: unknown) {
     super(message, { cause });
     this.name = 'ToolUpstreamError';
@@ -20,7 +20,7 @@ export function toolUpstreamDiagnostic(error: unknown): UpstreamDiagnostic | und
   return error instanceof Error && error.cause ? toolUpstreamDiagnostic(error.cause) : undefined;
 }
 
-async function providerRequest<T>(
+export async function providerRequest<T>(
   endpoint: string | URL, options: RequestInit, apiKey: string,
   connectionError: () => string, read: (response: Response) => Promise<T>,
 ) {

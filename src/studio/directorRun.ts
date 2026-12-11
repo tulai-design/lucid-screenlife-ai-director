@@ -2,7 +2,7 @@ import { durableReceipt } from './workspaceReceipts';
 import { claimRun, settleRun, fenceFor, listRecoveryRuns, resumeHandoffs } from './runRecovery';
 import { checkRunFence, maintainRunLease, withProductionLock } from './runFence';
 import type { RunFence, ReceiptBinding } from '../director/recoveryProtocol';
-import { getChat } from './projectStore';
+import { getChat, listAssets } from './projectStore';
 import { announceRun } from './runFence';
 import { prepareProjectBible } from './projectBible';
 import { cancelHandoffs } from './handoffStore';
@@ -221,6 +221,16 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
               const reply = run.get(update.id);
               if (reply) run.set(update.id, attachImage(reply, asset));
               showRun();
+            }
+            if (update.command.name === 'persist_generated_media' && !('error' in receipt)) {
+              const mediaId = update.command.media.id;
+              const asset = (await listAssets(project.id)).find(asset => asset.id === mediaId);
+              if (asset) {
+                stageLibrary.set(asset.id, asset);
+                const reply = run.get(update.id);
+                if (reply) run.set(update.id, attachImage(reply, asset));
+                showRun();
+              }
             }
           } catch (error) {
             receipt = { error: (error instanceof Error ? error.message : '工作区操作失败').slice(0, 500), issues: artifactIssues(error) };

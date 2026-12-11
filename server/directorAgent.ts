@@ -1,4 +1,6 @@
 import { diagnosticSnapshot, diagnosticError, sanitizeDiagnostic } from './diagnostics.ts';
+import { mediaTasks } from './mediaGeneration.ts';
+import { generationRequest, mediaGenerationSchema } from '../src/director/mediaGeneration.ts';
 import { estimateTokens } from '../src/director/contextProtocol.ts';
 import { providerTasks } from './providerTasks.ts';
 import { ReceiptBindings } from './receiptBindings.ts';
@@ -304,6 +306,7 @@ async function runAgent(
   checkStage: RequestStageCheck, saveManuscript: RequestManuscriptSave, requestVideoExport: RequestVideoExport, requestWorkspace: RequestWorkspace,
 ) {
   const imageTasks=providerTasks();
+  const generatedMediaTasks = mediaTasks();
   const { memberMaxMinutes, modelIdleSeconds } = config.agentTiming;
   const assets = input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
   const catalog = new Map([...(input.assetCatalog ?? []), ...assets].map(asset => [asset.ref, asset]));
@@ -390,6 +393,10 @@ async function runAgent(
     recoverTools:async(role,id,access,taskSignal)=>{
       const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor===role&&operation.taskId===id);
       for(const operation of operations) {const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,access,taskSignal);if(output.error)throw Error(output.error);}
+      for (const operation of (await generatedMediaTasks.list(input.artifactScope)).filter(operation => operation.actor === role && operation.taskId === id)) {
+        const output = await executeTool({ id: operation.id, type: 'function', function: { name: 'generate_media', arguments: JSON.stringify({ generation: operation.input }) } }, id, 0, access, taskSignal);
+        if (output.error) throw Error(output.error);
+      }
     },
   });
   async function delegate(draft: Delegation, by: 'owner' | 'director') {
@@ -716,6 +723,30 @@ async function runAgent(
         sources = result.results.flatMap(({ title, url, snippet }) => registerCitation(citations, { title, url, snippet, provider: result.service, searchedAt }) ?? []);
         output = { service: result.service, results: sources, ...(sources.length && { citations: CITATION_INSTRUCTIONS }) };
         detail = `${result.service} · ${sources.length} 个来源`;
+      } else if (name === 'generate_media') {
+        const generation = mediaGenerationSchema.parse(JSON.parse(args).generation);
+        if (!['director', 'art_director', 'sound_designer'].includes(access.member)) throw new Error('该角色不能生成媒体');
+        const quote = generationRequest(generation).quote;
+        running(quote.status === 'estimated' ? `预计 ${quote.credits} Credits · 正在提交媒体任务` : '费用未知 · 正在提交媒体任务');
+        const files = await generatedMediaTasks.generate(config.image, generation, { ...input.artifactScope, taskId: messageId,
+          actor: access.member as 'director' | 'art_director' | 'sound_designer' }, toolSignal, running, async operation => {
+          const receipt = await requestWorkspace(messageId, { name: 'media_operation', operation }, toolSignal);
+          if ('error' in receipt) throw new Error(receipt.error);
+        }, Boolean(input.recovery));
+        const savedAssets = [];
+        for (const media of files) {
+          const receipt = await requestWorkspace(messageId, { name: 'persist_generated_media', media }, toolSignal);
+          if ('error' in receipt) throw new Error(receipt.error);
+          const ref = artifactRefSchema.parse(receipt.output.artifact);
+          tasks.register(messageId, ref);
+          input.artifacts.push({ ref, summary: media.name, authorRole: access.member });
+          const asset = { ref: 'asset:' + media.id, name: media.name, type: media.type };
+          assets.push(asset); catalog.set(asset.ref, asset);
+          emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: media.name });
+          savedAssets.push({ ...asset, providerTaskId: media.providerTaskId, resultIndex: media.resultIndex, durationSeconds: media.durationSeconds });
+        }
+        output = { assets: savedAssets, estimate: quote, actualCost: files[0]?.cost, actualCredits: files[0]?.credits };
+        detail = `已保存 ${savedAssets.length} 项媒体素材${files[0]?.credits !== undefined ? ` · ${files[0].credits} Credits` : ''}`;
       } else if (name === 'generate_image') {
         const imageArgs = JSON.parse(args) as { size?: unknown } | null;
         imageResult = { size: typeof imageArgs?.size === 'string' && /^\d{1,2}:\d{1,2}$/.test(imageArgs.size) ? imageArgs.size : undefined };
@@ -764,6 +795,12 @@ async function runAgent(
   }
 
   if(input.recovery) {
+    for (const operation of (await generatedMediaTasks.list(input.artifactScope)).filter(operation => operation.actor === 'director')) {
+      const id = startDirectorMessage();
+      const output = await executeTool({ id: operation.id, type: 'function', function: { name: 'generate_media', arguments: JSON.stringify({ generation: operation.input }) } }, id, 0, director, signal);
+      if (output.error) throw new Error(output.error);
+      emit({ type: 'message-end', id, text: '已续查媒体任务，结果以保存回执为准。' });
+    }
     const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor==='director');
     if(operations.length){const id=startDirectorMessage();for(const operation of operations){const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,director,signal);if(output.error)throw Error(output.error);}emit({type:'message-end',id,text:'已核对原供应商任务，保存结果以工具回执为准。'});}
   }

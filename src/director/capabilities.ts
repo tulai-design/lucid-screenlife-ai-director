@@ -39,6 +39,7 @@ export const DIRECTOR_TOOLS = {
   create_skill: { name: '保存自定义技能', description: '将技能名称、描述和 Markdown 正文保存到浏览器技能库。', group: 'team' },
   web_search: { name: '网页搜索', description: '查找公开网页，返回标题、摘要和来源。', group: 'service' },
   generate_image: { name: '生成图片', description: '生成一张图片并保存到当前项目的素材库。', group: 'service' },
+  generate_media: { name: '生成音频与视频', description: 'APIMart · Suno、Seed Audio、HappyWan、MiniMax-H3、Seedance 2.5。', group: 'service' },
 } as const satisfies Record<string, { name: string; description: string; group: string }>;
 
 export type DirectorToolId = keyof typeof DIRECTOR_TOOLS;
@@ -131,6 +132,6 @@ export function selectedRoleSkills(role: StudioRole, selected?: string[]) {
 
 export function connectionReady(settings: ToolSettings | undefined, tool: DirectorToolId) {
   if (tool === 'web_search') return Boolean(settings?.search[settings.searchService].configured);
-  if (tool === 'generate_image') return Boolean(settings?.image.configured);
+  if (tool === 'generate_image' || tool === 'generate_media') return Boolean(settings?.image.configured);
   return true;
 }

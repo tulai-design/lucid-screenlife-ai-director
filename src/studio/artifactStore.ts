@@ -202,9 +202,9 @@ export async function requireManuscriptApproval(tx: IDBTransaction, episode: { i
 }
 
 export async function mediaArtifact(asset: { id: string; projectId: string; name: string; type: string; file: Blob; addedAt: number }): Promise<ProductionArtifact | undefined> {
-  if (!/^(image|audio)\//.test(asset.type)) return;
+  if (!/^(image|audio|video)\//.test(asset.type)) return;
   const fileHash = await hashMedia(asset.file);
-  const body = { name: asset.name, mediaType: asset.type.startsWith('image/') ? 'image' : 'audio', mime: asset.type, byteLength: asset.file.size,
+  const body = { name: asset.name, mediaType: asset.type.split('/')[0], mime: asset.type, byteLength: asset.file.size,
     fileHash, purpose: asset.name, origin: { kind: 'upload' } };
   return artifactSchema.parse({ schemaVersion: ARTIFACT_SCHEMA_VERSION, projectId: asset.projectId, episodeId: null, runId: null, taskId: null,
     id: `asset:${asset.id}`, kind: 'asset', revision: 1, contentHash: await hashContract(body), authorRole: 'owner', createdAt: asset.addedAt, sceneIds: [], upstreamRefs: [], summary: asset.name, body });
