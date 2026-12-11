@@ -1,4 +1,6 @@
 import type { ContractIssue } from './productionContract.ts';
+import { z } from 'zod';
+import { visualRequestSchema, type VisualRequest } from './visualApproval.ts';
 import type { GeneratedImage } from './agentProtocol.ts';
 import { isArtifactTool, parseArtifactCommand, type ArtifactCommand } from './artifactTools.ts';
 import { DEFAULT_COVER_CROP, isArtworkRef, isCoverCrop, MAX_COVER_ZOOM, type PublicationArtwork } from '../portfolio/publicationArtwork.ts';
@@ -7,6 +9,7 @@ import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_S
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
 export type WorkspaceCommand = ArtifactCommand
+  | { name: 'request_visual_approval'; data: VisualRequest }
   | { name:'provider_operation'; operation:import('./recoveryProtocol').ProviderOperation }
   | { name: 'begin_handoff'; record: import('./handoffProtocol').HandoffRecord }
   | { name: 'checkpoint_handoff'; toolRounds: number; softReminderIssued: boolean; outcome?: import('./handoffProtocol').HandoffOutcome; archive?: { text: string; tools: unknown[]; thoughts: unknown[] } }
@@ -43,7 +46,7 @@ const stringField = (maxLength: number) => ({ type: 'string', maxLength });
 const toolList = { type: 'array', uniqueItems: true, items: { type: 'string', enum: TOOL_IDS } };
 const skillList = { type: 'array', uniqueItems: true, items: { type: 'string' } };
 
-export const WORKSPACE_TOOLS = [
+const BASE_WORKSPACE_TOOLS = [
   { name: 'inspect_workspace', description: '读取当前项目、剧集、群聊角色配置及技能目录。用返回的集号、角色和技能 ID 配置或修改。', properties: {} },
   { name: 'update_workspace_info', description: '修改标题或简介。至少提供一项。省略的字段沿用当前值，空简介可清除简介。', required: ['scope'],
     properties: { ...targetFields, title: stringField(EPISODE_TITLE_LIMIT), summary: stringField(EPISODE_SUMMARY_LIMIT) } },
@@ -68,11 +71,17 @@ export const WORKSPACE_TOOLS = [
   type: 'function', function: { name, description, parameters: { type: 'object', additionalProperties: false, properties, required } },
 }));
 
+export const WORKSPACE_TOOLS = [...BASE_WORKSPACE_TOOLS, { type: 'function', function: {
+  name: 'request_visual_approval', description: '送审关键图片。target 使用真实素材工件引用，提供用途、构图和 Scene/Beat。封面 beats 可为空。非关键图无需送审。成功后等待群主决定；重做后 replaces 指向被拒绝的审批 ID。',
+  parameters: z.toJSONSchema(visualRequestSchema, { target: 'draft-07' }),
+} }];
+
 export function isWorkspaceTool(name: string): name is WorkspaceCommand['name'] {
   return isArtifactTool(name) || WORKSPACE_TOOLS.some(tool => tool.function.name === name);
 }
 
 export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unknown): WorkspaceCommand {
+  if (name === 'request_visual_approval') return { name, data: visualRequestSchema.parse(value) };
   if (isArtifactTool(name)) return parseArtifactCommand(name, value);
   if (name === 'provider_operation' || name === 'persist_generated_image' || name === 'begin_handoff' || name === 'checkpoint_handoff') throw new Error('内部持久化操作不能由模型直接调用');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('工作区工具参数无效');

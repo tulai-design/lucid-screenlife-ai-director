@@ -120,6 +120,25 @@ test('saved manuscript is not human approval; approvals and run checkpoints are 
   assert.equal(productionRunSchema.safeParse({ ...run, repairCounts: [{ sceneId: 'Scene 01', completedRepairs: 1 }, { sceneId: 'Scene 01', completedRepairs: 0 }] }).success, false);
 });
 
+test('requested visual approvals lock the exact asset revision before assets are ready', async () => {
+  const fixture = await finalFixture();
+  const target = { ...artifactRef(fixture.manuscript), kind: 'asset', id: 'asset:' + id(91), episodeId: null };
+  const approval = { ...fixture.manuscriptApproval, id: id(92), action: 'visual_asset', target };
+  const run = { protocolVersion: PRODUCTION_PROTOCOL, ...scope, revision: 1, template: 'multimedia',
+    stage: 'ASSETS_READY', status: 'running', lastCompletedStage: 'MANUSCRIPT_SAVED',
+    lockedInputs: [...fixture.currentInputs, target], approvals: [fixture.manuscriptApproval],
+    repairCounts: [], blockedIssues: [], updatedAt: 1000 };
+  assert.ok(productionRunSchema.safeParse(run).success);
+  assert.ok(productionRunSchema.safeParse({ ...run, approvals: [...run.approvals, approval] }).success);
+  for (const status of ['pending', 'rejected']) {
+    const decision = { ...approval, status, ...(status === 'pending' && { decidedBy: null, decidedAt: null }) };
+    assert.equal(productionRunSchema.safeParse({ ...run, approvals: [...run.approvals, decision] }).success, false);
+  }
+  const replaced = { ...target, revision: target.revision + 1 };
+  assert.equal(productionRunSchema.safeParse({ ...run, lockedInputs: [...fixture.currentInputs, replaced],
+    approvals: [...run.approvals, approval] }).success, false);
+});
+
 test('8/12 round budget cannot be represented as an unbounded running attempt', async () => {
   const { manuscript } = await finalFixture();
   const task = envelope([artifactRef(manuscript)]);

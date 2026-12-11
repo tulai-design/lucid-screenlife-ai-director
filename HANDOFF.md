@@ -4,11 +4,12 @@
 - G07 前的插入任务已完成。状态岛右下角悬浮，可收起。当前群聊使用页面内进度与错误提示，其他页面仍能看到后台任务。会话工作台的「运行详情」显示逐请求和整轮 Token、估算费用、失败诊断与复制操作。请求和响应经脱敏后随会话保存，每段最多保留约 96,000 字符。
 - 费率快照来自 [Models.dev](https://models.dev/)，使用本地 pnpm 运行 `update:model-pricing` 更新。统计优先使用上游用量，缺项时展示估算，未知计价单独计数。生图与搜索失败可查看对应上游诊断，工具费用未计入模型费用。旧记录和单独的手动上下文压缩没有上游诊断快照。
 - 已完成 G00–G06：新增持久化恢复、执行权/迟到回执隔离、跨标签仲裁和供应商任务续查。106 项自动测试、五组浏览器回归、客户端/服务端构建通过。实现及边界见 [G06 记录](docs/plans/g06-durable-recovery.md)。
-- 主计划：[专业制作组开发计划](docs/plans/professional-crew-development-plan.md)；下一阶段 **G07：关键视觉素材软审批**，尚未开始。
+- G07 已完成。导演 request_visual_approval 送审关键图片，approval 绑定实际素材 revision/hash、用途、构图和 Scene/Beat。群聊使用 Kokonut 审批和现有媒体预览，刷新保留；拒绝填写意见后点击「让美术重做」，新图片带 replaces 再送审。审批与聊天投影同事务写入，重复请求复用记录，旧版本/跨项目/越权拒绝；只有引用相关图片的下游工件被阻塞。117 项测试、四组浏览器回归与构建通过。测试使用假供应商，真实付费生图仍需实接入验收。
+- 主计划：[专业制作组开发计划](docs/plans/professional-crew-development-plan.md)；G07 已完成，下一阶段 **G08：APIMart 音频/视频与舞台能力**。
 - 当前协议 `lucid-production/4`、工件 schema 4、新 IndexedDB v4；无历史读取或迁移。实际播放采样约 40 ms，缺测量/静音/未关联音效/连续镜头能力不足时不能 PASS。
 - P2/G08 音乐和视频供应商已确定为 APIMart，见 [接入基线](docs/plans/apimart-media-baseline.md)。没有运行收费生成。
 - 用户插入的头像 UI 任务已完成：参考 `/Users/xiaomengdao/Downloads/gemini-code-1796975742013.html`，现有 boring-avatars Beam 头像增加错峰眨眼、指针跟随和分层轻微位移；只在首屏上方剧组和正在执行的消息/协作条启用，其他头像静态。空会话隐藏右上角成员栏与“成员工作”，聊天后恢复；首屏头像及加号仍可管理成员。
-- UI 验证：真实浏览器检查动态/静态范围、指针跟随、减少动态效果偏好、任务停止后的复位、首屏邀请与移动端成员栏；客户端构建通过。头像任务已完成，下一步 G07，不重做前面阶段。
+- UI 验证：真实浏览器检查动态/静态范围、指针跟随、减少动态效果偏好、任务停止后的复位、首屏邀请与移动端成员栏；客户端构建通过。头像任务已完成，接续以主计划最新阶段为准。
 - 动画逻辑：`src/studio/useAvatarMotion.ts`，仅增强已安装组件的 SVG；共享指针监听，停稳/离屏/切到后台暂停，卸载清理。可用 `AVATAR_MOTION_CAPTURE=1 CREW_SCREENSHOT_DIR=/tmp/lucid-avatar-review` 运行 `test:crew-smoke` 获取动效截图序列。
 - 所有命令用 `/Users/xiaomengdao/.nvm/versions/node/v24.11.0/bin/pnpm`，不运行 Runtime 捆绑 pnpm。文件链接用绝对路径 Markdown；优先 `rg`。不迁移历史数据。
 - Kokonut 对话输入组件保持原样，Studio CSS 与模拟桌面隔离。避免增加边框、阴影、嵌套卡片和多余说明。所有交互控件使用已安装组件库。

@@ -73,6 +73,14 @@ export const productionRunSchema = z.strictObject({
     if (!manuscript || !run.approvals.some(approval => approval.action === 'manuscript' && approval.status === 'approved' && sameArtifact(approval.target, manuscript))) {
       ctx.addIssue({ code: 'custom', path: ['approvals'], message: '进入筹备后必须有当前原稿的人工定稿确认' });
     }
+    for (const approval of run.approvals.filter(item => item.action === 'visual_asset')) {
+      const current = run.lockedInputs.find(ref => ref.id === approval.target.id);
+      if (!current || !sameArtifact(current, approval.target)) {
+        ctx.addIssue({ code: 'custom', path: ['approvals'], message: '视觉审批未绑定当前锁定素材版本' });
+      } else if (approval.status !== 'approved') {
+        ctx.addIssue({ code: 'custom', path: ['approvals'], message: '关键视觉素材尚未通过群主审批' });
+      }
+    }
   }
 });
 export const taskAttemptSchema = z.strictObject({

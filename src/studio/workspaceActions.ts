@@ -1,4 +1,5 @@
 import { providerOperationSchema } from '../director/recoveryProtocol';
+import { requestVisualApproval } from './visualApprovalStore';
 import { assertRunFence } from './runFence';
 import { write,result } from './workspaceDatabase';
 import { checkRunFence } from './runFence';
@@ -48,6 +49,11 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
     const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor, fence };
+    if (command.name === 'request_visual_approval') {
+      const approval = await requestVisualApproval(artifactScope, command.data);
+      await projects.commitChat(projectId, chatId, stored => stored);
+      return { detail: '等待群主确认关键图片', output: { approval, status: 'approval-required' } };
+    }
     if(command.name==='provider_operation') {
       const operation=providerOperationSchema.parse(command.operation);
       if(operation.projectId!==projectId||operation.episodeId!==episodeId||operation.runId!==runId)throw Error('供应商任务作用域不一致');
@@ -97,6 +103,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       return { detail: '已读取项目与群聊配置', output: {
         project: { title: project.title, summary: project.description, canDelete: isLocalProject(projectId) },
         currentEpisode: episodes.find(item => item.id === episodeId)?.number,
+        visualApprovals: chat.visualApprovals ?? [],
         episodes: episodes.map(({ number, title, summary, publicationArtwork }) => ({ number, title, summary, publicationArtwork })),
         members: SPECIALIST_ROLES.map(member => ({
           member, name: STUDIO_ROLES[member].name, joined: chat.members.includes(member),

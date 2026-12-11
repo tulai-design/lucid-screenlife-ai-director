@@ -91,9 +91,10 @@ const provider = createServer(async (req, res) => {
     call = { id: 'budget-' + budgetCalls, type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
   }
   if (role === 'writer' && serialized.includes('STOP_PROBE')) {
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    const skill = tools.find(tool => tool.function.name === 'read_skill');
-    call = { id: 'stop-wait', type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
+    // Keep the cancellation fixture alive until its caller stops or reloads.
+    // Advancing tool rounds here can exhaust the budget before the second tab opens.
+    await new Promise(resolve => res.once('close', resolve));
+    return;
   }
   if(!call&&role==='writer'&&serialized.includes('SAVE_INTERRUPT'))await new Promise(resolve=>setTimeout(resolve,4000));
   if (!call) completed.add(role);
@@ -379,6 +380,7 @@ try {
   assert.equal(await page.$eval(trialDock, element => element.getBoundingClientRect().left), afterDrag - 24);
   if (screenshots) await page.screenshot({ path: join(screenshots, 'live-trial-preview.png') });
   await page.setViewport({ width: 390, height: 844 });
+  await page.waitForFunction(selector => document.querySelector(selector).getBoundingClientRect().right <= innerWidth, {}, trialDock);
   assert.equal(await page.$eval(trialDock, element => element.getBoundingClientRect().right <= innerWidth), true);
   await page.click(`${trialDock} button[title="停止试跑"]`);
   await page.setViewport({ width: 1440, height: 960 });

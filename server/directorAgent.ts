@@ -330,6 +330,7 @@ async function runAgent(
   const candidates = new Map((input.scriptCandidates ?? []).map(candidate => [candidate.checkId, candidate]));
   const qcTrials = new Map<string, string | null>();
   let exportRequested = false;
+  let visualApprovalRequested = false;
   let proposal: ScriptProposal | undefined;
   const citations = new Map<string, SearchSource>();
   if (input.research?.length) input = { ...input, research: input.research.flatMap(source => registerCitation(citations, source) ?? []) };
@@ -481,7 +482,7 @@ async function runAgent(
           if (command.name === 'read_artifact') {
             if (!input.artifacts.some(item => item.ref.id === command.data.ref.id && item.ref.revision === command.data.ref.revision && item.ref.contentHash === command.data.ref.contentHash)) throw new Error('工件不在本轮任务目录');
             if (access.member === 'qc_reviewer' && !tasks.allowed(messageId, command.data.ref)) throw new Error('审片不能读取非指定候选工件');
-          } else if ('data' in command) {
+          } else if ('data' in command && 'body' in command.data) {
             const kind = name === 'save_storyboard' ? 'storyboard' : name === 'save_audio_cue' ? 'audio_cue' : 'qc_report';
             const task = tasks.records.get(messageId);
             if (task && (command.name === 'save_storyboard' || command.name === 'save_audio_cue')) {
@@ -503,6 +504,7 @@ async function runAgent(
         if ('error' in receipt) throw receipt.issues ? new ArtifactValidationError(receipt.issues) : new Error(receipt.error);
         detail = receipt.detail || workspaceToolLabel(name);
         output = receipt.output;
+        if (command.name === 'request_visual_approval') visualApprovalRequested = true;
         if (command.name === 'read_artifact') {
           const artifact = artifactSchema.parse(receipt.output.artifact);
           if (!sameArtifact(artifactRef(artifact), command.data.ref) || await hashContract(artifact.body) !== artifact.contentHash) throw new Error('工件正文 hash 不一致');
@@ -831,6 +833,11 @@ async function runAgent(
       messages.push(message);
       if (error) lastProblem = error;
       else toolCompleted = true;
+    }
+    if (visualApprovalRequested) {
+      emit({ type: 'message-end', id: messageId, text: text.trim() || '关键图片已送审，请确认图片或填写修改意见。' });
+      emit({ type: 'done' });
+      return;
     }
     if (proposal || finalizationProposed) {
       const answer = text.trim();

@@ -8,6 +8,9 @@ import { StudioModelIcon } from './StudioModelIcon';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
+import VisualApprovalCard from './VisualApprovalCard';
+import { decideVisualApproval } from './visualApprovalStore';
+import { visualDecisionText, type VisualApproval } from '../director/visualApproval';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity, ArrowUpRight, Bookmark, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, Music2, Paperclip, Play, Plug, Settings2, Sparkles, Users, X,
@@ -261,9 +264,10 @@ export default function DirectorConversation({
   else if (queue?.immediateId) queueStatus = active ? '等待当前轮停止后发送' : '即将发送';
   else if (queue?.items.length && hasQueueApproval(chat, episode)) queueStatus = '等待确认后继续';
   const [error, setError] = useState('');
+  const startupError = error || (!runs.current?.roundId ? runs.current?.error : undefined);
   useEffect(() => {
-    if (error) onNotice(error, 'error');
-  }, [error, onNotice]);
+    if (startupError) onNotice(startupError, 'error');
+  }, [startupError, onNotice]);
   const [contextDraft, setContextDraft] = useState<ContextDraft>(draft ?? { text: '', files: [] });
   const [effortByModel, setEffortByModel] = useState<ReadonlyMap<string, ReasoningEffort | 'default'>>(() => new Map());
   const [applying, setApplying] = useState(false);
@@ -410,6 +414,11 @@ export default function DirectorConversation({
     if (!started) void queueMessage(message, 'next').catch(error => {
       runs.reportError(chat.id, error instanceof Error ? error.message : '待发消息保存失败。', message);
     });
+  }
+
+  function continueVisual(approval: VisualApproval) {
+    if (!model?.configured) { onSettings(); return; }
+    send({ text: visualDecisionText(approval), model: model.id, sources: [], files: [] });
   }
 
   function queueMessage(message: ComposerMessage, mode: 'next' | 'immediate') {
@@ -630,6 +639,12 @@ export default function DirectorConversation({
             ...message, workspaceDeletions: message.workspaceDeletions?.map(row => row.id === proposal.id ? { ...row, status: 'declined' } : row),
           } : message),
         }))} />)}
+      {chat.visualApprovals?.filter(approval => approval.taskId === item.id).map(approval => <VisualApprovalCard key={approval.id}
+        approval={approval} asset={assets.find(asset => `asset:${asset.id}` === approval.target.id)} busy={active}
+        onContinue={() => continueVisual(approval)} onDecision={async (approved, reason) => {
+          await decideVisualApproval(project.id, chat.id, approval.id, approved, reason);
+          await onCommit(stored => stored);
+        }} />)}
       {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
         submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
         onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}

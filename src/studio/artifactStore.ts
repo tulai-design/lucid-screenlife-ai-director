@@ -1,4 +1,5 @@
 import { assertRunFence, announceRun } from './runFence.ts';
+import { visualBlocked, type VisualApproval } from '../director/visualApproval.ts';
 import { checkpointArtifact } from './runCheckpoint.ts';
 import type { RunFence } from '../director/recoveryProtocol.ts';
 import { enforceCandidateRepair, recordReview, requireCurrentReview } from './repairStore.ts';
@@ -34,6 +35,11 @@ export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visi
   if (!head || !sameArtifact(head, ref)) artifactFailure('STALE_ARTIFACT', `工件已更新或删除：${ref.id}`);
   const stored = await result(tx.objectStore('artifacts').get([ref.id, ref.revision]));
   const artifact = artifactSchema.parse(stored);
+  if (artifact.kind !== 'asset' && artifact.kind !== 'project_bible') {
+    const approvals = await result<VisualApproval[]>(tx.objectStore('approvals').index('projectId').getAll(ref.projectId));
+    const visual = approvals.filter(item => item.action === 'visual_asset' && item.episodeId === artifact.episodeId);
+    if (artifact.upstreamRefs.some(dependency => visualBlocked(visual, dependency))) artifactFailure('APPROVAL_REQUIRED', '引用的关键图片待审、被拒绝或已被替换');
+  }
   if (!await result(tx.objectStore('projects').getKey(ref.projectId)) || ref.episodeId && !await result(tx.objectStore('episodes').getKey(ref.episodeId))) artifactFailure('SCOPE_MISMATCH', '工件所属项目或剧集已删除');
   if (artifact.kind === 'asset') {
     const asset = await result(tx.objectStore('assets').get(ref.id.slice(6)));
@@ -130,6 +136,11 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
   const saved = await write(ARTIFACT_STORES, async tx => {
     signal?.throwIfAborted();
     const { episode } = await scoped(tx, scope);
+    if (request.kind !== 'asset' && request.kind !== 'project_bible') {
+      const approvals = await result<VisualApproval[]>(tx.objectStore('approvals').index('projectId').getAll(scope.projectId));
+      const visual = approvals.filter(item => item.action === 'visual_asset' && item.episodeId === scope.episodeId);
+      if (upstreamRefs.some(ref => visualBlocked(visual, ref))) artifactFailure('APPROVAL_REQUIRED', '请先确认关键视觉素材或替换被拒绝的图片');
+    }
     const manuscriptRef = upstreamRefs.find(ref => ref.kind === 'manuscript') ?? dependencies.find(item => item.kind === 'script_candidate')?.body.manuscript;
     if (request.kind === 'project_bible') {
       const approvals = await result(tx.objectStore('approvals').index('projectId').getAll(scope.projectId));

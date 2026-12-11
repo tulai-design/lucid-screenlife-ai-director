@@ -94,6 +94,15 @@ try {
     await store.saveArtifact(soundScope, audio);
     const withImage = structuredClone(revised); withImage.previous = artifactRef(latest); withImage.idempotencyKey = crypto.randomUUID(); withImage.body.scenes[0].beats[0].assets = [media];
     const imageBoard = await store.saveArtifact(cameraScope, withImage);
+    const visual = await import('/src/studio/visualApprovalStore.ts');
+    const visualScope = { ...scope, actor: 'director' };
+    const visualRequest = { idempotencyKey: crypto.randomUUID(), target: media, purpose: '关键道具', composition: '保留文字可读区域', beats: [{ sceneId: 'Scene 01', beatId: 'Beat 01' }] };
+    const approval = await visual.requestVisualApproval(visualScope, visualRequest);
+    assert((await visual.requestVisualApproval(visualScope, visualRequest)).id === approval.id, 'Approval retry created another card');
+    await rejects(() => store.readArtifact(cameraScope, artifactRef(imageBoard)), 'APPROVAL_REQUIRED');
+    assert((await store.readArtifact({ ...scope, actor: 'owner' }, ms)).id === ms.id, 'Visual review invalidated the manuscript');
+    await visual.decideVisualApproval(projectId, chat.id, approval.id, true, '');
+    assert((await store.readArtifact(cameraScope, artifactRef(imageBoard))).id === imageBoard.id, 'Approved image remained blocked');
     await db.deleteProjectAsset(projectId, photo.id);
     await rejects(() => store.readArtifact(cameraScope, artifactRef(imageBoard)), 'ASSET_MISSING');
     // A late transaction error rolls back the head, journal and projection together.

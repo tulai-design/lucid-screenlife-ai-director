@@ -132,6 +132,7 @@ export interface ResearchResource extends ResourceBase, SearchSource {
 export type ProjectResource = ManuscriptResource | ResearchResource;
 
 export interface StudioChat {
+  visualApprovals?: import('../director/visualApproval').VisualApproval[];
   runControl?: { runId:string; attempt:number; token:string };
   id: string;
   projectId: string;
