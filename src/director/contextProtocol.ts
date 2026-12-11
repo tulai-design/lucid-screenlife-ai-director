@@ -28,6 +28,11 @@ export interface CompactionInput {
 export interface CompactionResult { text: string; modelLabel: string }
 
 export interface ContextUsage {
+  requestKey?: string;
+  requestAttempt?: number;
+  startedAt?: number;
+  endedAt?: number;
+  cost?: import('./modelDiagnostics').CostEstimate;
   member: StudioRole;
   profileId: string;
   model: string;

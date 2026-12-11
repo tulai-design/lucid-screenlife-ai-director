@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Bell, ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { listRecoveryRuns } from './runRecovery';
 import { RUN_CHANGED } from './runFence';
 import { RUN_STAGE_LABELS,type RecoveryRun } from '../director/recoveryProtocol';
@@ -73,12 +76,13 @@ function useChatJobs(chats: StudioChatSummary[], enabled: boolean) {
   return jobs;
 }
 
-export default function StudioActivity({ tasks, notices, onDismiss, video, chats, monitorChatExports, isSubmitting, openChat, updateChatExport, notify }: {
+export default function StudioActivity({ tasks, notices, onDismiss, video, chats, currentChatId, monitorChatExports, isSubmitting, openChat, updateChatExport, notify }: {
   tasks: IslandTask[];
   notices: IslandTask[];
   onDismiss(id: string): void;
   video: { job: ExportJobState | null; starting: boolean; error: string; cancel(): Promise<unknown>; release(): Promise<unknown>; dismiss(): void };
   chats: StudioChatSummary[];
+  currentChatId?: string;
   monitorChatExports: boolean;
   isSubmitting(chatId: string, requestId: string): boolean;
   openChat(chat: StudioChatSummary): void;
@@ -87,6 +91,7 @@ export default function StudioActivity({ tasks, notices, onDismiss, video, chats
 }) {
   const jobs = useChatJobs(chats, monitorChatExports);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useState(false);
   const [recoveries,setRecoveries]=useState<RecoveryRun[]>([]);
   const recoveryKey=chats.map(chat=>`${chat.id}:${chat.updatedAt}`).join(',');
   useEffect(()=>{
@@ -96,7 +101,7 @@ export default function StudioActivity({ tasks, notices, onDismiss, video, chats
     return()=>{live=false;window.removeEventListener(RUN_CHANGED,update);};
   },[recoveryKey]);
   const all = [...tasks];
-  for(const record of recoveries.filter(record=>['paused','failed','waiting_approval'].includes(record.status))){
+  for(const record of recoveries.filter(record=>record.chatId!==currentChatId&&['paused','failed','waiting_approval'].includes(record.status))){
     const chat=chats.find(chat=>chat.id===record.chatId);
     if(chat)all.push({id:`recovery:${record.id}`,status:record.status==='failed'?'error':'done',persistent:true,
       label:record.status==='waiting_approval'?'制作待确认':'制作可继续',detail:`${chat.title} · ${RUN_STAGE_LABELS[record.lastCompletedStage]}`,
@@ -149,7 +154,13 @@ export default function StudioActivity({ tasks, notices, onDismiss, video, chats
     }
   }
 
-  return <div className="studio-activity" data-visible={visible.length > 0}>
-    <StatusIsland className="studio-activity-island" tasks={visible} onDismiss={dismiss} dismissAfter={3800} />
-  </div>;
+  return createPortal(<div className="studio-activity" data-visible={visible.length > 0} data-collapsed={collapsed}>
+    <div hidden={collapsed} className="studio-activity-expanded">
+      <StatusIsland className="studio-activity-island" tasks={visible} onDismiss={dismiss} dismissAfter={3800} />
+      {visible.length > 0 && <Button variant="ghost" size="icon-sm" className="studio-activity-collapse" aria-label="收起通知与任务" title="收起通知与任务" onClick={() => setCollapsed(true)}><ChevronDown size={15} /></Button>}
+    </div>
+    {collapsed && visible.length > 0 && <Button variant="secondary" className="studio-activity-compact" aria-label={`展开通知与任务（${visible.length} 项）`} title="展开通知与任务" onClick={() => setCollapsed(false)}>
+      <Bell size={15} /><span>{visible.length}</span>{visible.some(task => task.status === 'error') && <i aria-label="有失败任务" />}
+    </Button>}
+  </div>,document.body);
 }

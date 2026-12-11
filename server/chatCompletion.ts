@@ -31,12 +31,22 @@ export class ChatCompletionError extends Error {
   readonly kind: 'stream' | 'format' | 'upstream';
   readonly retryable: boolean;
 
-  constructor(kind: 'stream' | 'format' | 'upstream', message: string, retryable = false) {
-    super(message);
+  constructor(kind: 'stream' | 'format' | 'upstream', message: string, retryable = false, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ChatCompletionError';
     this.kind = kind;
     this.retryable = retryable;
   }
 }
+
+export interface ModelUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
+}
+
+export type ModelMetadata = (metadata: { usage?: ModelUsage; model?: string; finishReason?: string | null }) => void;
 
 type ToolDelta = Partial<Omit<ToolCall, 'function'>> & { index?: number; function?: Partial<ToolCall['function']> };
 type MessageDelta = ProviderReasoning & { content?: string | null; tool_calls?: ToolDelta[]; refusal?: string | null };
@@ -52,6 +62,7 @@ export async function readChatCompletion(
   response: Response,
   onDelta: (kind: 'text' | 'reasoning', text: string) => void,
   onProgress?: (outputTokens: number) => void,
+  onMetadata?: ModelMetadata,
 ) {
   const calls = new Map<number, ToolCall>();
   const details = new Map<number | string, ReasoningDetail>();
@@ -59,7 +70,7 @@ export async function readChatCompletion(
   let content = '';
   let finishReason: string | null = null;
   let model: string | undefined;
-  let usage: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number; cacheWriteTokens?: number } | undefined;
+  let usage: ModelUsage | undefined;
   let reasoningContent = '';
   let reasoning = '';
   let signature: ProviderReasoning['extra_content'];
@@ -84,9 +95,10 @@ export async function readChatCompletion(
     }
     if (chunk.choices !== undefined && !Array.isArray(chunk.choices)) throw new ChatCompletionError('format', '模型返回了无效的 choices');
     const choice = chunk.choices?.find(item => item && (item.index ?? 0) === 0);
+    if (choice?.finish_reason) finishReason = choice.finish_reason;
+    onMetadata?.({ usage, model, finishReason });
     if (!choice) return;
     received = true;
-    if (choice.finish_reason) finishReason = choice.finish_reason;
     const delta = choice.delta ?? choice.message;
     if (!delta) return;
 

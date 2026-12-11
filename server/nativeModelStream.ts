@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { tokenWeight } from '../src/director/contextProtocol.ts';
-import { ChatCompletionError, type ToolCall } from './chatCompletion.ts';
+import { ChatCompletionError, type ModelMetadata, type ModelUsage, type ToolCall } from './chatCompletion.ts';
 
 type NativeProtocol = 'openai-responses' | 'anthropic-messages' | 'gemini-native';
 type JsonObject = Record<string, unknown>;
 
 type ModelDelta = (kind: 'text' | 'reasoning', text: string) => void;
 type ModelProgress = (outputTokens: number) => void;
-interface ModelUsage { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number; cacheWriteTokens?: number }
 
 function object(value: unknown): JsonObject {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : {};
@@ -20,7 +19,7 @@ const tokens = (value: unknown) => typeof value === 'number' && Number.isSafeInt
 const indexOf = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 1024 ? value : undefined;
 const badFormat = (detail: string) => new ChatCompletionError('format', detail);
 
-export async function readNativeCompletion(response: Response, protocol: NativeProtocol, onDelta: ModelDelta, onProgress?: ModelProgress) {
+export async function readNativeCompletion(response: Response, protocol: NativeProtocol, onDelta: ModelDelta, onProgress?: ModelProgress, onMetadata?: ModelMetadata) {
   const blocks = new Map<number, JsonObject>();
   const partialInputs = new Map<number, string>();
   const geminiParts: JsonObject[] = [];
@@ -131,7 +130,11 @@ export async function readNativeCompletion(response: Response, protocol: NativeP
       const block = blocks.get(index);
       if (block?.type !== 'tool_use') throw badFormat('Claude 返回了无效的工具块');
       try { block.input = JSON.parse(partialInputs.get(index)!); }
-      catch { throw badFormat('Claude 返回了不完整的工具参数'); }
+      catch (cause) {
+        throw new ChatCompletionError('format', 'Claude 返回了不完整的工具参数', false, {
+          cause: new Error(`工具 ${string(block.name)}（${string(block.id)}），内容块 ${index}，收到 ${partialInputs.get(index)!.length} 字符。${cause instanceof SyntaxError ? cause.message : ''}`),
+        });
+      }
     } else if (event.type === 'message_delta') {
       finishReason = string(object(event.delta).stop_reason) || finishReason;
       measure(usage?.inputTokens, stats.output_tokens);
@@ -172,9 +175,13 @@ export async function readNativeCompletion(response: Response, protocol: NativeP
     if (Object.keys(event).length === 0) throw badFormat('模型流返回了无效的响应对象');
     if (event.type === 'error' || event.error) throw new ChatCompletionError('upstream', '模型服务在流中返回了错误');
     if (event.choices || Array.isArray(object(event.data).choices)) throw badFormat('服务商返回了 Chat Completions 格式，请检查模型的接口协议');
-    if (protocol === 'openai-responses') readResponses(event);
-    else if (protocol === 'anthropic-messages') readClaude(event);
-    else readGemini(event);
+    try {
+      if (protocol === 'openai-responses') readResponses(event);
+      else if (protocol === 'anthropic-messages') readClaude(event);
+      else readGemini(event);
+    } finally {
+      onMetadata?.({ usage, model, finishReason });
+    }
   }
 
   if (response.body?.locked || !response.body) throw badFormat('模型返回了空响应');

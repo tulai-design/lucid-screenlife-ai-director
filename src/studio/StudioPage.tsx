@@ -699,7 +699,9 @@ export default function StudioPage() {
   const projectPicker = (next: StudioSection) => <ProjectPicker side={next === 'episodes' ? 'bottom' : 'top'} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   const activityTasks: IslandTask[] = [...pendingTasks];
-  if (projects.saving && !pendingTasks.length) activityTasks.push({ id: 'saving', status: 'running', label: '正在保存工作区' });
+  const currentChatId = section === 'create' && view === 'conversation' ? chat?.id : undefined;
+  const currentChatRunning = currentChatId !== undefined && runs.activeChats.has(currentChatId);
+  if (projects.saving && !pendingTasks.length && !currentChatRunning) activityTasks.push({ id: 'saving', status: 'running', label: '正在保存工作区' });
   if (projects.saveError) activityTasks.push({ id: `save-error:${project.id}`, status: 'error', label: '有改动未能保存', persistent: true });
   if (section === 'create' && view !== 'conversation' && parsed.errors.length) {
     activityTasks.push({ id: `script-error:${scriptDoc.id}:${scriptDoc.revision}`, status: 'error', label: `${parsed.errors.length} 处剧本错误`, persistent: true,
@@ -711,6 +713,7 @@ export default function StudioPage() {
     progress: progress.totalSteps > 0 ? Math.max(0, progress.stepIndex + 1) / progress.totalSteps : undefined,
     action: { label: '停止', onClick: stopPreview } });
   for (const [id, run] of runs.records) {
+    if (currentChatId === id) continue;
     const { compacting, error, startedAt, liveMessages } = run.progress;
     const conversation = projects.chatSummaries.find(item => item.id === id);
     const name = conversation?.title;
@@ -966,7 +969,7 @@ export default function StudioPage() {
           </aside>
         </div>}
 
-        <StudioActivity tasks={activityTasks} notices={notices} onDismiss={dismiss} video={video} chats={projects.chatSummaries}
+        <StudioActivity currentChatId={currentChatId} tasks={activityTasks} notices={notices} onDismiss={dismiss} video={video} chats={projects.chatSummaries}
           monitorChatExports={Boolean(video.availability?.available)} isSubmitting={(chatId, requestId) => exportSubmissions.current.has(requestId) || runs.isRunning(chatId)}
           openChat={chat => void chooseProject(chat.projectId, 'create', chat.id)} notify={notify}
           updateChatExport={(chat, requestId, patch) => projects.commitChat(chat.projectId, chat.id, stored => ({

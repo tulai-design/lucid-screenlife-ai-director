@@ -1,31 +1,28 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AgentEvent, StudioRole } from '../src/director/agentProtocol.ts';
 import type { AgentTool } from '../src/director/agentPrompts.ts';
 import { measureContext, type ContextUsage } from '../src/director/contextProtocol.ts';
+import type { RequestDiagnostic } from '../src/director/modelDiagnostics.ts';
 import { MODEL_PROTOCOL_LABELS } from '../src/director/modelReasoning.ts';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline.ts';
-import { ChatCompletionError, readChatCompletion } from './chatCompletion.ts';
+import { ChatCompletionError, readChatCompletion, type ModelMetadata } from './chatCompletion.ts';
+import { diagnosticError, diagnosticSnapshot, observeResponse, responseMetadata, sanitizeDiagnostic } from './diagnostics.ts';
+import { estimateModelCost } from './modelPricing.ts';
 import { readNativeCompletion } from './nativeModelStream.ts';
 import { buildModelRequest, type ProviderMessage } from './modelRequest.ts';
 import type { Provider } from './directorModels.ts';
 type Emit = (event: AgentEvent) => void;
 const RETRYABLE_MODEL_STATUS = new Set([408, 500, 502, 503, 504, 529]);
 const usageUnsupported = new WeakSet<Provider>();
+
 export async function streamReply(
   provider: Provider, messages: ProviderMessage[], parentSignal: AbortSignal,
   trace: { emit: Emit; id: string; member: StudioRole; step: number; idleSeconds: number; prefixKey?: string; l1Tokens?: number }, text = '', tools?: AgentTool[],
 ) {
   const { emit, id, member, step, idleSeconds } = trace;
-  const counts = measureContext(messages, tools);
+  const baseCounts = measureContext(messages, tools);
   const initialRequest = buildModelRequest(provider, messages, tools, !usageUnsupported.has(provider));
-  let usage: ContextUsage = { member, profileId: provider.id, model: provider.model, modelLabel: provider.label,
-    reasoningEffort: initialRequest.effort, contextWindow: provider.contextWindow, step, counts, prefixKey: trace.prefixKey, l1Tokens: trace.l1Tokens, cacheStatus: 'not_reported', status: 'streaming', updatedAt: Date.now() };
-  function reportUsage(change: Partial<ContextUsage> = {}) {
-    usage = { ...usage, ...change, updatedAt: Date.now() };
-    emit({ type: 'context-usage', id, usage });
-  }
-  reportUsage();
-  let lastUsageUpdate = Date.now();
   let thoughtStart: number | undefined;
   let writing = false;
   const finishThought = () => {
@@ -49,30 +46,56 @@ export async function streamReply(
   const { signal } = idle;
   let requestId: string | undefined;
   let request = initialRequest;
+  let attempt = 0;
   try {
     let retryAllowed = true;
     for (;;) {
       requestId = undefined;
+      attempt++;
+      const counts = { ...baseCounts, output: 0 };
+      let capture: ReturnType<typeof observeResponse> | undefined;
+      let metadata: Parameters<ModelMetadata>[0] = {};
+      const onMetadata: ModelMetadata = value => { metadata = value; };
+      const requestKey = randomUUID();
+      const startedAt = Date.now();
+      let usage: ContextUsage = {
+        member, profileId: provider.id, model: provider.model, modelLabel: provider.label, reasoningEffort: request.effort,
+        contextWindow: provider.contextWindow, step, counts: { ...counts }, requestKey, requestAttempt: attempt, startedAt,
+        prefixKey: trace.prefixKey, l1Tokens: trace.l1Tokens, cacheStatus: 'not_reported', status: 'streaming', updatedAt: startedAt,
+      };
+      function reportUsage(change: Partial<ContextUsage> = {}) {
+        usage = { ...usage, ...change, updatedAt: Date.now() };
+        usage.cost ??= estimateModelCost(provider.model, provider.baseUrl, usage);
+        emit({ type: 'context-usage', id, usage });
+      }
+      const diagnostic: RequestDiagnostic = { id: requestKey, step, attempt, startedAt, model: provider.model,
+        protocol: request.protocol, endpoint: diagnosticSnapshot(request.url, [provider.apiKey]).text, status: 'running',
+        request: diagnosticSnapshot({ method: 'POST', url: request.url, headers: request.headers, body: request.body }, [provider.apiKey]) };
+      reportUsage();
+      emit({ type: 'model-request', id, diagnostic: { ...diagnostic } });
       try {
-        const response = await fetch(request.url, {
+        let response = await fetch(request.url, {
           method: 'POST', redirect: 'error', signal,
           headers: request.headers,
           body: JSON.stringify(request.body),
-        }).catch(() => {
+        }).catch(cause => {
           signal.throwIfAborted();
-          throw new ChatCompletionError('stream', '无法连接模型服务，请检查 API 地址', true);
+          throw new ChatCompletionError('stream', '无法连接模型服务，请检查 API 地址', true, { cause });
         });
-        requestId = ['x-request-id', 'request-id', 'x-aihubmix-request-id']
-          .map(header => response.headers.get(header))
-          .find((value): value is string => Boolean(value && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)));
+        Object.assign(diagnostic, responseMetadata(response, [provider.apiKey]));
+        requestId = diagnostic.requestId?.match(/^[A-Za-z0-9_.:-]{1,128}$/)?.[0];
+        capture = observeResponse(response, [provider.apiKey]);
+        response = capture.response;
         if (!response.ok) {
           // Older compatible gateways may reject this optional argument. A
           // rejected HTTP request has not streamed any output to replay.
+          const detail = await readProviderError(response);
           const badRequest = response.status === 400 || response.status === 422;
           if (badRequest) {
-            const detail = await readProviderError(response);
             if (request.protocol === 'chat-completions' && !usageUnsupported.has(provider) && /stream[_ ]options|include[_ ]usage/i.test(detail)) {
               usageUnsupported.add(provider);
+              diagnostic.status = 'failed';
+              diagnostic.error = diagnosticError(new ChatCompletionError('upstream', '上游不支持 stream_options，下一次请求将移除该可选参数'));
               request = buildModelRequest(provider, messages, tools, false);
               continue;
             }
@@ -80,31 +103,33 @@ export async function streamReply(
               throw new ChatCompletionError('upstream', `供应商拒绝了当前思考设置（${MODEL_PROTOCOL_LABELS[request.protocol]}）。请检查模型档位和接口协议`);
             }
           }
-          await response.body?.cancel().catch(() => {});
           const advice = response.status === 429 ? '，服务商限流，请稍后再试'
             : response.status === 401 || response.status === 403 ? '，请检查 API Key 和模型权限'
             : response.status === 404 || response.status === 405 ? `，请核对模型 ID 及 ${MODEL_PROTOCOL_LABELS[request.protocol]} 接口` : '';
           throw new ChatCompletionError('upstream', `模型请求失败（HTTP ${response.status}）${advice}`, RETRYABLE_MODEL_STATUS.has(response.status));
         }
+        let lastUsageUpdate = startedAt;
         const onProgress = (output: number) => {
           idle.refresh();
           counts.output = output;
           if (Date.now() - lastUsageUpdate >= 200) {
             lastUsageUpdate = Date.now();
-            reportUsage({ counts: { ...counts } });
+            reportUsage({ counts: { ...counts }, cost: undefined });
           }
         };
         const reply = request.protocol === 'chat-completions'
-          ? await readChatCompletion(response, onDelta, onProgress)
-          : await readNativeCompletion(response, request.protocol, onDelta, onProgress);
+          ? await readChatCompletion(response, onDelta, onProgress, onMetadata)
+          : await readNativeCompletion(response, request.protocol, onDelta, onProgress, onMetadata);
         signal.throwIfAborted();
-        reportUsage({ counts: { ...counts, output: reply.estimatedOutputTokens }, resolvedModel: reply.model,
-          contextWindow: reply.model && reply.model !== provider.model ? undefined : provider.contextWindow,
-          cachedInputTokens: reply.usage?.cachedInputTokens, cacheWriteTokens: reply.usage?.cacheWriteTokens, cacheStatus: reply.usage?.cachedInputTokens !== undefined || reply.usage?.cacheWriteTokens !== undefined ? 'reported' : 'not_reported', reportedInputTokens: reply.usage?.inputTokens, reportedOutputTokens: reply.usage?.outputTokens, status: 'complete' });
+        counts.output = reply.estimatedOutputTokens;
+        metadata = reply;
         if (reply.finishReason === 'length') throw new ChatCompletionError('upstream', '模型输出达到长度上限，请缩小本次修改范围');
         if (reply.finishReason === 'content_filter' && !reply.content) throw new ChatCompletionError('upstream', '模型服务停止了本次生成，没有返回可显示的正文');
+        diagnostic.status = 'completed';
         return { ...reply, text };
       } catch (failure) {
+        diagnostic.status = parentSignal.aborted ? 'cancelled' : 'failed';
+        diagnostic.error = diagnosticError(failure, signal);
         signal.throwIfAborted();
         if (retryAllowed && failure instanceof ChatCompletionError && failure.retryable) {
           retryAllowed = false;
@@ -114,10 +139,27 @@ export async function streamReply(
         const reason = failure instanceof ChatCompletionError || (failure instanceof Error && failure.message === '模型回复超过大小上限')
           ? failure.message : '模型响应格式解析失败';
         throw new Error(`${reason}${requestId ? ` · 请求 ID ${requestId}` : ''}`);
-      } finally { finishThought(); }
+      } finally {
+        finishThought();
+        diagnostic.endedAt = Date.now();
+        diagnostic.finishReason = metadata.finishReason;
+        diagnostic.response = capture?.snapshot();
+        const reported = metadata.usage;
+        reportUsage({ counts: { ...counts }, resolvedModel: metadata.model,
+          contextWindow: metadata.model && metadata.model !== provider.model ? undefined : provider.contextWindow,
+          cachedInputTokens: reported?.cachedInputTokens, cacheWriteTokens: reported?.cacheWriteTokens,
+          cacheStatus: reported?.cachedInputTokens !== undefined || reported?.cacheWriteTokens !== undefined ? 'reported' : 'not_reported',
+          reportedInputTokens: reported?.inputTokens, reportedOutputTokens: reported?.outputTokens,
+          status: diagnostic.status === 'completed' ? 'complete' : 'interrupted', endedAt: diagnostic.endedAt,
+          cost: diagnostic.status !== 'completed' && (diagnostic.httpStatus === undefined || diagnostic.httpStatus >= 400) && !reported
+            ? { status: 'unknown', source: 'models.dev', tokensEstimated: true, reason: '上游没有返回用量，无法确认本次尝试是否计费', notes: [] }
+            : undefined });
+        diagnostic.usage = usage;
+        if (diagnostic.error) diagnostic.error = sanitizeDiagnostic(diagnostic.error, [provider.apiKey]) as RequestDiagnostic['error'];
+        emit({ type: 'model-request', id, diagnostic });
+      }
     }
   } catch (failure) {
-    if (usage.status === 'streaming') reportUsage({ counts: { ...usage.counts, output: counts.output ?? usage.counts.output }, status: 'interrupted' });
     parentSignal.throwIfAborted();
     const reason = signal.reason;
     if (requestId && reason instanceof AgentTimeoutError) {
@@ -134,12 +176,12 @@ async function readProviderError(response: Response) {
   let message = '';
   const decoder = new TextDecoder();
   try {
-    while (message.length < 4000) {
+    while (message.length < 192000) {
       const item = await reader.read();
       if (item.done) break;
       message += decoder.decode(item.value, { stream: true });
     }
-    return message.slice(0, 4000);
+    return (message + decoder.decode()).slice(0, 192000);
   } catch { return ''; }
   finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }

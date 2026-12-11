@@ -1,3 +1,5 @@
+import { diagnosticSnapshot, diagnosticError, sanitizeDiagnostic } from './diagnostics.ts';
+import { estimateTokens } from '../src/director/contextProtocol.ts';
 import { providerTasks } from './providerTasks.ts';
 import { ReceiptBindings } from './receiptBindings.ts';
 import { runFenceSchema } from '../src/director/recoveryProtocol.ts';
@@ -44,7 +46,7 @@ import { type ToolCall } from './chatCompletion';
 import { type ProviderMessage } from './modelRequest';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
-import { recoverGeneratedImage, searchWeb } from './directorToolServices';
+import { recoverGeneratedImage, searchWeb, toolUpstreamDiagnostic } from './directorToolServices';
 import { workspaceRequests, type RequestWorkspace } from './workspaceRequests';
 import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../src/director/workspaceTools';
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
@@ -62,10 +64,6 @@ import { wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, re
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
-
-function tracePreview(text: string) {
-  return text.length > 4000 ? `${text.slice(0, 4000)}\n…（仅记录前 4000 字符）` : text;
-}
 
 const MAX_SCRIPT_LENGTH = STAGE_CHECK_MAX_SCRIPT;
 const CONTINUE_MESSAGE = '群主要求动手制作。对照群主的要求和工具结果，完成本轮仍能推进的步骤。需要交付 JSONL 时请提交可审阅提案。已完成时交付结果；确实需要群主决定或提供素材时，指出具体问题。';
@@ -402,7 +400,8 @@ async function runAgent(
     toolSignal.throwIfAborted();
     const { name } = call.function;
     let args = call.function.arguments;
-    const tool = { id: `${step}:${call.id}`, name, trace: { input: tracePreview(args) } };
+    const inputDiagnostic=diagnosticSnapshot(args);
+    const tool = { id: `${step}:${call.id}`, name, trace: { input: inputDiagnostic.text,inputTokens:estimateTokens(args),truncated:inputDiagnostic.truncated } };
     let imageResult: AgentToolCall['image'];
     const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult } });
     running();
@@ -412,6 +411,8 @@ async function runAgent(
     let stageCheckId: string | undefined;
     let output: unknown;
     let failure: string | undefined;
+    let toolError: ReturnType<typeof diagnosticError> | undefined;
+    let upstream: ReturnType<typeof toolUpstreamDiagnostic>;
     try {
       if (input.recovery && ['export_mp4','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
       if (!access.names.has(name)) artifactFailure('PERMISSION_DENIED', '该工具未对这个角色启用');
@@ -670,16 +671,24 @@ async function runAgent(
     } catch (error) {
       if (toolSignal.aborted) {
         const reason = toolSignal.reason;
-        if (!signal.aborted && reason instanceof AgentTimeoutError) emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'error', detail: reason.message, image: imageResult } });
+        if (!signal.aborted && reason instanceof AgentTimeoutError) {
+          const diagnostic = toolUpstreamDiagnostic(error);
+          emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'error', detail: reason.message, image: imageResult,
+            trace: { ...tool.trace, error: diagnosticError(reason), upstream: diagnostic } } });
+        }
         toolSignal.throwIfAborted();
       }
       detail = error instanceof SyntaxError ? '工具参数不是有效的 JSON' : error instanceof Error ? error.message : '工具执行失败';
       failure = detail;
+      upstream = toolUpstreamDiagnostic(error);
+      toolError = upstream?.error ?? sanitizeDiagnostic(diagnosticError(error)) as ReturnType<typeof diagnosticError>;
       output = { error: detail, issues: artifactIssues(error) };
     }
     const content = JSON.stringify(output);
+    const outputDiagnostic = diagnosticSnapshot(output);
     emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult,
-      trace: { ...tool.trace, output: tracePreview(content) } } });
+      trace: { ...tool.trace, output: outputDiagnostic.text, outputTokens: estimateTokens(content ?? ''),
+        truncated: tool.trace.truncated || outputDiagnostic.truncated, error: toolError, upstream } } });
     if (sources?.length || name === 'delegate_to_member' && !failure) emitSources(messageId);
     return { message: { role: 'tool' as const, tool_call_id: call.id, content }, error: failure };
   }

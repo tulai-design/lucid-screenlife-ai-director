@@ -15,11 +15,13 @@
     "preview": "vite preview",
     "test": "node --experimental-transform-types --test server/*.test.mjs",
     "test:crew-smoke": "node --experimental-transform-types .github/scripts/smoke-crew.mjs",
+    "test:run-details": "node .github/scripts/smoke-run-details.mjs",
     "test:recovery": "node .github/scripts/smoke-recovery.mjs",
     "test:qc": "node .github/scripts/smoke-qc.mjs",
     "test:artifacts": "node --experimental-transform-types .github/scripts/smoke-artifacts.mjs",
     "test:stage-evidence": "node .github/scripts/smoke-stage-evidence.mjs",
-    "test:production-contracts": "node --experimental-transform-types --test server/productionContracts.test.mjs server/productionStageAudit.test.mjs"
+    "test:production-contracts": "node --experimental-transform-types --test server/productionContracts.test.mjs server/productionStageAudit.test.mjs",
+    "update:model-pricing": "node .github/scripts/update-model-pricing.mjs"
   },
   "dependencies": {
     "@ark-ui/react": "^5.40.3",

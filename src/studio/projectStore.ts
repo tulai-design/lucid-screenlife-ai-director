@@ -69,6 +69,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   handoff?: import('../director/handoffProtocol').HandoffRecord;
   artifactDeliveries?: { ref: ArtifactRef; summary: string }[];
   modelUsage?: ContextUsage[];
+  modelRequests?: import('../director/modelDiagnostics').RequestDiagnostic[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
   manuscriptProposal?: ManuscriptProposal & { episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected' };
   proposal?: ScriptProposal & {

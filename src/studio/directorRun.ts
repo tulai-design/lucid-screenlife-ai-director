@@ -155,9 +155,14 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         break;
       case 'context-usage':
         contextUsage[update.usage.member] = update.usage;
-        if (current && update.usage.status !== 'streaming') {
-          run.set(update.id, { ...current, modelUsage: [...(current.modelUsage ?? []).filter(usage => usage.step !== update.usage.step), update.usage] });
+        if (current) {
+          run.set(update.id, { ...current, modelUsage: [...(current.modelUsage ?? []).filter(usage => update.usage.requestKey ? usage.requestKey !== update.usage.requestKey : usage.step !== update.usage.step), update.usage] });
         }
+        break;
+      case 'model-request':
+        if (current) run.set(update.id, { ...current, modelRequests: [
+          ...(current.modelRequests ?? []).filter(request => request.id !== update.diagnostic.id), update.diagnostic,
+        ] });
         break;
       case 'member-text':
         if (current) run.set(update.id, { ...current, internalText: (current.internalText ?? '') + update.delta });
@@ -420,9 +425,15 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     for (const usage of Object.values(contextUsage)) if (usage.status === 'streaming') contextUsage[usage.member] = { ...usage, status: 'interrupted' };
     if (run.size) {
       for (const [id, reply] of run) if (reply.replyStatus === 'streaming') {
+        const endedAt = Date.now();
         const tools = reply.tools?.map(tool => tool.state === 'running'
           ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool);
-        run.set(id, { ...reply, tools, endedAt: Date.now(), replyStatus: stopSignal.aborted ? 'stopped' : 'interrupted' });
+        const modelRequests = reply.modelRequests?.map(request => request.status === 'running'
+          ? { ...request, endedAt, status: stopSignal.aborted ? 'cancelled' as const : 'failed' as const }
+          : request);
+        const modelUsage = reply.modelUsage?.map(usage => usage.status === 'streaming'
+          ? { ...usage, endedAt, status: 'interrupted' as const } : usage);
+        run.set(id, { ...reply, tools, modelRequests, modelUsage, endedAt, replyStatus: stopSignal.aborted ? 'stopped' : 'interrupted' });
       }
       try { await persist(); finished = true; }
       catch { error = '当前回复尚未保存到浏览器。'; }

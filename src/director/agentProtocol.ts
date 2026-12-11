@@ -87,7 +87,8 @@ export interface AgentToolCall {
   sources?: SearchSource[];
   stageCheck?: StageCheckReport;
   stageCheckId?: string;
-  trace?: { input?: string; output?: string };
+  trace?: { input?: string; output?: string; inputTokens?: number; outputTokens?: number; truncated?: boolean;
+    error?: import('./modelDiagnostics').UpstreamDiagnostic['error']; upstream?: import('./modelDiagnostics').UpstreamDiagnostic };
   image?: { size?: string; assetRef?: string };
 }
 
@@ -222,6 +223,7 @@ export interface AgentInput {
 }
 
 export type AgentEvent =
+  | { type:'model-request'; id:string; diagnostic:import('./modelDiagnostics').RequestDiagnostic }
   | { type: 'handoff'; id: string; record: import('./handoffProtocol').HandoffRecord }
   | { type: 'member-text'; id: string; delta: string }
   | { type: 'artifact-saved'; id: string; artifact: ArtifactRef; summary: string }
