@@ -1155,19 +1155,21 @@
   .studio-source-save > span { display: none; }
 }
 .studio .studio-check-line { color: var(--studio-blue); white-space: nowrap; }
-.studio-chat-media { display: grid; justify-items: start; gap: 10px; min-width: 0; }
+.studio-chat-media { display: grid; align-content: start; justify-items: start; width: 100%; gap: 12px; min-width: 0; flex: none; }
 .studio-chat-media-status { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--studio-muted); font-size: 12px; overflow-wrap: anywhere; }
 .studio-chat-media-status svg { flex: none; }
 .studio-chat-media-status span { min-width: 0; }
-.studio-chat-image { display: grid; justify-items: start; gap: 6px; width: fit-content; max-width: min(100%, 440px); margin: 0; }
-.studio-chat-image:has(.studio-chat-image-loading) { width: 100%; }
-.studio [data-slot='button'].studio-chat-image-open { position: relative; display: block; max-width: 100%; height: auto; padding: 0; border-radius: 12px; overflow: hidden; background: var(--studio-inset); }
-.studio-chat-image-open img { display: block; width: auto; max-width: 100%; max-height: 340px; object-fit: contain; }
-.studio-chat-image-expand { position: absolute; display: grid; place-items: center; inset: auto 8px 8px auto; width: 28px; height: 28px; border-radius: 7px; background: rgb(15 23 42 / 72%); color: white; }
-.studio-chat-image-viewer { width: min(94vw, 960px); max-width: none; max-height: 94dvh; overflow: auto; }
-.studio-chat-image-viewer h2 { padding-inline-end: 26px; overflow-wrap: anywhere; }
-.studio-chat-image-viewer > img { width: 100%; max-height: 72dvh; object-fit: contain; }
-.studio-chat-image-viewer > a { justify-self: start; }
+.studio-chat-image { display: grid; justify-items: start; width: 100%; min-width: 0; max-width: 440px; margin: 0; }
+.studio-chat-image:has(.studio-chat-image-loading) { gap: 6px; }
+/* Dialog/Slot primitives can replace data-slot: size the thumbnail by its own class. */
+.studio .studio-chat-image-open {
+  position: relative; display: grid; place-items: center; width: 100%; max-width: 100%; min-width: 0; height: auto;
+  padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--studio-inset); line-height: 0;
+  transition: background-color 120ms ease;
+}
+.studio-chat-image-open img { display: block; width: 100%; height: 100%; max-width: 100%; max-height: none; object-fit: contain; }
+.studio-chat-image-fallback { display: flex; align-items: center; gap: 7px; padding: 12px; font-size: 12px; line-height: 1.5; color: var(--studio-muted); }
+.studio-chat-image-expand { position: absolute; display: grid; place-items: center; inset: auto 8px 8px auto; width: 28px; height: 28px; border-radius: 6px; background: rgb(15 23 42 / 72%); color: white; }
 .studio-chat-image-loading {
   position: relative;
   isolation: isolate;
@@ -4329,4 +4331,14 @@
   .studio-editor-head { flex-wrap: wrap; gap: 6px; }
   .studio-editor-head > .studio-panel-title-group { flex-basis: 100%; }
   .studio-editor-head .studio-script-actions { margin-left: 0; }
+}
+
+.studio-media-preview-dialog .studio-asset-preview-footer { margin: 0; padding: 8px 0 0; border: 0; border-radius: 0; background: transparent; }
+.studio-media-preview-notice { color: var(--studio-muted); font-size: 11px; flex-basis: 100%; text-align: end; }
+.studio-media-preview-error { padding: 20px; color: var(--studio-muted); font-size: 13px; }
+@media (max-width: 600px) {
+  .studio-dialog.studio-media-preview-dialog { padding: 14px; gap: 10px; }
+  .studio-media-preview-dialog .studio-asset-preview-stage { min-height: 160px; padding-inline: 34px; }
+  .studio-media-preview-dialog .studio-asset-preview-footer { flex-direction: row; justify-content: flex-start; gap: 6px; }
+  .studio-media-preview-dialog .studio-asset-preview-footer [data-slot='button'] { height: 32px; padding-inline: 8px; font-size: 12px; }
 }
