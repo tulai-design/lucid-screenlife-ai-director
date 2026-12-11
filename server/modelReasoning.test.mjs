@@ -110,8 +110,10 @@ test('Claude keeps opaque thinking blocks and sends adjacent tool results togeth
     { type: 'content_block_start', index: 1, content_block: { type: 'redacted_thinking', data: 'also-keep-this' } },
     { type: 'content_block_stop', index: 1 },
     { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'tool_1', name: 'web_search', input: {} } },
+    { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '' } },
     { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"query":' } },
     { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '"资料"}' } },
+    { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '' } },
     { type: 'content_block_stop', index: 2 },
     { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 18 } },
     { type: 'message_stop' },
@@ -127,6 +129,27 @@ test('Claude keeps opaque thinking blocks and sends adjacent tool results togeth
     { type: 'tool_use', id: 'tool_1', name: 'web_search', input: { query: '资料' } },
   ]);
   assert.equal(followUp.body.messages.at(-1).content[0].tool_use_id, 'tool_1');
+});
+
+test('Claude accepts empty JSON deltas for parallel tools with no arguments', async () => {
+  const calls = ['read_script', 'list_assets'].map((name, index) => ({ type: 'tool_use', id: `tool_${index}`, name, input: {} }));
+  const reply = await readNativeCompletion(stream([
+    { type: 'message_start', message: { model: 'claude-haiku-5-5', content: [], usage: { input_tokens: 50, output_tokens: 0 } } },
+    ...calls.flatMap((call, index) => [
+      { type: 'content_block_start', index, content_block: call },
+      { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: '' } },
+      { type: 'content_block_stop', index },
+    ]),
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 20 } },
+    { type: 'message_stop' },
+  ]), 'anthropic-messages', () => {});
+  assert.equal(reply.finishReason, 'tool_use');
+  assert.equal(reply.usage.outputTokens, 20);
+  assert.deepEqual(reply.toolCalls.map(({ function: call }) => call), [
+    { name: 'read_script', arguments: '{}' },
+    { name: 'list_assets', arguments: '{}' },
+  ]);
+  assert.deepEqual(reply.continuation.nativeItems, calls);
 });
 
 test('Gemini keeps parallel function-call signatures attached and orders corresponding results', async () => {

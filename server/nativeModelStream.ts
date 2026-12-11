@@ -121,8 +121,11 @@ export async function readNativeCompletion(response: Response, protocol: NativeP
         block.signature = string(block.signature) + string(delta.signature);
         progress();
       } else if (delta.type === 'input_json_delta') {
-        const fragment = string(delta.partial_json);
-        partialInputs.set(index, (partialInputs.get(index) ?? '') + fragment);
+        if (block.type !== 'tool_use') throw badFormat('Claude 返回了无效的工具块');
+        const fragment = delta.partial_json;
+        if (typeof fragment !== 'string') throw badFormat('Claude 返回了无效的工具参数片段');
+        // An empty delta leaves the block's initial input untouched.
+        if (fragment.length) partialInputs.set(index, (partialInputs.get(index) ?? '') + fragment);
         output += tokenWeight(fragment);
         progress();
       }
