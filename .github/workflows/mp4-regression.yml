@@ -1,0 +1,84 @@
+name: Production MP4 Regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/docker-ghcr.yml'
+      - '.github/workflows/mp4-regression.yml'
+      - '.github/scripts/check-mp4-image.sh'
+      - '.github/scripts/smoke-mp4.mjs'
+      - 'Dockerfile'
+      - 'docker/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'vite*.ts'
+      - 'server/directorExport.ts'
+      - 'server/production.ts'
+      - 'server/portfolioStore.ts'
+      - 'src/main.tsx'
+      - 'src/App.tsx'
+      - 'src/director/CameraStage.tsx'
+      - 'src/director/DirectorEngine.ts'
+      - 'src/director/director.css'
+      - 'src/director/parser.ts'
+      - 'src/director/projectAssets.ts'
+      - 'src/director/stageApi.ts'
+      - 'src/director/storyLoader.ts'
+      - 'src/director/types.ts'
+      - 'src/components/apps/**'
+      - 'src/components/qq/**'
+      - 'src/components/xp/**'
+      - 'src/components/icons/**'
+      - 'src/styles/**'
+      - 'src/utils/musicPlayer.ts'
+      - 'src/utils/sound.ts'
+      - 'public/fonts/**'
+      - 'public/sounds/**'
+      - 'public/win7/**'
+      - 'public/qq2010/**'
+      - 'public/wallpapers/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mp4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build production image for testing
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: lucid-mp4-regression:local
+          cache-from: type=gha
+          cache-to: type=gha,scope=mp4-regression,mode=max
+
+      - name: Verify 1440p, 4:3, fade and publication
+        id: short-regression
+        timeout-minutes: 6
+        run: bash .github/scripts/check-mp4-image.sh lucid-mp4-regression:local "$RUNNER_TEMP/mp4-regression/short"
+
+      - name: Verify playback past three minutes
+        id: long-regression
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 9
+        run: bash .github/scripts/check-mp4-image.sh lucid-mp4-regression:local "$RUNNER_TEMP/mp4-regression/long" --long
+
+      - name: Upload failed MP4 regression diagnostics
+        if: ${{ failure() && (steps.short-regression.outcome == 'failure' || steps.long-regression.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mp4-regression-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mp4-regression/
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 7
