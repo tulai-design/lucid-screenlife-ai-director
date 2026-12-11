@@ -64,7 +64,14 @@ const SOUND_URLS: Record<SoundKey, string> = {
 };
 
 export interface PlaybackObservation { source: string; triggerId?: string; triggerAt: number | null; startAt: number | null; running: boolean }
+export interface OfflineSoundSink {
+  sample(url: string, gain: number, rate: number, delaySec: number, durationSec?: number): void;
+  play(id: string, url: string, gain: number, loop: boolean, wait: boolean): Promise<void>;
+  stop(id?: string): void;
+  unsupported(feature: string): void;
+}
 class SoundEngine {
+  public offlineSink?: OfflineSoundSink;
   private evidenceTrigger: { id: string; at: number } | null | undefined;
   public withEvidenceTrigger<T>(at: { id: string; at: number } | null, run: () => T): T { const previous = this.evidenceTrigger; this.evidenceTrigger = at; try { return run(); } finally { this.evidenceTrigger = previous; } }
   private observers = new Set<(event: PlaybackObservation) => void>();
@@ -202,6 +209,10 @@ class SoundEngine {
     key: SoundKey,
     opts?: { gain?: number; rate?: number; delaySec?: number; durationSec?: number }
   ) {
+    if (this.offlineSink) {
+      if (!this.muted && this.volume > 0) this.offlineSink.sample(SOUND_URLS[key], (opts?.gain ?? 0.9) * this.volume, opts?.rate ?? 1, opts?.delaySec ?? 0, opts?.durationSec);
+      return;
+    }
     const triggerAt = this.evidenceTrigger === undefined ? performance.now() : this.evidenceTrigger?.at ?? null;
     const triggerId = this.evidenceTrigger?.id;
     if (this.muted || this.volume <= 0) { this.reportPlayback({ source: key, triggerId, triggerAt, startAt: null, running: false }); return; }
@@ -308,6 +319,7 @@ class SoundEngine {
   }
 
   public playQQNudge() {
+    if (this.offlineSink) { this.offlineSink.unsupported('QQ 抖动音效'); return; }
     // Gentle, authentic QQ 2010 subtle vibration/rattle buzz (no harsh cough!)
     if (this.muted || this.volume <= 0) return;
     const ctx = this.getCtx();
@@ -377,6 +389,10 @@ class SoundEngine {
     url: string,
     opts?: { id?: string; volume?: number; loop?: boolean; wait?: boolean; validation?: boolean; logicalTimeMs?: number }
   ): Promise<void> {
+    if (this.offlineSink) {
+      await this.offlineSink.play(opts?.id || url, url, (opts?.volume ?? .85) * this.volume, Boolean(opts?.loop), Boolean(opts?.wait));
+      return;
+    }
     const triggerAt = this.evidenceTrigger === undefined ? performance.now() : this.evidenceTrigger?.at ?? null;
     const triggerId = this.evidenceTrigger?.id;
     const fail = () => this.reportPlayback({ source: url, triggerId, triggerAt, startAt: null, running: false });
@@ -433,6 +449,7 @@ class SoundEngine {
   }
 
   public stopCustomUrl(id?: string) {
+    this.offlineSink?.stop(id);
     if (id) this.storyTracks.delete(id); else this.storyTracks.clear();
     if (id) {
       const node = this.activeCustomTracks.get(id);

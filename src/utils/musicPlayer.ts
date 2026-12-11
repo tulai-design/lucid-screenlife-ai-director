@@ -1364,6 +1364,7 @@ class QQMusicPlayerEngine {
   }
 
   public play() {
+    if (soundEngine.offlineSink) { soundEngine.offlineSink.unsupported('QQ 音乐播放器'); return; }
     const track = this.getCurrentTrack();
     this.isPlaying = true;
     this.lastStepIdx = -1;

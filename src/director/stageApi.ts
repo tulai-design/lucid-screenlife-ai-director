@@ -4,6 +4,7 @@ import type { StageCheckIssue } from './stageCheckProtocol';
 import { APP_NAME } from '../branding.ts';
 
 export const STAGE_PATH = '/stage';
+export const OFFLINE_STAGE_PATH = `${STAGE_PATH}?mode=offline-export`;
 export const STUDIO_PATH = '/studio';
 export const SIMULATOR_PATH = '/simulator';
 export const STAGE_READY = `${APP_NAME}:ready`;
@@ -171,5 +172,6 @@ export interface ExportJobState {
 declare global {
   interface Window {
     __SIM_DIRECTOR__?: DirectorStageApi;
+    __LUCID_OFFLINE_STAGE__?: import('./offlineStage').OfflineStage;
   }
 }

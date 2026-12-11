@@ -34,6 +34,7 @@ import StageCheckResult from './StageCheckResult';
 import StageCheckScriptDialog, { type StageCheckLineTarget } from './StageCheckScriptDialog';
 import StageMonitor from './StageMonitor';
 import { useVideoExport } from './useVideoExport';
+import { browserMp4Supported, browserScriptBlocker, chooseBrowserMp4, renderBrowserMp4 } from './browserMp4';
 import { useStudioProjects } from './useStudioProjects';
 import ModelsPage from './ModelsPage';
 import ModelDialog from './ModelDialog';
@@ -152,6 +153,11 @@ function NumberField({ label, value, min, step, onChange }: {
 export default function StudioPage() {
   const { notices, notify, dismiss, pendingTasks, beginTask } = useStudioNotices();
   const [signingOut, setSigningOut] = useState(false);
+  const [canExportLocally] = useState(browserMp4Supported);
+  const [exportMethod, setExportMethod] = useState<'browser' | 'server'>('browser');
+  const [localExport, setLocalExport] = useState<{ frames: number; controller: AbortController }>();
+  const localExportRef = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => localExportRef.current?.abort(), []);
   const [checkingScene, setCheckingScene] = useState<number>();
   const [scenePreview, setScenePreview] = useState<RunningStageCheck>();
   const [sceneResult, setSceneResult] = useState<StageCheckSnapshot & { report: StageCheckReport }>();
@@ -613,11 +619,27 @@ export default function StudioPage() {
   }
 
   async function exportVideo() {
-    if (!episode) return;
+    if (!episode || localExportRef.current || video.busy) return;
     try {
-      return await video.start({ ...videoSettings, script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
+      const payload = { ...videoSettings, script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
         episode: { projectId: project.id, episodeId: episode.id, revision: episode.revision },
-      }, assetsForScript(scriptDoc.script, projects.assets));
+      };
+      const assets = assetsForScript(scriptDoc.script, projects.assets);
+      if (exportMethod === 'server') return await video.start(payload, assets);
+      const controller = new AbortController();
+      localExportRef.current = controller;
+      setLocalExport({ controller, frames: 0 });
+      try {
+        const handle = await chooseBrowserMp4(exportTitle);
+        controller.signal.throwIfAborted();
+        const result = await renderBrowserMp4(payload, assets, handle, controller.signal, frames => setLocalExport({ controller, frames }));
+        notify(`MP4 已保存到本机 · ${result.seconds.toFixed(1)} 秒`);
+      } catch (failure) {
+        if (!(failure instanceof DOMException && failure.name === 'AbortError')) throw failure;
+      } finally {
+        localExportRef.current = undefined;
+        setLocalExport(undefined);
+      }
     } catch (failure) { notify(failure instanceof Error ? failure.message : '无法准备导出素材', 'error'); }
   }
 
@@ -698,18 +720,25 @@ export default function StudioPage() {
   const duration = durationKey && stepFields ? stepFields[durationKey] as number | undefined : undefined;
   const zoom = stepFields?.zoom as number | undefined;
   const exportTitle = `${project.title.split('（')[0]} · ${episodeLabel(scriptDoc)}`;
-  const exportFeedback = video.busy ? 'pending'
+  const exportBusy = video.busy || Boolean(localExport);
+  const exportFeedback = exportBusy ? 'pending'
     : video.error || video.job?.status === 'failed' ? 'error'
       : video.job?.status === 'completed' ? 'success' : 'idle';
   const exportBlocker = loadingProject ? '正在读取本集剧本' :
     parsed.errors.length ? '修正 JSONL 错误后才能导出' :
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
+    exportBusy ? '已有导出任务在运行' :
+    exportMethod === 'browser' ? canExportLocally ? browserScriptBlocker(parsed.steps) : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge' :
     !video.availability ? '正在检查导出服务' :
     !video.availability.available ? video.availability.message || '当前部署未提供 MP4 渲染服务' :
-    video.busy ? '已有导出任务在运行' : video.releasing ? '正在清理服务器成片' : undefined;
+    video.releasing ? '正在清理服务器成片' : undefined;
   const projectPicker = (next: StudioSection) => <ProjectPicker side={next === 'episodes' ? 'bottom' : 'top'} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   const activityTasks: IslandTask[] = [...pendingTasks];
+  if (localExport) activityTasks.push({ id: 'browser-export', status: 'running', label: '正在本机逐帧导出',
+    detail: localExport.frames ? `已编码 ${localExport.frames} 帧` : '正在准备舞台和音轨',
+    action: { label: '取消', onClick: () => localExport.controller.abort() },
+  });
   const currentChatId = section === 'create' && view === 'conversation' ? chat?.id : undefined;
   const currentChatRunning = currentChatId !== undefined && runs.activeChats.has(currentChatId);
   if (projects.saving && !pendingTasks.length && !currentChatRunning) activityTasks.push({ id: 'saving', status: 'running', label: '正在保存工作区' });
@@ -887,15 +916,24 @@ export default function StudioPage() {
               </div>
               {view === 'stage' && <div className="studio-render-actions">
                 <div className="studio-render-resolution">
+                  <Select value={exportMethod} disabled={exportBusy} onValueChange={value => {
+                    if (value === 'browser' || value === 'server') setExportMethod(value);
+                  }}>
+                    <SelectTrigger className="studio-render-select" aria-label="MP4 导出方式"><SelectValue /></SelectTrigger>
+                    <SelectContent align="end" position="popper">
+                      <SelectItem value="browser">本机逐帧渲染</SelectItem>
+                      <SelectItem value="server">服务器录制</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <Select value={resolution} onValueChange={value => {
                     if (isExportResolution(value)) setVideoSettings(settings => ({ ...settings, resolution: value }));
-                  }} disabled={video.busy}>
+                  }} disabled={exportBusy}>
                     <SelectTrigger className="studio-render-select" aria-label="导出分辨率"><SelectValue /></SelectTrigger>
                     <SelectContent align="start" position="popper">
                       {Object.keys(EXPORT_RESOLUTIONS).map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <Select value={quality} disabled={video.busy} onValueChange={value => {
+                  <Select value={quality} disabled={exportBusy} onValueChange={value => {
                     if (isExportQuality(value)) setVideoSettings(settings => ({ ...settings, quality: value }));
                   }}>
                     <SelectTrigger className="studio-render-select" aria-label="导出画质"><SelectValue /></SelectTrigger>

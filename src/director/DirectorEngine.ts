@@ -283,7 +283,7 @@ export class DirectorEngine {
   }
 
   private missingAnchor(target: string) {
-    if (this.validating) throw new StageCheckFailure(`未找到可见锚点：${target}`, { code: 'anchor', target });
+    if (this.validating || soundEngine.offlineSink) throw new StageCheckFailure(`未找到可见锚点：${target}`, { code: 'anchor', target });
   }
 
   private findElementNow(target: string): HTMLElement | null {
@@ -1881,6 +1881,10 @@ export class DirectorEngine {
           fadeSubtext: step.subtext !== undefined ? step.subtext : step.opacity === 0 ? '' : prev.fadeSubtext,
         }));
         await this.sleep(durationMs, myRun);
+        if (soundEngine.offlineSink && durationMs > 0) {
+          // Leave one frame for the final opacity before an immediately following fade reverses it.
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        }
         return;
       }
 

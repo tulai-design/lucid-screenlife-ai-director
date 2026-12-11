@@ -20,6 +20,7 @@
     "test:qc": "node .github/scripts/smoke-qc.mjs",
     "test:artifacts": "node --experimental-transform-types .github/scripts/smoke-artifacts.mjs",
     "test:stage-evidence": "node .github/scripts/smoke-stage-evidence.mjs",
+    "test:browser-mp4": "node .github/scripts/smoke-browser-mp4.mjs",
     "test:production-contracts": "node --experimental-transform-types --test server/productionContracts.test.mjs server/productionStageAudit.test.mjs",
     "update:model-pricing": "node .github/scripts/update-model-pricing.mjs"
   },
@@ -39,6 +40,7 @@
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.89.0",
+    "mediabunny": "1.66.7",
     "motion": "^15.0.2",
     "pinyin-pro": "^3.29.5",
     "radix-ui": "^1.8.4",
