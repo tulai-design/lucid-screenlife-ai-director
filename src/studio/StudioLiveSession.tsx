@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import {
+  Activity, ArrowLeft, BookOpen, CheckCircle2, ChevronDown, Clapperboard, CodeXml, FileText, Film, FolderOpen, Globe2, Image as ImageIcon, Layers, Wrench, X,
+} from 'lucide-react';
 import AIAgentLanes, { type AgentLane, type AgentStep, type ToolKind } from '@/components/kokonutui/ai-agent-lanes';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { isSpecialistRole, STUDIO_ROLES, type StudioRole } from '../director/agentProtocol';
-import { DIRECTOR_TOOLS, isDirectorTool } from '../director/capabilities';
+import { connectionReady, DIRECTOR_TOOLS, isDirectorTool, type DirectorSkill, type ToolSettings } from '../director/capabilities';
 import { memberWorkStatus } from './memberWork';
-import type { ProjectMessage } from './projectStore';
+import type { ProjectAsset, ProjectMessage, ProjectResource, StudioEpisode } from './projectStore';
 import { MemberIcon } from './StudioTeam';
 
 function toolKind(name: string): ToolKind {
@@ -23,14 +25,35 @@ function laneSummary(message: ProjectMessage) {
   return '已交付';
 }
 
-export default function StudioLiveSession({ messages, active, roundId, compact, selectedId, onSelect, onClose, restoreFocus, renderWork }: {
+interface SessionOutput {
+  id: string;
+  kind: 'manuscript' | 'script' | 'image' | 'video';
+  title: string;
+  meta: string;
+  status?: string;
+  messageId: string;
+}
+
+export default function StudioLiveSession({
+  messages, episode, resources, assets, skills, disabledSkills, toolSettings, active, roundId, compact,
+  selectedId, onSelect, onClose, onJumpToMessage, onViewScript, onOpenResources, restoreFocus, renderWork,
+}: {
   messages: ProjectMessage[];
+  episode: StudioEpisode;
+  resources: ProjectResource[];
+  assets: ProjectAsset[];
+  skills: DirectorSkill[];
+  disabledSkills: readonly string[];
+  toolSettings?: ToolSettings;
   active: boolean;
   roundId?: string;
   compact: boolean;
   selectedId?: string;
   onSelect(id?: string): void;
   onClose(): void;
+  onJumpToMessage(messageId: string): void;
+  onViewScript(): void;
+  onOpenResources(tab?: 'manuscripts' | 'research' | 'media'): void;
   restoreFocus(): void;
   renderWork(message: ProjectMessage): ReactNode;
 }) {
@@ -39,6 +62,7 @@ export default function StudioLiveSession({ messages, active, roundId, compact, 
   const scrollArea = useRef<HTMLDivElement>(null);
   const selected = messages.find(message => message.id === selectedId && message.role === 'assistant' && isSpecialistRole(message.member));
   const selectedRound = selected?.roundId;
+
   const { round, replies } = useMemo(() => {
     const displayedRound = selectedRound ?? roundId;
     const round = (displayedRound && messages.find(message => message.role === 'user' && message.roundId === displayedRound)) ||
@@ -46,6 +70,7 @@ export default function StudioLiveSession({ messages, active, roundId, compact, 
     const replies = round?.roundId ? messages.filter(message => message.role === 'assistant' && message.roundId === round.roundId) : [];
     return { round, replies };
   }, [messages, active, roundId, selectedRound]);
+
   const runningRound = Boolean(active && roundId && roundId === round?.roundId);
   const startedAt = round?.startedAt ?? now;
   const relative = (timestamp: number) => Math.max(0, (timestamp - startedAt) / 1000);
@@ -61,6 +86,64 @@ export default function StudioLiveSession({ messages, active, roundId, compact, 
     details.current?.focus({ preventScroll: true });
     details.current?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, compact]);
+
+  const outputs = useMemo<SessionOutput[]>(() => {
+    const items: SessionOutput[] = [];
+    const seen = new Set<string>();
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (msg.proposal && !seen.has(`script:${msg.id}`)) {
+        seen.add(`script:${msg.id}`);
+        items.push({
+          id: `script:${msg.id}`,
+          kind: 'script',
+          title: episode.scriptFile,
+          meta: msg.proposal.checkReport ? `${msg.proposal.checkReport.checkedSteps} 步已试跑` : 'JSONL 提案',
+          status: msg.proposal.status === 'applied' ? '已应用' : msg.proposal.status === 'rejected' ? '已舍弃' : '待审阅',
+          messageId: msg.id,
+        });
+      }
+      if (msg.manuscriptProposal && !seen.has(`ms:${msg.manuscriptProposal.resourceId}`)) {
+        seen.add(`ms:${msg.manuscriptProposal.resourceId}`);
+        const res = resources.find(item => item.id === msg.manuscriptProposal?.resourceId);
+        items.push({
+          id: `ms:${msg.manuscriptProposal.resourceId}`,
+          kind: 'manuscript',
+          title: res?.title ?? '故事原稿',
+          meta: '定稿建议',
+          status: msg.manuscriptProposal.status === 'applied' ? '已定稿' : msg.manuscriptProposal.status === 'rejected' ? '未采用' : '待确认',
+          messageId: msg.id,
+        });
+      }
+      if (msg.videoExport && !seen.has(`video:${msg.videoExport.requestId}`)) {
+        seen.add(`video:${msg.videoExport.requestId}`);
+        items.push({
+          id: `video:${msg.videoExport.requestId}`,
+          kind: 'video',
+          title: `成片导出 · ${msg.videoExport.options.preset}`,
+          meta: msg.videoExport.options.resolution,
+          status: msg.videoExport.job?.status === 'completed' ? '已完成' : msg.videoExport.status === 'approval' ? '待确认' : '导出任务',
+          messageId: msg.id,
+        });
+      }
+      for (const tool of msg.tools ?? []) {
+        const ref = tool.image?.assetRef;
+        if (tool.name === 'generate_image' && tool.state === 'done' && ref && !seen.has(`img:${ref}`)) {
+          seen.add(`img:${ref}`);
+          const asset = assets.find(item => `asset:${item.id}` === ref);
+          items.push({
+            id: `img:${ref}`,
+            kind: 'image',
+            title: asset?.name ?? '生成图片',
+            meta: 'AI 配图',
+            status: '已存入素材库',
+            messageId: msg.id,
+          });
+        }
+      }
+    }
+    return items.slice(0, 8);
+  }, [messages, episode.scriptFile, resources, assets]);
 
   const lanes = new Map<StudioRole, AgentLane>();
   lanes.set('director', { id: 'director', name: STUDIO_ROLES.director.name, avatar: <MemberIcon member="director" />, steps: [] });
@@ -93,28 +176,101 @@ export default function StudioLiveSession({ messages, active, roundId, compact, 
   const status = runningRound ? `运行中 · ${elapsed.toFixed(1)} 秒` : blocked ? '等待群主确认' : stopped ? '本轮已停止' : failed ? '本轮需要处理' : '本轮已结束';
   const work = (round ? replies : messages).filter(message => message.role === 'assistant' && isSpecialistRole(message.member));
   if (selected && !work.some(message => message.id === selected.id)) work.unshift(selected);
-  const heading = <header className="studio-live-heading">{compact ? <DialogTitle>成员工作</DialogTitle> : <h2>成员工作</h2>}
-    <Button variant="ghost" size="icon-sm" aria-label="关闭成员工作" onClick={() => { onClose(); if (!compact) restoreFocus(); }}><X size={17} /></Button>
+
+  const selectedManuscript = resources.find(item => item.kind === 'manuscript' && item.id === episode.selectedManuscriptId);
+  const researchCount = resources.filter(item => item.kind === 'research').length;
+  const enabledSkills = skills.filter(item => !disabledSkills.includes(item.id));
+  const enabledServices = (['web_search', 'generate_image'] as const).filter(id =>
+    toolSettings && !toolSettings.disabled.includes(id) && connectionReady(toolSettings, id));
+
+  const heading = <header className="studio-live-heading">
+    <div className="studio-live-heading-title">
+      <Activity size={15} aria-hidden="true" />
+      {compact ? <DialogTitle>会话工作台</DialogTitle> : <h2>会话工作台</h2>}
+    </div>
+    <Button variant="ghost" size="icon-sm" aria-label="关闭会话工作台" onClick={() => { onClose(); if (!compact) restoreFocus(); }}><X size={16} /></Button>
   </header>;
+
   const body = <div className="studio-live-scroll" ref={scrollArea}>
-    {selected && <Button variant="ghost" size="sm" className="studio-work-back" onClick={() => onSelect()}>查看当前轮</Button>}
-    {work.length > 0 && <div className="studio-work-switch" role="group" aria-label="成员记录">
-      {work.map(message => {
-        const member = message.member;
-        if (!isSpecialistRole(member)) return null;
-        const running = runningRound && message.replyStatus === 'streaming';
-        const label = `${STUDIO_ROLES[member].name} · ${message.task || memberWorkStatus(message, running)}`;
-        return <Button key={message.id} size="sm" variant="ghost" title={label} aria-pressed={message.id === selectedId} onClick={() => onSelect(message.id)}>
-          <MemberIcon member={member} working={running} /><span>{label}</span>
-        </Button>;
-      })}
-    </div>}
-    {selected ? <article className="studio-work-details" aria-label="成员工作详情" tabIndex={-1} ref={details}>{renderWork(selected)}</article> :
-      lanes.size > 1 || lanes.get('director')?.steps.length ? <AIAgentLanes className="studio-live-lanes" lanes={[...lanes.values()]} elapsed={elapsed} liveLabel={status} /> :
-        <p className="studio-live-empty" role="status">{active ? '正在连接导演' : '群聊派工后可在这里查看进度'}</p>}
+    <details className="studio-inspector-group" open>
+      <summary><ChevronDown size={14} /><span>协作进度</span>{runningRound && <small className="studio-inspector-live-tag">进行中</small>}</summary>
+      <div className="studio-inspector-body">
+        {selected && <Button variant="ghost" size="sm" className="studio-work-back" onClick={() => onSelect()}><ArrowLeft size={14} /> 返回本轮泳道</Button>}
+        {work.length > 0 && <div className="studio-work-pills" role="group" aria-label="成员记录">
+          {work.map(message => {
+            const member = message.member;
+            if (!isSpecialistRole(member)) return null;
+            const running = runningRound && message.replyStatus === 'streaming';
+            const label = `${STUDIO_ROLES[member].name}${message.task ? ` · ${message.task}` : ''}`;
+            return <Button key={message.id} size="xs" variant="outline" className="studio-work-pill" title={`${label}（${memberWorkStatus(message, running)}）`}
+              aria-pressed={message.id === selectedId} onClick={() => onSelect(message.id === selectedId ? undefined : message.id)}>
+              <MemberIcon member={member} working={running} /><span>{STUDIO_ROLES[member].name}</span>
+            </Button>;
+          })}
+        </div>}
+        {selected ? <article className="studio-work-details" aria-label="成员工作详情" tabIndex={-1} ref={details}>{renderWork(selected)}</article> :
+          lanes.size > 1 || lanes.get('director')?.steps.length ? <AIAgentLanes className="studio-live-lanes" lanes={[...lanes.values()]} elapsed={elapsed} liveLabel={status} /> :
+            <p className="studio-live-empty" role="status">{active ? '正在连接导演…' : '群聊派工或工具调用后，会在这里展示实时进度。'}</p>}
+      </div>
+    </details>
+
+    <details className="studio-inspector-group" open>
+      <summary><ChevronDown size={14} /><span>本轮产出</span><small>{outputs.length}</small></summary>
+      <div className="studio-inspector-body">
+        {outputs.length > 0 ? <ul className="studio-inspector-outputs">
+          {outputs.map(item => {
+            const Icon = item.kind === 'script' ? CodeXml : item.kind === 'manuscript' ? FileText : item.kind === 'image' ? ImageIcon : Film;
+            return <li key={item.id}>
+              <Button variant="ghost" className="studio-inspector-output-row" onClick={() => {
+                if (item.kind === 'script' && item.status === '已应用') onViewScript();
+                else onJumpToMessage(item.messageId);
+              }}>
+                <span className="studio-inspector-output-icon" data-kind={item.kind}><Icon size={15} /></span>
+                <span className="studio-inspector-output-copy">
+                  <strong title={item.title}>{item.title}</strong>
+                  <small>{item.meta}</small>
+                </span>
+                {item.status && <span className="studio-inspector-output-state">{item.status}</span>}
+              </Button>
+            </li>;
+          })}
+        </ul> : <p className="studio-live-empty">本对话生成的原稿、剧本提案和图片会集中收纳在这里。</p>}
+      </div>
+    </details>
+
+    <details className="studio-inspector-group" open>
+      <summary><ChevronDown size={14} /><span>会话上下文</span></summary>
+      <div className="studio-inspector-body">
+        <dl className="studio-inspector-context">
+          <div>
+            <dt><Clapperboard size={13} /> 当前剧集</dt>
+            <dd title={episode.title}>第 {episode.number} 集 · {episode.script.trim() ? '已有 JSONL' : '待编排'}</dd>
+          </div>
+          <div>
+            <dt><CheckCircle2 size={13} /> 故事定稿</dt>
+            <dd title={selectedManuscript?.title}>{selectedManuscript ? selectedManuscript.title : '未选定稿'}</dd>
+          </div>
+          <div>
+            <dt><FolderOpen size={13} /> 项目资源</dt>
+            <dd><Button variant="ghost" size="xs" className="studio-inspector-inline-link" onClick={() => onOpenResources('media')}>
+              <Layers size={12} /> {assets.length} 素材 · {researchCount} 资料
+            </Button></dd>
+          </div>
+          <div>
+            <dt><BookOpen size={13} /> 启用技能</dt>
+            <dd>{enabledSkills.length} 项可用</dd>
+          </div>
+          <div>
+            <dt><Wrench size={13} /> 外部服务</dt>
+            <dd>{enabledServices.length ? enabledServices.map(id => DIRECTOR_TOOLS[id].name).join('、') : '仅内置工具'}</dd>
+          </div>
+        </dl>
+        {enabledServices.includes('web_search') && <p className="studio-inspector-footnote"><Globe2 size={12} /> 已接入联网搜索与素材检索</p>}
+      </div>
+    </details>
   </div>;
 
-  if (!compact) return <aside className="studio-live-panel" aria-label="成员工作">{heading}{body}</aside>;
+  if (!compact) return <aside className="studio-live-panel" aria-label="会话工作台">{heading}{body}</aside>;
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="studio-dialog studio-live-panel studio-live-drawer" showCloseButton={false} aria-describedby={undefined}
       onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}>

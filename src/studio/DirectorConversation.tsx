@@ -3,7 +3,9 @@ import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bookmark, Check, ExternalLink, Globe, Music2, Image as ImageIcon, Paperclip, Play, Settings2, Sparkles } from 'lucide-react';
+import {
+  Activity, ArrowUpRight, Bookmark, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileText, FolderOpen, Globe, Image as ImageIcon, ImagePlus, MessageCircle, Music2, Paperclip, PenLine, Play, Plug, Settings2, Sparkles, Users, X,
+} from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
 import AIDiffReview, { type DiffHunk } from '@/components/kokonutui/ai-diff-review';
@@ -72,6 +74,9 @@ interface Props {
   project: StudioProject;
   episode: StudioEpisode;
   chat: StudioChat;
+  recentChats: StudioChat[];
+  onSelectChat(id: string): void;
+  onOpenResources(tab?: 'manuscripts' | 'research' | 'media'): void;
   resources: ProjectResource[];
   manuscriptEpisodes: ReadonlyMap<string, number>;
   draft?: ContextDraft;
@@ -227,7 +232,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  runs, messageQueues, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
+  runs, messageQueues, project, episode, chat, recentChats, onSelectChat, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, onPublishExport, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onSaveResearch, onChatList, onRename, onDeleteChat,
   onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
@@ -247,6 +252,8 @@ export default function DirectorConversation({
   const [contextDraft, setContextDraft] = useState<ContextDraft>(draft ?? { text: '', files: [] });
   const [effortByModel, setEffortByModel] = useState<ReadonlyMap<string, ReasoningEffort | 'default'>>(() => new Map());
   const [applying, setApplying] = useState(false);
+  const [localSeed, setLocalSeed] = useState<string>();
+  const [copiedId, setCopiedId] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
   const [liveOpen, setLiveOpen] = useState(false);
   const [workId, setWorkId] = useState<string>();
@@ -278,7 +285,7 @@ export default function DirectorConversation({
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
 
   const sources = useMemo<ComposerSource[]>(() => {
-    const crew: ComposerSource[] = members.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, kind: 'chat' }));
+    const crew: ComposerSource[] = members.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, detail: STUDIO_ROLES[member].description, kind: 'chat' }));
     const labels = new Set<string>(SPECIALIST_ROLES.map(member => STUDIO_ROLES[member].name));
     const source = ({ label: name, ...metadata }: ComposerSource): ComposerSource => {
       const plain = name.replace(/[\s@]+/g, '·');
@@ -474,20 +481,52 @@ export default function DirectorConversation({
     setLiveOpen(false);
   }
 
-  function renderByline(item: ProjectMessage) {
+  function jumpToMessage(messageId: string) {
+    const target = conversationRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.focus({ preventScroll: true });
+    }
+    if (compact) setLiveOpen(false);
+  }
+
+  async function copyReply(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId(current => current === id ? undefined : current), 1800);
+    } catch { /* Clipboard may be unavailable. */ }
+  }
+
+  function formatRelative(timestamp: number) {
+    const diff = Date.now() - timestamp;
+    if (diff < 60_000) return '刚刚';
+    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+    return new Date(timestamp).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+  }
+
+  function renderByline(item: ProjectMessage, copyText?: string) {
     const member = item.member ?? 'director';
-    return <p className="studio-message-model" data-author={member}>
-      <MemberIcon member={member} working={isStreaming(item)} />
+    const streaming = isStreaming(item);
+    const copied = copiedId === item.id;
+    return <div className="studio-message-model" data-author={member}>
+      <MemberIcon member={member} working={streaming} />
       <strong>{STUDIO_ROLES[member].name}</strong>
-      {item.modelLabel && <span>{item.modelLabel}</span>}
-    </p>;
+      {item.modelLabel && <span className="studio-byline-model">{item.modelLabel}</span>}
+      {!streaming && copyText?.trim() && <Button variant="ghost" size="icon-xs" className="studio-message-copy"
+        aria-label={copied ? '已复制' : '复制回复'} title={copied ? '已复制' : '复制回复'}
+        onClick={() => void copyReply(item.id, copyText)}>
+        {copied ? <Check size={13} /> : <Copy size={13} />}
+      </Button>}
+    </div>;
   }
 
   function renderIdentity(item: ProjectMessage) {
     const member = item.member ?? 'director';
     const streaming = isStreaming(item);
     return <>
-      {renderByline(item)}
+      {renderByline(item, item.text)}
       {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : '导演派工'} · {item.task}</p>}
       {item.receives?.length ? <div className="studio-message-handoffs">{item.receives.map(delivery => <AIHandoff key={delivery.id}
         transfer={{ from: STUDIO_ROLES[delivery.member].name, to: STUDIO_ROLES[member].name,
@@ -503,17 +542,20 @@ export default function DirectorConversation({
     const label = memberWorkStatus(item, running);
     const needsStatus = !running && !item.failure && label !== '已汇报';
     const summary = running ? undefined : summarizeMemberWork(item);
-    return <article className="studio-member-message" data-running={running} data-failed={Boolean(item.failure)}>
-      {renderByline(item)}
-      {running && <span className="sr-only" role="status">{label}</span>}
+    return <div className="studio-member-message" data-running={running} data-failed={Boolean(item.failure)}>
+      {renderByline(item, summary?.text ?? item.text)}
+      {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : '导演派工'} · {item.task}</p>}
+      {running && <p className="studio-member-message-progress" role="status">{label}</p>}
       {summary?.text && <p className="studio-member-message-body">{summary.text}</p>}
       {needsStatus && <p className="studio-member-message-progress">{label}</p>}
-      <Button variant="ghost" size="sm" className="studio-member-message-link"
+      <Button variant="ghost" size="xs" className="studio-member-message-link"
         aria-label={`查看${STUDIO_ROLES[member].name}的工作详情`}
         aria-expanded={liveOpen && workId === item.id} onClick={event => openWork(item.id, event.currentTarget)}>
-        {summary?.excerpt && !item.failure ? '查看完整交付' : '工作详情'}<ArrowUpRight size={13} aria-hidden="true" />
+        <Activity size={12} aria-hidden="true" />
+        <span>{summary?.excerpt && !item.failure ? '查看完整交付' : '工作详情'}</span>
+        <ArrowUpRight size={12} aria-hidden="true" />
       </Button>
-    </article>;
+    </div>;
   }
 
   function renderReply(item: ProjectMessage, streaming: boolean) {
@@ -577,8 +619,12 @@ export default function DirectorConversation({
       {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
       {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
       {finalization && <section className="studio-finalization-card" aria-label="定稿建议">
-        <div className="studio-detail-heading">
+        <div className="studio-proposal-head">
+          <span className="studio-proposal-icon"><FileText size={16} /></span>
           <div><p className="studio-episode-kicker">定稿建议 · {episode.title}</p><h3>{draftResource?.title ?? '原稿无法读取'}</h3></div>
+          <span className="studio-profile-state" data-connected={finalization.status === 'applied'}>
+            {finalization.status === 'applied' ? '已定稿' : finalization.status === 'rejected' ? '未采用' : '待确认'}
+          </span>
         </div>
         <p className="studio-episode-summary">{finalization.reason}</p>
         {draftResource?.kind === 'manuscript' && <details className="studio-finalization-preview">
@@ -587,27 +633,59 @@ export default function DirectorConversation({
         </details>}
         {finalization.status === 'pending' ? <div className="studio-proposal-actions">
           {finalization.continueScript && model?.configured && <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-            onClick={() => void decideManuscript(item, 'applied', true)}><Check size={15} />确认定稿并编排剧本</Button>}
+            onClick={() => void decideManuscript(item, 'applied', true)}><Check size={14} /> 确认定稿并编排剧本</Button>}
           <Button size="sm" variant={finalization.continueScript && model?.configured ? 'outline' : 'default'}
             disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-            onClick={() => void decideManuscript(item, 'applied')}>确认定稿</Button>
-          <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}>暂不采用</Button>
+            onClick={() => void decideManuscript(item, 'applied')}><Check size={14} /> 确认定稿</Button>
+          <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}><X size={14} /> 暂不采用</Button>
           {staleFinalization && <p>本集定稿已有变化，请让导演重新建议。</p>}
         </div> : <p className="studio-review-state">{finalization.status === 'applied' ? '已确认定稿' : '未采用这份建议'}</p>}
       </section>}
-      {proposal && <div className="studio-proposal">
-        <div className="studio-detail-heading"><strong>{proposal.status === 'applied' ? '本集剧本' : '剧本候选'} · {proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑` : 'JSONL'}</strong></div>
+      {proposal && <section className="studio-proposal" aria-label="剧本候选">
+        <div className="studio-proposal-head">
+          <span className="studio-proposal-icon"><CodeXml size={16} /></span>
+          <div>
+            <strong>{proposal.status === 'applied' ? '本集剧本' : '剧本候选'} · {episode.scriptFile}</strong>
+            <p className="studio-episode-kicker">{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'}</p>
+          </div>
+          <span className="studio-profile-state" data-connected={proposal.status === 'applied'}>
+            {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : '待审阅'}
+          </span>
+        </div>
         <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />
         {proposal.status === 'pending' ? <div className="studio-proposal-actions">
-          <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={15} /> 预览改动</Button>
-          <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
-          <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
+          <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={14} /> 预览改动</Button>
+          <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}><X size={14} /> 舍弃</Button>
+          <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}><Check size={14} /> 应用到本集剧本</Button>
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
           {stale && <p>本集定稿或剧本已更新，可以请导演重新提议。</p>}
         </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
-          {proposal.status === 'applied' && <Button size="sm" variant="ghost" onClick={onViewScript}>查看本集剧本 <ExternalLink size={13} /></Button>}</div>}
-      </div>}
+          {proposal.status === 'applied' && <Button size="sm" variant="outline" onClick={onViewScript}><ExternalLink size={13} /> 查看本集剧本</Button>}</div>}
+      </section>}
     </>;
+  }
+
+  const isEmpty = conversation.length === 0;
+  const activeSuggestion = suggestion?.text ?? localSeed;
+  const recentFiles = useMemo(() => [
+    ...resources.filter(item => item.kind === 'manuscript').slice(0, 2).map(item => ({
+      id: item.id, kind: 'manuscript' as const, title: item.title, time: item.createdAt, mention: `@${item.title} `,
+    })),
+    ...[...assets].sort((a, b) => b.addedAt - a.addedAt).slice(0, 2).map(item => ({
+      id: item.id, kind: 'asset' as const, title: item.name, time: item.addedAt, mention: `@${item.name} `,
+    })),
+  ].sort((a, b) => b.time - a.time).slice(0, 3), [resources, assets]);
+  const hasWorkspaceHistory = recentChats.length > 0 || recentFiles.length > 0;
+  const starterPrompts = [
+    { icon: Sparkles, label: '构思桌面微电影', prompt: '帮我构思一幕 2010 年代风格的桌面微电影：通过 QQ 聊天、千千静听和桌面弹窗展开一个有反转的短故事。' },
+    { icon: PenLine, label: `请 @编剧 写第 ${episode.number} 集原稿`, prompt: `@编剧 请为「${project.title.split('（')[0]}」第 ${episode.number} 集撰写一份完整故事原稿，包含场次节奏、角色对话和情绪转折。` },
+    { icon: CodeXml, label: episode.selectedManuscriptId ? '按定稿编排 JSONL' : '编排 JSONL 剧本', prompt: episode.selectedManuscriptId ? '请根据本集已选定的故事定稿，编排完整的 JSONL 可回放剧本并试跑场次。' : '请把我们确定的剧情编排成可回放的 JSONL 剧本，并让 @脚本 试跑检查动作顺序。' },
+    { icon: ImagePlus, label: '请 @视觉 配图素材', prompt: '@视觉 请结合本集氛围，建议并生成几张关键画面素材（例如壁纸、聊天配图或角色头像）。' },
+  ];
+
+  function roleModelProfile(role: 'director' | SpecialistRole) {
+    const assigned = roles[role]?.profileId;
+    return role !== 'director' && assigned ? models.find(item => item.id === assigned) : model;
   }
 
   return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
@@ -619,9 +697,18 @@ export default function DirectorConversation({
       status={compacting ? 'ready' : status}
       className="studio-thread"
       empty={<div className="studio-chat-welcome">
-        <div className="studio-welcome-avatar"><MemberIcon member="director" /></div>
+        <div className="studio-welcome-stack" aria-hidden="true">
+          {(['director', ...SPECIALIST_ROLES] as const).map(role => <MemberIcon key={role} member={role} />)}
+        </div>
+        <div className="studio-welcome-context">
+          <span>{project.title.split('（')[0]}</span>
+          <i>·</i>
+          <span>第 {episode.number} 集</span>
+          <i>·</i>
+          <span className="studio-welcome-state" data-ready={Boolean(episode.script.trim())}>{episode.script.trim() ? '已有 JSONL' : '待编排'}</span>
+        </div>
         <h2>这段故事，从哪一幕开始？</h2>
-        <p>和导演聊聊你想拍的故事，也可以用 @ 点名成员。</p>
+        <p>在创作群里直接讨论想法，或用 <code>@</code> 点名成员、引用项目素材。</p>
       </div>}
       isMessageStreaming={message => isStreaming(messages.get(message.id))}
       beforeMessage={message => {
@@ -652,8 +739,19 @@ export default function DirectorConversation({
         </>;
       }}
       composer={<div className="studio-conversation-footer">
+        {!model?.configured && <div className="studio-connect-banner" role="status">
+          <Settings2 size={15} aria-hidden="true" />
+          <span>尚未连接导演模型，配置 API Key 后即可开始创作群聊。</span>
+          <Button variant="outline" size="xs" onClick={onSettings}><Plug size={13} /> 配置模型</Button>
+        </div>}
         {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}
         {compacting && active && <div className="studio-context-running" role="status">正在整理较早消息 · {compacting.completed} / {compacting.total} 批</div>}
+        {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
+          <span className="studio-working-label">正在协作</span>
+          {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip" onClick={event => openWork(undefined, event.currentTarget)}>
+            <MemberIcon member={role} working /><span>{STUDIO_ROLES[role].name}</span>
+          </Button>)}
+        </div>}
         <AIMessageQueue className="studio-message-queue" running={active} paused={Boolean(queue?.paused)} waiting={queueStatus}
           queue={queue?.items.map(entry => ({ id: entry.id, text: entry.text, detail: entry.files.map(file => file.name).join('、') || undefined })) ?? []}
           onReorder={ids => queueAction(() => messageQueues.reorder(chat, ids))}
@@ -671,7 +769,7 @@ export default function DirectorConversation({
             return messageQueues.edit(chat, id, text, mentioned);
           })} />
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
-          suggestion={suggestion?.text} onSuggestionUsed={onSuggestionUsed}
+          suggestion={activeSuggestion} onSuggestionUsed={() => { if (suggestion) onSuggestionUsed(); setLocalSeed(undefined); }}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources}
           mentionGroup={source => source.kind === 'chat' ? '群聊成员' : '项目资源'} renderMentionIcon={renderMentionIcon} selectedModel={model?.id ?? '选择导演模型'}
           contextHint="" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
@@ -684,7 +782,7 @@ export default function DirectorConversation({
             }} />}
           footer={<div className="studio-composer-footer-actions">{projectPicker}{authoring}</div>}
           models={modelOptions.length ? modelOptions : [{ name: '未配置模型' }]}
-          placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事…'}
+          placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
           onModelChange={id => { if (models.some(profile => profile.id === id)) onDirectorModelChange(id); }}
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
           status={status} runStartedAt={runs.current?.startedAt}
@@ -692,14 +790,95 @@ export default function DirectorConversation({
           onSubmit={send} onQueue={queueMessage} queuePending={Boolean(queue?.items.length)}
           onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }} />
         <div className="studio-conversation-context">
-          {!model?.configured && <Button variant="ghost" size="sm" className="studio-connect-model" onClick={onSettings}><Settings2 size={14} /> 连接导演模型</Button>}
           <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
             onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />
         </div>
+        {isEmpty && <div className="studio-empty-deck">
+          <div className="studio-starter-chips" aria-label="快捷开场">
+            {starterPrompts.map(({ icon: Icon, label, prompt }) => <Button key={label} variant="outline" size="sm" className="studio-starter-chip"
+              onClick={() => setLocalSeed(prompt)}><Icon size={13} /> {label}</Button>)}
+          </div>
+          <div className="studio-empty-bento">
+            <section className="studio-bento-card" aria-label="创作团队">
+              <header className="studio-bento-head">
+                <h3><Users size={14} /> 创作团队</h3>
+                <Button variant="ghost" size="xs" onClick={onSettings}><Settings2 size={13} /> 模型设置</Button>
+              </header>
+              <ul className="studio-bento-list">
+                {(['director', ...SPECIALIST_ROLES] as const).map(role => {
+                  const info = STUDIO_ROLES[role];
+                  const assigned = roleModelProfile(role);
+                  return <li key={role}>
+                    <Button variant="ghost" className="studio-bento-row" onClick={() => {
+                      if (role === 'director') { if (!assigned?.configured) onSettings(); else setLocalSeed('我们来聊聊这一集的故事大纲和情绪节奏。'); }
+                      else setLocalSeed(`@${info.name} `);
+                    }}>
+                      <MemberIcon member={role} />
+                      <span className="studio-bento-copy">
+                        <strong>{info.name}</strong>
+                        <small>{info.description}</small>
+                      </span>
+                      <span className="studio-bento-status" data-ready={Boolean(assigned?.configured)}>
+                        {assigned?.configured ? assigned.label : '待连接'}
+                      </span>
+                    </Button>
+                  </li>;
+                })}
+              </ul>
+            </section>
+
+            <section className="studio-bento-card" aria-label={hasWorkspaceHistory ? '最近与项目文件' : '创作步骤'}>
+              <header className="studio-bento-head">
+                <h3>{hasWorkspaceHistory ? <><Clock3 size={14} /> 最近与项目文件</> : <><Clapperboard size={14} /> 创作路径</>}</h3>
+                {hasWorkspaceHistory ? <Button variant="ghost" size="xs" onClick={() => onOpenResources('manuscripts')}><FolderOpen size={13} /> 资源库</Button>
+                  : <Button variant="ghost" size="xs" onClick={onViewScript}><CodeXml size={13} /> 剧本</Button>}
+              </header>
+              {hasWorkspaceHistory ? <ul className="studio-bento-list">
+                {recentChats.slice(0, 2).map(item => <li key={item.id}>
+                  <Button variant="ghost" className="studio-bento-row" onClick={() => onSelectChat(item.id)}>
+                    <span className="studio-bento-icon"><MessageCircle size={14} /></span>
+                    <span className="studio-bento-copy">
+                      <strong title={item.title}>{item.title}</strong>
+                      <small>历史对话</small>
+                    </span>
+                    <span className="studio-bento-time">{formatRelative(item.updatedAt)}</span>
+                  </Button>
+                </li>)}
+                {recentFiles.slice(0, recentChats.length ? 2 : 4).map(file => <li key={file.id}>
+                  <Button variant="ghost" className="studio-bento-row" onClick={() => setLocalSeed(file.mention)}>
+                    <span className="studio-bento-icon" data-kind={file.kind}>{file.kind === 'manuscript' ? <FileText size={14} /> : <ImageIcon size={14} />}</span>
+                    <span className="studio-bento-copy">
+                      <strong title={file.title}>{file.title}</strong>
+                      <small>{file.kind === 'manuscript' ? '点击 @ 引用原稿' : '点击 @ 引用素材'}</small>
+                    </span>
+                    <span className="studio-bento-time">{formatRelative(file.time)}</span>
+                  </Button>
+                </li>)}
+              </ul> : <ul className="studio-bento-list">
+                <li><Button variant="ghost" className="studio-bento-row" onClick={() => setLocalSeed('我想拍一条怀旧桌面电影，先帮我构思 3 个不同方向的故事大纲。')}>
+                  <span className="studio-bento-step">01</span>
+                  <span className="studio-bento-copy"><strong>构思大纲与故事定稿</strong><small>和导演、编剧敲定场次与对白</small></span>
+                </Button></li>
+                <li><Button variant="ghost" className="studio-bento-row" onClick={() => setLocalSeed('@视觉 结合故事风格准备配图与素材，@脚本 编排并试跑 JSONL 剧本。')}>
+                  <span className="studio-bento-step">02</span>
+                  <span className="studio-bento-copy"><strong>配图与编排 JSONL 剧本</strong><small>自动试跑场次并检查窗口动作</small></span>
+                </Button></li>
+                <li><Button variant="ghost" className="studio-bento-row" onClick={onViewScript}>
+                  <span className="studio-bento-step">03</span>
+                  <span className="studio-bento-copy"><strong>舞台回放并导出 MP4</strong><small>在模拟桌面实时预览成片并发布</small></span>
+                </Button></li>
+              </ul>}
+            </section>
+          </div>
+        </div>}
       </div>}
     />
-    {liveOpen && <StudioLiveSession messages={conversation} active={active} roundId={runs.current?.roundId} compact={compact}
-      selectedId={workId} onSelect={setWorkId} onClose={closeWork} restoreFocus={() => panelOpener.current?.focus()}
+    {liveOpen && <StudioLiveSession messages={conversation} episode={episode} resources={resources} assets={assets}
+      skills={skills} disabledSkills={disabledSkills} toolSettings={toolSettings}
+      active={active} roundId={runs.current?.roundId} compact={compact}
+      selectedId={workId} onSelect={setWorkId} onClose={closeWork}
+      onJumpToMessage={jumpToMessage} onViewScript={onViewScript} onOpenResources={onOpenResources}
+      restoreFocus={() => panelOpener.current?.focus()}
       renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}<ChatImages message={item} assets={assets} streaming={isStreaming(item)} onAssets={onAssets} />{renderDetails(item)}</>} />}
   </section>;
 }

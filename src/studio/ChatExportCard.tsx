@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, Film, Globe } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Film, Globe, Trash2, X } from 'lucide-react';
 import AITerminal from '@/components/kokonutui/ai-terminal';
 import AIToolApproval from '@/components/kokonutui/ai-tool-approval';
 import { Button } from '@/components/ui/button';
@@ -112,11 +112,11 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
       {active && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(async () => {
         const next = await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
         setLatest(next);
-      })}>取消导出</Button>}
-      {ready && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(async () => {
+      })}><X size={14} /> 取消导出</Button>}
+      {ready && <Button variant="ghost" size="sm" className="studio-danger-ghost" disabled={busy} onClick={() => void action(async () => {
         await exportApiRequest(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
         await onUpdate({ ...record, status: 'released', job });
-      })}>清理成片</Button>}
+      })}><Trash2 size={14} /> 清理成片</Button>}
       {logs && <Button variant="ghost" size="sm" aria-expanded={showLog} onClick={() => setShowLog(open => !open)}>
         {showLog ? <ChevronUp size={14} /> : <ChevronDown size={14} />} 日志
       </Button>}

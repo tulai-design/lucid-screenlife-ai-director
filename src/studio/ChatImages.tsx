@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Image as ImageIcon, Maximize2 } from 'lucide-react';
+import { Download, FolderOpen, Image as ImageIcon, Maximize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import type { ProjectAsset, ProjectMessage } from './projectStore';
@@ -26,7 +26,7 @@ function ImagePreview({ asset, onAssets }: { asset: ProjectAsset; onAssets(): vo
         <img src={src} alt={asset.name} />
         <div className="studio-chat-export-actions">
           <Button size="sm" variant="outline" asChild><a href={src} download={asset.name}><Download size={14} /> 下载图片</a></Button>
-          <DialogClose asChild><Button size="sm" variant="ghost" onClick={onAssets}>在资源库查看</Button></DialogClose>
+          <DialogClose asChild><Button size="sm" variant="ghost" onClick={onAssets}><FolderOpen size={14} /> 在资源库查看</Button></DialogClose>
         </div>
       </DialogContent>
     </Dialog>

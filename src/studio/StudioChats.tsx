@@ -1,8 +1,9 @@
-import { Clapperboard, Folder, FolderOpen, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react';
+import { BookOpen, Clapperboard, Folder, FolderOpen, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger } from '@/components/ui/select';
+import { isLocalProject } from '../director/workspaceTools';
 import type { ProjectSummary, StudioChat, StudioEpisode } from './projectStore';
 
 export function ProjectPicker({ project, projects, loading, onSelect }: {
@@ -11,17 +12,32 @@ export function ProjectPicker({ project, projects, loading, onSelect }: {
   loading: boolean;
   onSelect(id: string): void;
 }) {
+  const local = projects.filter(item => isLocalProject(item.id));
+  const samples = projects.filter(item => !isLocalProject(item.id));
   return <Select value={project.id} disabled={loading} onValueChange={onSelect}>
     <SelectTrigger className="studio-project-picker" aria-label="选择项目" title={project.title}>
       <FolderOpen size={15} aria-hidden="true" /> <span>{project.title.split('（')[0]}</span>
     </SelectTrigger>
-    <SelectContent className="studio-project-options" position="popper" align="start" side="top" sideOffset={6}>
-      <SelectGroup>
-        <SelectLabel>在项目中创作</SelectLabel>
-        {projects.map(({ id, title }) => <SelectItem key={id} value={id} textValue={title}>
-          <Folder size={16} aria-hidden="true" /> <span title={title}>{title.split('（')[0]}</span>
+    <SelectContent className="studio-project-options" position="popper" align="start" side="top" sideOffset={8}>
+      {local.length > 0 && <SelectGroup>
+        <SelectLabel className="studio-menu-label">我的项目</SelectLabel>
+        {local.map(({ id, title }) => <SelectItem key={id} value={id} textValue={title}>
+          <span className="studio-menu-item-row">
+            <span className="studio-menu-icon"><Folder size={13} aria-hidden="true" /></span>
+            <span className="studio-menu-text" title={title}>{title}</span>
+          </span>
         </SelectItem>)}
-      </SelectGroup>
+      </SelectGroup>}
+      {local.length > 0 && samples.length > 0 && <SelectSeparator className="studio-menu-sep" />}
+      {samples.length > 0 && <SelectGroup>
+        <SelectLabel className="studio-menu-label">示例剧本</SelectLabel>
+        {samples.map(({ id, title }) => <SelectItem key={id} value={id} textValue={title}>
+          <span className="studio-menu-item-row">
+            <span className="studio-menu-icon is-sample"><BookOpen size={13} aria-hidden="true" /></span>
+            <span className="studio-menu-text" title={title}>{title.split('（')[0]}</span>
+          </span>
+        </SelectItem>)}
+      </SelectGroup>}
     </SelectContent>
   </Select>;
 }
@@ -36,12 +52,19 @@ export function EpisodePicker({ episode, episodes, loading, onSelect }: {
     <SelectTrigger className="studio-project-picker studio-episode-picker" aria-label="选择当前剧集" title={episode.title}>
       <Clapperboard size={15} aria-hidden="true" /> <span>第 {episode.number} 集</span>
     </SelectTrigger>
-    <SelectContent className="studio-project-options" position="popper" align="start" side="top" sideOffset={6}>
+    <SelectContent className="studio-project-options studio-episode-options" position="popper" align="start" side="top" sideOffset={8}>
       <SelectGroup>
-        <SelectLabel>在剧集中创作</SelectLabel>
-        {episodes.map(({ id, title, number }) => <SelectItem key={id} value={id} textValue={title}>
-          <Clapperboard size={15} aria-hidden="true" /> <span title={title}>{title === `第 ${number} 集` ? title : `第 ${number} 集 · ${title}`}</span>
-        </SelectItem>)}
+        <SelectLabel className="studio-menu-label">切换剧集</SelectLabel>
+        {episodes.map(({ id, title, number, script }) => {
+          const display = title === `第 ${number} 集` ? title : title;
+          return <SelectItem key={id} value={id} textValue={`第 ${number} 集 ${title}`}>
+            <span className="studio-menu-item-row">
+              <span className="studio-menu-ep-num">{String(number).padStart(2, '0')}</span>
+              <span className="studio-menu-text" title={title}>{display}</span>
+              {script.trim() && <span className="studio-item-dot" aria-hidden="true" />}
+            </span>
+          </SelectItem>;
+        })}
       </SelectGroup>
     </SelectContent>
   </Select>;

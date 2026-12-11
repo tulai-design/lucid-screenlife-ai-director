@@ -6,7 +6,7 @@ import {
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
   RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { Globe, ListChecks, Trash2, X } from 'lucide-react';
+import { Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Terminal, Trash2, X } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -37,7 +37,7 @@ import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
 import PublishEpisodeDialog, { belongsToEpisode } from './PublishEpisodeDialog';
-import ResourceLibrary from './ResourceLibrary';
+import ResourceLibrary, { type ResourceLocation } from './ResourceLibrary';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useDirectorModels } from './useDirectorModels';
 import { useDirectorRuns } from './useDirectorRuns';
@@ -61,7 +61,7 @@ const ToolsPage = lazy(() => import('./ToolsPage'));
 const COMPACT_WORKSPACE = '(max-width: 960px)';
 
 type View = 'conversation' | 'script' | 'stage';
-type ResourceTab = 'manuscripts' | 'research' | 'media';
+type ResourceTab = ResourceLocation;
 
 interface StudioLocation {
   projectId: string;
@@ -109,7 +109,7 @@ function readLocation(): StudioLocation {
     projectId: params.get('story') ?? '',
     episodeId: params.get('episode') ?? undefined, chatId: params.get('chat') ?? undefined,
     view: view === 'script' || view === 'stage' ? view : 'conversation',
-    resourceTab: tab === 'research' || tab === 'media' || tab === 'manuscripts' ? tab
+    resourceTab: tab === 'projects' || tab === 'scripts' || tab === 'research' || tab === 'media' || tab === 'manuscripts' ? tab
       : location.pathname.replace(/\/$/, '') === `${STUDIO_PATH}/assets` ? 'media' : undefined,
   };
 }
@@ -423,13 +423,14 @@ export default function StudioPage() {
     setNotice('');
     if (id === project.id) {
       if (requestedChat) chooseChat(requestedChat);
-      else if (next !== section || next === 'create' && view !== 'conversation') navigate(next, { resourceTab: route.resourceTab });
+      else if (next !== section || next === 'create' && view !== 'conversation') navigate(next, { resourceTab: next === 'resources' ? undefined : route.resourceTab });
+      else if (next === 'resources' && route.resourceTab === 'projects') navigate(next, { resourceTab: undefined });
       return;
     }
     if (await projects.open(id)) {
       resetEpisodeControls();
       closeStage();
-      navigate(next, { projectId: id, chatId: requestedChat, resourceTab: route.resourceTab });
+      navigate(next, { projectId: id, chatId: requestedChat, resourceTab: next === 'resources' ? undefined : route.resourceTab });
     }
   }
 
@@ -703,12 +704,26 @@ export default function StudioPage() {
 
       <div className="studio-main">
         {section === 'create' && view !== 'conversation' && <header className="studio-workbench-header">
-          <Button variant="ghost" className="studio-workbench-back" title="返回对话" onClick={() => changeView('conversation')}><RiArrowLeftLine size={16} /> 对话</Button>
-          <h1 className="studio-workbench-title" title={exportTitle}><span>{view === 'script' ? '剧本' : '舞台'}</span><small>{exportTitle}</small></h1>
-          <Button variant="ghost" className="studio-workbench-switch" disabled={loadingProject || !scriptDoc.id}
-            onClick={() => changeView(view === 'script' ? 'stage' : 'script')}>
-            {view === 'script' ? <><RiSidebarUnfoldLine size={16} /> 舞台</> : <><RiCodeBoxLine size={16} /> 剧本</>}
-          </Button>
+          <div className="studio-workbench-left">
+            <Button variant="outline" size="sm" className="studio-workbench-back" title="返回创作群聊" onClick={() => changeView('conversation')}><RiArrowLeftLine size={15} /><span>对话</span></Button>
+            <div className="studio-workbench-title" title={exportTitle}>
+              <h1>{exportTitle}</h1>
+              <small>{parsed.errors.length ? `${parsed.errors.length} 个脚本错误` : `${parsed.steps.length} 步 · ${scenes.length} 场`}</small>
+            </div>
+          </div>
+          <div className="studio-workbench-right">
+            {view === 'script' && <Button variant="outline" size="sm" className="studio-split-toggle" aria-pressed={stageOpen}
+              disabled={loadingProject || !scriptDoc.id} title={stageOpen ? '收起分屏预览' : '打开分屏舞台预览'}
+              onClick={() => stageOpen ? closeStage() : setStageOpen(true)}>
+              <PanelRight size={15} /><span>分屏预览</span>
+            </Button>}
+            <div className="studio-workbench-segment" role="group" aria-label="切换工作区视图">
+              <Button variant="ghost" size="sm" aria-pressed={view === 'script'} disabled={loadingProject || !scriptDoc.id}
+                onClick={() => changeView('script')}><RiCodeBoxLine size={15} /><span>剧本</span></Button>
+              <Button variant="ghost" size="sm" aria-pressed={view === 'stage'} disabled={loadingProject || !scriptDoc.id}
+                onClick={() => changeView('stage')}><MonitorPlay size={15} /><span>舞台</span></Button>
+            </div>
+          </div>
         </header>}
 
         {(exportStatus || video.error) && <Alert className="studio-export" role="status">
@@ -743,9 +758,14 @@ export default function StudioPage() {
           onDelete={id => deleteWorkspace({ projectId: project.id, episodeId: id })}
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={setNotice} />}
-        {section === 'resources' && <ResourceLibrary key={project.id} project={project} resources={projects.resources}
-          assets={projects.assets} projectPicker={projectPicker('resources')} loading={loadingProject} tab={route.resourceTab ?? 'manuscripts'}
-          imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onTabChange={resourceTab => navigate('resources', { resourceTab })}
+        {section === 'resources' && <ResourceLibrary key={project.id} project={project} episodes={projects.episodes} resources={projects.resources}
+          assets={projects.assets} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab}
+          imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onFolderChange={resourceTab => navigate('resources', { resourceTab })}
+          onOpenEpisode={(episodeId, targetView = 'script') => {
+            if (episodeId !== episode?.id) resetEpisodeControls();
+            const threadId = episodeId === episode?.id ? chat?.id : projects.chats.find(item => item.episodeId === episodeId)?.id;
+            navigate('create', { episodeId, chatId: threadId, view: targetView });
+          }}
           onUpload={(files, source) => projects.addFiles(project.id, files, source)} onSaveResearch={source => projects.saveResearch(project.id, source)}
           onDeleteResource={deleteResource} onDeleteAsset={deleteAsset} onNotice={setNotice} />}
         {section === 'settings' && <ModelsPage models={models} capabilities={capabilities} />}
@@ -755,6 +775,9 @@ export default function StudioPage() {
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
               runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
+              recentChats={projects.chats.filter(item => item.id !== chat.id).slice(0, 4)}
+              onSelectChat={chooseChat}
+              onOpenResources={(tab = 'manuscripts') => navigate('resources', { resourceTab: tab })}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
                 const number = projects.episodes.find(item => item.id === thread.episodeId)?.number;
                 return number === undefined ? [] : [[thread.id, number] as const];
@@ -794,7 +817,12 @@ export default function StudioPage() {
           {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>
             <div className="studio-preview-panel">
               <div className="studio-panel-head studio-preview-head">
-                <h2>{previewingProposal ? '提案预览' : '舞台预览'}</h2>
+                <div className="studio-panel-title-group">
+                  <h2><MonitorPlay size={16} /><span>{previewingProposal ? '提案预览' : '舞台监视器'}</span></h2>
+                  <span className="studio-profile-state" data-connected={progress.status === 'playing'}>
+                    {progress.status === 'playing' ? '回放中' : progress.status === 'paused' ? '已暂停' : picking ? '点选锚点' : '就绪'}
+                  </span>
+                </div>
                 <div className="studio-framing-controls">
                   <Select value={preset} disabled={previewBusy} onValueChange={ratio => { if (isFramePreset(ratio)) changeFraming({ preset: ratio }); }}>
                     <SelectTrigger className="studio-render-select" aria-label="画幅" title="画幅"><SelectValue /></SelectTrigger>
@@ -809,18 +837,18 @@ export default function StudioPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                {view === 'script' && <Button variant="ghost" size="icon-sm" className="studio-monitor-close" aria-label="收起舞台" onClick={closeStage}><RiCloseLine size={15} /></Button>}
+                {view === 'script' && <Button variant="ghost" size="icon-sm" className="studio-monitor-close" aria-label="收起舞台" title="收起舞台" onClick={closeStage}><RiCloseLine size={15} /></Button>}
               </div>
               <StageMonitor key={stageVersion} framing={framing} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
               <div className="studio-transport">
-                <Button className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid || startingPreview)} onClick={() => {
+                <Button size="sm" className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid || startingPreview)} onClick={() => {
                   if (progress.status === 'playing') stageRef.current?.pause();
                   else if (progress.status === 'paused') stageRef.current?.resume();
                   else play();
                 }}>
-                  {progress.status === 'playing' ? <><RiPauseFill size={19} /> 暂停</> : <><RiPlayFill size={19} /> {progress.status === 'paused' ? '继续' : '播放'}</>}
+                  {progress.status === 'playing' ? <><RiPauseFill size={17} /> 暂停</> : <><RiPlayFill size={17} /> {progress.status === 'paused' ? '继续' : '播放'}</>}
                 </Button>
-                <Button variant="ghost" size="icon" className="studio-icon-button" title="停止回放" aria-label="停止回放" disabled={!previewBusy} onClick={stopPreview}><RiStopFill size={19} /></Button>
+                <Button variant="outline" size="icon-sm" className="studio-icon-button" title="停止回放" aria-label="停止回放" disabled={!previewBusy} onClick={stopPreview}><RiStopFill size={16} /></Button>
                 <Progress className="studio-progress" aria-label="回放进度" value={progress.totalSteps ? (progress.stepIndex + 1) / progress.totalSteps * 100 : 0} />
                 <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${parsed.steps.length} 步`}</span>
               </div>
@@ -848,29 +876,31 @@ export default function StudioPage() {
                   pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
                   disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
                   onClick={() => void exportVideo()}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
-                {exportBlocker && <p className="studio-export-blocker" id="studio-export-blocker">{exportBlocker}</p>}
+                {exportBlocker && <p className="studio-export-blocker" id="studio-export-blocker"><Info size={13} aria-hidden="true" /> {exportBlocker}</p>}
               </div>}
             </div>
 
             <Tabs className="studio-outline" value={panel} onValueChange={(value) => setPanel(value as typeof panel)} aria-label="回放细节">
-              <TabsList className="studio-tabs" aria-label="回放视图">
-                <TabsTrigger value="scenes">场次 <span>{scenes.length}</span></TabsTrigger>
-                <TabsTrigger value="steps">步骤 <span>{parsed.steps.length}</span></TabsTrigger>
-                <TabsTrigger value="logs">运行日志</TabsTrigger>
-              </TabsList>
+              <div className="studio-outline-head">
+                <TabsList className="studio-tabs" aria-label="回放视图">
+                  <TabsTrigger value="scenes"><Clapperboard size={13} /> 场次 <span>{scenes.length}</span></TabsTrigger>
+                  <TabsTrigger value="steps"><ListChecks size={13} /> 步骤 <span>{parsed.steps.length}</span></TabsTrigger>
+                  <TabsTrigger value="logs"><Terminal size={13} /> 日志</TabsTrigger>
+                </TabsList>
+              </div>
               <TabsContent value="scenes" className="studio-outline-content">
                 {scenes.length ? scenes.map((scene) => <div className="studio-outline-row" key={scene.line}>
                   <Button variant="ghost" className="studio-row-button" title={scene.label} onClick={() => selectLine(scene.line)}><span className="studio-line-ref">L{scene.line}</span><span>{scene.label}</span><small>{scene.count} 步</small></Button>
-                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="检查本场运行路径" aria-label={`试跑${scene.label}`} aria-busy={checkingScene === scene.throughLine} disabled={previewBusy || !valid || checkingScene !== undefined} onClick={() => void checkScene(scene)}><ListChecks size={16} /></Button>
-                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !valid} onClick={() => play(scene.throughLine)}><RiPlayFill size={17} /></Button>
+                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="检查本场运行路径" aria-label={`试跑${scene.label}`} aria-busy={checkingScene === scene.throughLine} disabled={previewBusy || !valid || checkingScene !== undefined} onClick={() => void checkScene(scene)}><ListChecks size={15} /></Button>
+                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !valid} onClick={() => play(scene.throughLine)}><RiPlayFill size={16} /></Button>
                 </div>) : <p className="studio-empty">暂无可用场次</p>}
                 {sceneResult?.report && <StageCheckResult id={sceneResult.scene ?? scriptDoc.id} report={sceneResult.report} framing={sceneResult.framing}
                   label={sceneResult.scene} onOpenLine={line => openCheckLine(sceneResult, line)} />}
               </TabsContent>
               <TabsContent value="steps" className="studio-outline-content">
-                {parsed.steps.map((step) => <Button variant="ghost" className="studio-row-button studio-step-row" key={step.line} data-active={step.line === progress.line && progress.status !== 'idle'} onClick={() => selectLine(step.line)}>
+                {parsed.steps.length ? parsed.steps.map((step) => <Button variant="ghost" className="studio-row-button studio-step-row" key={step.line} data-active={step.line === progress.line && progress.status !== 'idle'} onClick={() => selectLine(step.line)}>
                   <span className="studio-line-ref">L{step.line}</span><code>{step.step.op}</code><span className="studio-step-summary">{stepSummary(step.step)}</span>
-                </Button>)}
+                </Button>) : <p className="studio-empty">暂无可执行步骤</p>}
               </TabsContent>
               <TabsContent value="logs" className="studio-outline-content">
                 {progress.logs.length ? progress.logs.map((log, index) => <Button variant="ghost" className="studio-row-button studio-step-row" key={`${log.line}-${index}`} onClick={() => selectLine(log.line)}><span className="studio-line-ref">L{log.line}</span><span>{log.message}</span></Button>) : <p className="studio-empty">播放剧本后显示运行日志</p>}
@@ -880,34 +910,39 @@ export default function StudioPage() {
 
           <aside className="studio-script-panel" aria-label="JSONL 编辑" hidden={view !== 'script'}>
             <div className="studio-panel-head studio-editor-head">
-              <h2><RiCodeBoxLine size={16} /> <span title={scriptDoc.scriptFile}>{scriptDoc.scriptFile}</span></h2>
+              <div className="studio-panel-title-group">
+                <h2><RiCodeBoxLine size={16} /> <span title={scriptDoc.scriptFile}>{scriptDoc.scriptFile}</span></h2>
+                <span className="studio-profile-state" data-connected={valid && !parsed.errors.length}>
+                  {parsed.errors.length ? `${parsed.errors.length} 错误` : valid ? '校验通过' : '空白剧本'}
+                </span>
+              </div>
               <div className="studio-script-actions" role="group" aria-label="剧本文件">
                 <Input key={episode?.id} type="file" hidden className="hidden" ref={importRef} accept=".jsonl,.json,.ndjson,.txt" onChange={event => void importScript(event)} />
-                <Button variant="ghost" size="default" disabled={loadingProject || !scriptDoc.id} onClick={() => importRef.current?.click()} title="导入 JSONL 到本集"><RiUpload2Line size={16} /> 导入</Button>
-                <Button variant="ghost" size="default" disabled={loadingProject || !scriptDoc.id} onClick={() => downloadScript()} title="下载 JSONL"><RiDownload2Line size={16} /> JSONL</Button>
-                <Button variant="ghost" size="default" disabled={!valid} onClick={() => downloadScript(true)} title="下载 JSON"><RiDownload2Line size={16} /> JSON</Button>
+                <Button variant="outline" size="sm" disabled={loadingProject || !scriptDoc.id} onClick={() => importRef.current?.click()} title="导入 JSONL 到本集"><RiUpload2Line size={14} /> 导入</Button>
+                <Button variant="outline" size="sm" disabled={loadingProject || !scriptDoc.id} onClick={() => downloadScript()} title="下载 JSONL"><RiDownload2Line size={14} /> JSONL</Button>
+                <Button variant="outline" size="sm" disabled={!valid} onClick={() => downloadScript(true)} title="下载 JSON"><RiDownload2Line size={14} /> JSON</Button>
               </div>
             </div>
             <ScriptEditor key={episode?.id} script={scriptDoc.script} selectedLine={selectedLine} activeLine={progress.status === 'idle' ? 0 : progress.line}
               errors={errorLines} editorRef={editorRef} disabled={loadingProject || !episode} onChange={changeScript} onSelectLine={setSelectedLine} />
             {parsed.errors.length > 0 && <Alert variant="destructive" className="studio-diagnostics">
-              {parsed.errors.map(({ line, message }) => <Button variant="ghost" key={line} onClick={() => selectLine(line)}><RiErrorWarningLine size={16} /><code>L{line}</code><span>{message}</span></Button>)}
+              {parsed.errors.map(({ line, message }) => <Button variant="ghost" key={line} onClick={() => selectLine(line)}><RiErrorWarningLine size={15} /><code>L{line}</code><span>{message}</span></Button>)}
             </Alert>}
             <div className="studio-inspector">
-              <div className="studio-inspector-title"><span>第 {selectedLine} 行</span>{selected && <code>{selected.step.op}</code>}</div>
+              <div className="studio-inspector-title"><span className="studio-line-pill">L{selectedLine}</span>{selected && <code>{selected.step.op}</code>}</div>
               {selectableTarget && <div className="studio-target">
                 <Input key={`${selectedLine}:${target}`} aria-label="目标锚点" defaultValue={target} placeholder="输入目标锚点" onBlur={(event) => { const value = event.currentTarget.value.trim(); if (value && value !== target) changeStepField('target', value); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
-                <Button variant="ghost" size="icon" className="studio-icon-button" aria-label="在舞台点选锚点" title="在舞台点选锚点" aria-pressed={picking} disabled={previewBusy} onClick={() => {
+                <Button variant="outline" size="icon-sm" className="studio-icon-button" aria-label="在舞台点选锚点" title="在舞台点选锚点" aria-pressed={picking} disabled={previewBusy} onClick={() => {
                   if (matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
                   else setStageOpen(true);
                   setPicking(!picking);
-                }}><RiCrosshair2Line size={18} /></Button>
+                }}><RiCrosshair2Line size={16} /></Button>
               </div>}
-              <Button variant="ghost" className="studio-button studio-quiet" disabled={!selected || !valid || previewBusy} onClick={() => play(selectedLine)}><RiPlayFill size={15} /> 播放至此</Button>
               {lineEditable && (durationKey || editableZoom) && <div className="studio-timing">
                 {durationKey && <NumberField key={`${selectedLine}:${durationKey}:${duration}`} label="时长 ms" value={duration} min={0} step={1} onChange={(value) => changeStepField(durationKey, value)} />}
                 {editableZoom && <NumberField key={`${selectedLine}:zoom:${zoom}`} label="缩放" value={zoom} min={0.1} step={0.05} onChange={(value) => changeStepField('zoom', value)} />}
               </div>}
+              <Button variant="outline" size="sm" className="studio-button studio-play-here" disabled={!selected || !valid || previewBusy} onClick={() => play(selectedLine)}><RiPlayFill size={15} /> 播放至此</Button>
             </div>
           </aside>
         </div>}
