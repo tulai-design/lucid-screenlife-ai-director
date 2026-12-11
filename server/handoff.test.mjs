@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TaskScheduler, TaskBudget } from './taskScheduler.ts';
 import { executeToolBatch } from './toolExecution.ts';
-import { memberContext, roleReferences, projectBibleContext } from '../src/director/productionContext.ts';
+import { assignedQcCandidates, memberContext, roleReferences, projectBibleContext } from '../src/director/productionContext.ts';
 import { contextHistory, compactionPlan } from '../src/studio/chatContext.ts';
 import { delegationSchema, missingPrerequisite, routeHandoff } from '../src/director/handoffProtocol.ts';
 import { resolveSceneTitle } from '../src/director/scriptScenes.ts';
@@ -45,6 +45,17 @@ test('QC excludes director instructions but can reference its own previous QC re
   assert.doesNotMatch(ctx.dynamic.content, /SECRET/);
   assert.match(ctx.dynamic.content, /qc:/);
   assert.throws(() => roleReferences('writer', input, [refs[1].id]), /白名单/);
+});
+test('QC pins one complete candidate/check pair even when several receipts share a candidate', () => {
+  const latest = { ...refs[2], id: `chk:${id(80)}` };
+  const assigned = { ...input, artifacts: [...input.artifacts, { ref: latest, summary: '真实播放' }],
+    scriptCandidates: [{ checkId: id(81), artifacts: { candidate: refs[1], check: latest } }, ...input.scriptCandidates] };
+  const byCandidate = roleReferences('qc_reviewer', assigned, [refs[1].id]);
+  assert.deepEqual(assignedQcCandidates(assigned, byCandidate).map(item => item.checkId), [id(81)]);
+  const byOlderCheck = roleReferences('qc_reviewer', assigned, [refs[2].id]);
+  assert.deepEqual(assignedQcCandidates(assigned, byOlderCheck).map(item => item.checkId), [fixture.check.body.checkId]);
+  assert.ok(byOlderCheck.some(ref => ref.id === refs[1].id));
+  assert.throws(() => roleReferences('qc_reviewer', assigned, [latest.id, refs[2].id]), /同一候选对应的试跑凭证/);
 });
 test('history and compaction retain member artifact references but never L3 bodies or tool traces', () => {
   const chat = { messages: [{ id: 'u', role: 'user', text: '请制作' }, { id: 'm', role: 'assistant', member: 'writer', text: 'BODY_SECRET', internalText: 'TRACE_SECRET', thoughts: [{ text: 'THOUGHT_SECRET' }], tools: [{ name: 'save_manuscript', state: 'done', trace: { output: 'TOOL_SECRET' } }], artifactDeliveries: [{ ref: refs[0], summary: '原稿' }] }, { id: 'u2', role: 'user', text: '继续' }] };
@@ -92,6 +103,8 @@ test('missing capabilities and upstream problems route to responsible roles', ()
   assert.equal(routeHandoff({ status: 'BLOCKED_MISSING_CAPABILITY', targetRole: 'script_engineer', issues: [] }).role, 'director');
   assert.equal(routeHandoff({ status: 'NEED_UPSTREAM_FIX', issues: [{ path: ['audio_cue'], message: '缺音源' }] }).role, 'sound_designer');
   assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: [] }).role, 'script_engineer');
+  const sampling = [{ code: 'EVIDENCE_MISSING', path: ['playback', 'sampling'], message: '采样间隔超限' }];
+  assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: sampling }).action, 'retest_playback');
   assert.equal(routeHandoff({status:'REVISE',targetRole:'qc_reviewer',issues:[{code:'BUDGET_EXCEEDED',path:['repairRounds'],message:'两轮耗尽'}]}).action,'owner_decision');
 });
 

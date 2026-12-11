@@ -78,7 +78,8 @@
   gap: 6px;
   padding: 6px 8px 6px 12px;
 }
-.studio-stage-check-toolbar > svg { color: var(--studio-blue); }
+.studio-stage-check-grip { cursor: grab; touch-action: none; }
+.studio-stage-check-grip:active { cursor: grabbing; }
 .studio-stage-check-title { min-width: 0; }
 .studio-stage-check-title strong {
   display: block;
@@ -650,7 +651,11 @@
 .studio-work-pill .studio-member-icon { width: 19px; height: 19px; }
 .studio [data-slot='button'].studio-work-pill[aria-pressed='true'] { background: var(--studio-blue-wash); border-color: var(--studio-blue-border); color: var(--studio-blue); }
 .studio-work-back { justify-self: start; color: var(--studio-muted); }
-.studio-work-details { display: grid; min-width: 0; gap: 9px; scroll-margin-block: 8px; padding: 8px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow-wrap: anywhere; }
+.studio-work-details { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 9px; scroll-margin-block: 8px; padding: 8px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow-wrap: anywhere; }
+.studio-work-details > * { min-width: 0; }
+.studio-work-details .studio-artifact-trigger { justify-self: start; max-width: 100%; height: auto; min-height: 32px; padding-block: 5px; white-space: normal; text-align: left; }
+.studio-work-details .studio-artifact-trigger > span { min-width: 0; overflow-wrap: anywhere; }
+.studio-work-details .studio-artifact-trigger > svg { flex: none; }
 .studio-work-details:focus { outline: none; }
 .studio-inspector-outputs { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .studio [data-slot='button'].studio-inspector-output-row {
@@ -1209,6 +1214,9 @@
 .studio-tool-recovery [data-slot='button'] { color: var(--studio-blue); }
 .studio-stage-check-result { min-width: 0; margin-block: 4px; padding: 0; border-radius: 10px; background: var(--studio-inset); box-shadow: none; }
 .studio-stage-check-result [data-test-results-surface] { border-radius: inherit; background: transparent; box-shadow: none; }
+.studio-work-details .studio-stage-check-result [data-test-results-header] { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 8px; row-gap: 4px; }
+.studio-work-details .studio-stage-check-result [data-test-results-header] > span,
+.studio-work-details .studio-stage-check-result [data-test-results-header] > span > span { max-width: 100%; height: auto; min-height: 20px; white-space: normal; }
 .studio-stage-check-card { min-width: 0; }
 .studio-check-failure {
   display: grid;

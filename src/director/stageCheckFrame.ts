@@ -22,7 +22,7 @@ export function startStageCheckFrame(api: DirectorStageApi) {
     let report: StageCheckReport;
     try {
       soundEngine.muted = request.mode !== 'playback';
-      if (request.mode === 'playback') api.enableAudio?.();
+      if (request.mode === 'playback') await soundEngine.preparePlayback();
       const result = await api.run(request.script, { throughLine: request.throughLine, validate: request.mode !== 'playback', evidence: request.capture });
       if (result.status === 'failed') {
         report = {

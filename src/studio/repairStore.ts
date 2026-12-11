@@ -1,5 +1,6 @@
 import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
-import type { CandidateReview } from '../director/candidateReview.ts';
+import { needsPlaybackEvidence, type CandidateReview } from '../director/candidateReview.ts';
+import type { StageEvidence } from '../director/stageEvidence.ts';
 import { artifactFailure } from '../director/artifactValidation.ts';
 import { repairAssignmentSchema, type RepairAssignment } from '../director/repairProtocol.ts';
 import { database, result } from './workspaceDatabase.ts';
@@ -8,7 +9,7 @@ type Attempt = { taskId: string; state: 'reserved' | 'submitted' | 'reviewed' | 
 interface RepairCycle {
   id: string; projectId: string; episodeId: string; productionRunId: string; manuscript: ArtifactRef;
   candidate: ArtifactRef; review: ArtifactRef; verdict: CandidateReview['verdict']; findings: CandidateReview['findings']; preserve: CandidateReview['preserve'];
-  pendingCandidate?: ArtifactRef; failedScenes: string[]; attempts: Record<string, Attempt[]>;
+  pendingCandidate?: ArtifactRef; failedScenes: string[]; attempts: Record<string, Attempt[]>; needsPlayback?: boolean;
 }
 const key = (manuscript: ArtifactRef) => `repair:${manuscript.projectId}:${manuscript.episodeId}:${manuscript.id}:${manuscript.revision}:${manuscript.contentHash}`;
 export async function reserveRepair(tx: IDBTransaction, manuscript: ArtifactRef, taskId: string, scenes: string[]): Promise<RepairAssignment | undefined> {
@@ -17,7 +18,7 @@ export async function reserveRepair(tx: IDBTransaction, manuscript: ArtifactRef,
   if (!cycle || cycle.verdict === 'PASS') return;
   const selected = cycle.failedScenes.filter(scene => scenes.includes(scene));
   if (!selected.length) artifactFailure('EVIDENCE_MISSING', '当前候选仍有未处理问题，请派工报告定位的场次');
-  if (!cycle.findings.length) artifactFailure('EVIDENCE_MISSING', '当前阻塞是证据不足，请审片复验原候选，不能通过改稿消耗修复次数');
+  if (cycle.needsPlayback || !cycle.findings.length) artifactFailure('EVIDENCE_MISSING', '当前阻塞是证据不足，请审片复验原候选，不能通过改稿消耗修复次数', ['playback', 'sampling']);
   for (const scene of selected) {
     const attempts = cycle.attempts[scene] ?? [];
     if (attempts.some(attempt => attempt.state === 'reserved' || attempt.state === 'submitted')) artifactFailure('INVALID_CONTRACT', `${scene} 的返工尚未完成或待复审`);
@@ -41,7 +42,7 @@ export async function enforceCandidateRepair(tx: IDBTransaction, candidate: Extr
   cycle.pendingCandidate = artifactRef(candidate);
   await result(store.put(cycle));
 }
-export async function recordReview(tx: IDBTransaction, qc: Extract<ProductionArtifact, { kind: 'qc_report' }>, candidate: Extract<ProductionArtifact, { kind: 'script_candidate' }>) {
+export async function recordReview(tx: IDBTransaction, qc: Extract<ProductionArtifact, { kind: 'qc_report' }>, candidate: Extract<ProductionArtifact, { kind: 'script_candidate' }>, evidence?: StageEvidence) {
   const store = tx.objectStore('repairCycles');
   const previous = await result<RepairCycle | undefined>(store.get(key(candidate.body.manuscript)));
   if (previous && !sameArtifact(previous.candidate, artifactRef(candidate)) && previous.verdict === 'REVISE' && !Object.values(previous.attempts).flat().some(attempt => attempt.candidate && sameArtifact(attempt.candidate, artifactRef(candidate)))) artifactFailure('STALE_ARTIFACT', '审片不能换未授权候选绕过当前返工');
@@ -51,7 +52,8 @@ export async function recordReview(tx: IDBTransaction, qc: Extract<ProductionArt
   const unavailable = Object.values(review.rules).some(status => status === 'unavailable');
   const failedScenes = review.verdict === 'PASS' ? [] : [...new Set([...review.findings.map(issue => issue.beat.sceneId), ...(unavailable ? candidate.sceneIds : [])])];
   const next: RepairCycle = { id: key(candidate.body.manuscript), projectId: candidate.projectId, episodeId: candidate.episodeId!, productionRunId: previous?.productionRunId ?? candidate.runId!,
-    manuscript: candidate.body.manuscript, candidate: artifactRef(candidate), review: artifactRef(qc), verdict: review.verdict, findings: review.findings, preserve: review.preserve, failedScenes, attempts };
+    manuscript: candidate.body.manuscript, candidate: artifactRef(candidate), review: artifactRef(qc), verdict: review.verdict, findings: review.findings, preserve: review.preserve,
+    needsPlayback: needsPlaybackEvidence(review, evidence), failedScenes, attempts };
   await result(store.put(next));
 }
 export async function requireCurrentReview(tx: IDBTransaction, manuscript: ArtifactRef, candidate: ArtifactRef, review: ArtifactRef) {

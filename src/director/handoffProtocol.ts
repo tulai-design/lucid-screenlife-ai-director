@@ -64,6 +64,9 @@ export function routeHandoff(outcome: HandoffOutcome) {
   if (outcome.status === 'DONE') return undefined;
   if (outcome.issues.some(issue => issue.code === 'BUDGET_EXCEEDED')) return { role: 'director', action: 'owner_decision', issues: outcome.issues };
   if (outcome.status === 'BLOCKED_MISSING_CAPABILITY') return { role: 'director', action: 'resolve_capability', issues: outcome.issues };
+  if (outcome.issues.some(issue => issue.code === 'EVIDENCE_MISSING' && issue.path[0] === 'playback')) {
+    return { role: 'qc_reviewer', action: 'retest_playback', issues: outcome.issues };
+  }
   const paths = outcome.issues.map(issue => issue.path.join('.')).join(' ');
   const role = /audio|sound|cue/i.test(paths) ? 'sound_designer' : /asset|image/i.test(paths) ? 'art_director'
     : /manuscript|dialogue/i.test(paths) ? 'writer' : /storyboard|camera|layout|anchor/i.test(paths) ? 'cinematographer'

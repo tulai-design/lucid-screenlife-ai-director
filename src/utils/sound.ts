@@ -85,7 +85,7 @@ class SoundEngine {
   private activeCustomTracks = new Map<string, AudioBufferSourceNode>();
   private storyTracks = new Map<string, StageAudioState>();
   public getStoryTracks() { return [...this.storyTracks.values()].map(track => ({ ...track })); }
-  private preloaded = false;
+  private corePreload?: Promise<unknown>;
   private playbackPaused = false;
   private lastKeyIdx = -1;
 
@@ -114,14 +114,16 @@ class SoundEngine {
     if (!this.playbackPaused && this.ctx?.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    if (this.ctx && !this.preloaded) {
-      this.preloaded = true;
-      this.preloadCore();
-    }
+    if (this.ctx && !this.corePreload) this.corePreload = Promise.resolve().then(() => this.preloadCore());
     return this.ctx;
   }
 
   public enablePlayback() { this.getCtx(); }
+
+  public async preparePlayback() {
+    this.enablePlayback();
+    await this.corePreload;
+  }
 
   public setPlaybackPaused(paused: boolean) {
     this.playbackPaused = paused;
@@ -162,9 +164,7 @@ class SoundEngine {
       'mouse-down',
       'mouse-up',
     ];
-    for (const k of eagerKeys) {
-      void this.loadBuffer(k);
-    }
+    return Promise.all(eagerKeys.map(key => this.loadBuffer(key)));
   }
 
   private async loadBuffer(key: SoundKey): Promise<AudioBuffer | null> {

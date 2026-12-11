@@ -227,7 +227,7 @@ export default function AITestResults({
         data-state={state}
       >
         <div data-test-results-surface="" className="overflow-hidden rounded-[18px] bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-16px_rgb(0_0_0/0.18)] ring-1 ring-black/[0.06] dark:bg-zinc-900 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_12px_32px_-16px_rgb(0_0_0/0.7)] dark:ring-white/[0.08]">
-          <div className="flex h-11 items-center gap-2.5 px-3.5">
+          <div data-test-results-header="" className="flex h-11 items-center gap-2.5 px-3.5">
             <SuiteIcon status={headerStatus} />
             <code className="truncate font-mono text-[12.5px] text-zinc-900 dark:text-zinc-100" title={command}>
               {command}

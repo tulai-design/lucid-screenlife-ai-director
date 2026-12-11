@@ -17,7 +17,7 @@ import { isArtifactTool } from '../src/director/artifactTools.ts';
 import { artifactFailure, artifactIssues, bodyRefs, manuscriptMarkdown, saveManuscriptSchema, ArtifactValidationError, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
 import { sceneIdSchema, scopeSchema, uuidSchema, type ContractIssue } from '../src/director/productionContract.ts';
 import { hashContract } from '../src/director/productionContract.ts';
-import { validateCandidateReview } from '../src/director/candidateReview.ts';
+import { buildCandidateReview, qcReportDraftSchema, validateCandidateReview } from '../src/director/candidateReview.ts';
 import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
 import { CREW_ROLES } from '../src/director/crewProtocol.ts';
 import { randomUUID } from 'node:crypto';
@@ -328,6 +328,7 @@ async function runAgent(
   const reviseBeforeExport = Boolean(exportIntent && scriptRequested);
   const passedScripts = new Set<string>();
   const candidates = new Map((input.scriptCandidates ?? []).map(candidate => [candidate.checkId, candidate]));
+  const qcTrials = new Map<string, string | null>();
   let exportRequested = false;
   let proposal: ScriptProposal | undefined;
   const citations = new Map<string, SearchSource>();
@@ -393,7 +394,9 @@ async function runAgent(
   async function delegate(draft: Delegation, by: 'owner' | 'director') {
     const outcome = await tasks.run(draft, by);
     recentDeliveries.set(draft.member, outcome.taskId);
-    return { handoff: outcome, route: routeHandoff(outcome) };
+    const route = routeHandoff(outcome);
+    const candidate = tasks.records.get(outcome.taskId)?.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
+    return { handoff: outcome, route: route?.action === 'retest_playback' && candidate ? { ...route, inputIds: [candidate.id] } : route };
   }
 
   async function executeTool(call: ToolCall, messageId: string, step: number, access: ReturnType<typeof capability>, toolSignal: AbortSignal, waitingOnTools = false) {
@@ -423,15 +426,56 @@ async function runAgent(
         const value = JSON.parse(args || '{}');
         const allowed = name === 'read_script' ? ['checkId', 'startLine', 'endLine'] : ['checkId', 'mode'];
         if (!value || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('审片只能读取或复验指定候选，不能修改剧本');
-        const assigned = access.candidates.find(candidate => candidate.checkId === value.checkId && candidate.artifacts && tasks.allowed(messageId, candidate.artifacts.candidate));
-        if (!assigned?.artifacts) throw new Error('该候选未分配给审片');
+        const assigned = candidates.get(value.checkId);
+        if (!assigned?.artifacts || !tasks.allowed(messageId, assigned.artifacts.candidate) || !tasks.allowed(messageId, assigned.artifacts.check)) throw new Error('该候选与试跑凭证未分配给审片');
+        if (name === 'test_scene' && value.mode !== undefined && value.mode !== 'playback') throw new Error('审片复验请选择 playback 模式');
+        if (name === 'test_scene') {
+          const scenes = tasks.records.get(messageId)?.envelope.sceneScope ?? [];
+          if (assigned.report.evidence?.sceneStates.some(scene => !scenes.includes(scene.sceneId))) {
+            artifactFailure('EVIDENCE_MISSING', '全稿播放复验需要覆盖候选的全部场次，请补齐派工范围', ['sceneScope']);
+          }
+          qcTrials.set(messageId, null);
+        }
         qcCandidate = assigned.artifacts.candidate;
         readSource = assigned.script;
-        args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script, mode: value.mode });
+        args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script, mode: 'playback' });
       }
 
       if (isWorkspaceTool(name)) {
-        const command = parseWorkspaceCommand(name, JSON.parse(args || '{}'));
+        let value: unknown = JSON.parse(args || '{}');
+        let qcTarget;
+        if (name === 'submit_qc_report') {
+          const draft = qcReportDraftSchema.parse(value);
+          const task = tasks.records.get(messageId);
+          const trial = qcTrials.get(messageId);
+          if (trial === null) artifactFailure('EVIDENCE_MISSING', '本次复验未生成可保存的凭证，请排查试跑失败后复验', ['playback', 'sampling']);
+          qcTarget = [...candidates.values()].find(candidate => (!trial || candidate.checkId === trial) && candidate.artifacts
+            && tasks.allowed(messageId, candidate.artifacts.candidate) && tasks.allowed(messageId, candidate.artifacts.check));
+          if (!qcTarget?.artifacts || !task) artifactFailure('EVIDENCE_MISSING', '审片需要已指派的候选与全稿试跑凭证', ['upstream', 'script_check']);
+          const refs = qcTarget.artifacts;
+          const [candidate, check] = await Promise.all([
+            fetchArtifact(requestWorkspace, messageId, refs.candidate, toolSignal),
+            fetchArtifact(requestWorkspace, messageId, refs.check, toolSignal),
+          ]);
+          if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || !sameArtifact(check.body.candidate, refs.candidate)
+            || check.body.checkId !== qcTarget.checkId || candidate.body.script !== qcTarget.script
+            || !completeStageCheck(candidate.body.script, check.body.runtimeReport) || !check.body.runtimeReport.evidence) {
+            artifactFailure('EVIDENCE_MISSING', '当前凭证与本次派工的候选不一致，请复验指派的候选', ['upstream', 'script_check']);
+          }
+          if (!tasks.allowed(messageId, candidate.body.manuscript)) artifactFailure('PERMISSION_DENIED', '候选原稿不在本次派工白名单');
+          const manuscript = await fetchArtifact(requestWorkspace, messageId, candidate.body.manuscript, toolSignal);
+          if (manuscript.kind !== 'manuscript') artifactFailure('EVIDENCE_MISSING', '候选缺少锁定的定稿');
+          const evidence = check.body.runtimeReport.evidence;
+          const review = await buildCandidateReview(draft, { checkId: check.body.checkId, evidence,
+            manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) }, scenes: task.envelope.sceneScope });
+          if (review.verdict === 'PASS' && evidence.sceneStates.some(scene => !task.envelope.sceneScope.includes(scene.sceneId))) artifactFailure('EVIDENCE_MISSING', '局部场次审片不能提交全稿 PASS', ['sceneScope']);
+          const body = { candidate: refs.candidate, check: refs.check, review };
+          // An identical submission reuses its receipt, while corrections get a distinct write.
+          const hash = (await hashContract(body)).slice(7);
+          const idempotencyKey = `${hash.slice(0,8)}-${hash.slice(8,12)}-8${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`;
+          value = { idempotencyKey, summary: `${review.verdict} · ${review.explanation.slice(0, 490)}`, body };
+        }
+        const command = parseWorkspaceCommand(name, value);
         if (isArtifactTool(name)) {
           if ('data' in command) for (const ref of command.name === 'read_artifact' ? [command.data.ref] : 'body' in command.data ? bodyRefs(command.data.body) : []) if (!tasks.allowed(messageId, ref)) artifactFailure('PERMISSION_DENIED', '工件不属于本次派工白名单');
           if (command.name === 'read_artifact') {
@@ -444,15 +488,12 @@ async function runAgent(
               const scenes = command.name === 'save_storyboard' ? command.data.body.scenes.map(scene => scene.sceneId) : [...command.data.body.cues, ...command.data.body.silence].map(cue => cue.beat.sceneId);
               if (scenes.some(scene => !task.envelope.sceneScope.includes(scene))) artifactFailure('PERMISSION_DENIED', '保存内容越出本次派工场次', ['sceneScope']);
             }
-            if (command.name === 'submit_qc_report' && command.data.body.review.verdict === 'PASS' && task) {
-              const candidate = access.candidates.find(item => item.checkId === command.data.body.review.checkId);
-              if (candidate?.report.evidence?.sceneStates.some(scene => !task.envelope.sceneScope.includes(scene.sceneId))) artifactFailure('EVIDENCE_MISSING', '局部场次审片不能提交全稿 PASS', ['sceneScope']);
-            }
             validateArtifactCapabilities(kind, command.data.body, input.artifacts.map(item => item.ref));
-            if (command.name === 'submit_qc_report' && ![...candidates.values()].some(candidate => candidate.artifacts && sameArtifact(candidate.artifacts.candidate, command.data.body.candidate) && sameArtifact(candidate.artifacts.check, command.data.body.check) && candidate.checkId === command.data.body.review.checkId)) throw new Error('报告必须对应分配的候选与凭证');
-            const dependencies = [];
-            for (const ref of bodyRefs(command.data.body)) dependencies.push(await fetchArtifact(requestWorkspace, messageId, ref, toolSignal));
-            validateArtifactDependencies(kind, command.data.body, dependencies);
+            if (command.name !== 'submit_qc_report') {
+              const dependencies = [];
+              for (const ref of bodyRefs(command.data.body)) dependencies.push(await fetchArtifact(requestWorkspace, messageId, ref, toolSignal));
+              validateArtifactDependencies(kind, command.data.body, dependencies);
+            }
           }
         }
         if (command.name === 'configure_member' && command.addTools?.some(id => settings.disabled.includes(id))) {
@@ -466,16 +507,17 @@ async function runAgent(
           const artifact = artifactSchema.parse(receipt.output.artifact);
           if (!sameArtifact(artifactRef(artifact), command.data.ref) || await hashContract(artifact.body) !== artifact.contentHash) throw new Error('工件正文 hash 不一致');
           const task = tasks.records.get(messageId);
-          if (task) output = artifactSlice(artifact, task.envelope.sceneScope);
+          if (task) output = artifactSlice(artifact, task.envelope.sceneScope, access.member === 'qc_reviewer');
         } else if (isArtifactTool(command.name)) {
           const ref = artifactRefSchema.parse(receipt.output.artifact);
           input.artifacts = [...input.artifacts.filter(item => item.ref.id !== ref.id), { ref, summary: receipt.detail, authorRole: access.member }];
           tasks.register(messageId, ref); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: receipt.detail });
           if (command.name === 'submit_qc_report') {
-            const target = [...candidates.values()].find(candidate => candidate.artifacts?.candidate.id === command.data.body.candidate.id);
-            if (!target) throw new Error('报告未对应本轮候选');
-            candidates.set(target.checkId, { ...target, qcReview: command.data.body.review, artifacts: { ...target.artifacts!, qc: ref } });
-            tasks.review(messageId, command.data.body.review.verdict, command.data.body.review.explanation, Boolean((receipt.output.repairStatus as { exhausted?: boolean } | undefined)?.exhausted));
+            if (!qcTarget?.artifacts) throw new Error('报告未对应本轮候选');
+            const review = command.data.body.review;
+            candidates.set(qcTarget.checkId, { ...qcTarget, qcReview: review, artifacts: { ...qcTarget.artifacts, qc: ref } });
+            output = { ...receipt.output, verdict: review.verdict, checkId: review.checkId, rules: review.rules, findings: review.findings };
+            tasks.review(messageId, review, Boolean((receipt.output.repairStatus as { exhausted?: boolean } | undefined)?.exhausted), qcTarget.report.evidence);
           }
         }
         if (command.name === 'configure_member') {
@@ -550,26 +592,36 @@ async function runAgent(
         if (stageCheck.evidence && stageCheck.evidence.sourceHash !== await hashContract(script)) throw new Error('试跑回执与候选原文不一致');
         if (stageCheck.evidence) { stageCheck.audit = quantitativeQc(stageCheck.evidence); stageCheck.auditHash = await hashContract(stageCheck.audit); }
         const complete = completeStageCheck(script, stageCheck);
+        if (qcCandidate && complete && stageCheck.artifacts) qcTrials.set(messageId, stageCheckId);
         if (complete && stageCheck.artifacts) {
           const candidate = { checkId: stageCheckId, script, report: stageCheck, framing: checkFraming, artifacts: stageCheck.artifacts };
-          if (stageCheck.artifacts) for (const ref of Object.values(stageCheck.artifacts)) { input.artifacts.push({ ref, summary: ref.kind, authorRole: ref.kind === 'script_check' ? 'stage' : access.member }); tasks.register(messageId, ref); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: ref.kind }); }
+          for (const ref of Object.values(stageCheck.artifacts)) {
+            if (input.artifacts.some(item => sameArtifact(item.ref, ref))) continue;
+            input.artifacts.push({ ref, summary: ref.kind, authorRole: ref.kind === 'script_check' ? 'stage' : access.member });
+            tasks.register(messageId, ref); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: ref.kind });
+          }
           passedScripts.add(script);
           const olderCandidates = [...candidates.entries()].filter(([id]) => id !== stageCheckId);
           candidates.clear(); candidates.set(stageCheckId, candidate);
           for (const [id, previous] of olderCandidates) candidates.set(id, previous);
-        } else if (stageCheck.status === 'failed') {
+        } else if (stageCheck.status === 'failed' && !qcCandidate) {
           passedScripts.delete(script);
           for (const [id, candidate] of candidates) {
             if (candidate.script === script && (!candidate.framing || sameStageFraming(candidate.framing, checkFraming))) candidates.delete(id);
           }
         }
-        output = { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming };
-        detail = stageCheckSummary(stageCheck);
+        output = access.member === 'qc_reviewer' ? {
+          checkId: stageCheckId, status: stageCheck.status, checkedSteps: stageCheck.checkedSteps, issues: stageCheck.issues,
+          complete, artifacts: stageCheck.artifacts, audit: stageCheck.audit,
+          sampling: stageCheck.evidence?.observation && { complete: stageCheck.evidence.observation.complete, maxSampleGapMs: stageCheck.evidence.observation.maxSampleGapMs },
+        } : { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming };
+        detail = stageCheck.status === 'passed' && stageCheck.audit?.verdict === 'REVISE'
+          ? `执行通过 · ${stageCheck.checkedSteps} 步 · 量化检查待处理` : stageCheckSummary(stageCheck);
         if (stageCheck.status !== 'passed') {
           failure = detail;
           issues = stageCheck.issues.map(issue => ({
             code: issue.code === 'asset' ? 'ASSET_MISSING' : issue.code === 'timeout' ? 'EVIDENCE_MISSING' : 'INVALID_CONTRACT',
-            path: [issue.code === 'line_map' ? 'lineMap' : 'test_scene'], message: issue.message || detail,
+            path: issue.code === 'timeout' && qcCandidate ? ['playback', 'sampling'] : [issue.code === 'line_map' ? 'lineMap' : 'test_scene'], message: issue.message || detail,
             ...(issue.line > 0 && { lines: { start: issue.line, end: issue.line } }),
           }));
         }
@@ -692,11 +744,12 @@ async function runAgent(
         }
         toolSignal.throwIfAborted();
       }
-      detail = error instanceof SyntaxError ? '工具参数不是有效的 JSON' : error instanceof Error ? error.message : '工具执行失败';
+      issues = artifactIssues(error);
+      const first = issues[0];
+      detail = error instanceof SyntaxError ? '工具参数不是有效的 JSON' : first?.path.length ? `${first.path.join('.')} · ${first.message}` : first?.message ?? '工具执行失败';
       failure = detail;
       upstream = toolUpstreamDiagnostic(error);
       toolError = upstream?.error ?? sanitizeDiagnostic(diagnosticError(error)) as ReturnType<typeof diagnosticError>;
-      issues = artifactIssues(error);
       output = { error: detail, issues };
     }
     const content = JSON.stringify(output);

@@ -86,7 +86,7 @@ export async function checkpointHandoff(scope: ArtifactScope, progress: { toolRo
       for (const ref of outcome.outputArtifacts) {
         const artifact = outcome.status === 'DONE' ? await currentArtifact(tx, ref) : await result<ProductionArtifact>(tx.objectStore('artifacts').get([ref.id, ref.revision]));
         if (!artifact || !sameArtifact(artifactRef(artifact), ref)) artifactFailure('STALE_ARTIFACT', '回执工件不存在');
-        if (artifact.taskId !== stored.envelope.taskId && artifact.kind !== 'script_check' || artifact.projectId !== scope.projectId || artifact.episodeId && artifact.episodeId !== scope.episodeId) artifactFailure('PERMISSION_DENIED', '只能交付本次任务实际保存的工件');
+        if (!stored.outputArtifacts.some(item => sameArtifact(item, ref)) || artifact.taskId !== stored.envelope.taskId && artifact.kind !== 'script_check' || artifact.projectId !== scope.projectId || artifact.episodeId && artifact.episodeId !== scope.episodeId) artifactFailure('PERMISSION_DENIED', '只能交付本次任务实际保存的工件');
       }
     }
     const next = handoffRecordSchema.parse({ ...stored, toolRounds: progress.toolRounds, softReminderIssued: progress.softReminderIssued, outcome, state: outcome ? outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running', updatedAt: Date.now() });

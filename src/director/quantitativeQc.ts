@@ -24,7 +24,7 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
     issues.push({ rule, severity: 'P1', beat: beat(item), lines: { start: item.line, end: item.line }, evidenceIds: [id], message, recommendation, ...(minimumMs !== undefined && { minimumMs }) });
   };
   const runtime = evidence.observation;
-  const sampled = evidence.mode === 'playback' && runtime?.complete && runtime.maxSampleGapMs <= 160 && evidence.coverage === 'full';
+  const sampled = evidence.mode === 'playback' && runtime?.complete && runtime.maxSampleGapMs <= QC_RULES.maxSampleGapMs && evidence.coverage === 'full';
   const relevant = {
     reading: evidence.steps.some(step => ['type','qq.incoming','subtitle'].includes(step.op) || [...step.beforeText, ...step.visibleText].some(text => /input|textarea|lastMsg/.test(text.anchor))),
     motion: evidence.steps.some(step => step.op.startsWith('camera.') || step.beforeCamera.scale !== step.afterCamera.scale || step.beforeCamera.x !== step.afterCamera.x || step.beforeCamera.y !== step.afterCamera.y),

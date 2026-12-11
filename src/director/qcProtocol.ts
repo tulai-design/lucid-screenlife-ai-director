@@ -4,7 +4,7 @@ import { beatRefSchema, contentHashSchema, framingSchema, lineRangeSchema, msSch
 export const QC_RULES = {
   version: 'screenlife-qc/1', readingCharactersPerSecond: 5, readingBufferMs: 600,
   motionWindowMs: 6000, maxLargeMoves: 2, largeZoomRatio: 1.25, largePanDiagonalShare: .5,
-  occlusionAreaShare: .1, maxAudioDelayMs: 300,
+  occlusionAreaShare: .1, maxAudioDelayMs: 300, maxSampleGapMs: 160,
 } as const;
 export const QC_RULE_IDS = ['reading', 'motion', 'occlusion', 'audio_sync'] as const;
 export const qcRuleIdSchema = z.enum(QC_RULE_IDS);

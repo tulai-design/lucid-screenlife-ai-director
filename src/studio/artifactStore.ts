@@ -152,7 +152,11 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     if (payload.kind === 'manuscript') await result(tx.objectStore('resources').put({ id: payload.id, projectId: scope.projectId, kind: 'manuscript',
       title: payload.body.title, text: manuscriptMarkdown(payload.body), chatId: scope.chatId, messageId: scope.taskId, createdAt: payload.createdAt, artifact: artifactRef(payload) }));
     if (payload.kind === 'script_candidate') await enforceCandidateRepair(tx, payload);
-    if (payload.kind === 'qc_report') { const candidate = dependencies.find(item => item.kind === 'script_candidate'); if (candidate?.kind === 'script_candidate') await recordReview(tx, payload, candidate); }
+    if (payload.kind === 'qc_report') {
+      const candidate = dependencies.find(item => item.kind === 'script_candidate');
+      const check = dependencies.find(item => item.kind === 'script_check');
+      if (candidate && check) await recordReview(tx, payload, candidate, check.body.runtimeReport.evidence);
+    }
     const ref = artifactRef(payload);
     await result(tx.objectStore('artifacts').add(payload));
     await result(tx.objectStore('artifactHeads').put(ref));
@@ -163,11 +167,6 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
       if (task.state !== 'running') artifactFailure('INVALID_CONTRACT', '任务已结束，不能写入迟到工件');
       await result(tx.objectStore('taskAttempts').put(handoffRecordSchema.parse({ ...task, outputArtifacts: [...task.outputArtifacts.filter((item: ArtifactRef) => item.id !== ref.id), ref], updatedAt: Date.now() })));
     } else await result(tx.objectStore('taskAttempts').put(artifactTaskCheckpointSchema.parse({ id: scope.taskId, projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, actor: scope.actor, lastArtifact: ref, status: 'persisted' })));
-    if(payload.kind==='script_check'){
-      const candidate=dependencies.find(item=>item.kind==='script_candidate');
-      const producer=candidate?.taskId?await result(tx.objectStore('taskAttempts').get(candidate.taskId)):undefined;
-      if(producer?.envelope&&producer.state==='running'&&producer.envelope.runId===scope.runId)await result(tx.objectStore('taskAttempts').put(handoffRecordSchema.parse({...producer,outputArtifacts:[...producer.outputArtifacts.filter((item:ArtifactRef)=>item.kind!=='script_check'),ref],updatedAt:Date.now()})));
-    }
     await result(tx.objectStore('traceEvents').add(artifactTraceSchema.parse({ id: crypto.randomUUID(), projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, taskId: scope.taskId, type: 'artifact-saved', ref, at: Date.now() })));
     signal?.throwIfAborted();
     return payload;

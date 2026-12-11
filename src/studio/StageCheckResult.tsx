@@ -6,6 +6,7 @@ import type { StageCheckReport } from '../director/stageCheckProtocol';
 import { STAGE_SCALE_LABELS, type StageFraming } from '../director/stageApi';
 import DiagnosticDetails from './DiagnosticDetails';
 import { stageFailureSummary } from './diagnosticPresentation';
+import { QC_RULES } from '../director/qcProtocol';
 
 export default function StageCheckResult({ id, report, label, framing, onOpenLine, onReview, reviewDisabled }: {
   id: string;
@@ -21,12 +22,17 @@ export default function StageCheckResult({ id, report, label, framing, onOpenLin
       查看 L{line}
     </Button> : undefined;
   const displayName = [label ?? '剧本检查结果', framing && `${framing.preset} · ${STAGE_SCALE_LABELS[framing.stageScale ?? 'normal']}`].filter(Boolean).join(' · ');
+  const observation = report.evidence?.observation;
+  const sampling = report.evidence?.mode === 'validation' ? '加速验证只检查执行，请真实播放后复验'
+    : observation && observation.maxSampleGapMs > QC_RULES.maxSampleGapMs
+      ? `最大采样间隔 ${observation.maxSampleGapMs} ms，超过 ${QC_RULES.maxSampleGapMs} ms。请在导演台前台复验。`
+      : observation && !observation.complete ? '真实播放采样未完整保存，请在导演台前台复验。' : undefined;
   const rules = { reading: '阅读停留', motion: '镜头节奏', occlusion: '字幕遮挡', audio_sync: '音画同步' };
   const auditTests: TestCase[] = report.audit ? Object.entries(report.audit.rules).map(([key, result]) => {
     const issue = report.audit!.issues.find(issue => issue.rule === key);
     return { id: key, name: rules[key as keyof typeof rules], status: result.status === 'pass' ? 'pass' : result.status === 'fail' ? 'fail' : 'skip',
       ...(issue && { error: { message: `${issue.beat.sceneId} · ${issue.beat.beatId} · ${issue.message}` }, action: lineAction(issue.lines.start) }),
-      ...(result.status === 'unavailable' && { error: { message: result.reason } }) };
+      ...(result.status === 'unavailable' && { error: { message: result.reason.startsWith('缺少完整真实播放采样') && sampling ? sampling : result.reason } }) };
   }) : [];
   const auditSuites = report.audit ? [{ id: `${id}:qc`, name: report.audit.verdict === 'PASS' ? '量化审片通过' : '量化审片需修复或补充证据', tests: auditTests }] : [];
   const evidence = report.evidence && <div className="studio-check-evidence">

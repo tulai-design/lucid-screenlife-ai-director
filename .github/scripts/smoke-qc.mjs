@@ -105,8 +105,25 @@ try {
     const finalRefs=await persistTrial(trialScope,goodScript,checkId,good,artifactRef(updated));
     const audit=good.audit;
     const validReview={checkId,ruleVersion:audit.ruleVersion,auditHash:good.auditHash,candidateHash:good.evidence.sourceHash,manuscriptHash:await hashContract({title:updated.body.title,text:manuscriptMarkdown(updated.body)}),verdict:audit.verdict,findings:audit.issues,rules:Object.fromEntries(Object.entries(audit.rules).map(([key,value])=>[key,value.status])),explanation:'留足阅读时间',preserve:[]};
-    const qc=await persistReview({...trialScope,actor:'qc_reviewer',taskId:crypto.randomUUID()},validReview,finalRefs);finalRefs.qc=artifactRef(qc);
-    const proposal=store.reviewedCandidate(await store.getEpisodeForExport(projectId,ep.id),{checkId,script:goodScript,report:good,framing:good.evidence.framing,qcReview:validReview,artifacts:finalRefs});
+    const reviewScope={...trialScope,actor:'qc_reviewer',taskId:crypto.randomUUID()};
+    const { record: startedQc } = await beginHandoff(reviewScope, {
+      ...repairTask.record, id: reviewScope.taskId, key: await hashContract({ review: reviewScope.taskId }), repair: undefined,
+      envelope: { ...repairTask.record.envelope, targetRole: 'qc_reviewer', taskId: reviewScope.taskId, idempotencyKey: reviewScope.taskId, stage:'SCRIPT_CHECKED',
+        inputArtifacts: [artifactRef(updated), finalRefs.candidate, finalRefs.check].map(ref => ({ ...ref, summary: ref.kind })), expectedOutput: 'qc_report' },
+    });
+    const replayId=crypto.randomUUID();
+    const replayedRefs=await persistTrial(reviewScope,goodScript,replayId,good,artifactRef(updated),[],finalRefs.candidate);
+    assert(replayedRefs.candidate.id===finalRefs.candidate.id,'QC playback duplicated the candidate');
+    const qc=await persistReview(reviewScope,{ ...validReview, checkId:replayId },replayedRefs);
+    const done = await checkpointHandoff(reviewScope, { toolRounds: 0, softReminderIssued: false, outcome: {
+      protocolVersion: PRODUCTION_PROTOCOL, projectId, episodeId: ep.id, runId: reviewScope.runId, taskId: reviewScope.taskId,
+      targetRole: 'qc_reviewer', attempt: startedQc.envelope.attempt, status: 'DONE', summary: '完成复验并保存报告', issues: [],
+      outputArtifacts: [replayedRefs.check, artifactRef(qc)],
+    } });
+    assert(done.state==='completed','QC review and playback receipt were not checkpointed to the same task');
+    finalRefs.check=replayedRefs.check; finalRefs.qc=artifactRef(qc);
+    validReview.checkId=replayId;
+    const proposal=store.reviewedCandidate(await store.getEpisodeForExport(projectId,ep.id),{checkId:replayId,script:goodScript,report:good,framing:good.evidence.framing,qcReview:validReview,artifacts:finalRefs});
     const messageId=crypto.randomUUID();await store.updateChat(projectId,chat.id,current=>({...current,messages:[...current.messages,{id:messageId,role:'assistant',member:'director',text:'请审阅',proposal}]}));
     const changedScript=goodScript+'\n'+JSON.stringify({op:'wait',ms:10});
     const changedReport=await checkStagePlayback({checkId:crypto.randomUUID(),script:changedScript,mode:'playback'},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(15000));
@@ -124,14 +141,35 @@ try {
   assert.equal(storage.applied,true);
   await page.evaluate(async ({storage,results}) => {
     const store = await import('/src/studio/projectStore.ts');
-    await store.updateChat(storage.projectId,storage.chatId,chat=>({...chat,members:['script_engineer'],messages:[...chat.messages,{id:crypto.randomUUID(),role:'assistant',member:'script_engineer',text:'试跑已完成，阅读停留需要修复。',tools:[{id:'qc-preview',name:'test_scene',state:'done',stageCheckId:crypto.randomUUID(),stageCheck:results.bad,stageCheckSnapshot:{script:results.badScript,framing:results.bad.evidence.framing},detail:'阅读停留不足'}]}]}));
+    const { listArtifacts } = await import('/src/studio/artifactStore.ts');
+    const report = (await listArtifacts(storage.projectId)).find(item => item.ref.kind === 'qc_report' && item.status === 'current');
+    const summary = '镜头、字幕与音画同步待复验 · ' + 'long_unbroken_evidence_token_'.repeat(14);
+    await store.updateChat(storage.projectId,storage.chatId,chat=>({...chat,members:['script_engineer'],messages:[...chat.messages,{
+      id:crypto.randomUUID(),role:'assistant',member:'script_engineer',text:'试跑已完成，阅读停留需要修复。',
+      artifactDeliveries:[{ ref: report.ref, summary }],
+      tools:[{id:'qc-preview',name:'test_scene',state:'done',stageCheckId:crypto.randomUUID(),stageCheck:results.bad,stageCheckSnapshot:{script:results.badScript,framing:results.bad.evidence.framing},detail:'阅读停留不足'}],
+    }]}));
   },{storage,results});
   await page.goto(`${origin}/studio?story=${storage.projectId}&chat=${storage.chatId}`);
   await page.waitForSelector('button[aria-label="查看脚本的工作详情"]');
   await page.click('button[aria-label="查看脚本的工作详情"]');
   await page.waitForSelector('.studio-check-evidence');
   assert.ok(await page.evaluate(()=>document.body.innerText.includes('量化审片需修复或补充证据')));
+  const fitsWorkbench = () => page.$eval('.studio-work-details', panel => {
+    const { left, right } = panel.getBoundingClientRect();
+    const rows = Array.from(panel.querySelectorAll('.studio-artifact-trigger, [data-test-results-header], [data-test-results-error]'));
+    return panel.scrollWidth <= panel.clientWidth + 1 && rows.length >= 3 && rows.every(row => {
+      const bounds = row.getBoundingClientRect();
+      return bounds.left >= left - 1 && bounds.right <= right + 1 && row.scrollWidth <= row.clientWidth + 1;
+    });
+  });
+  assert.equal(await fitsWorkbench(), true, 'Long QC artifacts and evidence should fit the desktop workbench');
   if(screenshots)await page.screenshot({path:join(screenshots,'g05-quantitative-qc.png')});
+  await page.setViewport({ width: 390, height: 844 });
+  await page.waitForSelector('.studio-live-drawer .studio-work-details');
+  assert.equal(await fitsWorkbench(), true, 'Long QC artifacts and evidence should fit the mobile workbench');
+  await page.click('.studio-work-details [aria-label="打开制作工件"]');
+  await page.waitForSelector('.studio-artifact-document');
 
   assert.deepEqual(errors,[]);
   console.log('PASS: real subtitle/motion/occlusion/audio sampling, deterministic QC, two scoped repairs, changed-task/run bypass rejection, renewed approval branch and final application.');

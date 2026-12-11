@@ -1,4 +1,4 @@
-import { artifactRef, type ProductionArtifact, type ArtifactRef } from './artifactProtocol.ts';
+import { artifactRef, sameArtifact, type ProductionArtifact, type ArtifactRef } from './artifactProtocol.ts';
 import { artifactFailure } from './artifactValidation.ts';
 import { estimateTokens, promptPart, userPrompt } from './contextProtocol.ts';
 import { PRODUCTION_BUDGET, hashContract } from './productionContract.ts';
@@ -21,18 +21,37 @@ export function projectBibleContext(bible: ProductionArtifact | undefined, input
 
 export function roleReferences(role: HandoffEnvelope['targetRole'], input: AgentInput, selection?: string[]): ArtifactRef[] {
   const allowed = input.artifacts.filter(item => (selection || item.authorRole !== role || item.ref.id === input.episode?.manuscript?.artifact.id || role === 'qc_reviewer') && ROLE_INPUTS[role].includes(item.ref.kind) && (!item.ref.episodeId || item.ref.episodeId === input.artifactScope.episodeId));
-  let refs = allowed.filter(item => selection ? selection.includes(item.ref.id) : role !== 'writer' || item.ref.kind !== 'manuscript' || item.ref.id === input.episode?.manuscript?.artifact.id).map(item => item.ref);
   const manuscript = input.episode?.manuscript?.artifact;
-  if (manuscript && !refs.some(ref => ref.id === manuscript.id)) refs.push(manuscript);
   if (role === 'qc_reviewer') {
-    const candidates = input.scriptCandidates ?? [];
-    const assigned = selection ? candidates.filter(candidate => candidate.artifacts && selection.some(id => [candidate.artifacts!.candidate.id, candidate.artifacts!.check.id].includes(id))) : candidates.slice(0,1);
-    const ids = new Set([manuscript?.id, ...assigned.flatMap(candidate => candidate.artifacts ? [candidate.artifacts.candidate.id, candidate.artifacts.check.id] : [])]);
-    for (const candidate of candidates) if (!assigned.includes(candidate) && candidate.qcReview?.verdict === 'REVISE' && candidate.artifacts?.qc) ids.add(candidate.artifacts.qc.id);
-    refs = refs.filter(ref => ids.has(ref.id));
+    const candidates = (input.scriptCandidates ?? []).flatMap(candidate => {
+      const refs = candidate.artifacts;
+      return refs && [refs.candidate, refs.check].every(ref => allowed.some(item => sameArtifact(item.ref, ref))) ? [refs] : [];
+    });
+    const selected = (selection ?? []).map(id => id === manuscript?.id ? manuscript : allowed.find(item => item.ref.id === id)?.ref);
+    if (selected.some(ref => !ref)) artifactFailure('PERMISSION_DENIED', '请求的工件不在当前角色白名单', ['inputIds']);
+    const pins = selected.filter(ref => ref?.kind === 'script_candidate' || ref?.kind === 'script_check');
+    const assigned = candidates.find(pair => pins.every(ref => ref && [pair.candidate, pair.check].some(item => sameArtifact(item, ref))));
+    if (pins.length && !assigned) artifactFailure('EVIDENCE_MISSING', '请使用同一候选对应的试跑凭证，或只传候选工件 ID 由系统配对', ['inputIds', 'script_check']);
+    const previousReviews = (input.scriptCandidates ?? []).flatMap(candidate => {
+      const refs = candidate.artifacts;
+      return candidate.qcReview?.verdict === 'REVISE' && refs?.qc
+        && (!selection || selection.includes(refs.qc.id) || assigned && sameArtifact(refs.candidate, assigned.candidate)) ? [refs.qc] : [];
+    });
+    const refs = [manuscript, assigned?.candidate, assigned?.check,
+      ...previousReviews.filter(ref => allowed.some(item => sameArtifact(item.ref, ref)))]
+      .filter((ref): ref is ArtifactRef => Boolean(ref));
+    if (selection?.some(id => !refs.some(ref => ref.id === id))) artifactFailure('PERMISSION_DENIED', '只能附带当前定稿、对应候选与凭证以及先前待返修审片报告', ['inputIds']);
+    return [...new Map(refs.map(ref => [ref.id, ref])).values()].sort((a,b) => a.id.localeCompare(b.id));
   }
+  const refs = allowed.filter(item => selection ? selection.includes(item.ref.id) : role !== 'writer' || item.ref.kind !== 'manuscript' || item.ref.id === manuscript?.id).map(item => item.ref);
+  if (manuscript && !refs.some(ref => ref.id === manuscript.id)) refs.push(manuscript);
   if (selection?.some(id => !refs.some(ref => ref.id === id))) artifactFailure('PERMISSION_DENIED', '请求的工件不在当前角色白名单', ['inputIds']);
   return [...new Map(refs.map(ref => [ref.id, ref])).values()].sort((a,b) => a.id.localeCompare(b.id));
+}
+
+export function assignedQcCandidates(input: Pick<AgentInput, 'scriptCandidates'>, refs?: readonly ArtifactRef[]) {
+  return (input.scriptCandidates ?? []).filter(candidate => !refs || candidate.artifacts
+    && [candidate.artifacts.candidate, candidate.artifacts.check].every(ref => refs.some(item => sameArtifact(item, ref))));
 }
 
 export async function memberContext(input: AgentInput, envelope: HandoffEnvelope, draft: Delegation, modelKey: string) {
@@ -40,14 +59,15 @@ export async function memberContext(input: AgentInput, envelope: HandoffEnvelope
   const versions = { role: envelope.targetRole, model: modelKey, capabilityVersion: STAGE_CAPABILITY_VERSION, engineVersion: STAGE_ENGINE_VERSION,
     bible: input.projectBible ? artifactRef(input.projectBible) : null };
   const prefix = JSON.stringify(versions) + '\n' + l1;
-  const manuscriptHash = input.episode?.manuscript ? await hashContract({ title: input.episode.manuscript.title, text: input.episode.manuscript.text }) : null;
   const qc = envelope.targetRole === 'qc_reviewer';
   return { prefixKey: await hashContract(prefix), l1Tokens: estimateTokens(l1),
     stable: { role: 'system' as const, content: `L1 已确认项目设定\n${prefix}`, cacheable: true },
     dynamic: userPrompt([
       promptPart('project', `L2 锁定工件目录：${JSON.stringify(envelope.inputArtifacts)}`),
       promptPart('project', Boolean(envelope.episodeScriptHash) && '本次全稿任务另有锁定的本集正式 JSONL，可用 read_script 按原始行号读取。'),
-      promptPart('results', qc && JSON.stringify({ manuscriptHash, candidates: input.scriptCandidates?.filter(candidate => candidate.artifacts && envelope.inputArtifacts.some(ref => ref.id === candidate.artifacts!.candidate.id)).map(candidate => ({ checkId: candidate.checkId, artifacts: candidate.artifacts })) })),
+      promptPart('results', qc && JSON.stringify({ candidates: assignedQcCandidates(input, envelope.inputArtifacts).map(candidate => ({
+        checkId: candidate.checkId, candidate: candidate.artifacts?.candidate, check: candidate.artifacts?.check, mode: candidate.report?.evidence?.mode,
+      })) })),
       promptPart('request', JSON.stringify({ taskId: envelope.taskId, attempt: envelope.attempt, stage: envelope.stage, sceneScope: envelope.sceneScope,
         objective: qc ? '独立审阅锁定原稿、候选与试跑证据；复审只参考自身先前问题。' : envelope.objective,
         constraints: qc ? [] : envelope.constraints, expectedOutput: envelope.expectedOutput, purpose: draft.purpose })),

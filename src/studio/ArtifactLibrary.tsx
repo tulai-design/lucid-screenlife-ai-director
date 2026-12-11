@@ -70,7 +70,7 @@ export default function ArtifactLibrary({ projectId, initial, label = '制作工
   const current = selected && items.find(item => item.ref.id === selected.id);
   const stale = current?.status === 'stale' || current && current.ref.revision !== selected?.revision;
   return <>
-    <Button type="button" aria-label="打开制作工件" variant="ghost" size="sm" onClick={() => { setSelected(initial); setOpen(true); }}><Layers size={14} /><span>{label}</span>{initial && <ArrowUpRight size={13} />}</Button>
+    <Button type="button" aria-label="打开制作工件" title={label} className="studio-artifact-trigger" variant="ghost" size="sm" onClick={() => { setSelected(initial); setOpen(true); }}><Layers size={14} /><span>{label}</span>{initial && <ArrowUpRight size={13} />}</Button>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="studio-dialog studio-artifact-dialog">
       <DialogHeader><DialogTitle>制作工件</DialogTitle><DialogDescription>版本、依赖与完整交付</DialogDescription></DialogHeader>
       <div className="studio-artifact-browser">

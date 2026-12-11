@@ -87,12 +87,17 @@ export class RuntimeObserver {
     if (texts.length > 40) this.data.complete = false;
     const subtitle = document.querySelector<HTMLElement>('.director-subtitle-box');
     const value = { ...this.location, texts: texts.slice(0,40), subtitle: subtitle ? read(subtitle, 'subtitle') : null, camera: this.camera() };
-    const signature = JSON.stringify(value);
+    // Camera motion has its own event log. Keep samples when text, its screen geometry or its location changes.
+    const signature = JSON.stringify({ ...this.location, texts: value.texts, subtitle: value.subtitle });
     if (signature === this.signature) return;
-    this.signature = signature; this.bytes += signature.length * 3;
-    this.data.samples.push({ ...value, atMs: this.time() });
+    const sample = { ...value, atMs: this.time() };
+    this.bytes += new TextEncoder().encode(JSON.stringify(sample)).byteLength + 1;
+    if (this.bytes > 900_000) { this.data.complete = false; return; }
+    this.signature = signature;
+    this.data.samples.push(sample);
   }
   finish(complete: boolean) {
+    this.data.maxSampleGapMs = Math.max(this.data.maxSampleGapMs, Math.round(performance.now() - this.last));
     this.sample(); cancelAnimationFrame(this.frame); this.detach();
     this.data.durationMs = this.time(); this.data.complete &&= complete;
     return this.data;

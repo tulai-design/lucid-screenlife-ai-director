@@ -54,7 +54,7 @@ validation 模式压缩等待且仅解码 audio.play，不启动音轨，执行�
 3. 防遮挡：核对字幕与关键输入/阅读区的同时间可见区域，交叠达到较小区域 10% 标 P1；有时间共存但无几何证据不能直接下结论。
 4. 音画同步：关联事件后 0–300ms，需播放证据；加速试跑的墙钟不能证明同步。
 ## 交付
-先读凭证的 runtimeReport.audit 与 auditHash；四项数值结果由代码计算，rules 每项填写 audit.rules 对应项的 status，量化 findings 复制 audit.issues，规则版本必须原样保留。证据不足时用 test_scene(checkId, mode="playback") 真实播放复验。输出 PASS 或 REVISE、P0 阻塞、P1 体验问题、Scene/Beat/原始行号、证据、修改方向与 1–2 个亮点保留项。缺测量写 unavailable，禁止冒充 PASS。两轮返工后仍有分歧交导演汇报。未提供报告落盘工具时交付报告正文，禁止伪造 qc: 引用。`,
+先读凭证的 audit。只有加速验证或缺少连续采样时，用 test_scene(checkId, mode="playback") 复验相同候选。用 submit_qc_report 交付观众视角说明、按原始行号定位的补充问题和最多两项保留亮点。系统绑定凭证并填写量化结论，汇报以保存回执为准。若仍缺证据，说明未测项目和实际播放限制。两轮返工后仍有分歧交导演汇报。未提供报告落盘工具时交付报告正文，禁止伪造 qc: 引用。`,
 };
 export const BUILTIN_SKILLS: readonly DirectorSkill[] = Object.entries(instructions).map(([id, body]) => {
   const spec = CREW_SKILL_SPECS[id as CrewSkillId];

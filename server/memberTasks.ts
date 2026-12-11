@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { capabilitiesFor, memberSystemPrompt } from '../src/director/agentPrompts.ts';
 import type { AgentEvent, AgentInput, SpecialistRole } from '../src/director/agentProtocol.ts';
 import { artifactFailure, artifactIssues, ArtifactValidationError } from '../src/director/artifactValidation.ts';
-import { artifactRef, type ArtifactRef } from '../src/director/artifactProtocol.ts';
+import { artifactRef, sameArtifact, type ArtifactRef } from '../src/director/artifactProtocol.ts';
 import { ARTIFACT_SCHEMA_VERSION, contractIssueSchema, hashContract, PRODUCTION_PROTOCOL, type ContractIssue } from '../src/director/productionContract.ts';
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from '../src/director/productionProtocol.ts';
 import { handoffRecordSchema, memberOutcomeSchema, missingPrerequisite, ROLE_STAGE, templateFor, type Delegation, type HandoffOutcome, type HandoffRecord } from '../src/director/handoffProtocol.ts';
 import { memberContext, roleReferences } from '../src/director/productionContext.ts';
 import { STAGE_CAPABILITY_VERSION } from '../src/director/stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from '../src/director/stageEvidence.ts';
+import type { StageEvidence } from '../src/director/stageEvidence.ts';
+import { needsPlaybackEvidence, type CandidateReview } from '../src/director/candidateReview.ts';
 import { streamReply } from './agentModelLoop.ts';
 import { TaskBudget, TaskScheduler } from './taskScheduler.ts';
 import { executeToolBatch } from './toolExecution.ts';
@@ -66,11 +68,31 @@ export class MemberTasks {
   private reviewIssues = new Map<string, ContractIssue[]>();
   private savedReviews = new Map<string, 'PASS' | 'REVISE'>();
   constructor(private env: Environment) {}
-  register(id: string, ref: ArtifactRef) { if (this.records.get(id)?.envelope.inputArtifacts.some(item => item.id === ref.id && item.revision === ref.revision && item.contentHash === ref.contentHash)) return; this.outputs.set(id, [...(this.outputs.get(id) ?? []).filter(item => item.id !== ref.id), ref]); }
-  review(id: string, verdict: 'PASS' | 'REVISE', summary: string, exhausted = false) { this.savedReviews.set(id, verdict); this.reviewSummaries.set(id, exhausted ? `两轮返工后仍未通过，请导演列出分歧并等待群主决定。${summary}` : `${verdict} · ${summary}`); if (exhausted) this.reviewIssues.set(id, [{ code: 'BUDGET_EXCEEDED', path: ['repairRounds'], message: '两轮定点返工已耗尽，需群主决定' }]); }
+  register(id: string, ref: ArtifactRef) {
+    if (this.records.get(id)?.envelope.inputArtifacts.some(item => sameArtifact(item, ref))) return;
+    const outputs = (this.outputs.get(id) ?? []).filter(item => item.id !== ref.id);
+    this.outputs.set(id, [...outputs, ref]);
+  }
+  review(id: string, review: CandidateReview, exhausted = false, evidence?: StageEvidence) {
+    const { verdict, explanation, findings } = review;
+    this.savedReviews.set(id, verdict);
+    this.reviewSummaries.set(id, `${verdict} · ${explanation}`);
+    this.reviewIssues.delete(id);
+    if (verdict === 'PASS') return;
+    if (needsPlaybackEvidence(review, evidence)) {
+      this.reviewIssues.set(id, [{ code: 'EVIDENCE_MISSING', path: ['playback', 'sampling'], message: '请审片在前台复验同一候选，补齐真实播放证据。' }]);
+    } else if (exhausted) {
+      this.reviewSummaries.set(id, `两轮返工后仍未通过，请导演列出分歧并等待群主决定。${explanation}`);
+      this.reviewIssues.set(id, [{ code: 'BUDGET_EXCEEDED', path: ['repairRounds'], message: '两轮定点返工已耗尽，需群主决定' }]);
+    } else {
+      this.reviewIssues.set(id, findings.slice(0, 30).map(finding => ({
+        code: 'INVALID_CONTRACT', path: ['qc_report', 'findings'], message: finding.message, lines: finding.lines, scene: finding.beat,
+      })));
+    }
+  }
   allowed(id: string, ref: ArtifactRef) {
     const record = this.records.get(id);
-    return !record || [...record.envelope.inputArtifacts, ...this.outputs.get(id) ?? []].some(item => item.id === ref.id && item.revision === ref.revision && item.contentHash === ref.contentHash);
+    return !record || [...record.envelope.inputArtifacts, ...this.outputs.get(id) ?? []].some(item => sameArtifact(item, ref));
   }
   async run(draft: Delegation, by: 'director' | 'owner') {
     const input = this.env.input();
@@ -150,10 +172,18 @@ export class MemberTasks {
         const valid=[];for(const ref of record.outputArtifacts){if(ref.kind==='script_check'){const artifact=await import('./artifactAccess.ts').then(module=>module.fetchArtifact(request,id,ref,taskSignal));if(artifact.kind==='script_check'&&(artifact.body.status!=='passed'||artifact.body.coverage!=='full'))continue;}valid.push(ref);}
         this.outputs.set(id,valid);
       }
-      for(const ref of record.outputArtifacts) if(ref.kind==='qc_report') { const report=await import('./artifactAccess.ts').then(module=>module.fetchArtifact(request,id,ref,taskSignal));if(report.kind==='qc_report')this.review(id,report.body.review.verdict,report.body.review.explanation); } emit({ type: 'handoff', id, record });
+      for (const ref of record.outputArtifacts) if (ref.kind === 'qc_report') {
+        const { fetchArtifact } = await import('./artifactAccess.ts');
+        const report = await fetchArtifact(request, id, ref, taskSignal);
+        if (report.kind === 'qc_report') {
+          const check = await fetchArtifact(request, id, report.body.check, taskSignal);
+          this.review(id, report.body.review, false, check.kind === 'script_check' ? check.body.runtimeReport.evidence : undefined);
+        }
+      }
+      emit({ type: 'handoff', id, record });
       budget.rounds = record.toolRounds; budget.reminded = record.softReminderIssued;
       if(resumed && member==='art_director' && !delivery())await this.env.recoverTools?.(member,id,capabilitiesFor(member,input,publicTools(config)),taskSignal);
-      if(resumed&&delivery()&&record.outputArtifacts.length)return await finish(makeOutcome(this.savedReviews.get(id)==='REVISE'?'REVISE':'DONE','已恢复已保存的交付',this.savedReviews.get(id)==='REVISE'?[{code:'EVIDENCE_MISSING',path:['qc_report'],message:'审片要求修复'}]:[]));
+      if(resumed&&delivery()&&record.outputArtifacts.length)return await finish(makeOutcome(this.savedReviews.get(id)==='REVISE'?'REVISE':'DONE','已恢复已保存的交付',this.reviewIssues.get(id)));
       const access = capabilitiesFor(member, input, publicTools(config), record.envelope);
       const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`);
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];

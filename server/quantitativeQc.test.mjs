@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { quantitativeQc } from '../src/director/quantitativeQc.ts';
-import { validateCandidateReview } from '../src/director/candidateReview.ts';
+import { buildCandidateReview, needsPlaybackEvidence, qcReportDraftSchema, validateCandidateReview } from '../src/director/candidateReview.ts';
 import { hashContract } from '../src/director/productionContract.ts';
 import { validateCoreDialogue, validateRepairSource } from '../src/director/repairProtocol.ts';
 import { artifactRef } from '../src/director/artifactProtocol.ts';
@@ -72,6 +72,22 @@ test('model review cannot forge a pass, remove numeric findings, or reuse a diff
   await assert.rejects(validateCandidateReview({...review, verdict:'PASS',findings:[],rules:{...review.rules,reading:'pass'}},context));
   await assert.rejects(validateCandidateReview({...review,auditHash:'sha256:'+'a'.repeat(64)},context));
   await assert.rejects(validateCandidateReview({...review,findings:review.findings.map(issue=>({...issue,evidenceIds:[crypto.randomUUID()]}))},context));
+});
+test('review drafts bind the actual playback findings, with missing samples routed to playback', async () => {
+  const observed = await evidence({
+    samples: [sample(0, [text('真实播放样本')]), sample(3000)], maxSampleGapMs: 28033,
+    sounds: [{ ...location, source: 'ding', triggerId: 'cue', triggerMs: 1000, startMs: 1879, running: true }],
+  });
+  const checkId = crypto.randomUUID(), manuscript = { title: '定稿', text: '正文' };
+  const context = { checkId, script, evidence: observed, manuscript, scenes: ['Scene 01'] };
+  const review = await buildCandidateReview({ explanation: '请在前台复验。' }, context);
+  assert.equal(review.verdict, 'REVISE');
+  assert.equal(review.rules.reading, 'unavailable');
+  assert.equal(review.rules.audio_sync, 'fail');
+  assert.match(review.findings.find(item => item.rule === 'audio_sync').message, /879 ms/);
+  assert.equal(needsPlaybackEvidence(review, observed), true);
+  await validateCandidateReview(review, context);
+  assert.equal(qcReportDraftSchema.safeParse({ explanation: '说明', verdict: 'PASS', auditHash: review.auditHash }).success, false);
 });
 test('targeted repair preserves other beats and confirmed dialogue while rebuilding source mapping', async () => {
   const fixture = await finalFixture();

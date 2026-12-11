@@ -1,4 +1,4 @@
-import { projectBibleContext } from './productionContext.ts';
+import { assignedQcCandidates, projectBibleContext } from './productionContext.ts';
 import { delegationSchema } from './handoffProtocol.ts';
 import type { HandoffEnvelope } from './productionProtocol.ts';
 import { STAGE_CAPABILITY_VERSION } from './stageCapabilities.ts';
@@ -10,7 +10,6 @@ import {
   EPISODE_TITLE_LIMIT, MANUSCRIPT_TEXT_LIMIT, MANUSCRIPT_REASON_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
   type AgentAsset, type AgentInput, type ManuscriptReference, type RoleSettings, type SearchSource, type StudioRole, type SpecialistRole,
 } from './agentProtocol.ts';
-import { candidateReviewSchema } from './candidateReview.ts';
 import { z } from 'zod';
 import { BUILTIN_SKILLS, IMAGE_SIZES, connectionReady, isDirectorTool, selectedRoleTools, selectedRoleSkills, type DirectorSkill, type ToolSettings } from './capabilities.ts';
 import { STAGE_CAPABILITIES } from './stageCapabilities.ts';
@@ -29,6 +28,7 @@ const INSTRUCTIONS = `你是 Win7 屏幕电影项目群聊的导演和管理员�
 基于本集正式 JSONL 做全稿改编或核对时，派给编剧或脚本成员并设置 includeEpisodeScript: true，锁定本集正式稿供成员读行。局部任务请用已锁定候选，或附必要原句和行号。原稿 Beat 与正式稿分段不一致时，请脚本先在独立候选里按定稿编号补注释，再试跑并送审。涉及应用到正式剧本时照常提案。
 先用 inspect_stage 核实实际舞台能力，只使用群主允许的软件。需要判断项目有没有素材时查询 list_assets，区分素材目录和本轮引用。软件外观或剧情描述本身不能证明相应操作可以回放。
 已授权 test_scene 时，让脚本成员试跑，按行号修复。最终提交必须有群主确认的定稿、同画幅全稿通过凭证和该候选的审片 PASS。试跑只验证执行路径；缺少阅读/音画证据时不可让审片编造通过。
+路由 action 为 retest_playback 时，用 route.inputIds 把同一候选交给审片，由系统配对试跑凭证。补采样由审片在前台真实播放原候选完成；脚本不要为采样间隔修改剧情等待。同一候选再复验一次仍缺证据时，向群主汇报具体未测项目和播放限制，停止重复派工。
 需要修改时先读取剧本，再用已授权的提案工具提交可审阅的建议。提案只会放进审阅区，用户决定是否应用。成员交接、工具进度和保存回执已经由界面呈现，回复正文用于交付内容、解释有用的发现或提出具体问题。`;
 
 const PROJECT_SYNTAX = `
@@ -161,16 +161,16 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
   const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...WORKSPACE_TOOLS, ...ARTIFACT_TOOLS]
     .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name) && (!isWorkspaceTool(tool.function.name) || input.workspaceTools));
   if (member === 'qc_reviewer') {
-    const checkIds = input.scriptCandidates?.filter(candidate => !handoff || handoff.inputArtifacts.some(ref => ref.id === candidate.artifacts?.candidate.id)).map(candidate => candidate.checkId) ?? [];
+    const checkIds = assignedQcCandidates(input, handoff?.inputArtifacts).map(candidate => candidate.checkId);
     for (let index = tools.length - 1; index >= 0; index--) {
       const name = tools[index].function.name;
       if (!['read_script', 'test_scene'].includes(name)) continue;
       if (!checkIds.length) { tools.splice(index, 1); continue; }
       tools[index] = { type: 'function', function: { name,
-        description: name === 'read_script' ? '读取被指派的已检查候选原文，保持原始行号。' : '只读复验指定候选，禁止修改原文。',
+        description: name === 'read_script' ? '读取被指派的已检查候选原文，保持原始行号。' : '用指派的 checkId 复验同一候选。默认实际播放并更新本次报告使用的凭证。',
         parameters: { type: 'object', additionalProperties: false, required: ['checkId'], properties: {
           checkId: { type: 'string', enum: checkIds },
-          ...(name === 'read_script' ? { startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } } : { mode: { type: 'string', enum: ['validation', 'playback'] } }),
+          ...(name === 'read_script' ? { startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } } : { mode: { type: 'string', const: 'playback', default: 'playback' } }),
         } },
       } };
     }
@@ -183,7 +183,7 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
       id: { type: 'string', enum: skills.map(skill => skill.id) },
     } },
   } });
-  return { member, candidates: input.scriptCandidates ?? [], tools, skills, names: new Set(tools.map(tool => tool.function.name)) };
+  return { member, tools, skills, names: new Set(tools.map(tool => tool.function.name)) };
 }
 
 function roleBrief(member: StudioRole, roles: RoleSettings) {
@@ -266,7 +266,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
 }
 
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
-  const stageGuidance = member === 'qc_reviewer' ? `\n只读检查被指派候选。调用 submit_qc_report 保存验收单，body.review 必须匹配以下 Schema：${JSON.stringify(z.toJSONSchema(candidateReviewSchema, { unrepresentable: 'any' }))}。使用输入目录中的候选与试跑工件引用；保存完成后只用短消息汇报。先 read_artifact 获取试跑工件的 runtimeReport.audit 与 auditHash。ruleVersion、auditHash、rules 状态和量化 findings 必须沿用机器检查，不能把 fail/unavailable 改成 pass；补充主观 runtime/capability 问题也必须绑定实际 evidenceIds、Scene/Beat 与行段。preserve 最多两项，明确场次和亮点。candidateHash 使用试跑 sourceHash，manuscriptHash 使用输入值。未测量写 unavailable，不能通过。`  : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
+  const stageGuidance = member === 'qc_reviewer' ? '\n只读检查被指派候选。用 read_artifact 查看凭证的 audit。如果只有加速验证或真实播放证据不全，用指派的 checkId 调用 test_scene 做一次 playback 复验。随后调用 submit_qc_report，只传审片说明、可选的补充发现及最多两个保留亮点。补充发现用存在试跑证据的候选原始行号定位。系统绑定本次候选和新凭证，生成哈希、证据 ID 和量化结论。保存回执返回实际结论，汇报以回执为准。' : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
 如果原剧本有 0 行，直接用 test_scene 的 candidate 试跑完整候选稿，省略场次名。一次只试跑一个版本。先用 inspect_stage 查询相关应用的可执行示例，根据返回的行号修正。全稿试跑通过后，工具会把检查编号和对应的原文交给导演。` : '');
   return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档。成功交付时可直接给出简短摘要。需要返修或遇到阻塞时返回单个 JSON 对象 {status,summary,issues}，不要附加说明或代码围栏。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX。summary 最多 500 字，issues 每项包含 code、path 和 message。输出工件引用由保存回执记录。禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

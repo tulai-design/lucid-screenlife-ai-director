@@ -1,4 +1,4 @@
-import { finalFixture, manuscriptBody } from '../../server/fixtures/productionContracts.mjs';
+import { finalFixture, makeArtifact, manuscriptBody } from '../../server/fixtures/productionContracts.mjs';
 import { artifactRef } from '../../src/director/artifactProtocol.ts';
 import { manuscriptMarkdown } from '../../src/director/artifactValidation.ts';
 import { PRODUCTION_PROTOCOL } from '../../src/director/productionContract.ts';
@@ -25,6 +25,7 @@ const lockedManuscript = { title: fixture.manuscript.body.title, text: manuscrip
 const proof = fixture.check.body.runtimeReport;
 const proofReview = fixture.qc.body.review;
 const proofCandidate = { checkId: proofId, script: proofScript, report: proof, framing: proof.evidence.framing, artifacts: { candidate: artifactRef(fixture.candidate), check: artifactRef(fixture.check) } };
+let replayCheck;
 const temp = await mkdtemp(join(tmpdir(), 'lucid-crew-smoke-'));
 const screenshots = process.env.CREW_SCREENSHOT_DIR;
 const revisionSummary = '已保存原稿，尚需与正式剧本核对。' + '这段摘要超过五百字。'.repeat(55);
@@ -38,7 +39,14 @@ const provider = createServer(async (req, res) => {
   const last = body.messages.at(-1);
   const tools = body.tools ?? [];
   let call;
-  if (last.role !== 'tool' && role === 'director' && JSON.stringify(body.messages).includes('SUBMIT_GATED')) {
+  if (role === 'director' && last.role !== 'tool' && String(last.content).includes('QC_REPLAY_PROBE')) {
+    call = { id: 'assign-qc', type: 'function', function: { name: 'delegate_to_member', arguments: JSON.stringify({
+      member: 'qc_reviewer', objective: '复验同一候选', inputIds: [proofCandidate.artifacts.candidate.id],
+    }) } };
+  } else if (role === 'qc_reviewer' && system.includes('QC_REPLAY_PROBE')) {
+    if (last.role !== 'tool') call = { id: 'replay', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ checkId: proofId }) } };
+    if (last.tool_call_id === 'replay') call = { id: 'replay-review', type: 'function', function: { name: 'submit_qc_report', arguments: JSON.stringify({ explanation: '复验已执行，请补充连续采样。' }) } };
+  } else if (last.role !== 'tool' && role === 'director' && JSON.stringify(body.messages).includes('SUBMIT_GATED')) {
     call = { id: 'proposal', type: 'function', function: { name: 'propose_script_edits', arguments: JSON.stringify({ summary: '送审等待片段', checkId: proofId }) } };
   } else if (last.role !== 'tool' && role === 'qc_reviewer' && JSON.stringify(body.messages).includes('CHECK_READ_ONLY_BOUNDARY')) {
     call = { id: 'forbidden-qc', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ checkId: proofId, candidate: '{"op":"wait","ms":1}' }) } };
@@ -53,7 +61,7 @@ const provider = createServer(async (req, res) => {
       if (skill) call = { id: 'skill', type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
     }
   }
-  if (!call && role === 'qc_reviewer' && last.role === 'tool' && last.tool_call_id === 'skill') call = { id: 'submit-review', type: 'function', function: { name: 'submit_qc_report', arguments: JSON.stringify({ idempotencyKey: '10000000-0000-4000-8000-000000000091', summary: '静默片段通过', body: fixture.qc.body }) } };
+  if (!call && role === 'qc_reviewer' && last.role === 'tool' && last.tool_call_id === 'skill') call = { id: 'submit-review', type: 'function', function: { name: 'submit_qc_report', arguments: JSON.stringify({ explanation: '静默片段通过' }) } };
   const serialized = JSON.stringify(body.messages);
   if (serialized.includes('LOCKED_SOURCE_PROBE') && last.role !== 'tool') {
     if (role === 'director') {
@@ -132,15 +140,29 @@ try {
         const event = JSON.parse(line); events.push(event);
         if (event.type === 'stage-check') {
           assert.equal(event.check.script, proofScript);
-          const receipt = await fetch(`${origin}/api/director/agent/stage-check/${event.check.checkId}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ binding: event.binding, result: {
+          let result = {
             status: 'failed', checkedSteps: 0, failedAtLine: 2, issues: [{ line: 2, code: 'line_map', message: '定稿缺少对应 Beat' }],
-          } }) });
+          };
+          if (event.check.candidateArtifact) {
+            assert.equal(event.check.mode, 'playback');
+            assert.deepEqual(event.check.candidateArtifact, proofCandidate.artifacts.candidate);
+            const evidence = { ...proof.evidence, mode: 'playback', limitations: ['sampling_not_continuous'], observation: {
+              clock: 'performance', durationMs: 30000, maxSampleGapMs: 28033, complete: false, unobservedMedia: false, viewport: { width: 1280, height: 720 },
+              events: [], motions: [], sounds: [],
+              samples: [{ line: 2, atMs: 0, sceneId: 'Scene 01', beatId: 'Beat 01', texts: [{ anchor: 'notepad.textarea', text: '证据不足', obscured: false,
+                bounds: { x: 20, y: 20, width: 100, height: 50 } }], subtitle: null, camera: { scale: 1, x: 0, y: 0 } }],
+            } };
+            const runtimeReport = { ...proof, evidence };
+            replayCheck = await makeArtifact('script_check', { ...fixture.check.body, checkId: event.check.checkId, runtimeReport }, { upstreamRefs: [proofCandidate.artifacts.candidate] });
+            result = { ...runtimeReport, artifacts: { candidate: event.check.candidateArtifact, check: artifactRef(replayCheck) } };
+          }
+          const receipt = await fetch(`${origin}/api/director/agent/stage-check/${event.check.checkId}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ binding: event.binding, result }) });
           assert.ok(receipt.ok, await receipt.text());
         }
         if (event.type === 'workspace-request') {
           const command = event.command;
           let reply = command.name === 'read_artifact'
-            ? { detail: '持久化夹具', output: { artifact: fixtures.find(item => item.id === command.data.ref.id) } }
+            ? { detail: '持久化夹具', output: { artifact: [...fixtures, ...(replayCheck ? [replayCheck] : [])].find(item => item.id === command.data.ref.id) } }
             : command.name === 'submit_qc_report' ? { detail: '静默片段通过', output: { artifact: artifactRef(fixture.qc), summary: '静默片段通过' } } : { error: '不支持的夹具命令' };
           if (command.name === 'begin_handoff') { handoffs.set(event.id, command.record); reply = { detail: '派工已保存', output: { record: command.record, reused: false } }; }
           if (command.name === 'checkpoint_handoff') { const previous = handoffs.get(event.id); const record = { ...previous, toolRounds: command.toolRounds, softReminderIssued: command.softReminderIssued, ...(command.outcome && { outcome: command.outcome }), state: command.outcome ? command.outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running' }; handoffs.set(event.id, record); reply = { detail: '检查点已保存', output: { record } }; }
@@ -162,6 +184,22 @@ try {
     assert.ok(completed.has(role), role);
   }
   assert.equal(events.filter(event => event.type === 'tool' && event.tool.name === 'read_skill' && event.tool.state === 'done').length, 7);
+  assert.ok(events.some(event => event.type === 'tool' && event.tool.name === 'submit_qc_report' && event.tool.state === 'done'));
+  const savedReview = events.find(event => event.type === 'workspace-request' && event.command.name === 'submit_qc_report').command.data.body;
+  assert.equal(savedReview.review.auditHash, proofReview.auditHash);
+  assert.deepEqual(savedReview.check, artifactRef(fixture.check));
+  const replayEvents = await collect(await request({ ...base,
+    messages: [{ role: 'user', text: 'QC_REPLAY_PROBE' }],
+    team: { members: ['qc_reviewer'], mentions: [], roles: { qc_reviewer: { responsibilities: 'QC_REPLAY_PROBE' } } },
+  }));
+  const replayReview = replayEvents.find(event => event.type === 'workspace-request' && event.command.name === 'submit_qc_report')?.command.data.body;
+  assert.deepEqual(replayReview?.check, artifactRef(replayCheck));
+  assert.equal(replayReview.review.rules.reading, 'unavailable');
+  assert.equal(replayReview.review.verdict, 'REVISE');
+  const replayRoute = replayEvents.find(event => event.type === 'tool' && event.tool.name === 'delegate_to_member' && event.tool.state === 'done');
+  assert.equal(JSON.parse(replayRoute.tool.trace.output).route.action, 'retest_playback');
+  assert.deepEqual(JSON.parse(replayRoute.tool.trace.output).route.inputIds, [proofCandidate.artifacts.candidate.id]);
+  console.log('PASS: QC replays the same candidate, binds the new receipt and routes missing samples back to playback.');
   const sourceEvents = await collect(await request({ ...base, script: proofScript,
     messages: [{ role: 'user', text: 'LOCKED_SOURCE_PROBE 让编剧核对当前剧本。' }],
     team: { members: ['writer'], mentions: [], roles: {} },
@@ -322,10 +360,23 @@ try {
     const frame = document.querySelector(`${selector} iframe`);
     return frame?.contentWindow.__SIM_DIRECTOR__?.getStatus() === 'playing' && frame.getBoundingClientRect().width < 400;
   }, {}, trialDock);
+  const grip = await page.$(`${trialDock} [aria-label="移动试跑小窗"]`);
+  const handle = await grip.boundingBox();
+  const beforeDrag = await page.$eval(trialDock, element => element.getBoundingClientRect().left);
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 400, handle.y - 160, { steps: 8 });
+  await page.mouse.up();
+  const afterDrag = await page.$eval(trialDock, element => element.getBoundingClientRect().left);
+  assert.ok(afterDrag < beforeDrag - 350, 'Dragging the trial grip must move the same live stage away from the workbench');
+  await grip.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.$eval(trialDock, element => element.getBoundingClientRect().left), afterDrag - 24);
   await page.click('button[aria-label="收起试跑画面"]');
   await page.waitForSelector('.studio-stage-check-dock[data-preview="collapsed"]');
   await page.click('button[aria-label="展开试跑画面"]');
   assert.equal(await page.$eval(`${trialDock} iframe`, (frame, original) => frame === original, trialFrame), true);
+  assert.equal(await page.$eval(trialDock, element => element.getBoundingClientRect().left), afterDrag - 24);
   if (screenshots) await page.screenshot({ path: join(screenshots, 'live-trial-preview.png') });
   await page.setViewport({ width: 390, height: 844 });
   assert.equal(await page.$eval(trialDock, element => element.getBoundingClientRect().right <= innerWidth), true);
@@ -339,7 +390,7 @@ try {
     return chat.messages.find(message => message.member === 'script_engineer' && message.task?.includes('PREVIEW_PROBE'))?.tools?.find(tool => tool.name === 'test_scene');
   }, created);
   assert.equal(stoppedTrial?.stageCheck.issues[0].message, '已停止本次试跑');
-  console.log('PASS: live trial preview uses the running frame, collapses without a reload and can stop only the trial.');
+  console.log('PASS: drag and keyboard movement reposition the live trial preview, collapse keeps the same frame, and stop affects only the trial.');
   const beforeBudget = budgetCalls;
   await send('@编剧 BUDGET_PROBE 按职责继续检查');
   assert.equal(budgetCalls - beforeBudget, 12);

@@ -1,9 +1,18 @@
 import { quantitativeQc } from './quantitativeQc.ts';
 import { qcIssueSchema, QC_RULES } from './qcProtocol.ts';
-import { beatRefSchema } from './productionContract.ts';
+import { beatRefSchema, canonicalJson, contentHashSchema, hashContract, textSchema } from './productionContract.ts';
 import { z } from 'zod';
-import { canonicalJson, contentHashSchema, hashContract, textSchema } from './productionContract.ts';
 import { stageEvidenceSchema, type StageEvidence } from './stageEvidence.ts';
+
+const preserveSchema = z.array(z.strictObject({ beat: beatRefSchema, description: textSchema(500) })).max(2);
+export const qcReportDraftSchema = z.strictObject({
+  explanation: textSchema(2000).describe('审片观察与判断。机器量化结论由系统合并。'),
+  findings: z.array(qcIssueSchema.pick({ severity: true, message: true, recommendation: true }).extend({
+    rule: z.enum(['runtime', 'capability']),
+    line: z.number().int().positive().describe('存在实际试跑证据的候选原始行号。'),
+  })).max(5).optional(),
+  preserve: preserveSchema.optional(),
+});
 
 export const candidateReviewSchema = z.strictObject({
   ruleVersion: z.literal(QC_RULES.version), auditHash: contentHashSchema, checkId: z.uuid(), candidateHash: contentHashSchema, manuscriptHash: contentHashSchema,
@@ -15,12 +24,40 @@ export const candidateReviewSchema = z.strictObject({
     occlusion: z.enum(['pass', 'fail', 'unavailable', 'not_applicable']),
     audio_sync: z.enum(['pass', 'fail', 'unavailable', 'not_applicable']),
   }),
-  explanation: textSchema(2000), preserve: z.array(z.strictObject({ beat: beatRefSchema, description: textSchema(500) })).max(2),
+  explanation: textSchema(2000), preserve: preserveSchema,
 }).superRefine((review, ctx) => {
   const failed = review.findings.length > 0 || Object.values(review.rules).some(status => status === 'fail' || status === 'unavailable');
   if (review.verdict === 'PASS' && failed || review.verdict === 'REVISE' && !failed) ctx.addIssue({ code: 'custom', message: '审片结论与检查结果不一致' });
 });
 export type CandidateReview = z.infer<typeof candidateReviewSchema>;
+
+export function needsPlaybackEvidence(review: CandidateReview, evidence?: StageEvidence) {
+  const sampling = evidence?.observation;
+  return Object.values(review.rules).includes('unavailable') && (!review.findings.length
+    || Boolean(evidence && (evidence.mode !== 'playback' || !sampling?.complete || sampling.maxSampleGapMs > QC_RULES.maxSampleGapMs)));
+}
+
+export async function buildCandidateReview(draft: z.infer<typeof qcReportDraftSchema>, input: {
+  evidence: StageEvidence; checkId: string; manuscript: { title: string; text: string }; scenes: readonly string[];
+}) {
+  const { evidence, checkId, manuscript, scenes } = input;
+  const audit = quantitativeQc(evidence);
+  const additional = (draft.findings ?? []).map(({ line, ...finding }) => {
+    const proof = audit.evidence.find(item => item.lines.start === line && scenes.includes(item.beat.sceneId));
+    if (!proof) throw new Error(`候选第 ${line} 行没有可引用的审片证据。请在说明中记录未证实的观察。`);
+    return { ...finding, beat: proof.beat, lines: proof.lines, evidenceIds: [proof.id] };
+  });
+  const preserve = draft.preserve ?? [];
+  if (preserve.some(item => !scenes.includes(item.beat.sceneId) || !evidence.steps.some(step => step.sceneId === item.beat.sceneId && (step.beatId ?? 'Beat 01') === item.beat.beatId))) {
+    throw new Error('保留亮点需引用本次审片场次中实际存在的 Beat');
+  }
+  return candidateReviewSchema.parse({
+    ruleVersion: audit.ruleVersion, auditHash: await hashContract(audit), checkId, candidateHash: evidence.sourceHash,
+    manuscriptHash: await hashContract(manuscript), verdict: audit.verdict === 'REVISE' || additional.length ? 'REVISE' : 'PASS',
+    findings: [...audit.issues, ...additional], rules: Object.fromEntries(Object.entries(audit.rules).map(([rule, result]) => [rule, result.status])),
+    explanation: draft.explanation, preserve,
+  });
+}
 export function reviewMatchesEvidence(review: CandidateReview, evidence: StageEvidence) {
   if (review.candidateHash !== evidence.sourceHash) return false;
   const audit = quantitativeQc(evidence);

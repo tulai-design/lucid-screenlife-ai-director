@@ -2,7 +2,7 @@ import { database, result } from './workspaceDatabase.ts';
 import { quantitativeQc } from '../director/quantitativeQc.ts';
 import { STAGE_CAPABILITY_VERSION } from '../director/stageCapabilities.ts';
 import { referencedAssets } from '../director/projectAssets.ts';
-import { artifactRef, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
+import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { hashContract } from '../director/productionContract.ts';
 import { candidateBeat, stageEvidenceSchema } from '../director/stageEvidence.ts';
 import type { StageCheckReport } from '../director/stageCheckProtocol.ts';
@@ -37,9 +37,9 @@ export async function persistTrial(scope: ArtifactScope, script: string, checkId
     ...(dependencies.find(ref => ref.kind === 'storyboard') && { storyboard: dependencies.find(ref => ref.kind === 'storyboard') }),
     ...(dependencies.find(ref => ref.kind === 'audio_cue') && { audioCue: dependencies.find(ref => ref.kind === 'audio_cue') }),
   } });
-  if (candidate.kind !== 'script_candidate' || candidate.body.script !== script || candidate.body.manuscript.contentHash !== manuscript.contentHash) throw new Error('复验候选与原稿不一致');
+  if (candidate.kind !== 'script_candidate' || candidate.body.script !== script || !sameArtifact(candidate.body.manuscript, manuscript)) throw new Error('复验候选与原稿不一致');
   const candidateRef = artifactRef(candidate);
-  const check = await saveArtifact({ ...scope, actor: 'stage', taskId: checkId }, { kind: 'script_check', summary: `试跑${report.status === 'passed' ? '通过' : '未通过'}`, idempotencyKey: `${checkId}:check`, body: {
+  const check = await saveArtifact({ ...scope, actor: 'stage' }, { kind: 'script_check', summary: `试跑${report.status === 'passed' ? '通过' : '未通过'}`, idempotencyKey: `${checkId}:check`, body: {
     checkId, candidate: candidateRef, execution, runtimeReport: report, status: report.status, coverage: evidence.coverage,
     checkedSteps: report.checkedSteps, totalSteps: parseDirectorScript(script).steps.length,
     issues: report.issues.map(issue => ({ code: issue.code, message: issue.message, ...(issue.line > 0 && { lines: { start: issue.line, end: issue.line } }) })),
@@ -63,13 +63,14 @@ export async function artifactCandidates(projectId: string, episodeId: string) {
   const { listArtifacts } = await import('./artifactStore');
   const entries = (await listArtifacts(projectId)).filter(item => item.status === 'current' && item.ref.episodeId === episodeId);
   const candidates: import('../director/scriptDelivery').ScriptCandidate[] = [];
+  const reviews = entries.filter(item => item.ref.kind === 'qc_report').sort((a, b) => b.createdAt - a.createdAt);
   for (const entry of entries.filter(item => item.ref.kind === 'script_check').sort((a, b) => b.createdAt - a.createdAt)) {
     const check = await readArtifact({ projectId, episodeId, actor: 'owner' }, entry.ref);
     if (check.kind !== 'script_check' || check.body.status !== 'passed' || check.body.coverage !== 'full') continue;
     const candidate = await readArtifact({ projectId, episodeId, actor: 'owner' }, check.body.candidate);
     if (candidate.kind !== 'script_candidate') continue;
     let qc: Extract<ProductionArtifact, { kind: 'qc_report' }> | undefined;
-    for (const item of entries.filter(item => item.ref.kind === 'qc_report').sort((a, b) => b.createdAt - a.createdAt)) {
+    for (const item of reviews.filter(item => item.upstreamRefs.some(ref => ref.id === check.id))) {
       const report = await readArtifact({ projectId, episodeId, actor: 'owner' }, item.ref);
       if (report.kind === 'qc_report' && report.body.check.id === check.id && report.body.check.revision === check.revision) { qc = report; break; }
     }
