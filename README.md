@@ -1,5 +1,10 @@
 # 入戏 · Lucid
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./public/brand/lucid-logo-mono-dark.png">
+  <img src="./public/brand/lucid-logo-mono-light.png" alt="入戏 · Lucid" width="220">
+</picture>
+
 入戏 · Lucid 是一个屏幕故事导演台。可以在群聊里和导演、编剧等 AI 成员写故事，再把定稿编排成 Windows 7 模拟桌面上的镜头、对话和操作。成片可导出为 MP4，也可以逐集发布到作品集。
 
 官网为 [lucid.tulai.design](https://lucid.tulai.design)，源代码位于 [tulai-design/lucid-screenlife-ai-director](https://github.com/tulai-design/lucid-screenlife-ai-director)。
