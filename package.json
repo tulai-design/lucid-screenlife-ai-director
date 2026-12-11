@@ -17,6 +17,8 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/geist": "^5.3.1",
+    "@lobehub/icons": "^6.21.0",
+    "@lobehub/ui": "^6.29.6",
     "@remixicon/react": "^4.9.0",
     "@streamdown/cjk": "^1.0.5",
     "better-auth": "1.7.30",

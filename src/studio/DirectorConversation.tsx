@@ -1,3 +1,4 @@
+import { StudioModelIcon } from './StudioModelIcon';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
@@ -263,7 +264,7 @@ export default function DirectorConversation({
     const levels = modelReasoning(profile)?.efforts ?? [];
     const defaultEffort = supportedEffort(profile, profile.reasoningEffort);
     return { id: profile.id, name: profile.label, description: `${profile.model}${profile.configured ? '' : ' · 待连接'}`,
-      icon: <Sparkles className="studio-composer-model-icon" aria-hidden="true" />,
+      icon: <StudioModelIcon model={profile.model} />,
       defaultEffort: effortFor(profile) ?? defaultEffort ?? 'default',
       efforts: [{ id: 'default', label: '自动', hint: '按模型和接口默认运行。' }, ...levels.map(level => ({ id: level, label: REASONING_LABELS[level],
         hint: level === 'none' ? '关闭当前模型的思考模式。' : level === 'high' || level === 'xhigh' || level === 'max' ? '增加思考深度，可能用时更久。' : undefined }))],

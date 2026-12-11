@@ -1,3 +1,4 @@
+import { StudioModelIcon, StudioProviderIcon } from './StudioModelIcon';
 import { useState } from 'react';
 import { Clock3, Plus, Settings2, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -160,7 +161,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
     </header>
     <div className="studio-provider-presets" aria-label="快捷配置供应商">
       {MODEL_PROVIDER_IDS.map(provider => <Button key={provider} variant="outline" disabled={!models.available}
-        onClick={() => setEditing({ provider })}><Plus size={14} /> {MODEL_PROVIDERS[provider].name}</Button>)}
+        onClick={() => setEditing({ provider })}><StudioProviderIcon provider={provider} /> {MODEL_PROVIDERS[provider].name}</Button>)}
     </div>
     <section className="studio-index-section" aria-label="运行时限">
       <div className="studio-capability-row">
@@ -180,8 +181,8 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
       {!models.profiles.length && models.available && <p className="studio-index-empty">使用工具的角色需要支持工具调用，视觉读取图片需要图像输入能力。</p>}
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
       {models.profiles.map(profile => <div className="studio-profile-row" key={profile.id}>
-        <div><strong>{profile.label}</strong><code>{profile.model}</code><p title={profile.baseUrl}>{profile.baseUrl} · {profile.contextWindow !== undefined ? `${profile.contextWindow.toLocaleString()} Token` : '容量未配置'}
-          {profile.reasoningEffort && supportedEffort(profile, profile.reasoningEffort) && ` · 思考${REASONING_LABELS[profile.reasoningEffort]}`}</p></div>
+        <div className="studio-profile-identity"><StudioModelIcon model={profile.model} size={22} /><div><strong>{profile.label}</strong><code>{profile.model}</code><p title={profile.baseUrl}>{profile.baseUrl} · {profile.contextWindow !== undefined ? `${profile.contextWindow.toLocaleString()} Token` : '容量未配置'}
+          {profile.reasoningEffort && supportedEffort(profile, profile.reasoningEffort) && ` · 思考${REASONING_LABELS[profile.reasoningEffort]}`}</p></div></div>
         <span className="studio-profile-state" data-connected={profile.configured}>{profile.configured ? '已配置' : '待连接'}</span>
         <Button size="sm" variant="outline" disabled={!models.available} onClick={() => setEditing({ profile })}>{profile.configured ? '编辑' : '连接'}</Button>
         <Button size="sm" variant="ghost" disabled={Boolean(removing)} onClick={() => void remove(profile.id)} aria-label={`移除 ${profile.label}`}>移除</Button>
@@ -199,7 +200,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
             <SelectContent className="studio-model-options">
               <SelectItem value="auto">{role === 'director' ? fallback ? `自动 · ${fallback.label}` : '自动选择' : '跟随导演'}</SelectItem>
               {assigned && !models.profiles.some(profile => profile.id === assigned) && <SelectItem value={assigned}>配置待连接</SelectItem>}
-              {models.profiles.map(profile => <SelectItem value={profile.id} key={profile.id}>{profile.label}{profile.configured ? '' : '（待连接）'}</SelectItem>)}
+              {models.profiles.map(profile => <SelectItem value={profile.id} key={profile.id} textValue={profile.label}><span className="studio-model-choice"><StudioModelIcon model={profile.model} size={16} />{profile.label}{profile.configured ? '' : '（待连接）'}</span></SelectItem>)}
             </SelectContent>
           </Select>
           <Button variant="ghost" size="sm" className="studio-role-edit" aria-label={`配置${entry.name}角色`} onClick={() => setEditingRole(role)}><SlidersHorizontal size={15} /><span>角色配置</span></Button>

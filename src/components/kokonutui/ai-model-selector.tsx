@@ -158,15 +158,21 @@ function carryEffort(from: ModelOption, to: ModelOption, effort: string) {
   return to.efforts[index]?.id ?? to.defaultEffort ?? to.efforts[0].id;
 }
 
+const EFFORT_BARS: Readonly<Record<string, number>> = {
+  default: 0, none: 0, minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4,
+};
+
 /** Rising bars that fill to the current effort, like a signal meter. */
-function EffortGlyph({ count, level }: { count: number; level: number }) {
+function EffortGlyph({ filled }: { filled: number }) {
+  const count = 4;
   return (
-    <span aria-hidden="true" className="flex h-3 items-end gap-[2px]">
+    <span aria-hidden="true" data-model-effort-glyph="" className="flex h-3 items-end gap-[2px]">
       {Array.from({ length: count }, (_, i) => (
         <span
+          data-filled={i < filled}
           className={cn(
             "w-[3px] rounded-[1px] transition-colors duration-200",
-            i <= level
+            i < filled
               ? "bg-orange-500 dark:bg-orange-400"
               : "bg-zinc-300 dark:bg-zinc-600"
           )}
@@ -175,7 +181,7 @@ function EffortGlyph({ count, level }: { count: number; level: number }) {
           style={{
             height: `${((i + 1) / count) * 100}%`,
             // Bars fill bottom up and empty top down.
-            transitionDelay: `${(i <= level ? i : count - 1 - i) * 30}ms`,
+            transitionDelay: `${(i < filled ? i : count - 1 - i) * 30}ms`,
           }}
         />
       ))}
@@ -418,7 +424,7 @@ export default function AIModelSelector({
             </span>
             <span className="truncate font-medium">{model.name}</span>
             {model.efforts.length > 1 && <span className="flex shrink-0 items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
-              <EffortGlyph count={model.efforts.length} level={level} />
+              <EffortGlyph filled={effort ? EFFORT_BARS[effort.id] ?? 0 : 0} />
               {effort?.label}
             </span>}
             <ChevronDown

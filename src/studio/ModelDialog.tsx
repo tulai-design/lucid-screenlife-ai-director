@@ -1,3 +1,4 @@
+import { StudioModelIcon, StudioProviderIcon } from './StudioModelIcon';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -139,7 +140,7 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
         }}>
           <SelectTrigger id="director-model-provider"><SelectValue /></SelectTrigger>
           <SelectContent className="studio-model-options" position="popper">
-            {MODEL_PROVIDER_IDS.map(id => <SelectItem key={id} value={id}>{MODEL_PROVIDERS[id].name}</SelectItem>)}
+            {MODEL_PROVIDER_IDS.map(id => <SelectItem key={id} value={id} textValue={MODEL_PROVIDERS[id].name}><span className="studio-model-choice"><StudioProviderIcon provider={id} />{MODEL_PROVIDERS[id].name}</span></SelectItem>)}
             <SelectItem value="custom">自定义服务</SelectItem>
           </SelectContent>
         </Select>
@@ -169,7 +170,10 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
         {!apiKey && keyProfiles.length === 1 && savedKey?.id !== initial?.id && <p className="studio-config-help">留空会使用「{savedKey?.label}」中已保存的密钥。</p>}
         <Label htmlFor="director-model-id">模型 ID</Label>
         <div className="studio-key-field">
-          <Input id="director-model-id" value={model} onChange={event => { setModel(event.target.value); setReasoningEffort('default'); setContextWindow(String(catalog?.find(entry => entry.id === event.target.value)?.contextWindow ?? '')); }} required maxLength={150} placeholder="选择或输入模型 ID" disabled={saving} />
+          <div className="studio-model-id-field">
+            {model.trim() && <StudioModelIcon model={model.trim()} size={16} />}
+            <Input id="director-model-id" value={model} onChange={event => { setModel(event.target.value); setReasoningEffort('default'); setContextWindow(String(catalog?.find(entry => entry.id === event.target.value)?.contextWindow ?? '')); }} required maxLength={150} placeholder="选择或输入模型 ID" disabled={saving} />
+          </div>
           <Button type="button" variant="outline" disabled={saving || loadingCatalog || !baseUrl.trim() || !available} onClick={() => void loadCatalog()}>
             <RefreshCw size={15} className={loadingCatalog ? 'animate-spin' : undefined} />{loadingCatalog ? '正在拉取' : '拉取列表'}
           </Button>
@@ -215,7 +219,7 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
           <div className="studio-catalog-info" role="status">{matching.length} / {catalog.length} 个模型</div>
           {matching.length ? <ul className="studio-catalog-results">{matching.map(entry => <li key={entry.id}>
             <Button type="button" variant="ghost" aria-pressed={model === entry.id} title={entry.id} onClick={() => { if (model !== entry.id) setReasoningEffort('default'); setModel(entry.id); setContextWindow(String(entry.contextWindow ?? (model === entry.id ? contextWindow : ''))); }}>
-              <span>{entry.id}</span>{entry.contextWindow ? <small>{Math.round(entry.contextWindow / 1000)}k</small> : entry.owner && <small>{entry.owner}</small>}{model === entry.id && <Check size={15} />}
+              <StudioModelIcon model={entry.id} size={16} /><span>{entry.id}</span>{entry.contextWindow ? <small>{Math.round(entry.contextWindow / 1000)}k</small> : entry.owner && <small>{entry.owner}</small>}{model === entry.id && <Check size={15} />}
             </Button>
           </li>)}</ul> : <p className="studio-config-help">{catalog.length ? '没有匹配的模型。' : '服务商未返回模型，可以手动填写 ID。'}</p>}
         </section>}
