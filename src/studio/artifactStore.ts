@@ -1,7 +1,10 @@
+import { assertRunFence, announceRun } from './runFence.ts';
+import { checkpointArtifact } from './runCheckpoint.ts';
+import type { RunFence } from '../director/recoveryProtocol.ts';
 import { enforceCandidateRepair, recordReview, requireCurrentReview } from './repairStore.ts';
 import { validateCoreDialogue, validateRepairSource } from '../director/repairProtocol.ts';
 import { handoffRecordSchema } from '../director/handoffProtocol.ts';
-import { artifactRunCheckpointSchema, artifactTaskCheckpointSchema, artifactTraceSchema } from '../director/artifactJournal.ts';
+import { artifactTaskCheckpointSchema, artifactTraceSchema } from '../director/artifactJournal.ts';
 import { artifactRef, artifactSchema, ARTIFACT_PREFIX, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { ARTIFACT_SCHEMA_VERSION, PRODUCTION_PROTOCOL, hashContract } from '../director/productionContract.ts';
 import { artifactFailure, bodyRefs, manuscriptMarkdown, validateArtifactCapabilities, validateArtifactDependencies } from '../director/artifactValidation.ts';
@@ -10,13 +13,14 @@ import { completeStageCheck } from '../director/scriptDelivery.ts';
 import { MANUSCRIPT_TEXT_LIMIT, type StudioRole } from '../director/agentProtocol.ts';
 import { database, result, write } from './workspaceDatabase.ts';
 
-export const ARTIFACT_STORES = ['projects', 'episodes', 'chats', 'resources', 'assets', 'artifacts', 'artifactHeads', 'artifactWrites', 'productionRuns', 'taskAttempts', 'traceEvents', 'approvals', 'repairCycles'];
-export interface ArtifactScope { projectId: string; episodeId: string; runId: string; taskId: string; chatId: string; actor: StudioRole | 'owner' | 'stage' }
+export const ARTIFACT_STORES = ['projects', 'episodes', 'chats', 'resources', 'assets', 'artifacts', 'artifactHeads', 'artifactWrites', 'productionRuns', 'taskAttempts', 'traceEvents', 'approvals', 'repairCycles','runLeases','workspaceReceipts','providerOperations'];
+export interface ArtifactScope { fence?: RunFence; projectId: string; episodeId: string; runId: string; taskId: string; chatId: string; actor: StudioRole | 'owner' | 'stage' }
 export interface ArtifactWrite { kind: ProductionArtifact['kind']; body: unknown; summary: string; idempotencyKey: string; previous?: ArtifactRef; media?: { id: string; file: Blob; name: string; type: string; addedAt: number; source?: unknown } }
 export interface ArtifactListing { ref: ArtifactRef; summary: string; authorRole: ProductionArtifact['authorRole']; createdAt: number; status: 'current' | 'stale'; upstreamRefs: ArtifactRef[] }
 export const ARTIFACTS_CHANGED = 'lucid:artifacts-changed';
 
 async function scoped(tx: IDBTransaction, scope: ArtifactScope) {
+  if(scope.fence)await assertRunFence(tx,scope.fence);
   const project = await result(tx.objectStore('projects').get(scope.projectId));
   const episode = await result(tx.objectStore('episodes').get(scope.episodeId));
   const chat = await result(tx.objectStore('chats').get(scope.chatId));
@@ -121,7 +125,7 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     if (source.kind !== 'script_candidate') artifactFailure('EVIDENCE_MISSING', '缺少返工原候选');
     validateRepairSource(source.body.script, payload.body.script, { candidate: review.body.candidate, review: artifactRef(review), sceneScope: payload.body.repairScenes ?? [], findings: review.body.review.findings, preserve: review.body.review.preserve }, manuscript);
   }
-  const requestHash = await hashContract({ ...scope, kind: request.kind, body: payload.body, summary: request.summary, previous: request.previous ?? null });
+  const requestHash = await hashContract({ projectId:scope.projectId,episodeId:scope.episodeId,chatId:scope.chatId,runId:scope.runId,taskId:scope.taskId,actor:scope.actor, kind: request.kind, body: payload.body, summary: request.summary, previous: request.previous ?? null });
   const writeKey = `${scope.projectId}:${scope.runId}:${scope.taskId}:${request.idempotencyKey}`;
   const saved = await write(ARTIFACT_STORES, async tx => {
     signal?.throwIfAborted();
@@ -153,19 +157,22 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     await result(tx.objectStore('artifacts').add(payload));
     await result(tx.objectStore('artifactHeads').put(ref));
     await result(tx.objectStore('artifactWrites').add({ id: writeKey, projectId: scope.projectId, requestHash, ref }));
-    // Atomic durability journal; automatic stage scheduling/resume is G04/G06.
-    const run = await result(tx.objectStore('productionRuns').get(scope.runId));
-    await result(tx.objectStore('productionRuns').put(artifactRunCheckpointSchema.parse({ id: scope.runId, runId: scope.runId, projectId: scope.projectId, episodeId: scope.episodeId,
-      protocolVersion: PRODUCTION_PROTOCOL, lastArtifact: ref, revision: (run?.revision ?? 0) + 1, updatedAt: Date.now() })));
+    await checkpointArtifact(tx,payload);
     const task = await result(tx.objectStore('taskAttempts').get(scope.taskId));
     if (task?.envelope) {
       if (task.state !== 'running') artifactFailure('INVALID_CONTRACT', '任务已结束，不能写入迟到工件');
       await result(tx.objectStore('taskAttempts').put(handoffRecordSchema.parse({ ...task, outputArtifacts: [...task.outputArtifacts.filter((item: ArtifactRef) => item.id !== ref.id), ref], updatedAt: Date.now() })));
     } else await result(tx.objectStore('taskAttempts').put(artifactTaskCheckpointSchema.parse({ id: scope.taskId, projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, actor: scope.actor, lastArtifact: ref, status: 'persisted' })));
+    if(payload.kind==='script_check'){
+      const candidate=dependencies.find(item=>item.kind==='script_candidate');
+      const producer=candidate?.taskId?await result(tx.objectStore('taskAttempts').get(candidate.taskId)):undefined;
+      if(producer?.envelope&&producer.state==='running'&&producer.envelope.runId===scope.runId)await result(tx.objectStore('taskAttempts').put(handoffRecordSchema.parse({...producer,outputArtifacts:[...producer.outputArtifacts.filter((item:ArtifactRef)=>item.kind!=='script_check'),ref],updatedAt:Date.now()})));
+    }
     await result(tx.objectStore('traceEvents').add(artifactTraceSchema.parse({ id: crypto.randomUUID(), projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, taskId: scope.taskId, type: 'artifact-saved', ref, at: Date.now() })));
     signal?.throwIfAborted();
     return payload;
   });
+  announceRun();
   window.dispatchEvent(new CustomEvent(ARTIFACTS_CHANGED, { detail: scope.projectId }));
   return saved;
 }

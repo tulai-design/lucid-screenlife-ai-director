@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { APIMART_TASK_ID, type GeneratedImage, type SearchSource } from '../src/director/agentProtocol.ts';
 import { IMAGE_SIZES, SEARCH_NAMES } from '../src/director/capabilities.ts';
@@ -140,7 +140,7 @@ export async function recoverGeneratedImage({ image }: ToolConfig, taskId: strin
   return downloadImage(taskId, task, signal);
 }
 
-async function pollImage(taskId: string, { baseUrl, apiKey }: ToolConfig['image'], signal: AbortSignal, onStatus: (detail: string) => void) {
+export async function pollImage(taskId: string, { baseUrl, apiKey }: ToolConfig['image'], signal: AbortSignal, onStatus: (detail: string) => void) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(IMAGE_POLL_TIMEOUT)]);
   const url = `${baseUrl}/tasks/${encodeURIComponent(taskId)}`;
   let retries = 0;
@@ -174,7 +174,7 @@ async function pollImage(taskId: string, { baseUrl, apiKey }: ToolConfig['image'
   }
 }
 
-export async function generateImage(settings: ToolConfig, args: unknown, signal: AbortSignal, onStatus: (detail: string) => void) {
+export async function submitImageTask(settings: ToolConfig, args: unknown, signal: AbortSignal, idempotencyKey: string) {
   const { baseUrl, apiKey, model, version, resolution } = settings.image;
   const { prompt: value, size: ratio } = record(args);
   const prompt = string(value);
@@ -183,7 +183,7 @@ export async function generateImage(settings: ToolConfig, args: unknown, signal:
   const legacy = model === 'gpt-image-2.5-ext';
   const response = await fetch(`${baseUrl}/images/generations`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
-    headers: { ...headers(apiKey), 'Content-Type': 'application/json', ...(legacy && { 'X-APIMart-Response-Version': '2026-07-27', 'Idempotency-Key': randomUUID() }) },
+    headers: { ...headers(apiKey), 'Content-Type': 'application/json', ...(legacy && { 'X-APIMart-Response-Version': '2026-07-27', 'Idempotency-Key': idempotencyKey }) },
     body: JSON.stringify({ prompt, model, size, version, resolution: legacy ? resolution : resolution.toLowerCase(), n: 1, ...(!legacy && { output_format: 'png' }) }),
   }).catch(() => {
     signal.throwIfAborted();
@@ -197,7 +197,5 @@ export async function generateImage(settings: ToolConfig, args: unknown, signal:
   const data = await readProviderJson(response);
   const taskId = string(record(data.data).id ?? record(items(data.data)[0]).task_id);
   if (!APIMART_TASK_ID.test(taskId)) throw new Error('APIMart 未返回有效任务号，请先核对服务商后台的任务记录');
-  onStatus(`已提交生图任务 · ${taskId}`);
-  const image = await pollImage(taskId, settings.image, signal, onStatus);
-  return { image, taskId };
+  return taskId;
 }

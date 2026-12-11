@@ -3,13 +3,9 @@ import { artifactRefSchema } from './artifactProtocol.ts';
 import { crewRoleSchema } from './crewProtocol.ts';
 import { PRODUCTION_PROTOCOL, revisionSchema, timestampSchema, uuidSchema, workspaceIdSchema } from './productionContract.ts';
 
-// Durability checkpoints. These do not assert that an orchestration stage or a
-// model task completed; the scheduler and structured handoff land in G04/G06.
+// Owner/stage artifact journal entries are distinct from model handoff records.
+// Production run lifecycle is defined in recoveryProtocol.ts.
 const scope = { projectId: workspaceIdSchema, episodeId: workspaceIdSchema, runId: uuidSchema };
-export const artifactRunCheckpointSchema = z.strictObject({
-  protocolVersion: z.literal(PRODUCTION_PROTOCOL), id: uuidSchema, ...scope,
-  revision: revisionSchema, lastArtifact: artifactRefSchema, updatedAt: timestampSchema,
-});
 export const artifactTaskCheckpointSchema = z.strictObject({
   id: uuidSchema, ...scope, actor: z.enum([...crewRoleSchema.options, 'owner', 'stage']),
   lastArtifact: artifactRefSchema, status: z.literal('persisted'),

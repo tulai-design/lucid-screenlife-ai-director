@@ -1,3 +1,5 @@
+import { runLeaseId } from './runFence';
+import { listRecoveryRuns } from './runRecovery';
 import type { WorkspaceAction } from './workspaceActions';
 import { useEffect, useRef } from 'react';
 import { STUDIO_STORAGE_NAMESPACE } from '../branding';
@@ -80,9 +82,15 @@ export function useMessageQueues(input: Inputs) {
       const currentRound = await (runs.wait(scope.id) ?? pendingRound);
       pendingRound = undefined;
       if (signal.aborted) return;
+      if(navigator.locks){const locks=await navigator.locks.query();if(locks.held?.some(lock=>lock.name===`lucid:production:${runLeaseId(scope.projectId,scope.episodeId)}`))return;}
       const snapshot = await projects.readQueuedConversation(scope);
       if (signal.aborted) return;
       const { chat, episode, project, assets, resources, episodes } = snapshot;
+      const checkpoint=(await listRecoveryRuns(scope.projectId)).find(record=>record.episodeId===scope.episodeId&&['running','paused','failed'].includes(record.status));
+      if(checkpoint&&['running','paused','failed'].includes(checkpoint.status)&&!chat.messageQueue?.immediateId) {
+        if(chat.messageQueue?.items.length&&!chat.messageQueue.paused)await projects.updateMessageQueue(scope,queue=>({...queue,paused:'interrupted'}));
+        return;
+      }
       const interrupted = chat.messageQueue?.activeId ?? interruptedRoundId(chat);
       if (interrupted) {
         await projects.finishQueuedMessage(scope, interrupted, 'interrupted');
@@ -110,7 +118,7 @@ export function useMessageQueues(input: Inputs) {
       }));
       if (signal.aborted) return;
       const flight = runs.start(scope.id, (runSignal, publish) => runDirectorConversation(entry, {
-        project, episode, assets, bundled: bundledAgentAssets(project), resources, manuscriptEpisodes, framing, videoExport,
+        chatId:scope.id, project, episode, assets, bundled: bundledAgentAssets(project), resources, manuscriptEpisodes, framing, videoExport,
         roles, skills, disabledSkills, onWorkspace, reasoningEffort: entry.reasoningEffort,
         onAddFiles: files => projects.addFiles(scope.projectId, files),
         onGeneratedImage: image => projects.addGeneratedImage(scope.projectId, image),

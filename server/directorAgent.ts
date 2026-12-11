@@ -1,3 +1,7 @@
+import { providerTasks } from './providerTasks.ts';
+import { ReceiptBindings } from './receiptBindings.ts';
+import { runFenceSchema } from '../src/director/recoveryProtocol.ts';
+import { handoffRecordSchema } from '../src/director/handoffProtocol.ts';
 import { quantitativeQc } from '../src/director/quantitativeQc.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
 import { fetchArtifact } from './artifactAccess.ts';
@@ -40,7 +44,7 @@ import { type ToolCall } from './chatCompletion';
 import { type ProviderMessage } from './modelRequest';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
-import { generateImage, recoverGeneratedImage, searchWeb } from './directorToolServices';
+import { recoverGeneratedImage, searchWeb } from './directorToolServices';
 import { workspaceRequests, type RequestWorkspace } from './workspaceRequests';
 import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../src/director/workspaceTools';
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
@@ -185,8 +189,16 @@ function parseInput(value: unknown): AgentInput {
   if (!input.artifactScope || !scopeSchema.safeParse({ projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId }).success || !uuidSchema.safeParse(input.artifactScope.runId).success || !Array.isArray(input.artifacts) || input.artifacts.some(item => !artifactRefSchema.safeParse(item.ref).success || item.ref.projectId !== input.artifactScope?.projectId || item.ref.episodeId && item.ref.episodeId !== input.artifactScope?.episodeId || typeof item.summary !== 'string')) throw new BodyError('工件目录或作用域无效');
   if (input.projectBible && (!artifactSchema.safeParse(input.projectBible).success || input.projectBible.kind !== 'project_bible')) throw new BodyError('项目设定工件无效');
   projectBibleContext(input.projectBible, input as AgentInput);
+  const parsedFence=runFenceSchema.safeParse(input.runFence);
+  if(!parsedFence.success)throw new BodyError('运行执行权信息无效');
+  const runFence=parsedFence.data;
+  if(runFence.runId!==input.artifactScope.runId||runFence.projectId!==input.artifactScope.projectId||runFence.episodeId!==input.artifactScope.episodeId)throw new BodyError('运行执行权与作用域不一致');
+  if(input.recovery&&(!Array.isArray(input.recovery.tasks)||input.recovery.tasks.length>200||!Array.isArray(input.recovery.outputs)||input.recovery.outputs.length>500||input.recovery.tasks.some(task=>!handoffRecordSchema.safeParse(task).success)||input.recovery.outputs.some(ref=>!artifactRefSchema.safeParse(ref).success)))throw new BodyError('恢复记录无效');
+  const recovery=input.recovery?{tasks:input.recovery.tasks.map(task=>handoffRecordSchema.parse(task)),outputs:input.recovery.outputs.map(ref=>artifactRefSchema.parse(ref))}:undefined;
+  if(recovery?.outputs.some(ref=>ref.projectId!==runFence.projectId||ref.episodeId&&ref.episodeId!==runFence.episodeId))throw new BodyError('恢复工件越出当前运行');
+  if(recovery?.tasks.some(task=>task.envelope.runId!==runFence.runId||task.projectId!==runFence.projectId||task.envelope.episodeId!==runFence.episodeId))throw new BodyError('恢复任务越出当前运行');
   return {
-    protocolVersion: PRODUCTION_PROTOCOL, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
+    protocolVersion: PRODUCTION_PROTOCOL, runFence,recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
     episode: episode && {
       number: episode.number, title: episode.title, summary: episode.summary, sceneIds: episode.sceneIds,
       directScript: episode.directScript,
@@ -293,6 +305,7 @@ async function runAgent(
   provider: Provider, providers: Map<string, Provider>, config: ToolConfig, input: AgentInput, emit: Emit, signal: AbortSignal,
   checkStage: RequestStageCheck, saveManuscript: RequestManuscriptSave, requestVideoExport: RequestVideoExport, requestWorkspace: RequestWorkspace,
 ) {
+  const imageTasks=providerTasks();
   const { memberMaxMinutes, modelIdleSeconds } = config.agentTiming;
   const assets = input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
   const catalog = new Map([...(input.assetCatalog ?? []), ...assets].map(asset => [asset.ref, asset]));
@@ -326,6 +339,7 @@ async function runAgent(
     if (citations.size) emit({ type: 'citation-sources', id, sources: [...citations.values()] });
   }
   const savedManuscripts = new Map<string, string[]>();
+  if(input.recovery){const restored=input.recovery.outputs.filter(ref=>ref.kind==='manuscript').map(ref=>manuscriptCatalog.get(ref.id)?.title??'已保存原稿');if(restored.length)savedManuscripts.set(input.artifactScope.runId,restored);}
   const saveRequested = wantsManuscript(ownerRequest);
   const directRequested = !input.episode?.manuscript && Boolean((input.episode?.directScript ?? wantsDirectScript(input.messages)) || scriptRequested);
   const finalizingStory = wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested;
@@ -373,6 +387,10 @@ async function runAgent(
   const tasks = new MemberTasks({
     input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], mentions: [] } }),
     provider, providers, config, signal, emit, invite, request: requestWorkspace, execute: executeTool,
+    recoverTools:async(role,id,access,taskSignal)=>{
+      const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor===role&&operation.taskId===id);
+      for(const operation of operations) {const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,access,taskSignal);if(output.error)throw Error(output.error);}
+    },
   });
   async function delegate(draft: Delegation, by: 'owner' | 'director') {
     const outcome = await tasks.run(draft, by);
@@ -395,6 +413,7 @@ async function runAgent(
     let output: unknown;
     let failure: string | undefined;
     try {
+      if (input.recovery && ['export_mp4','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
       if (!access.names.has(name)) artifactFailure('PERMISSION_DENIED', '该工具未对这个角色启用');
       let readSource = input.script;
       if (access.member === 'qc_reviewer' && (name === 'read_script' || name === 'test_scene')) {
@@ -632,7 +651,7 @@ async function runAgent(
         const imageArgs = JSON.parse(args) as { size?: unknown } | null;
         imageResult = { size: typeof imageArgs?.size === 'string' && /^\d{1,2}:\d{1,2}$/.test(imageArgs.size) ? imageArgs.size : undefined };
         running();
-        const { image, taskId } = await generateImage(config, imageArgs, toolSignal, running);
+        const { image, taskId } = await imageTasks.generate(config,imageArgs,{...input.artifactScope,taskId:messageId,actor:access.member==='art_director'?'art_director':'director'},toolSignal,running,async operation=>{const receipt=await requestWorkspace(messageId,{name:'provider_operation',operation},toolSignal);if('error'in receipt)throw Error(receipt.error);},Boolean(input.recovery));
         const asset = { ref: `asset:${image.id}`, name: image.name, type: image.type };
         const saved = await requestWorkspace(messageId, { name: 'persist_generated_image', image, taskId }, toolSignal);
         if ('error' in saved) throw new Error(saved.error);
@@ -665,7 +684,12 @@ async function runAgent(
     return { message: { role: 'tool' as const, tool_call_id: call.id, content }, error: failure };
   }
 
-  const directMentions = await Promise.all((input.team?.mentions ?? []).map(async member => {
+  if(input.recovery) {
+    const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor==='director');
+    if(operations.length){const id=startDirectorMessage();for(const operation of operations){const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,director,signal);if(output.error)throw Error(output.error);}emit({type:'message-end',id,text:'已核对原供应商任务，保存结果以工具回执为准。'});}
+  }
+  const recovered = input.recovery ? await executeToolBatch(input.recovery.tasks.map(task=>({id:task.id,type:'function' as const,function:{name:'delegate_to_member',arguments:JSON.stringify({member:task.envelope.targetRole})}})),call=>tasks.resume(input.recovery!.tasks.find(task=>task.id===call.id)!)) : [];
+  const directMentions = input.recovery ? recovered.map(handoff=>({handoff,route:routeHandoff(handoff)})) : await Promise.all((input.team?.mentions ?? []).map(async member => {
     try { return await delegate({ member, objective: ownerRequest.slice(0,2000) || '回应群主本次要求', constraints: [], purpose: member === 'writer' && saveRequested || member === 'script_engineer' && scriptRequested ? 'produce' : 'consult' }, 'owner'); }
     catch (error) {
       signal.throwIfAborted();
@@ -763,6 +787,7 @@ export function createDirectorAgentHandler() {
   const checks = stageChecks();
   const manuscripts = manuscriptSaves();
   const workspace = workspaceRequests();
+  const bindings = new ReceiptBindings();
   const videoExports = agentVideoExports();
   const settings = async (): Promise<ModelSettings> => ({ protocolVersion: PRODUCTION_PROTOCOL, available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
 
@@ -807,25 +832,33 @@ export function createDirectorAgentHandler() {
       }
       const checkId = /^\/stage-check\/([a-f0-9-]{36})$/.exec(path)?.[1];
       if (checkId && request.method === 'POST') {
-        const accepted = checks.accept(checkId, await readJson(request, 4 * 1024 * 1024));
+        const bound=bindings.unwrap(checkId,await readJson(request,4 * 1024 * 1024));
+        const accepted=bound.status==='ok'?checks.accept(checkId,bound.result):bound.status;
+        if(accepted==='ok')bindings.finish(checkId);
         json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
         return;
       }
       const workspaceId = /^\/workspace-receipt\/([a-f0-9-]{36})$/.exec(path)?.[1];
       if (workspaceId && request.method === 'POST') {
-        const accepted = workspace.accept(workspaceId, await readJson(request, 2 * 1024 * 1024));
+        const bound=bindings.unwrap(workspaceId,await readJson(request,2 * 1024 * 1024));
+        const accepted=bound.status==='ok'?workspace.accept(workspaceId,bound.result):bound.status;
+        if(accepted==='ok')bindings.finish(workspaceId);
         json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
         return;
       }
       const saveId = /^\/manuscript-save\/([a-f0-9-]{36})$/.exec(path)?.[1];
       if (saveId && request.method === 'POST') {
-        const accepted = manuscripts.accept(saveId, await readJson(request, 4000));
+        const bound=bindings.unwrap(saveId,await readJson(request,4000));
+        const accepted=bound.status==='ok'?manuscripts.accept(saveId,bound.result):bound.status;
+        if(accepted==='ok')bindings.finish(saveId);
         json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
         return;
       }
       const exportId = /^\/video-export\/([a-f0-9-]{36})$/.exec(path)?.[1];
       if (exportId && request.method === 'POST') {
-        const accepted = videoExports.accept(exportId, await readJson(request, 4000));
+        const bound=bindings.unwrap(exportId,await readJson(request,4000));
+        const accepted=bound.status==='ok'?videoExports.accept(exportId,bound.result):bound.status;
+        if(accepted==='ok')bindings.finish(exportId);
         json(response, accepted === 'ok' ? 200 : accepted === 'invalid' ? 400 : 410, { accepted: accepted === 'ok' });
         return;
       }
@@ -857,7 +890,8 @@ export function createDirectorAgentHandler() {
       const controller = new AbortController();
       response.once('close', () => controller.abort());
       const stream = agentEvents(response);
-      const emit = stream.emit;
+      const bound=bindings.scope(input.runFence!,stream.emit);
+      const emit = bound.emit;
       const { roundMaxMinutes } = toolConfig.agentTiming;
       const deadline = startAgentDeadline(controller.signal, roundMaxMinutes * 60_000, `本轮群聊达到 ${roundMaxMinutes} 分钟的总时限`);
       try { await runAgent(provider, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit)); }
@@ -865,6 +899,7 @@ export function createDirectorAgentHandler() {
         if (!controller.signal.aborted) emit({ type: 'error', message: error instanceof Error ? error.message : '模型调用失败' });
       } finally {
         deadline.clear();
+        bound.close();
         stream.close();
       }
     })().catch((error: unknown) => sendRequestError(response, error));

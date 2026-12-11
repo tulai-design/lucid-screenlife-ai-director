@@ -66,6 +66,7 @@ const provider = createServer(async (req, res) => {
     const skill = tools.find(tool => tool.function.name === 'read_skill');
     call = { id: 'stop-wait', type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
   }
+  if(!call&&role==='writer'&&serialized.includes('SAVE_INTERRUPT'))await new Promise(resolve=>setTimeout(resolve,4000));
   if (!call) completed.add(role);
   const delta = call ? { tool_calls: role === 'writer' && serialized.includes('BUDGET_PROBE') ? [0,1,2].map(index => ({ ...call, index, id: call.id + '-' + index })) : [{ index: 0, ...call }] } : { content: role === 'qc_reviewer' ? JSON.stringify(proofReview) : `${role} 已完成本次职责核对。` };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -91,7 +92,7 @@ try {
   }
   const configuration = await (await fetch(`${origin}/api/director/agent/config`)).json();
   assert.equal(configuration.protocolVersion, protocol);
-  const base = { protocolVersion: protocol, artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId }, artifacts: fixtures.map(artifact => ({ ref: artifactRef(artifact), summary: artifact.summary })), profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
+  const base = { protocolVersion: protocol, runFence:{projectId:fixture.projectId,episodeId:fixture.episodeId,runId:fixture.runId,attempt:1,token:'10000000-0000-4000-8000-000000000099'}, artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId }, artifacts: fixtures.map(artifact => ({ ref: artifactRef(artifact), summary: artifact.summary })), profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
     episode: { number: 1, title: '第一集', summary: '', manuscript: lockedManuscript }, scriptCandidates: [proofCandidate],
     team: { members: roles, mentions: roles, roles: {} }, workspaceTools: true, stageCheck: true, stageFraming: proof.evidence.framing };
   async function request(payload) {
@@ -113,7 +114,7 @@ try {
             : command.name === 'submit_qc_report' ? { detail: '静默片段通过', output: { artifact: artifactRef(fixture.qc), summary: '静默片段通过' } } : { error: '不支持的夹具命令' };
           if (command.name === 'begin_handoff') { handoffs.set(event.id, command.record); reply = { detail: '派工已保存', output: { record: command.record, reused: false } }; }
           if (command.name === 'checkpoint_handoff') { const previous = handoffs.get(event.id); const record = { ...previous, toolRounds: command.toolRounds, softReminderIssued: command.softReminderIssued, ...(command.outcome && { outcome: command.outcome }), state: command.outcome ? command.outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running' }; handoffs.set(event.id, record); reply = { detail: '检查点已保存', output: { record } }; }
-          const receipt = await fetch(`${origin}/api/director/agent/workspace-receipt/${event.requestId}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(reply) });
+          const receipt = await fetch(`${origin}/api/director/agent/workspace-receipt/${event.requestId}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({binding:event.binding,result:reply}) });
           assert.ok(receipt.ok, await receipt.text());
         }
       }
@@ -234,7 +235,12 @@ try {
     await page.waitForFunction(() => Boolean(document.querySelector('button[aria-label="停止回复"]')));
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'), { timeout: 25000 });
   };
-  await send('@编剧 WRITER_PROBE 请保存原稿。');
+  await page.type('.studio-composer textarea','@编剧 WRITER_PROBE SAVE_INTERRUPT 请保存原稿。');await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).some(item=>item.kind==='manuscript'),{},created);
+  const beforeRecoveryCount=await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).filter(item=>item.kind==='manuscript').length,created);
+  await page.reload();await page.waitForSelector('.studio-run-recovery button');await page.click('.studio-run-recovery button');
+  await page.waitForFunction(async data=>{const run=(await (await import('/src/studio/runRecovery.ts')).listRecoveryRuns(data.id,data.chat))[0];return run.attempt===2&&run.status==='completed';},{timeout:20000},created);
+  assert.equal(await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).filter(item=>item.kind==='manuscript').length,created),beforeRecoveryCount,'Saved writer output was regenerated after refresh');
   await page.evaluate(async data => {
     const store = await import('/src/studio/projectStore.ts');
     const manuscript = (await store.listResources(data.id)).find(item => item.kind === 'manuscript');
@@ -273,6 +279,25 @@ try {
     const { database, result } = await import('/src/studio/workspaceDatabase.ts'); const db = await database();
     return (await result(db.transaction('taskAttempts').objectStore('taskAttempts').index('projectId').getAll(data.id))).some(item => item.envelope?.objective.includes('STOP_PROBE') && item.state === 'cancelled');
   }, {}, created);
+  await page.waitForFunction(async data=>{const {listRecoveryRuns}=await import('/src/studio/runRecovery.ts');return (await listRecoveryRuns(data.id,data.chat))[0]?.status==='paused';},{},created);
+  const stoppedRound = await page.evaluate(async data=>{const {listRecoveryRuns}=await import('/src/studio/runRecovery.ts');return (await listRecoveryRuns(data.id,data.chat))[0];},created);
+  assert.equal(stoppedRound.status,'paused');
+  if(screenshots)await page.screenshot({path:join(screenshots,'g06-paused-run.png')});
+  await page.reload();await page.waitForSelector('.studio-run-recovery button');
+  const beforeResumeUsers=await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).getChat(data.id,data.chat)).messages.filter(message=>message.role==='user').length,created);
+  await page.click('.studio-run-recovery button');
+  await page.waitForFunction(async data=>{const {listRecoveryRuns}=await import('/src/studio/runRecovery.ts');const run=(await listRecoveryRuns(data.id,data.chat))[0];return run.attempt===2&&run.status==='running';},{},created);
+  const rival=await browser.newPage();await rival.goto(url);await rival.waitForSelector('.studio-run-recovery button');
+  await rival.click('.studio-run-recovery button');
+  await rival.waitForFunction(()=>document.body.innerText.includes('另一个标签页'));
+  assert.equal(await rival.evaluate(async data=>(await (await import('/src/studio/runRecovery.ts')).listRecoveryRuns(data.id,data.chat))[0].attempt,created),2);
+  await rival.close();
+  await page.reload();await page.waitForSelector('.studio-run-recovery button');
+  await page.click('.studio-run-recovery button');
+  await page.waitForFunction(async data=>(await (await import('/src/studio/runRecovery.ts')).listRecoveryRuns(data.id,data.chat))[0].attempt===3,{timeout:10000},created);
+  await page.click('button[aria-label="停止回复"]');
+  await page.waitForFunction(()=>!document.querySelector('button[aria-label="停止回复"]'));
+  assert.equal(await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).getChat(data.id,data.chat)).messages.filter(message=>message.role==='user').length,created),beforeResumeUsers,'Resume appended the user message twice');
   await page.waitForFunction(() => !document.querySelector('.studio-member-icon[data-motion]'));
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await page.goto(url); await page.waitForSelector('.studio-team-bar');
@@ -284,7 +309,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: seven real server role loops, read_skill, protocol/permission rejection, six UI invites, new storage, optional art workspace receipt, seven model roles, ten skills, structured manuscript delivery, confirmed Project Bible, durable 8/12 budgets, retry protection, manual cancellation and mobile roster.');
 } catch (error) {
-  console.error(logs.slice(-2000)); throw error;
+  console.error(logs.slice(-2000)); if(browser)for(const page of await browser.pages())console.error((await page.evaluate(()=>document.body.innerText)).slice(-9000)); throw error;
 } finally {
   await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {});
   await new Promise(resolve => provider.close(resolve));

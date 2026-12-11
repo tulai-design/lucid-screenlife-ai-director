@@ -1,3 +1,5 @@
+import { assertRunFence } from './runFence.ts';
+import type { RunFence } from '../director/recoveryProtocol.ts';
 import { requireCurrentReview } from './repairStore.ts';
 import { approvalSchema } from '../director/productionProtocol.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
@@ -56,6 +58,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   assignedBy?: 'director' | 'owner';
   receives?: AgentDelivery[];
   roundId?: string;
+  runFence?: RunFence;
   startedAt?: number;
   endedAt?: number;
   videoExport?: ProjectVideoExport;
@@ -128,6 +131,7 @@ export interface ResearchResource extends ResourceBase, SearchSource {
 export type ProjectResource = ManuscriptResource | ResearchResource;
 
 export interface StudioChat {
+  runControl?: { runId:string; attempt:number; token:string };
   id: string;
   projectId: string;
   episodeId: string;
@@ -324,11 +328,15 @@ export async function createChat(projectId: string, episodeId: string): Promise<
 }
 
 export async function updateChat(projectId: string, id: string, change: (stored: StudioChat) => StudioChat): Promise<StudioChat> {
-  return write('chats', async tx => {
+  return write(['chats','productionRuns','runLeases'], async tx => {
     const chats = tx.objectStore('chats');
     const stored = await ownedChat(tx, projectId, id);
     const next = { ...change(stored), updatedAt: Date.now() };
+    const fence=[...next.messages].reverse().find(message=>message.runFence?.token===next.runControl?.token&&message.replyStatus==='streaming')?.runFence;
+    if(fence)await assertRunFence(tx,fence);
     await result(chats.put(next));
+    const control=next.runControl;
+    if(control){const store=tx.objectStore('productionRuns'),run=await result(store.get(control.runId));if(run&&run.attempt===control.attempt&&next.messages.some(message=>message.roundId===run.id&&(message.proposal?.status==='pending'||message.manuscriptProposal?.status==='pending'||message.videoExport?.status==='approval'||message.workspaceDeletions?.some(item=>item.status==='pending'))))await result(store.put({...run,stage:'PROPOSED',status:run.status==='running'?'running':'waiting_approval',revision:run.revision+1,updatedAt:Date.now()}));}
     return next;
   });
 }
@@ -591,7 +599,7 @@ export async function saveAgentManuscript(
   const chat = await getChat(projectId, chatId);
   const message = chat.messages.find(item => item.id === messageId);
   if (message?.member !== 'writer' && message?.member !== 'director') throw new Error('找不到原稿来源成员');
-  const saved = await saveArtifact({ projectId, episodeId: chat.episodeId, chatId, runId: message.roundId ?? saveId, taskId: messageId, actor: message.member },
+  const saved = await saveArtifact({ projectId, episodeId: chat.episodeId, chatId, runId: message.roundId ?? saveId, taskId: messageId, actor: message.member, fence: message.runFence },
     { kind: 'manuscript', body: { title: draft.title, scenes: draft.scenes }, summary: draft.title, idempotencyKey: draft.idempotencyKey, previous: draft.previous });
   if (saved.kind !== 'manuscript') throw new Error('原稿存储类型错误');
   return { id: saved.id, projectId, kind: 'manuscript', title: saved.body.title, text: manuscriptMarkdown(saved.body), chatId, messageId, createdAt: saved.createdAt, artifact: artifactRef(saved) };

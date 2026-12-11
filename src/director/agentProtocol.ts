@@ -1,3 +1,4 @@
+import type { RunFence, ReceiptBinding } from './recoveryProtocol.ts';
 import { saveManuscriptSchema } from './artifactValidation.ts';
 import { artifactRefSchema, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
 import type { z } from 'zod';
@@ -187,6 +188,9 @@ export interface AgentAsset {
 }
 
 export interface AgentInput {
+  runFence?: RunFence;
+  recovery?: { tasks: import('./handoffProtocol').HandoffRecord[]; outputs: ArtifactRef[] };
+
   protocolVersion: typeof PRODUCTION_PROTOCOL;
   projectBible?: Extract<ProductionArtifact, { kind: 'project_bible' }>;
   artifacts: { ref: ArtifactRef; summary: string; authorRole?: StudioRole | 'owner' | 'stage' }[];
@@ -230,12 +234,12 @@ export type AgentEvent =
   | { id: string; type: 'context-summary'; result: CompactionResult }
   | { id: string; type: 'tool'; tool: AgentToolCall }
   | { id: string; type: 'citation-sources'; sources: SearchSource[] }
-  | { id: string; type: 'workspace-request'; requestId: string; command: WorkspaceCommand }
-  | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }
+  | { id: string; type: 'workspace-request'; binding?: ReceiptBinding; requestId: string; command: WorkspaceCommand }
+  | { id: string; type: 'save-manuscript'; binding?: ReceiptBinding; saveId: string; draft: ManuscriptDraft }
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }
-  | { id: string; type: 'stage-check'; check: StageCheckRequest }
+  | { id: string; type: 'stage-check'; binding?: ReceiptBinding; check: StageCheckRequest }
   | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string; framing?: StageFraming }
-  | { type: 'video-export'; id: string; requestId: string; options: VideoExportOptions; autoStart: boolean }
+  | { type: 'video-export'; binding?: ReceiptBinding; id: string; requestId: string; options: VideoExportOptions; autoStart: boolean }
   | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: VideoExportOptions }
   | { type: 'done' }
   | { type: 'error'; message: string };

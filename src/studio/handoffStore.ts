@@ -1,3 +1,4 @@
+import { assertRunFence } from './runFence.ts';
 import { reserveRepair, cancelRepairs } from './repairStore.ts';
 import { artifactRef, sameArtifact, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { artifactFailure } from '../director/artifactValidation.ts';
@@ -10,6 +11,7 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
   const record = handoffRecordSchema.parse(raw), envelope = handoffEnvelopeSchema.parse(record.envelope);
   if (envelope.targetRole !== scope.actor || envelope.taskId !== scope.taskId || envelope.runId !== scope.runId || envelope.projectId !== scope.projectId || envelope.episodeId !== scope.episodeId || record.projectId !== scope.projectId || record.id !== envelope.taskId) artifactFailure('SCOPE_MISMATCH', '派工来源或作用域不一致');
   return write(ARTIFACT_STORES, async tx => {
+    if(scope.fence)await assertRunFence(tx,scope.fence);
     const episode = await result(tx.objectStore('episodes').get(scope.episodeId));
     const chat = await result(tx.objectStore('chats').get(scope.chatId));
     if (!episode || episode.projectId !== scope.projectId || chat?.episodeId !== scope.episodeId) artifactFailure('SCOPE_MISMATCH', '派工会话不存在');
@@ -29,6 +31,13 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
       if (!manuscript) artifactFailure('APPROVAL_REQUIRED', '请先确认本集原稿');
       await requireManuscriptApproval(tx, episode, manuscript);
     }
+    const resumed = await result<HandoffRecord|undefined>(tx.objectStore('taskAttempts').get(scope.taskId));
+    if(resumed?.envelope && resumed.key===record.key && resumed.state!=='running') {
+      for(const ref of resumed.outputArtifacts)await currentArtifact(tx,ref);
+      if(resumed.state==='completed'&&resumed.outcome)return {record:resumed,reused:true};
+      const next=handoffRecordSchema.parse({...resumed,state:'running',outcome:undefined,envelope:{...resumed.envelope,attempt:resumed.envelope.attempt+1},updatedAt:Date.now()});
+      await result(tx.objectStore('taskAttempts').put(next));return {record:next,reused:false,resumed:true};
+    }
     const rows = await result(tx.objectStore('taskAttempts').index('projectId').getAll(scope.projectId));
     const previous = rows.filter(row => row.envelope && row.key === record.key).sort((a,b) => b.updatedAt-a.updatedAt)[0] as HandoffRecord | undefined;
     if (previous?.state === 'completed' && previous.outcome) {
@@ -40,12 +49,15 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     const repair = envelope.targetRole === 'script_engineer' && manuscript ? await reserveRepair(tx, manuscript, scope.taskId, envelope.sceneScope) : undefined;
     const next = handoffRecordSchema.parse({ ...record, ...(repair && { repair }), toolRounds: previous?.toolRounds ?? 0, softReminderIssued: previous?.softReminderIssued ?? false,
       envelope: { ...envelope, inputArtifacts: repair ? [...envelope.inputArtifacts.filter(ref => ![repair.candidate.id, repair.review.id].includes(ref.id)), { ...repair.candidate, summary: '返工基准候选' }, { ...repair.review, summary: '需修复审片报告' }] : envelope.inputArtifacts, attempt: (previous?.envelope.attempt ?? 0) + 1 } });
+    const runs=tx.objectStore('productionRuns'),run=await result(runs.get(scope.runId));
+    if(run)await result(runs.put({...run,stage:envelope.stage,revision:run.revision+1,updatedAt:Date.now()}));
     await result(tx.objectStore('taskAttempts').add(next));
     return { record: next, reused: false };
   });
 }
 export async function checkpointHandoff(scope: ArtifactScope, progress: { toolRounds: number; softReminderIssued: boolean; outcome?: unknown; archive?: { text: string; tools: unknown[]; thoughts: unknown[] } }) {
   return write(ARTIFACT_STORES, async tx => {
+    if(scope.fence)await assertRunFence(tx,scope.fence);
     const stored = handoffRecordSchema.parse(await result(tx.objectStore('taskAttempts').get(scope.taskId)));
     if (stored.envelope.targetRole !== scope.actor || stored.envelope.runId !== scope.runId || stored.envelope.episodeId !== scope.episodeId || stored.projectId !== scope.projectId) artifactFailure('SCOPE_MISMATCH', '派工检查点作用域不一致');
     if (stored.state !== 'running') artifactFailure('INVALID_CONTRACT', '派工已经结束');
@@ -89,7 +101,6 @@ export async function checkpointHandoff(scope: ArtifactScope, progress: { toolRo
 export async function cancelHandoffs(projectId: string, runId: string) {
   return write(['taskAttempts', 'repairCycles'], async tx => {
     const rows = await result(tx.objectStore('taskAttempts').index('projectId').getAll(projectId));
-    await cancelRepairs(tx, projectId, rows.filter(row => row.envelope?.runId === runId && row.state === 'running').map(row => row.id));
     for (const row of rows) if (row.envelope?.runId === runId && row.state === 'running') await result(tx.objectStore('taskAttempts').put({ ...row, state: 'cancelled', updatedAt: Date.now() }));
   });
 }

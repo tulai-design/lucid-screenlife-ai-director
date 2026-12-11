@@ -1,3 +1,8 @@
+import { providerOperationSchema } from '../director/recoveryProtocol';
+import { assertRunFence } from './runFence';
+import { write,result } from './workspaceDatabase';
+import { checkRunFence } from './runFence';
+import type { RunFence } from '../director/recoveryProtocol';
 import { repairStatus } from './repairStore';
 import { beginHandoff, checkpointHandoff } from './handoffStore';
 import { artifactRef } from '../director/artifactProtocol';
@@ -14,7 +19,7 @@ import { saveGeneratedImage, getChat, getProject, listAssets, listEpisodes, type
 import type { useCapabilities } from './useCapabilities';
 import type { useStudioProjects } from './useStudioProjects';
 
-export type WorkspaceAction = (scope: ChatScope & { runId: string; taskId: string }, command: WorkspaceCommand, signal: AbortSignal,
+export type WorkspaceAction = (scope: ChatScope & { runId: string; taskId: string; fence?: RunFence }, command: WorkspaceCommand, signal: AbortSignal,
   proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>, actor: StudioRole) => Promise<WorkspaceResult>;
 
 export function chatRoles(roles: RoleSettings, chat: StudioChat): RoleSettings {
@@ -29,19 +34,26 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
 
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
   readRoles: () => RoleSettings): WorkspaceAction {
-  return async ({ projectId, episodeId, id: chatId, runId, taskId }, command, signal, proposeDeletion, actor) => {
+  return async ({ projectId, episodeId, id: chatId, runId, taskId, fence }, command, signal, proposeDeletion, actor) => {
     const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
     signal.throwIfAborted();
+    if(fence)await checkRunFence(fence);
     if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
-    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'persist_generated_image' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
+    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
     const internal = command.name === 'begin_handoff' || command.name === 'checkpoint_handoff';
     if (!internal && (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission))) {
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
-    const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor };
+    const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor, fence };
+    if(command.name==='provider_operation') {
+      const operation=providerOperationSchema.parse(command.operation);
+      if(operation.projectId!==projectId||operation.episodeId!==episodeId||operation.runId!==runId)throw Error('供应商任务作用域不一致');
+      await write(['providerOperations','runLeases'],async tx=>{if(fence)await assertRunFence(tx,fence);await result(tx.objectStore('providerOperations').put(operation));});
+      return {detail:'供应商任务已记录',output:{operationId:operation.id}};
+    }
     if (command.name === 'begin_handoff') {
       signal.throwIfAborted();
       return { detail: '派工已登记', output: await beginHandoff(artifactScope, command.record) };
@@ -51,6 +63,8 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       return { detail: '派工状态已保存', output: { record: await checkpointHandoff(artifactScope, command) } };
     }
     if (command.name === 'persist_generated_image') {
+      const existing=(await import('./artifactStore').then(module=>module.listArtifacts(projectId))).find(item=>item.status==='current'&&item.ref.id===`asset:${command.image.id}`);
+      if(existing){const stored=await readArtifact(artifactScope,existing.ref);if(stored.kind==='asset'&&stored.body.origin.kind==='generated'&&stored.body.origin.taskId===command.taskId)return {detail:stored.summary,output:{artifact:existing.ref}};throw Error('供应商素材 ID 与既有来源不一致');}
       const asset = await saveGeneratedImage(projectId, command.image, { scope: artifactScope, taskId: command.taskId });
       const entries = await import('./artifactStore').then(module => module.listArtifacts(projectId));
       const ref = entries.find(item => item.ref.id === `asset:${asset.id}` && item.status === 'current')?.ref;

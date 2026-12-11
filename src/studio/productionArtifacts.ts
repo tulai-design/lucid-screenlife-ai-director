@@ -31,6 +31,7 @@ export async function persistTrial(scope: ArtifactScope, script: string, checkId
   const db = await database();
   const task = await result(db.transaction('taskAttempts').objectStore('taskAttempts').get(scope.taskId));
   const repair = task?.repair;
+  if(!existingCandidate)for(const ref of task?.outputArtifacts??[])if(ref.kind==='script_candidate'){const stored=await readArtifact(scope,ref);if(stored.kind==='script_candidate'&&stored.body.script===script)existingCandidate=ref;}
   const candidate = existingCandidate ? await readArtifact(scope, existingCandidate) : await saveArtifact(scope, { kind: 'script_candidate', summary: `候选稿 · ${evidence.totalSteps} 步`, idempotencyKey: `${checkId}:candidate`, body: {
     manuscript, assets, script, execution, lineMap, ...(repair && { repairOf: repair.review, repairScenes: repair.sceneScope }),
     ...(dependencies.find(ref => ref.kind === 'storyboard') && { storyboard: dependencies.find(ref => ref.kind === 'storyboard') }),

@@ -1,3 +1,4 @@
+import type { ReceiptBinding } from '../director/recoveryProtocol.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import type { WorkspaceResult } from '../director/workspaceTools';
 import {
@@ -105,32 +106,32 @@ export async function prepareAgentAsset(metadata: Omit<AgentAsset, 'image'>, fil
 
 export type DirectorUpdate = Exclude<AgentEvent, { type: 'done' | 'error' }>;
 
-export async function submitStageCheck(checkId: string, report: StageCheckReport, signal: AbortSignal) {
+export async function submitStageCheck(checkId: string, report: StageCheckReport, signal: AbortSignal, binding?: ReceiptBinding) {
   const response = await fetch(`${AGENT_PATH}/stage-check/${encodeURIComponent(checkId)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report), signal,
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:report}), signal,
   });
   if (response.status === 410) return;
   await readResponse(response);
 }
 
-export async function submitWorkspaceReceipt(id: string, result: WorkspaceResult, signal: AbortSignal) {
+export async function submitWorkspaceReceipt(id: string, result: WorkspaceResult, signal: AbortSignal, binding?: ReceiptBinding) {
   const response = await fetch(`${AGENT_PATH}/workspace-receipt/${encodeURIComponent(id)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result), signal,
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:result}), signal,
   });
   if (response.status !== 410) await readResponse(response);
 }
 
-export async function submitManuscriptSave(saveId: string, result: ManuscriptSaveResult, signal: AbortSignal) {
+export async function submitManuscriptSave(saveId: string, result: ManuscriptSaveResult, signal: AbortSignal, binding?: ReceiptBinding) {
   const response = await fetch(`${AGENT_PATH}/manuscript-save/${encodeURIComponent(saveId)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result), signal,
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:result}), signal,
   });
   if (response.status === 410) return;
   await readResponse(response);
 }
 
-export async function submitVideoExportReceipt(requestId: string, result: VideoExportReceipt, signal: AbortSignal) {
+export async function submitVideoExportReceipt(requestId: string, result: VideoExportReceipt, signal: AbortSignal, binding?: ReceiptBinding) {
   const response = await fetch(`${AGENT_PATH}/video-export/${encodeURIComponent(requestId)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result), signal,
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:result}), signal,
   });
   if (response.status !== 410) await readResponse(response);
 }

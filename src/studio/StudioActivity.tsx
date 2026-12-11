@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { listRecoveryRuns } from './runRecovery';
+import { RUN_CHANGED } from './runFence';
+import { RUN_STAGE_LABELS,type RecoveryRun } from '../director/recoveryProtocol';
 import { StatusIsland, type IslandTask } from '@/components/kokonutui/status-island';
 import type { ExportJobState } from '../director/stageApi';
 import { EXPORT_PATH } from '../director/stageApi';
@@ -84,7 +87,21 @@ export default function StudioActivity({ tasks, notices, onDismiss, video, chats
 }) {
   const jobs = useChatJobs(chats, monitorChatExports);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [recoveries,setRecoveries]=useState<RecoveryRun[]>([]);
+  const recoveryKey=chats.map(chat=>`${chat.id}:${chat.updatedAt}`).join(',');
+  useEffect(()=>{
+    let live=true;
+    const update=()=>{void Promise.all([...new Set(chats.map(chat=>chat.projectId))].map(project=>listRecoveryRuns(project))).then(groups=>{if(live)setRecoveries(groups.flat());},()=>{});};
+    update();window.addEventListener(RUN_CHANGED,update);
+    return()=>{live=false;window.removeEventListener(RUN_CHANGED,update);};
+  },[recoveryKey]);
   const all = [...tasks];
+  for(const record of recoveries.filter(record=>['paused','failed','waiting_approval'].includes(record.status))){
+    const chat=chats.find(chat=>chat.id===record.chatId);
+    if(chat)all.push({id:`recovery:${record.id}`,status:record.status==='failed'?'error':'done',persistent:true,
+      label:record.status==='waiting_approval'?'制作待确认':'制作可继续',detail:`${chat.title} · ${RUN_STAGE_LABELS[record.lastCompletedStage]}`,
+      action:{label:'打开任务',onClick:()=>openChat(chat)}});
+  }
   if (video.starting) all.push({ id: 'mp4-submit', label: '正在提交导出', status: 'running' });
   if (video.job) all.push(jobTask(`mp4:${video.job.id}`, video.job, {
     cancel: () => { void video.cancel(); },

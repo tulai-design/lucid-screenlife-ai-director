@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 /** Target protocol. Runtime adoption happens in G01–G03, without legacy readers. */
-export const PRODUCTION_PROTOCOL = 'lucid-production/3' as const;
-export const ARTIFACT_SCHEMA_VERSION = 3 as const;
-export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v3', version: 1 } as const;
-export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:3:';
+export const PRODUCTION_PROTOCOL = 'lucid-production/4' as const;
+export const ARTIFACT_SCHEMA_VERSION = 4 as const;
+export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v4', version: 1 } as const;
+export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:4:';
 export const PRODUCTION_BUDGET = { memberSoftRounds: 8, memberHardRounds: 12, maxSceneRepairs: 2, bibleTokens: 1500 } as const;
 
 export const uuidSchema = z.uuid();

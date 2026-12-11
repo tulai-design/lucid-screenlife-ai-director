@@ -1,3 +1,5 @@
+import RunRecovery from './RunRecoveryNotice';
+import type { RecoveryRun } from '../director/recoveryProtocol';
 import ArtifactLibrary from './ArtifactLibrary';
 import { artifactCandidates } from './productionArtifacts';
 import { StudioModelIcon } from './StudioModelIcon';
@@ -323,9 +325,9 @@ export default function DirectorConversation({
     const Icon = source.kind === 'web' ? Globe : Music2;
     return <span className="studio-mention-file-icon"><Icon size={15} aria-hidden="true" /></span>;
   }
-  const context = useMemo(() => ({ project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
+  const context = useMemo(() => ({ chatId:chat.id, project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
     videoExport, roles, skills, disabledSkills }), [project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
-    videoExport, roles, skills, disabledSkills]);
+    videoExport, roles, skills, disabledSkills, chat.id]);
   const savedUrls = useMemo(() => new Set(resources.flatMap(resource => resource.kind === 'research' ? [resource.url] : [])), [resources]);
 
   useEffect(() => () => imageRecovery.current?.abort(), []);
@@ -368,6 +370,13 @@ export default function DirectorConversation({
       members: [...stored.members, member],
       messages: [...stored.messages, joinedMessage(crypto.randomUUID(), member, 'owner')],
     });
+  }
+
+  function resumeRun(record:RecoveryRun) {
+    setError('');
+    const snapshot=record.snapshot;if(!snapshot)return;
+    if(!models.find(profile=>profile.id===snapshot.profileId)?.configured){setError('原任务模型尚未连接，请先恢复模型配置');return;}
+    runs.start(chat.id,(signal,publish)=>runDirectorConversation({text:snapshot.messages.at(-1)?.text??'继续原任务',model:snapshot.profileId,sources:[],files:[]},{...context,resumeId:record.id,reasoningEffort:effortFor(models.find(profile=>profile.id===snapshot.profileId)),onAddFiles,onGeneratedImage,onSaveManuscript,onWorkspace,onCommit},signal,publish));
   }
 
   function send(message: ComposerMessage) {
@@ -729,6 +738,7 @@ export default function DirectorConversation({
         </>;
       }}
       composer={<div className="studio-conversation-footer">
+        <RunRecovery projectId={project.id} chatId={chat.id} active={active} refreshKey={chat.updatedAt} onResume={resumeRun} />
         {!model?.configured && <div className="studio-connect-banner" role="status">
           <Settings2 size={15} aria-hidden="true" />
           <span>连接导演模型，让剧组开始创作。</span>

@@ -24,6 +24,7 @@ interface Environment {
   input(): AgentInput; provider: Provider; providers: Map<string, Provider>; config: ToolConfig; signal: AbortSignal;
   emit(event: AgentEvent): void; invite(role: SpecialistRole, by: 'director' | 'owner'): void;
   request: RequestWorkspace;
+  recoverTools?(role:SpecialistRole,id:string,access:Access,signal:AbortSignal):Promise<void>;
   execute(call: ToolCall, id: string, step: number, access: Access, signal: AbortSignal): Promise<{ message: Extract<ProviderMessage, { role: 'tool' }>; error?: string }>;
 }
 
@@ -52,9 +53,16 @@ export class MemberTasks {
       objective: draft.objective.replace(/\s+/g, ' ').trim(), constraints: draft.constraints, purpose: draft.purpose, template: draft.template ?? templateFor(input.team?.members ?? []) });
     return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute(draft, by, key, permissionHash));
   }
-  private async execute(draft: Delegation, by: 'director' | 'owner', key: string, permissionHash: string) {
+  async resume(record:HandoffRecord) {
+    const input=this.env.input(),access=capabilitiesFor(record.envelope.targetRole,input,publicTools(this.env.config));
+    const current=await hashContract({tools:[...access.names].sort(),skills:access.skills.map(({id,instructions})=>({id,instructions})),role:input.team?.roles[record.envelope.targetRole]?JSON.parse(JSON.stringify(input.team.roles[record.envelope.targetRole])):{}});
+    if(current!==record.permissionHash)throw Error('恢复任务的角色授权或技能已变化，请明确重新派工');
+    const draft:Delegation={member:record.envelope.targetRole,objective:record.envelope.objective,sceneScope:record.envelope.sceneScope.length?record.envelope.sceneScope:undefined,inputIds:record.envelope.inputArtifacts.map(ref=>ref.id),constraints:record.envelope.constraints,template:record.template,purpose:record.purpose};
+    return this.scheduler.schedule(draft.member,record.key,this.env.signal,()=>this.execute(draft,'director',record.key,record.permissionHash,record));
+  }
+  private async execute(draft: Delegation, by: 'director' | 'owner', key: string, permissionHash: string, resumed?:HandoffRecord) {
     const { signal, emit, config, request } = this.env;
-    const input = this.env.input(), member = draft.member, id = randomUUID();
+    const input = this.env.input(), member = draft.member, id = resumed?.id ?? randomUUID();
     const model = input.team?.roles[member]?.profileId ? this.env.providers.get(input.team.roles[member]!.profileId!) : this.env.provider;
     const refs = roleReferences(member, input, draft.inputIds);
     const template = draft.template ?? templateFor(input.team?.members ?? []);
@@ -99,11 +107,20 @@ export class MemberTasks {
       if ('error' in receipt) throw new ArtifactValidationError(receipt.issues ?? artifactIssues(new Error(receipt.error)));
       record = handoffRecordSchema.parse(receipt.output.record);
       if (receipt.output.reused && record.outcome) { emit({ type: 'handoff', id, record }); emit({ type: 'message-end', id, text: `沿用已完成交付：${record.outcome.summary}` }); return record.outcome; }
-      started = true; this.records.set(id, record); emit({ type: 'handoff', id, record });
+      started = true; this.records.set(id, record);
+      this.outputs.set(id,record.outputArtifacts);
+      if(member==='script_engineer') {
+        const valid=[];for(const ref of record.outputArtifacts){if(ref.kind==='script_check'){const artifact=await import('./artifactAccess.ts').then(module=>module.fetchArtifact(request,id,ref,taskSignal));if(artifact.kind==='script_check'&&(artifact.body.status!=='passed'||artifact.body.coverage!=='full'))continue;}valid.push(ref);}
+        this.outputs.set(id,valid);
+      }
+      for(const ref of record.outputArtifacts) if(ref.kind==='qc_report') { const report=await import('./artifactAccess.ts').then(module=>module.fetchArtifact(request,id,ref,taskSignal));if(report.kind==='qc_report')this.review(id,report.body.review.verdict,report.body.review.explanation); } emit({ type: 'handoff', id, record });
       budget.rounds = record.toolRounds; budget.reminded = record.softReminderIssued;
+      if(resumed && member==='art_director' && !delivery())await this.env.recoverTools?.(member,id,capabilitiesFor(member,input,publicTools(config)),taskSignal);
+      if(resumed&&delivery()&&record.outputArtifacts.length)return await finish(makeOutcome(this.savedReviews.get(id)==='REVISE'?'REVISE':'DONE','已恢复已保存的交付',this.savedReviews.get(id)==='REVISE'?[{code:'EVIDENCE_MISSING',path:['qc_report'],message:'审片要求修复'}]:[]));
       const access = capabilitiesFor(member, input, publicTools(config));
       const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`);
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];
+      if(resumed)conversation.push({role:'user',content:`本次从中断检查点继续，已保存输出：${JSON.stringify(record.outputArtifacts)}。先读取和复用这些交付，不重复保存或提交收费任务。`});
       if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
       if (budget.rounds > 0) conversation.push({ role: 'user', content: `此任务此前已消耗 ${budget.rounds} / 12 轮工具交互，剩余 ${12 - budget.rounds} 轮；新 attempt 不会重置预算。` });
       for (let step = 0; ; step++) {
