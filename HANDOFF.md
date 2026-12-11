@@ -89,3 +89,5 @@ G08 参考上传/声音注册（2026-12-12）：generate_media 已支持 asset:U
 G08 舞台媒体增量（2026-12-12）：新增声音目录、audio.volume（实时/离线线性淡变）、video.play/stop（暂停/恢复/循环/等待/失败）、qq.recall、os.layout、desktop.notification。stage/4、capabilities/2。test:stage-media 验证真实舞台及浏览器逐帧 MP4 蓝色视频画面/AAC 音轨和离线淡出，stage-evidence 与 QC 回归通过。仍需全通道静默、公开回放/服务器导出专项验收、声音删除管理与真实供应商验证。
 
 G08 收尾（2026-12-12）：新增 audio.silence（总线输出静默/恢复、离线混音时间区间静默），场末记录 sceneMuted；工具页新增自定义声音分页、刷新、引用复制和手动确认删除。发布与服务器导出接受视频素材，test:published-media 验证真实生产服务发布视频、浏览器暂停恢复及导出 H.264/AAC 静默区间。声音管理用假供应商测试，真实供应商验收未进行，G08 仍待该项确认。
+
+G08 真实供应商验收（2026-12-12）：五项基础模式均通过，三条视频用最低配，合计 7.59994 Credits（$0.759994）。中断的 Seedance 2.5 用原任务号续查。六份文件均完整解码且通过隔离浏览器的生成素材保存、刷新与舞台回放。验收脚本支持 --resume。下一阶段是 G09 黄金样本，扩展模式的真实复测及 MOV/PCM、字幕等仍有独立待办。见 [APIMart 接入基线](docs/plans/apimart-media-baseline.md)。
