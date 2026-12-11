@@ -1,7 +1,9 @@
 import { isLocalProject } from '../director/workspaceTools';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useState } from 'react';
-import { BookOpen, FolderOpen, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowUpRight, BookOpen, Check, Clock3, FileText, FolderKanban, FolderOpen, Image, Layers, MessageCircle, Pencil, Plus, Sparkles, Trash2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { StoryProjectManifest } from '../director/storyLoader';
 import { DetailsDialog } from './EpisodeLibrary';
@@ -11,43 +13,157 @@ interface Props {
   project: StudioProject;
   library: ProjectSummary[];
   builtIns: StoryProjectManifest[];
+  episodeCount: number;
+  manuscriptCount: number;
+  assetCount: number;
   loading: boolean;
   onOpen(id: string): void;
   onCreate(): void;
+  onOpenChat(): void;
+  onOpenEpisodes(): void;
+  onOpenResources(): void;
   onDelete(id: string): Promise<unknown>;
   onUpdate(title: string, description: string): Promise<unknown>;
 }
 
-export default function ProjectLibrary({ project, library, builtIns, loading, onOpen, onCreate, onUpdate, onDelete }: Props) {
+function formatUpdated(timestamp?: number) {
+  if (!timestamp) return '';
+  const diff = Date.now() - timestamp;
+  if (diff < 60_000) return '刚刚更新';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  return new Date(timestamp).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+}
+
+export default function ProjectLibrary({
+  project, library, builtIns, episodeCount, manuscriptCount, assetCount, loading,
+  onOpen, onCreate, onOpenChat, onOpenEpisodes, onOpenResources, onUpdate, onDelete,
+}: Props) {
   const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<{ id: string; title: string }>();
   const local = library.filter(item => isLocalProject(item.id));
+  const currentIsLocal = isLocalProject(project.id);
+  const currentBuiltIn = builtIns.find(item => item.id === project.id);
+  const currentDescription = project.description || currentBuiltIn?.description || '';
 
-  const projectButton = ({ id, title }: { id: string; title: string }) => (
-    <Button variant="outline" key={id} className="studio-project-card" aria-current={project.id === id ? 'true' : undefined} onClick={() => onOpen(id)} disabled={loading} title={title}>
-      {id.startsWith('local-') || id === 'draft' ? <FolderOpen size={21} /> : <BookOpen size={21} />}<span>{isLocalProject(id) ? title : title.split('（')[0]}</span>
-    </Button>
-  );
-
-  return <section className="studio-index" aria-label="项目管理">
+  return <section className="studio-index studio-projects-page" aria-label="项目管理">
     <header className="studio-index-heading">
-      <div><FolderOpen size={22} /><h1>项目</h1></div>
-      <Button disabled={loading} onClick={onCreate}><Plus size={18} /> 新建项目</Button>
+      <div>
+        <FolderKanban size={22} />
+        <h1>项目</h1>
+        <p>管理本地创作工作区，或打开内置示例剧本快速体验。</p>
+      </div>
+      <Button disabled={loading} onClick={onCreate}><Plus size={16} /> 新建项目</Button>
     </header>
-    {project.id && !loading && <section className="studio-index-section">
-      <header className="studio-detail-heading">
-        <div><p className="studio-episode-kicker">当前项目</p><h2>{project.title}</h2></div>
-        <div className="studio-detail-actions"><Button variant="ghost" size="icon-sm" title="编辑项目信息" aria-label="编辑项目信息" onClick={() => setEditing(true)}><Pencil size={15} /></Button>
-          {isLocalProject(project.id) && <Button variant="ghost" size="icon-sm" title="删除项目" aria-label="删除项目" onClick={() => setDeleting(true)}><Trash2 size={15} /></Button>}
+
+    {project.id && !loading && <section className="studio-index-section studio-project-hero" aria-label="当前工作区">
+      <div className="studio-project-hero-top">
+        <div className="studio-project-hero-identity">
+          <span className="studio-capability-icon" data-kind={currentIsLocal ? 'local' : 'sample'}>
+            {currentIsLocal ? <FolderOpen size={19} /> : <BookOpen size={19} />}
+          </span>
+          <div className="studio-project-hero-copy">
+            <div className="studio-project-hero-kicker">
+              <span className="studio-profile-state" data-connected="true">当前工作区</span>
+              <span className="studio-project-kind">{currentIsLocal ? '本地项目' : '示例剧本'}</span>
+              {project.updatedAt > 0 && <span className="studio-project-time"><Clock3 size={12} /> {formatUpdated(project.updatedAt)}</span>}
+            </div>
+            <h2>{project.title}</h2>
+            <p className={currentDescription ? 'studio-project-hero-desc' : 'studio-project-hero-desc is-empty'}>
+              {currentDescription || '还没有项目简介，可以点击右上角补充故事设定或背景。'}
+            </p>
+          </div>
         </div>
-      </header>
-      {project.description && <p className="studio-episode-summary">{project.description}</p>}
+        <div className="studio-detail-actions">
+          <Button variant="ghost" size="icon-sm" title="编辑项目信息" aria-label="编辑项目信息" onClick={() => setEditing(true)}><Pencil size={15} /></Button>
+          {currentIsLocal && <Button variant="ghost" size="icon-sm" className="studio-danger-ghost" title="删除项目" aria-label="删除项目" onClick={() => setDeleting({ id: project.id, title: project.title })}><Trash2 size={15} /></Button>}
+        </div>
+      </div>
+
+      <div className="studio-project-hero-bar">
+        <div className="studio-project-stats" aria-label="项目概览">
+          <span><Layers size={13} /> {episodeCount} 集剧集</span>
+          <span><FileText size={13} /> {manuscriptCount} 份原稿</span>
+          <span><Image size={13} /> {assetCount} 项素材</span>
+        </div>
+        <div className="studio-detail-actions">
+          <Button size="sm" onClick={onOpenChat}><MessageCircle size={15} /> 进入创作群聊</Button>
+          <Button size="sm" variant="outline" onClick={onOpenEpisodes}><Layers size={15} /> 管理剧集</Button>
+          <Button size="sm" variant="outline" onClick={onOpenResources}><FolderOpen size={15} /> 资源库</Button>
+        </div>
+      </div>
     </section>}
-    <section className="studio-index-section"><h2>本地项目</h2>
-      {loading ? <p className="studio-index-empty">正在读取项目…</p> : local.length ? <nav className="studio-project-grid" aria-label="本地项目">{local.map(projectButton)}</nav> : <p className="studio-index-empty">新建项目后，可以在创作页和导演对话。</p>}
+
+    <section className="studio-project-group" aria-labelledby="studio-local-projects">
+      <div className="studio-group-header">
+        <h2 id="studio-local-projects">我的项目</h2>
+        <span className="studio-count-pill">{local.length}</span>
+      </div>
+      {loading ? <p className="studio-index-empty">正在读取项目…</p> : local.length ? (
+        <nav className="studio-project-cards" aria-label="我的项目">
+          {local.map(item => {
+            const active = project.id === item.id;
+            return <div key={item.id} className="studio-project-tile-wrap">
+              <Button variant="outline" className="studio-project-tile" aria-current={active ? 'true' : undefined}
+                onClick={() => onOpen(item.id)} disabled={loading} title={item.title}>
+                <div className="studio-project-tile-top">
+                  <span className="studio-project-tile-icon"><FolderOpen size={16} /></span>
+                  <strong className="studio-project-tile-title">{item.title}</strong>
+                  {active ? <span className="studio-tile-active"><Check size={12} /> 当前</span> : <ArrowUpRight size={15} className="studio-tile-arrow" />}
+                </div>
+                <p className="studio-project-tile-desc">{item.description || '本地创作项目，包含剧集、群聊与素材库。'}</p>
+                <div className="studio-project-tile-meta">
+                  <span><Clock3 size={12} /> {formatUpdated(item.updatedAt) || '已保存'}</span>
+                  <span className="studio-tile-meta-status">{active ? '正在使用' : '切换进入'}</span>
+                </div>
+              </Button>
+              <Button variant="ghost" size="icon-xs" className="studio-tile-delete studio-danger-ghost" disabled={loading}
+                title={`删除项目 ${item.title}`} aria-label={`删除项目 ${item.title}`}
+                onClick={() => setDeleting({ id: item.id, title: item.title })}><Trash2 size={14} /></Button>
+            </div>;
+          })}
+        </nav>
+      ) : <div className="studio-empty-card">
+        <span className="studio-empty-icon"><FolderOpen size={20} /></span>
+        <div>
+          <strong>还没有本地项目</strong>
+          <p>新建项目后，会自动准备第 1 集与创作群聊，并保存在当前浏览器。</p>
+        </div>
+        <Button size="sm" onClick={onCreate}><Plus size={15} /> 新建项目</Button>
+      </div>}
     </section>
-    {builtIns.length > 0 && <section className="studio-index-section"><h2>示例剧本</h2><nav className="studio-project-grid" aria-label="示例剧本">{builtIns.map(item => projectButton(library.find(project => project.id === item.id) ?? item))}</nav></section>}
-    {deleting && <WorkspaceDeleteDialog label={project.title} onDelete={() => onDelete(project.id)} onClose={() => setDeleting(false)} />}
+
+    {builtIns.length > 0 && <section className="studio-project-group" aria-labelledby="studio-sample-projects">
+      <div className="studio-group-header">
+        <h2 id="studio-sample-projects">示例剧本</h2>
+        <span className="studio-count-pill">{builtIns.length}</span>
+      </div>
+      <nav className="studio-project-cards" aria-label="示例剧本">
+        {builtIns.map(item => {
+          const saved = library.find(entry => entry.id === item.id);
+          const title = (saved?.title ?? item.title).split('（')[0];
+          const description = saved?.description || item.description;
+          const active = project.id === item.id;
+          return <Button key={item.id} variant="outline" className="studio-project-tile studio-project-tile-sample"
+            aria-current={active ? 'true' : undefined} onClick={() => onOpen(item.id)} disabled={loading} title={item.title}>
+            <div className="studio-project-tile-top">
+              <span className="studio-project-tile-icon is-sample"><BookOpen size={16} /></span>
+              <strong className="studio-project-tile-title">{title}</strong>
+              {active ? <span className="studio-tile-active"><Check size={12} /> 当前</span> : <ArrowUpRight size={15} className="studio-tile-arrow" />}
+            </div>
+            <p className="studio-project-tile-desc">{description || '内置示范剧本，可直接回放舞台或参考编排结构。'}</p>
+            <div className="studio-project-tile-meta">
+              <span className="studio-tile-tags">
+                {item.tags?.slice(0, 2).map(tag => <em key={tag}>{tag}</em>) ?? <><Sparkles size={12} /> 内置示范</>}
+              </span>
+              <span>{active ? '正在使用' : '打开示例'}</span>
+            </div>
+          </Button>;
+        })}
+      </nav>
+    </section>}
+
+    {deleting && <WorkspaceDeleteDialog label={deleting.title} kind="project" onDelete={() => onDelete(deleting.id)} onClose={() => setDeleting(undefined)} />}
     {editing && <DetailsDialog title="编辑项目信息" description="项目信息会保存在当前浏览器。" nameLabel="项目名称" initialName={project.title}
       summaryLabel="项目简介" initialSummary={project.description} submitLabel="保存" onSave={onUpdate} onClose={() => setEditing(false)} />}
   </section>;

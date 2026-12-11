@@ -1,6 +1,6 @@
 import { StudioModelIcon, StudioProviderIcon } from './StudioModelIcon';
 import { useState } from 'react';
-import { Clock3, Plus, Settings2, SlidersHorizontal } from 'lucide-react';
+import { Check, Clock3, Pencil, Plug, Plus, RotateCcw, Settings2, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -66,9 +66,9 @@ function AgentTimingDialog({ timing, onSave, onClose }: {
         })}
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
-          <Button variant="ghost" type="button" disabled={saving} onClick={() => { setValues({ ...DEFAULT_AGENT_TIMING }); setError(''); }}>恢复默认值</Button>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={saving || !isAgentTiming(values)}>{saving ? '正在保存' : '保存配置'}</Button>
+          <Button variant="ghost" type="button" disabled={saving} onClick={() => { setValues({ ...DEFAULT_AGENT_TIMING }); setError(''); }}><RotateCcw size={14} /> 恢复默认值</Button>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}><X size={14} /> 取消</Button>
+          <Button type="submit" disabled={saving || !isAgentTiming(values)}><Check size={14} /> {saving ? '正在保存' : '保存配置'}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -130,7 +130,7 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
             <Textarea id="studio-role-constraints" value={constraints} maxLength={ROLE_INSTRUCTION_LIMIT} placeholder="添加项目约定或创作限制" onChange={event => setConstraints(event.target.value)} />
           </TabsContent>
         </Tabs>
-        <DialogFooter><Button variant="outline" type="button" onClick={onClose}>取消</Button><Button type="submit">保存职责</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" type="button" onClick={onClose}><X size={14} /> 取消</Button><Button type="submit"><Check size={14} /> 保存职责</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;
@@ -159,24 +159,31 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
       <div><Settings2 size={22} /><h1>模型设置</h1><p>为创作群里的每个角色配置模型、技能和工具。</p></div>
       <Button onClick={() => setEditing({})} disabled={!models.available}><Plus size={17} /> 添加模型</Button>
     </header>
-    <div className="studio-provider-presets" aria-label="快捷配置供应商">
-      {MODEL_PROVIDER_IDS.map(provider => <Button key={provider} variant="outline" disabled={!models.available}
-        onClick={() => setEditing({ provider })}><StudioProviderIcon provider={provider} /> {MODEL_PROVIDERS[provider].name}</Button>)}
+    <div className="studio-provider-bar" aria-label="快捷配置供应商">
+      <span className="studio-provider-label">快捷添加</span>
+      <div className="studio-provider-presets">
+        {MODEL_PROVIDER_IDS.map(provider => <Button key={provider} variant="outline" disabled={!models.available}
+          onClick={() => setEditing({ provider })}><StudioProviderIcon provider={provider} /> {MODEL_PROVIDERS[provider].name}</Button>)}
+      </div>
     </div>
-    <section className="studio-index-section" aria-label="运行时限">
+    <section className="studio-index-section studio-timing-card" aria-label="运行时限">
       <div className="studio-capability-row">
         <span className="studio-capability-icon"><Clock3 size={19} aria-hidden="true" /></span>
         <div className="studio-capability-copy">
           <h2>运行时限</h2>
-          {timing ? <p>无进展 {timing.modelIdleSeconds} 秒 · 子 Agent {timing.memberMaxMinutes} 分钟 · 整轮 {timing.roundMaxMinutes} 分钟</p>
+          {timing ? <div className="studio-timing-pills">
+            <span>无进展 <strong>{timing.modelIdleSeconds} 秒</strong></span>
+            <span>子 Agent <strong>{timing.memberMaxMinutes} 分钟</strong></span>
+            <span>整轮 <strong>{timing.roundMaxMinutes} 分钟</strong></span>
+          </div>
             : <p>{capabilities.settings ? '当前导演服务版本尚不支持设置运行时限' : capabilities.toolError || '正在读取运行时限…'}</p>}
         </div>
-        <Button variant="outline" size="sm" disabled={!timing} onClick={() => { setTimingSaved(false); setEditingTiming(true); }}>配置时限</Button>
+        <Button variant="outline" size="sm" disabled={!timing} onClick={() => { setTimingSaved(false); setEditingTiming(true); }}><SlidersHorizontal size={14} /> 配置时限</Button>
       </div>
       {timingSaved && <p className="studio-config-help" role="status">已保存，从下一轮群聊起生效。</p>}
     </section>
     <section className="studio-index-section" aria-label="模型配置">
-      <h2>模型配置</h2>
+      <h2>模型配置 <small>{models.profiles.length}</small></h2>
       {!models.available && <p className="studio-index-empty" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
       {!models.profiles.length && models.available && <p className="studio-index-empty">使用工具的角色需要支持工具调用，视觉读取图片需要图像输入能力。</p>}
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
@@ -184,12 +191,14 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
         <div className="studio-profile-identity"><StudioModelIcon model={profile.model} size={22} /><div><strong>{profile.label}</strong><code>{profile.model}</code><p title={profile.baseUrl}>{profile.baseUrl} · {profile.contextWindow !== undefined ? `${profile.contextWindow.toLocaleString()} Token` : '容量未配置'}
           {profile.reasoningEffort && supportedEffort(profile, profile.reasoningEffort) && ` · 思考${REASONING_LABELS[profile.reasoningEffort]}`}</p></div></div>
         <span className="studio-profile-state" data-connected={profile.configured}>{profile.configured ? '已配置' : '待连接'}</span>
-        <Button size="sm" variant="outline" disabled={!models.available} onClick={() => setEditing({ profile })}>{profile.configured ? '编辑' : '连接'}</Button>
-        <Button size="sm" variant="ghost" disabled={Boolean(removing)} onClick={() => void remove(profile.id)} aria-label={`移除 ${profile.label}`}>移除</Button>
+        <Button size="sm" variant="outline" disabled={!models.available} onClick={() => setEditing({ profile })}>
+          {profile.configured ? <><Pencil size={13} /> 编辑</> : <><Plug size={13} /> 连接</>}
+        </Button>
+        <Button size="icon-sm" variant="ghost" className="studio-danger-ghost" disabled={Boolean(removing)} onClick={() => void remove(profile.id)} title={`移除 ${profile.label}`} aria-label={`移除 ${profile.label}`}><Trash2 size={15} /></Button>
       </div>)}
     </section>
     <section className="studio-index-section" aria-label="角色与模型">
-      <h2>角色与模型</h2>
+      <h2>角色与模型 <small>{SPECIALIST_ROLES.length + 1}</small></h2>
       {(['director', ...SPECIALIST_ROLES] as const).map(role => {
         const entry = STUDIO_ROLES[role];
         const assigned = models.roles[role]?.profileId;

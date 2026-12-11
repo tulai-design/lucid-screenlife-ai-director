@@ -1,4 +1,4 @@
-import { ChevronRight, Folder, FolderOpen, Pin, PinOff } from 'lucide-react';
+import { ChevronRight, Folder, FolderOpen, Pin, PinOff, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
@@ -15,9 +15,10 @@ interface Props {
   onExpand(projectId: string, open: boolean): void;
   onOpen(projectId: string, chatId?: string): void;
   onPin(chat: StudioChatSummary): void;
+  onDeleteChat(chat: StudioChatSummary): void;
 }
 
-export default function StudioProjectTree({ projectId, chatId, projects, chats, activeChats, episodes, loading, expanded, onExpand, onOpen, onPin }: Props) {
+export default function StudioProjectTree({ projectId, chatId, projects, chats, activeChats, episodes, loading, expanded, onExpand, onOpen, onPin, onDeleteChat }: Props) {
   const sorted = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
   const pinned = sorted.filter(chat => chat.pinned);
 
@@ -42,8 +43,12 @@ export default function StudioProjectTree({ projectId, chatId, projects, chats, 
         </TooltipTrigger>
         <TooltipContent side="right" sideOffset={8}>{title}</TooltipContent>
       </Tooltip>
-      <Button variant="ghost" size="icon-xs" className="studio-tree-pin" aria-label={`${label}${chat.title}`} title={label}
-        disabled={loading} onClick={() => onPin(chat)}><Icon size={13} /></Button>
+      <div className="studio-tree-chat-actions">
+        <Button variant="ghost" size="icon-xs" className="studio-tree-pin" aria-label={`${label}${chat.title}`} title={label}
+          disabled={loading} onClick={() => onPin(chat)}><Icon size={13} /></Button>
+        <Button variant="ghost" size="icon-xs" className="studio-tree-delete studio-danger-ghost" aria-label={`删除对话 ${chat.title}`} title="删除对话"
+          disabled={loading || working} onClick={() => onDeleteChat(chat)}><Trash2 size={13} /></Button>
+      </div>
     </li>;
   }
 

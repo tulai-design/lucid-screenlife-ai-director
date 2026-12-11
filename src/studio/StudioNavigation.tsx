@@ -41,6 +41,7 @@ interface Props {
   onNavigate(section: StudioSection): void;
   onOpenProject(projectId: string, chatId?: string): void;
   onPin(chat: StudioChatSummary): void;
+  onDeleteChat(chat: StudioChatSummary): void;
   onNewChat(): void;
   onNewProject(): void;
   onSignOut?: () => void;
@@ -48,7 +49,7 @@ interface Props {
 
 export default function StudioNavigation({
   section, pageTitle, projectId, chatId, projects, chats, activeChats, episodes, loading, canCreateChat, signingOut,
-  href, onNavigate, onOpenProject, onPin, onNewChat, onNewProject, onSignOut,
+  href, onNavigate, onOpenProject, onPin, onDeleteChat, onNewChat, onNewProject, onSignOut,
 }: Props) {
   const [mobile, setMobile] = useState(() => matchMedia(MOBILE_NAVIGATION).matches);
   const [open, setOpen] = useState(false);
@@ -117,7 +118,8 @@ export default function StudioNavigation({
       <StudioProjectTree projectId={projectId} chatId={chatId} projects={projects} chats={chats} episodes={episodes} loading={loading} expanded={expanded}
         activeChats={activeChats}
         onExpand={(id, next) => setExpanded(items => ({ ...items, [id]: next }))}
-        onOpen={(id, threadId) => { setOpen(false); onOpenProject(id, threadId); }} onPin={onPin} />
+        onOpen={(id, threadId) => { setOpen(false); onOpenProject(id, threadId); }} onPin={onPin}
+        onDeleteChat={chat => { setOpen(false); onDeleteChat(chat); }} />
     </div>
     <div className="studio-sidebar-footer">
       <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="体验 Win7 模拟器">

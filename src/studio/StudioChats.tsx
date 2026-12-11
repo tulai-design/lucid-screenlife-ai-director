@@ -1,4 +1,4 @@
-import { Clapperboard, Folder, FolderOpen, MessageCircle, MessageSquarePlus } from 'lucide-react';
+import { Clapperboard, Folder, FolderOpen, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -52,19 +52,28 @@ interface ChatListProps {
   chatId?: string;
   activeChats: ReadonlySet<string>;
   onSelect(id: string): void;
+  onDelete?(chat: StudioChat): void;
 }
 
-export function ChatList({ chats, chatId, activeChats, onSelect }: ChatListProps) {
+export function ChatList({ chats, chatId, activeChats, onSelect, onDelete }: ChatListProps) {
   return <div className="studio-chat-links">
-    {chats.map(chat => <Button key={chat.id} variant="ghost" className="studio-chat-link" aria-current={chat.id === chatId ? 'true' : undefined}
-      title={chat.title} aria-label={activeChats.has(chat.id) ? `${chat.title}，正在生成` : undefined}
-      onClick={() => onSelect(chat.id)}><MessageCircle size={15} aria-hidden="true" /><span>{chat.title}</span>
-      {activeChats.has(chat.id) && <i className="studio-chat-running-dot" aria-hidden="true" />}
-    </Button>)}
+    {chats.map(chat => {
+      const working = activeChats.has(chat.id);
+      return <div key={chat.id} className="studio-chat-row">
+        <Button variant="ghost" className="studio-chat-link" aria-current={chat.id === chatId ? 'true' : undefined}
+          title={chat.title} aria-label={working ? `${chat.title}，正在生成` : undefined}
+          onClick={() => onSelect(chat.id)}><MessageCircle size={15} aria-hidden="true" /><span>{chat.title}</span>
+          {working && <i className="studio-chat-running-dot" aria-hidden="true" />}
+        </Button>
+        {onDelete && <Button variant="ghost" size="icon-xs" className="studio-chat-delete studio-danger-ghost" disabled={working}
+          title={`删除对话 ${chat.title}`} aria-label={`删除对话 ${chat.title}`}
+          onClick={() => onDelete(chat)}><Trash2 size={14} /></Button>}
+      </div>;
+    })}
   </div>;
 }
 
-export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, activeChats, onSelect, projectTitle, opener }: ChatListProps & {
+export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, activeChats, onSelect, onDelete, projectTitle, opener }: ChatListProps & {
   open: boolean;
   onClose(): void;
   onCreate(): void;
@@ -82,7 +91,7 @@ export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, ac
         <DialogDescription>{projectTitle}</DialogDescription>
       </DialogHeader>
       <Button disabled={loading} variant="outline" onClick={onCreate}><MessageSquarePlus size={16} /> 新建对话</Button>
-      <ChatList chats={chats} chatId={chatId} activeChats={activeChats} onSelect={onSelect} />
+      <ChatList chats={chats} chatId={chatId} activeChats={activeChats} onSelect={onSelect} onDelete={onDelete} />
     </DialogContent>
   </Dialog>;
 }

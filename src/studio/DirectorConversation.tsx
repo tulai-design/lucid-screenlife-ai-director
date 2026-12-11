@@ -101,6 +101,7 @@ interface Props {
   onSaveResearch(source: SearchSource): Promise<unknown>;
   onChatList(opener: HTMLButtonElement): void;
   onRename(title: string): Promise<unknown>;
+  onDeleteChat(): void;
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
@@ -228,7 +229,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 export default function DirectorConversation({
   runs, messageQueues, project, episode, chat, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, onPublishExport, models, roles, skills, toolSettings,
-  disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onSaveResearch, onChatList, onRename,
+  disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onSaveResearch, onChatList, onRename, onDeleteChat,
   onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
@@ -612,7 +613,7 @@ export default function DirectorConversation({
   return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
-      onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} />
+      onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} onDeleteChat={onDeleteChat} />
     <AIChat
       messages={transcript}
       status={compacting ? 'ready' : status}

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import Avatar from 'boring-avatars';
-import { Activity, ChevronDown, Pencil, Settings2, UserRoundPlus, UsersRound } from 'lucide-react';
+import { Activity, ChevronDown, Pencil, Settings2, Trash2, UserRoundPlus, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -39,9 +39,10 @@ interface Props {
   onSettings(): void;
   onChatList(opener: HTMLButtonElement): void;
   onRename(title: string): Promise<unknown>;
+  onDeleteChat(): void;
 }
 
-export default function StudioTeam({ title, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename }: Props) {
+export default function StudioTeam({ title, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename, onDeleteChat }: Props) {
   const [open, setOpen] = useState(false);
   const [inviting, setInviting] = useState<SpecialistRole>();
   const [error, setError] = useState('');
@@ -76,25 +77,41 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
   }
 
   return <header className="studio-team-bar">
-    <div className="studio-team-title"><h1 title={title}>{title}</h1>
-      <Button variant="ghost" size="icon-sm" className="studio-chat-switch" aria-label="查看本集对话" title="查看本集对话" onClick={event => onChatList(event.currentTarget)}><ChevronDown size={16} /></Button>
-    </div>
-    <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) { setName(title); setError(''); } }}>
-      <div className="studio-team-roster" aria-label="对话成员">
-        {roster.map(member => {
-          const label = member === 'owner' ? '你' : STUDIO_ROLES[member].name;
-          const active = member !== 'owner' && working.has(member);
-          return <span className="studio-roster-member" data-working={active} key={member} title={active ? `${label}正在处理` : label}>
-            <MemberIcon member={member} working={active} /><span className="studio-roster-label">{label}</span>
-          </span>;
-        })}
-        <DialogTrigger asChild><Button variant="ghost" size="icon-sm" className="studio-team-trigger" aria-label={waiting.length ? '管理和邀请群成员' : '管理群成员'} title="管理群成员">
-          {waiting.length ? <UserRoundPlus size={17} /> : <UsersRound size={17} />}
-        </Button></DialogTrigger>
-        <Button variant="ghost" size="sm" className="studio-live-trigger" title="成员工作" aria-label="成员工作" aria-expanded={liveOpen} onClick={onToggleLive}>
-          <Activity size={16} aria-hidden="true" /><span>成员工作</span>
+    <div className="studio-team-bar-inner">
+      <h1 className="studio-team-title">
+        <Button variant="ghost" size="sm" className="studio-team-title-trigger" title={`${title} · 查看本集对话`} aria-label={`${title}，查看本集对话`}
+          onClick={event => onChatList(event.currentTarget)}>
+          <span className="studio-team-title-text">{title}</span>
+          <ChevronDown size={15} className="studio-chat-switch" aria-hidden="true" />
         </Button>
-      </div>
+      </h1>
+      <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) { setName(title); setError(''); } }}>
+        <div className="studio-team-actions" aria-label="对话成员与动态">
+          <DialogTrigger asChild>
+            <Button variant="ghost" size="sm" className="studio-roster-trigger" data-can-invite={waiting.length > 0 || undefined}
+              aria-label={waiting.length ? `管理和邀请群成员（当前 ${roster.length} 人）` : `查看群成员（当前 ${roster.length} 人）`}
+              title={waiting.length ? '管理和邀请群成员' : '查看群成员'}>
+              <span className="studio-roster-list">
+                {roster.map(member => {
+                  const label = member === 'owner' ? '你' : STUDIO_ROLES[member].name;
+                  const active = member !== 'owner' && working.has(member);
+                  return <span className="studio-roster-member" data-working={active} key={member} title={active ? `${label}正在处理` : label}>
+                    <MemberIcon member={member} working={active} /><span className="studio-roster-label">{label}</span>
+                  </span>;
+                })}
+              </span>
+              <span className="studio-roster-action-icon" aria-hidden="true">
+                {waiting.length ? <UserRoundPlus size={15} /> : <UsersRound size={15} />}
+              </span>
+            </Button>
+          </DialogTrigger>
+          <Button variant="ghost" size="sm" className="studio-live-trigger" data-busy={working.size > 0 || undefined}
+            title="成员工作" aria-label="成员工作" aria-expanded={liveOpen} onClick={onToggleLive}>
+            <Activity size={16} aria-hidden="true" />
+            <span className="studio-live-label">成员工作</span>
+            {working.size > 0 && <span className="studio-live-dot" aria-hidden="true" />}
+          </Button>
+        </div>
       <DialogContent className="studio-dialog studio-members-dialog">
         <DialogHeader>
           <DialogTitle>群聊详情</DialogTitle>
@@ -123,8 +140,12 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
           </Button>)}
         </section>}
         {error && <p role="alert" className="studio-dialog-error">{error}</p>}
-        <DialogFooter><Button variant="ghost" onClick={() => { setOpen(false); onSettings(); }}><Settings2 size={15} /> 角色与模型</Button></DialogFooter>
+        <DialogFooter>
+          <Button variant="ghost" className="studio-delete-skill studio-danger-ghost" disabled={busy} onClick={() => { setOpen(false); onDeleteChat(); }}><Trash2 size={14} /> 删除对话</Button>
+          <Button variant="ghost" onClick={() => { setOpen(false); onSettings(); }}><Settings2 size={15} /> 角色与模型</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
+    </div>
   </header>;
 }

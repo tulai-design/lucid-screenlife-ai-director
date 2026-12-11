@@ -6,7 +6,7 @@ import {
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
   RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { Globe, ListChecks } from 'lucide-react';
+import { Globe, ListChecks, Trash2, X } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -38,6 +38,7 @@ import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
 import PublishEpisodeDialog, { belongsToEpisode } from './PublishEpisodeDialog';
 import ResourceLibrary from './ResourceLibrary';
+import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useDirectorModels } from './useDirectorModels';
 import { useDirectorRuns } from './useDirectorRuns';
 import { useMessageQueues } from './useMessageQueues';
@@ -173,6 +174,7 @@ export default function StudioPage() {
   const { view } = route;
   const [stageOpen, setStageOpen] = useState(() => readSection() === 'create' && readLocation().view === 'stage');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [deletingChat, setDeletingChat] = useState<Pick<StudioChatSummary, 'id' | 'projectId' | 'title'>>();
   const [publication, setPublication] = useState<{ episodeId: string; source?: ExportJobState }>();
   const models = useDirectorModels(setNotice);
   const [capacityModelId, setCapacityModelId] = useState<string>();
@@ -260,6 +262,27 @@ export default function StudioPage() {
     if (target.episodeId) await projects.removeEpisode(target.projectId, target.episodeId);
     else await projects.removeProject(target.projectId);
     setNotice(target.episodeId ? '已删除剧集' : '已删除项目');
+  }
+
+  async function deleteChat(target: Pick<StudioChatSummary, 'id' | 'projectId' | 'title'>) {
+    if (runs.isRunning(target.id)) throw new Error('请先停止正在生成的对话。');
+    const result = await projects.removeChat(target.projectId, target.id);
+    drafts.current.delete(target.id);
+    if (route.chatId === target.id || chat?.id === target.id) {
+      const nextChatId = result.replacement?.id ?? projects.chats.find(item => item.episodeId === episode?.id && item.id !== target.id)?.id;
+      if (section === 'create') navigate('create', { episodeId: episode?.id, chatId: nextChatId });
+    }
+    setNotice('已删除对话');
+  }
+
+  async function deleteResource(id: string) {
+    await projects.removeResource(project.id, id);
+    setNotice('已删除资源');
+  }
+
+  async function deleteAsset(id: string) {
+    await projects.removeAsset(project.id, id);
+    setNotice('已删除素材');
   }
 
   const messageQueues = useMessageQueues({ projects, runs, profiles: models.profiles, modelsAvailable: models.available, roles: models.roles,
@@ -675,6 +698,7 @@ export default function StudioPage() {
         loading={loadingProject} canCreateChat={!loadingProject && Boolean(episode) && !creatingChat} signingOut={signingOut}
         href={item => sectionUrl(item, navigationTarget(item))} onNavigate={navigate}
         onOpenProject={(id, threadId) => void chooseProject(id, 'create', threadId)} onPin={item => void pinChat(item)}
+        onDeleteChat={item => setDeletingChat(item)}
         onNewChat={() => void createConversation()} onNewProject={() => setNewProjectOpen(true)} onSignOut={studioAuthenticationRequired ? () => void signOut() : undefined} />
 
       <div className="studio-main">
@@ -699,14 +723,17 @@ export default function StudioPage() {
             </a></Button>
             {episode && belongsToEpisode(video.job, project, episode) &&
               <Button variant="outline" className="studio-button" onClick={() => setPublication({ episodeId: episode.id })}><Globe size={14} /> 发布本集</Button>}
-            <Button variant="ghost" className="studio-button" disabled={video.releasing} onClick={() => void video.release()}>清理服务器成片</Button>
+            <Button variant="ghost" className="studio-button" disabled={video.releasing} onClick={() => void video.release()}><Trash2 size={14} /> 清理服务器成片</Button>
           </div>}
-          {video.busy && video.job && <Button variant="outline" className="studio-button" onClick={() => void video.cancel()}>取消导出</Button>}
+          {video.busy && video.job && <Button variant="outline" className="studio-button" onClick={() => void video.cancel()}><X size={14} /> 取消导出</Button>}
           {!video.busy && <Button variant="ghost" size="icon" className="studio-icon-button" aria-label="关闭导出信息" onClick={video.dismiss}><RiCloseLine size={19} /></Button>}
         </Alert>}
 
-        {section === 'projects' && <ProjectLibrary key={project.id} project={project} library={projects.library} builtIns={projects.builtIns} loading={loadingProject}
+        {section === 'projects' && <ProjectLibrary key={project.id} project={project} library={projects.library} builtIns={projects.builtIns}
+          episodeCount={projects.episodes.length} manuscriptCount={manuscripts.length} assetCount={projects.assets.length + project.bundledAssets.length}
+          loading={loadingProject}
           onOpen={id => void chooseProject(id)} onCreate={() => setNewProjectOpen(true)}
+          onOpenChat={() => navigate('create')} onOpenEpisodes={() => navigate('episodes')} onOpenResources={() => navigate('resources')}
           onUpdate={(title, description) => projects.updateProjectDetails(project.id, title, description)}
           onDelete={id => deleteWorkspace({ projectId: id })} />}
         {section === 'episodes' && <EpisodeLibrary key={project.id} project={project} episode={episode} episodes={projects.episodes}
@@ -719,7 +746,8 @@ export default function StudioPage() {
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} resources={projects.resources}
           assets={projects.assets} projectPicker={projectPicker('resources')} loading={loadingProject} tab={route.resourceTab ?? 'manuscripts'}
           imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onTabChange={resourceTab => navigate('resources', { resourceTab })}
-          onUpload={(files, source) => projects.addFiles(project.id, files, source)} onSaveResearch={source => projects.saveResearch(project.id, source)} onNotice={setNotice} />}
+          onUpload={(files, source) => projects.addFiles(project.id, files, source)} onSaveResearch={source => projects.saveResearch(project.id, source)}
+          onDeleteResource={deleteResource} onDeleteAsset={deleteAsset} onNotice={setNotice} />}
         {section === 'settings' && <ModelsPage models={models} capabilities={capabilities} />}
         {section === 'skills' && <Suspense fallback={<p className="studio-empty">正在打开技能库…</p>}><SkillsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
         {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
@@ -750,6 +778,7 @@ export default function StudioPage() {
               onChatList={button => { chatListOpener.current = button; setChatListOpen(true); }}
               draft={drafts.current.get(chat.id)} onDraftChange={draft => { drafts.current.set(chat.id, draft); }}
               onRename={title => projects.commitChat(project.id, chat.id, stored => ({ ...stored, title }))}
+              onDeleteChat={() => setDeletingChat(chat)}
               projectPicker={<div className="studio-composer-scope">{projectPicker('create')}
                 <EpisodePicker episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
               onSettings={() => navigate('settings')} onAddFiles={files => projects.addFiles(project.id, files)}
@@ -890,7 +919,9 @@ export default function StudioPage() {
         </footer>}
       </div>
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}
-        activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()} onClose={() => setChatListOpen(false)} />
+        activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()}
+        onDelete={item => { setChatListOpen(false); setDeletingChat(item); }} onClose={() => setChatListOpen(false)} />
+      {deletingChat && <WorkspaceDeleteDialog label={deletingChat.title} kind="chat" onDelete={() => deleteChat(deletingChat)} onClose={() => setDeletingChat(undefined)} />}
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
       {episode && episode.id === publication?.episodeId && <PublishEpisodeDialog key={episode.id} project={project} episode={episode}
         job={video.job} selectedJob={publication.source} exportBlocker={exportBlocker} startExport={exportVideo} onClose={() => setPublication(undefined)} />}

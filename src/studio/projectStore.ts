@@ -161,7 +161,7 @@ export interface ProjectAsset {
   source?: { kind: 'generated' } | { kind: 'web'; url: string };
 }
 
-export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'updatedAt'>;
+export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'description' | 'updatedAt'>;
 const DB_NAME = 'win7-director-studio';
 let opening: Promise<IDBDatabase> | undefined;
 
@@ -255,7 +255,7 @@ async function write<T>(stores: string | string[], run: (tx: IDBTransaction) => 
 export async function listProjects(): Promise<ProjectSummary[]> {
   const db = await database();
   const records: StudioProject[] = await result(db.transaction('projects').objectStore('projects').getAll());
-  return records.map(({ id, title, updatedAt }) => ({ id, title, updatedAt })).sort((a, b) => b.updatedAt - a.updatedAt);
+  return records.map(({ id, title, description, updatedAt }) => ({ id, title, description: description ?? '', updatedAt })).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function getProject(id: string): Promise<StudioProject | undefined> {
@@ -568,6 +568,53 @@ export async function deleteEpisode(projectId: string, episodeId: string) {
       ...removed.map(id => result(chats.delete(id))),
     ]);
     return removed;
+  });
+}
+
+export async function deleteChat(projectId: string, chatId: string): Promise<{ deletedId: string; replacement?: StudioChat }> {
+  return write('chats', async tx => {
+    const store = tx.objectStore('chats');
+    const chat: StudioChat | undefined = await result(store.get(chatId));
+    if (!chat || chat.projectId !== projectId) throw new Error('对话已删除或不存在');
+    const rows: StudioChat[] = await result(store.index('project').getAll(projectId));
+    const siblings = rows.filter(item => item.episodeId === chat.episodeId && item.id !== chatId);
+    await result(store.delete(chatId));
+    if (siblings.length > 0) return { deletedId: chatId };
+    const replacement = blankChat(projectId, chat.episodeId);
+    await result(store.add(replacement));
+    return { deletedId: chatId, replacement };
+  });
+}
+
+export async function deleteProjectResource(projectId: string, resourceId: string): Promise<{ updatedEpisodes: StudioEpisode[] }> {
+  return write(['resources', 'episodes'], async tx => {
+    const resources = tx.objectStore('resources');
+    const resource: ProjectResource | undefined = await result(resources.get(resourceId));
+    if (!resource || resource.projectId !== projectId) throw new Error('资源已删除或不存在');
+    await result(resources.delete(resourceId));
+    const updatedEpisodes: StudioEpisode[] = [];
+    if (resource.kind === 'manuscript') {
+      const episodesStore = tx.objectStore('episodes');
+      const episodes: StudioEpisode[] = await result(episodesStore.index('project').getAll(projectId));
+      const now = Date.now();
+      for (const ep of episodes) {
+        if (ep.selectedManuscriptId === resourceId) {
+          const next: StudioEpisode = { ...ep, selectedManuscriptId: undefined, updatedAt: now };
+          await result(episodesStore.put(next));
+          updatedEpisodes.push(next);
+        }
+      }
+    }
+    return { updatedEpisodes };
+  });
+}
+
+export async function deleteProjectAsset(projectId: string, assetId: string): Promise<void> {
+  await write('assets', async tx => {
+    const store = tx.objectStore('assets');
+    const asset: ProjectAsset | undefined = await result(store.get(assetId));
+    if (!asset || asset.projectId !== projectId) throw new Error('素材已删除或不存在');
+    await result(store.delete(assetId));
   });
 }
 

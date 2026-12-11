@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileCode2, Globe2, ImagePlus, Settings2, UsersRound } from 'lucide-react';
+import { Check, FileCode2, Globe2, ImagePlus, RotateCcw, Settings2, Trash2, Users, UsersRound, Wrench, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -100,12 +100,12 @@ function ServiceDialog({ tool, settings, update, onClose }: {
           <Input id="studio-service-key" type="password" autoComplete="off" maxLength={4096} value={key} disabled={saving || clearKey}
             placeholder={clearKey ? '保存后移除密钥' : hasKey ? '留空沿用已保存的密钥' : '输入此服务的 API Key'}
             onChange={event => setKey(event.target.value)} />
-          {hasKey && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setClearKey(!clearKey); setKey(''); }}>{clearKey ? '撤销移除' : '移除密钥'}</Button>}
+          {hasKey && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setClearKey(!clearKey); setKey(''); }}>{clearKey ? <><RotateCcw size={13} /> 撤销移除</> : <><Trash2 size={13} /> 移除密钥</>}</Button>}
         </div>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={saving}>{saving ? '正在保存' : '保存配置'}</Button>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}><X size={14} /> 取消</Button>
+          <Button type="submit" disabled={saving}><Check size={14} /> {saving ? '正在保存' : '保存配置'}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -138,10 +138,14 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
 
   return <section className="studio-index studio-capability-page">
     <header className="studio-index-heading studio-capability-heading">
-      <div><h1>工具</h1><p>连接外部服务，管理群聊角色可调用的工具。</p></div>
+      <div><Wrench size={22} /><h1>工具</h1><p>连接外部服务，管理群聊角色可调用的工具。</p></div>
     </header>
     {(toolError || error) && <p className="studio-dialog-error studio-capability-error" role="alert">{error || toolError}</p>}
     {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取工具配置…</p>}
+    <div className="studio-group-header">
+      <h2>外部服务</h2>
+      <span className="studio-count-pill">2</span>
+    </div>
     <div className="studio-service-grid">
       {(['web_search', 'generate_image'] as const).map(id => {
         const info = DIRECTOR_TOOLS[id];
@@ -170,21 +174,21 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
           </div>
           <div className="studio-capability-footer">
             <span className="studio-profile-state" data-connected={ready && enabled}>{!enabled && settings ? '已停用' : ready ? '已配置' : '待配置'}</span>
-            <span className="studio-role-usage" title={usage(id)}>{usage(id)}</span>
+            <span className="studio-role-usage" title={usage(id)}><Users size={12} /> {usage(id)}</span>
             <Button variant="outline" size="sm" disabled={!settings || updating} onClick={() => setEditing(id)}><Settings2 size={14} /> 配置</Button>
           </div>
         </section>;
       })}
     </div>
     <section className="studio-index-section studio-builtin-tools" aria-labelledby="studio-builtin-tools">
-      <h2 id="studio-builtin-tools">项目与协作</h2>
+      <h2 id="studio-builtin-tools">项目与协作 <small>{TOOL_IDS.filter(id => DIRECTOR_TOOLS[id].group !== 'service').length}</small></h2>
       <ul>{TOOL_IDS.filter(id => DIRECTOR_TOOLS[id].group !== 'service').map(id => {
         const info = DIRECTOR_TOOLS[id];
         const Icon = info.group === 'team' ? UsersRound : FileCode2;
         return <li key={id} className="studio-capability-row">
-          <Icon size={18} />
+          <span className="studio-tool-badge-icon"><Icon size={16} /></span>
           <div className="studio-capability-copy"><strong>{info.name}</strong><p>{info.description}</p></div>
-          <span className="studio-role-usage" title={usage(id)}>{usage(id)}</span>
+          <span className="studio-role-usage" title={usage(id)}><Users size={12} /> {usage(id)}</span>
           {toggle(id)}
         </li>;
       })}</ul>

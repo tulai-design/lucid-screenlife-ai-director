@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { BookOpen, FileText, Plus, Upload } from 'lucide-react';
+import { BookOpen, Check, FileText, Pencil, Plus, Sparkles, Trash2, Upload, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -65,9 +65,9 @@ function SkillEditor({ initial, exists, onClose, onSave, onRemove }: {
         <DialogFooter>
           {exists && <Button type="button" variant="ghost" className="studio-delete-skill" onClick={() => {
             try { onRemove(); } catch (failure) { setError(failure instanceof Error ? failure.message : '无法移除技能'); }
-          }}>移除技能</Button>}
-          <Button type="button" variant="outline" onClick={onClose}>取消</Button>
-          <Button type="submit">保存技能</Button>
+          }}><Trash2 size={14} /> 移除技能</Button>}
+          <Button type="button" variant="outline" onClick={onClose}><X size={14} /> 取消</Button>
+          <Button type="submit"><Check size={14} /> 保存技能</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -86,7 +86,7 @@ export default function SkillsPage({ capabilities, roles }: { capabilities: Retu
 
   return <section className="studio-index studio-capability-page">
     <header className="studio-index-heading studio-capability-heading">
-      <div><h1>技能</h1><p>管理创作指南，并在模型设置中分配给群聊角色。</p></div>
+      <div><BookOpen size={22} /><h1>技能</h1><p>管理创作指南，并在模型设置中分配给群聊角色。</p></div>
       <div className="studio-capability-actions">
         <Input type="file" accept=".md,text/markdown" ref={input} hidden className="hidden" aria-label="导入技能文件" onChange={async event => {
           const file = event.currentTarget.files?.[0];
@@ -96,17 +96,18 @@ export default function SkillsPage({ capabilities, roles }: { capabilities: Retu
           try { setEditing(await importSkill(file)); }
           catch (failure) { setError(failure instanceof Error ? failure.message : '无法读取技能文件'); }
         }} />
-        <Button variant="outline" onClick={() => input.current?.click()}><Upload size={15} />导入 Markdown</Button>
-        <Button onClick={() => setEditing({ id: `local:${crypto.randomUUID()}`, name: '', description: '', instructions: '' })}><Plus size={17} />新建技能</Button>
+        <Button variant="outline" onClick={() => input.current?.click()}><Upload size={15} /> 导入 Markdown</Button>
+        <Button onClick={() => setEditing({ id: `local:${crypto.randomUUID()}`, name: '', description: '', instructions: '' })}><Plus size={16} /> 新建技能</Button>
       </div>
     </header>
     {error && <p className="studio-dialog-error studio-capability-error" role="alert">{error}</p>}
     <div className="studio-skill-layout">
       <section className="studio-index-section studio-skill-list" aria-labelledby="studio-skill-catalog">
-        <h2 id="studio-skill-catalog">技能库</h2>
+        <h2 id="studio-skill-catalog">技能库 <small>{skills.length}</small></h2>
         <ul>{skills.map(item => <li key={item.id}>
-          <Button variant="ghost" className="studio-skill-select" aria-current={item.id === skill.id ? 'true' : undefined} onClick={() => { setSelected(item.id); setError(''); }}>
-            <FileText size={16} /><span title={item.name}>{item.name}</span>{disabledSkills.includes(item.id) && <small>已停用</small>}
+          <Button variant="ghost" className="studio-skill-select" data-disabled={disabledSkills.includes(item.id) || undefined}
+            aria-current={item.id === skill.id ? 'true' : undefined} onClick={() => { setSelected(item.id); setError(''); }}>
+            <FileText size={15} /><span title={item.name}>{item.name}</span>{disabledSkills.includes(item.id) && <small>已停用</small>}
           </Button>
         </li>)}</ul>
       </section>
@@ -114,15 +115,18 @@ export default function SkillsPage({ capabilities, roles }: { capabilities: Retu
         <div className="studio-capability-row">
           <span className="studio-capability-icon"><BookOpen size={20} /></span>
           <div className="studio-capability-copy"><h2>{skill.name}</h2><p>{skill.description}</p></div>
-          <Switch aria-label={`启用技能 ${skill.name}`} checked={!disabledSkills.includes(skill.id)} onCheckedChange={next => {
-            try { setSkillEnabled(skill.id, next); setError(''); }
-            catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存技能状态'); }
-          }} />
+          <div className="studio-switch-control">
+            <span className="studio-switch-label">{disabledSkills.includes(skill.id) ? '已停用' : '已启用'}</span>
+            <Switch aria-label={`启用技能 ${skill.name}`} checked={!disabledSkills.includes(skill.id)} onCheckedChange={next => {
+              try { setSkillEnabled(skill.id, next); setError(''); }
+              catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存技能状态'); }
+            }} />
+          </div>
         </div>
         <div className="studio-skill-meta">
-          <span>{custom ? '自定义技能' : '内置技能'}</span>
-          <span>{assigned.length ? `已分配给${assigned.map(role => STUDIO_ROLES[role].name).join('、')}` : '尚未分配角色'}</span>
-          {custom && <Button variant="ghost" size="sm" onClick={() => setEditing(skill)}>编辑</Button>}
+          <span className="studio-meta-chip"><Sparkles size={12} /> {custom ? '自定义技能' : '内置技能'}</span>
+          <span className="studio-meta-chip"><Users size={12} /> {assigned.length ? assigned.map(role => STUDIO_ROLES[role].name).join('、') : '尚未分配角色'}</span>
+          {custom && <Button variant="outline" size="sm" onClick={() => setEditing(skill)}><Pencil size={13} /> 编辑技能</Button>}
         </div>
         <div className="studio-skill-body"><MessageMarkdown text={skill.instructions} /></div>
       </article>

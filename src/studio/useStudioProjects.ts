@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '../director/storyLoader';
 import {
-  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, deleteEpisode, deleteLocalProject, getProject, listAssets, listChatSummaries, listChats,
+  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, deleteChat, deleteEpisode, deleteLocalProject,
+  deleteProjectAsset, deleteProjectResource, getProject, listAssets, listChatSummaries, listChats,
   listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, selectEpisodeManuscript,
   getChat, getEpisodeForExport, sendQueuedMessage, settleQueuedMessage, summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
   type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
@@ -132,8 +133,8 @@ export function useStudioProjects(report: (message: string) => void) {
 
   function updateProjectDetails(id: string, title?: string, description?: string) {
     return save(id, () => updateProjectInfo(id, title, description), next => {
-      const { id, title, updatedAt } = next;
-      setLibrary(items => [{ id, title, updatedAt }, ...items.filter(item => item.id !== id)]);
+      const { id, title, description, updatedAt } = next;
+      setLibrary(items => [{ id, title, description, updatedAt }, ...items.filter(item => item.id !== id)]);
       if (current.current === id) setProject(next);
     });
   }
@@ -269,6 +270,39 @@ export function useStudioProjects(report: (message: string) => void) {
     });
   }
 
+  function removeChat(projectId: string, chatId: string) {
+    return save(projectId, () => deleteChat(projectId, chatId), ({ deletedId, replacement }) => {
+      setChatSummaries(items => {
+        const filtered = items.filter(item => item.id !== deletedId);
+        return replacement ? [summarizeChat(replacement), ...filtered] : filtered;
+      });
+      if (current.current !== projectId) return;
+      setChats(items => {
+        const filtered = items.filter(item => item.id !== deletedId);
+        return replacement ? [replacement, ...filtered].sort((a, b) => b.updatedAt - a.updatedAt) : filtered;
+      });
+    });
+  }
+
+  function removeResource(projectId: string, resourceId: string) {
+    return save(projectId, () => deleteProjectResource(projectId, resourceId), ({ updatedEpisodes }) => {
+      if (current.current !== projectId) return;
+      setResources(items => items.filter(item => item.id !== resourceId));
+      if (updatedEpisodes.length) {
+        const byId = new Map(updatedEpisodes.map(item => [item.id, item]));
+        episodeState.current = episodeState.current.map(item => byId.get(item.id) ?? item);
+        setEpisodes(episodeState.current);
+      }
+    });
+  }
+
+  function removeAsset(projectId: string, assetId: string) {
+    return save(projectId, () => deleteProjectAsset(projectId, assetId), () => {
+      if (current.current !== projectId) return;
+      setAssets(items => items.filter(item => item.id !== assetId));
+    });
+  }
+
   function addFiles(id: string, files: File[], source?: ProjectAsset['source']) {
     if (!files.length) return Promise.resolve([]);
     return save(id, () => addProjectFiles(id, files, source), saved => {
@@ -310,7 +344,7 @@ export function useStudioProjects(report: (message: string) => void) {
   }
 
   return {
-    project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode,
+    project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode, removeChat, removeResource, removeAsset,
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails,
     selectManuscript, saveManuscript, saveResearch, decideManuscript,
     updateMessageQueue, readQueuedConversation, beginQueuedMessage, finishQueuedMessage,

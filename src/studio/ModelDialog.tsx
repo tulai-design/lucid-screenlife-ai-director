@@ -1,6 +1,6 @@
 import { StudioModelIcon, StudioProviderIcon } from './StudioModelIcon';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, RefreshCw, Search } from 'lucide-react';
+import { Check, RefreshCw, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -226,8 +226,8 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         {!available && <p className="studio-dialog-error">导演服务未连接，请检查模型设置页的连接状态。</p>}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={saving || !available}>{saving ? '正在保存' : '保存模型'}</Button>
+          <Button type="button" variant="outline" disabled={saving} onClick={onClose}><X size={14} /> 取消</Button>
+          <Button type="submit" disabled={saving || !available}><Check size={14} /> {saving ? '正在保存' : '保存模型'}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
