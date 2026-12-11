@@ -89,7 +89,7 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
   } };
   if (name === 'configure_member') {
     const member = args.member;
-    if (!isSpecialistRole(member)) throw new Error('请选择编剧、视觉或脚本角色');
+    if (!isSpecialistRole(member)) throw new Error('请选择有效的专业制作角色');
     const allowsTool = (id: unknown): id is DirectorToolId => toolsForRole(member).some(tool => tool === id);
     const skillId = (id: unknown): id is string => typeof id === 'string' && (LOCAL_SKILL_ID.test(id) || BUILTIN_SKILLS.some(skill => skill.id === id));
     const addTools = list('addTools', allowsTool, TOOL_IDS.length);

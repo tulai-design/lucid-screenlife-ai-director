@@ -1,3 +1,5 @@
+import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
+import { CREW_ROLES } from '../src/director/crewProtocol.ts';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,7 +12,7 @@ import {
   type ScriptEdit, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../src/director/agentProtocol';
 import {
-  BUILTIN_SKILLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, isDirectorTool,
+  BUILTIN_SKILLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, toolsForRole, isDirectorTool,
   type DirectorSkill,
 } from '../src/director/capabilities';
 import { parseDirectorScript } from '../src/director/parser';
@@ -57,7 +59,7 @@ const CONTINUE_MANUSCRIPT = '群主要求交付或保存原稿。正文完成时
 const CONTINUE_FINALIZATION = '群主希望在群聊确认定稿。根据已有原稿或刚保存的原稿调用 propose_manuscript。稿件不足时，说明需要补什么。';
 const MANUSCRIPT_REQUEST = /(?:写|创作|交付|生成|完成|修订|润色|保存|存为|存入|存到|整理)[^\n，。；]{0,16}(?:原稿|文稿|故事正文|小说正文|故事大纲|分场大纲|剧情大纲)/;
 const ACTION_REQUEST = /开始(?:任务|制作|重做|改写)|开工|直接(?:开始|推进|做)|继续(?:往下|推进|制作|改写|把|做)/;
-const DEFERRED_HANDOFF = /(?:之后|接下来|下一步).{0,45}(?:交给|交由|让|请|派给|交)(?:.{0,12})(?:编剧|视觉|脚本)|等.{0,22}(?:收到|拿到|确认).{0,30}(?:再|才)/;
+const DEFERRED_HANDOFF = /(?:之后|接下来|下一步).{0,45}(?:交给|交由|让|请|派给|交)(?:.{0,12})(?:编剧|美术|摄影|音效|脚本|审片)|等.{0,22}(?:收到|拿到|确认).{0,30}(?:再|才)/;
 
 function skillId(value: unknown): value is string {
   return typeof value === 'string' && (LOCAL_SKILL_ID.test(value) || BUILTIN_SKILLS.some(skill => skill.id === value));
@@ -80,19 +82,21 @@ function parseTeam(value: AgentInput['team']): AgentInput['team'] {
   if (!value || !Array.isArray(value.members) || value.members.length > SPECIALIST_ROLES.length || !value.members.every(isSpecialistRole) ||
       !Array.isArray(value.mentions) || value.mentions.length > SPECIALIST_ROLES.length || !value.mentions.every(isSpecialistRole) ||
       !value.roles || typeof value.roles !== 'object' || Array.isArray(value.roles)) throw new BodyError('群成员配置无效');
+  if (Object.keys(value.roles).some(role => !CREW_ROLES.includes(role as StudioRole))) throw new BodyError('包含不支持的角色 ID');
   const roles: RoleSettings = {};
   for (const key of ['director', ...SPECIALIST_ROLES] as const) {
     const role = value.roles[key];
     if (role === undefined) continue;
     if (!role || typeof role !== 'object' || Array.isArray(role) ||
+        Object.keys(role).some(key => !['profileId', 'responsibilities', 'constraints', 'skillIds', 'toolIds'].includes(key)) ||
         (role.profileId !== undefined && (typeof role.profileId !== 'string' || role.profileId.length > 80)) ||
-        [role.skills, role.constraints].some(text => text !== undefined && (typeof text !== 'string' || text.length > ROLE_INSTRUCTION_LIMIT)) ||
+        [role.responsibilities, role.constraints].some(text => text !== undefined && (typeof text !== 'string' || text.length > ROLE_INSTRUCTION_LIMIT)) ||
         (role.skillIds !== undefined && (!Array.isArray(role.skillIds) || role.skillIds.length > MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length || !role.skillIds.every(skillId))) ||
-        (role.toolIds !== undefined && (!Array.isArray(role.toolIds) || role.toolIds.length > TOOL_IDS.length || !role.toolIds.every(isDirectorTool)))) {
+        (role.toolIds !== undefined && (!Array.isArray(role.toolIds) || role.toolIds.length > TOOL_IDS.length || !role.toolIds.every(id => isDirectorTool(id) && toolsForRole(key).includes(id))))) {
       throw new BodyError(`${STUDIO_ROLES[key].name}的模型或职责配置无效`);
     }
     roles[key] = {
-      profileId: role.profileId, skills: role.skills?.trim(), constraints: role.constraints?.trim(),
+      profileId: role.profileId, responsibilities: role.responsibilities?.trim(), constraints: role.constraints?.trim(),
       skillIds: role.skillIds, toolIds: role.toolIds,
     };
   }
@@ -110,7 +114,6 @@ function validEpisode(episode: AgentEpisode) {
   return episode && Number.isSafeInteger(episode.number) && episode.number > 0 &&
     typeof episode.title === 'string' && episode.title.length <= EPISODE_TITLE_LIMIT &&
     typeof episode.summary === 'string' && episode.summary.length <= EPISODE_SUMMARY_LIMIT &&
-    (episode.allowLegacyScriptEditing === undefined || typeof episode.allowLegacyScriptEditing === 'boolean') &&
     (episode.directScript === undefined || typeof episode.directScript === 'boolean') &&
     (manuscript === undefined || (manuscript && typeof manuscript.title === 'string' && manuscript.title.length <= EPISODE_TITLE_LIMIT &&
       typeof manuscript.text === 'string' && manuscript.text.trim() && manuscript.text.length <= MANUSCRIPT_TEXT_LIMIT));
@@ -128,6 +131,7 @@ function validResearch(source: SearchSource) {
 
 function parseInput(value: unknown): AgentInput {
   const input = value as Partial<AgentInput> | null;
+  if (input?.protocolVersion !== PRODUCTION_PROTOCOL) throw new BodyError('导演协议版本不一致，请刷新页面后重试', 409);
   if (!input || typeof input.profileId !== 'string' || typeof input.title !== 'string' || typeof input.script !== 'string' || input.script.length > MAX_SCRIPT_LENGTH ||
       !Array.isArray(input.messages) || !input.messages.length || input.messages.length > MAX_CONTEXT_MESSAGES ||
       !Array.isArray(input.assets) || input.assets.length > 6) throw new BodyError('项目上下文无效，或剧本超过 AI 编排大小上限');
@@ -169,10 +173,10 @@ function parseInput(value: unknown): AgentInput {
       !manuscriptCatalog.every(isManuscriptReference))) throw new BodyError('项目原稿目录无效');
   if (input.manuscriptCandidate !== undefined && !isManuscriptDraft(input.manuscriptCandidate)) throw new BodyError('候选原稿无效');
   return {
-    profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
+    protocolVersion: PRODUCTION_PROTOCOL, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
     episode: episode && {
       number: episode.number, title: episode.title, summary: episode.summary,
-      allowLegacyScriptEditing: episode.allowLegacyScriptEditing, directScript: episode.directScript,
+      directScript: episode.directScript,
       manuscript: episode.manuscript && { title: episode.manuscript.title, text: episode.manuscript.text },
     },
     research: research?.map(({ title, url, snippet }) => ({ title, url, snippet })),
@@ -397,7 +401,7 @@ async function compactContext(provider: Provider, value: { previous?: string; tr
 
 function teamRequest(raw: string) {
   const args = JSON.parse(raw) as { member?: unknown; task?: unknown } | null;
-  if (!args || !isSpecialistRole(args.member)) throw new Error('请选择编剧、视觉或脚本成员');
+  if (!args || !isSpecialistRole(args.member)) throw new Error('请选择有效的专业制作成员');
   return { member: args.member, task: typeof args.task === 'string' ? args.task.trim() : '' };
 }
 
@@ -579,7 +583,7 @@ async function runAgent(
     const memberSignal = deadline.signal;
     let text = '';
     function checkedDelivery(): MemberDelivery | undefined {
-      const candidate = member === 'script' ? checksByMessage.get(id) : undefined;
+      const candidate = member === 'script_engineer' ? checksByMessage.get(id) : undefined;
       if (!candidate || !candidates.has(candidate.checkId)) return;
       const draft = `已交付完整候选稿，试跑通过 ${candidate.report.checkedSteps} 步。候选稿编号：${candidate.checkId}。导演使用 propose_script_edits 的 checkId 提交原样版本。`;
       drafts.set(member, { id, text: draft });
@@ -597,7 +601,7 @@ async function runAgent(
         const role = STUDIO_ROLES[message.member ?? 'director'].name;
         return `【${role}】${message.text.slice(0, message.member === member ? 4000 : 2400)}`;
       }).join('\n');
-      const access = capability(member);
+      const access = capabilitiesFor(member, { ...input, scriptCandidates: [...candidates.values()] }, settings);
       const deliverManuscript = access.names.has('save_manuscript') && (wantsManuscript(task) || invitedBy === 'owner' && saveRequested);
       const request = userPrompt([
         ...projectPromptParts(input),
@@ -609,7 +613,7 @@ async function runAgent(
         promptPart('results', priorDrafts && `本轮已交付的草案：\n${priorDrafts}`),
         promptPart('results', citations.size > 0 && `本轮可用网页来源：${JSON.stringify([...citations.values()])}`),
       ]);
-      const images = member === 'visual' ? input.assets.flatMap(asset => asset.image ? [asset.image] : []) : [];
+      const images = member === 'art_director' ? input.assets.flatMap(asset => asset.image ? [asset.image] : []) : [];
       const conversation: ProviderMessage[] = [
         memberSystemPrompt(member, input, access, citationRules(access)),
         { ...request, content: messageContent(request.content, images) },
@@ -643,7 +647,7 @@ async function runAgent(
           conversation.push(message);
           if (error) problem = error;
         }
-        if (deliverScript && member === 'script' && /完整|全稿|可回放|JSONL/i.test(task)) {
+        if (deliverScript && member === 'script_engineer' && /完整|全稿|可回放|JSONL/i.test(task)) {
           const checked = checkedDelivery();
           if (checked) return checked;
         }
@@ -660,7 +664,8 @@ async function runAgent(
 
   async function executeTool(call: ToolCall, messageId: string, step: number, access: ReturnType<typeof capability>, toolSignal: AbortSignal, waitingOnTools = false) {
     toolSignal.throwIfAborted();
-    const { name, arguments: args } = call.function;
+    const { name } = call.function;
+    let args = call.function.arguments;
     const tool = { id: `${step}:${call.id}`, name, trace: { input: tracePreview(args) } };
     let imageResult: AgentToolCall['image'];
     const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult } });
@@ -673,6 +678,17 @@ async function runAgent(
     let failure: string | undefined;
     try {
       if (!access.names.has(name)) throw new Error('该工具未对这个角色启用');
+      let readSource = input.script;
+      if (access.member === 'qc_reviewer' && (name === 'read_script' || name === 'test_scene')) {
+        const value = JSON.parse(args || '{}');
+        const allowed = name === 'read_script' ? ['checkId', 'startLine', 'endLine'] : ['checkId'];
+        if (!value || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('审片只能读取或复验指定候选，不能修改剧本');
+        const assigned = access.candidates.find(candidate => candidate.checkId === value.checkId);
+        if (!assigned) throw new Error('该候选未分配给审片');
+        readSource = assigned.script;
+        args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script });
+      }
+
       if (isWorkspaceTool(name)) {
         const command = parseWorkspaceCommand(name, JSON.parse(args || '{}'));
         if (command.name === 'configure_member' && command.addTools?.some(id => settings.disabled.includes(id))) {
@@ -687,14 +703,14 @@ async function runAgent(
           if (!configured?.role) throw new Error('浏览器没有返回成员配置');
           const { member } = command;
           const team = parseTeam({ members: [], mentions: [], roles: { [member]: configured.role } })!;
-          const { skills, constraints, skillIds, toolIds } = team.roles[member]!;
+          const { responsibilities, constraints, skillIds, toolIds } = team.roles[member]!;
           const updatedSkills = parseSkills(configured.skills);
           input.skills = [...new Map([...(input.skills ?? []), ...updatedSkills].map(skill => [skill.id, skill])).values()];
-          roles[member] = { ...roles[member], skills, constraints, skillIds, toolIds };
+          roles[member] = { ...roles[member], responsibilities, constraints, skillIds, toolIds };
           input.team ??= { members: [], mentions: [], roles };
         }
       } else if (name === 'read_script') {
-        const script = numberedScript(input.script, args);
+        const script = numberedScript(readSource, args);
         output = script;
         detail = `${script.returnedLines} 行`;
       } else if (name === 'list_assets') {
@@ -984,7 +1000,7 @@ export function createDirectorAgentHandler() {
   const manuscripts = manuscriptSaves();
   const workspace = workspaceRequests();
   const videoExports = agentVideoExports();
-  const settings = async (): Promise<ModelSettings> => ({ available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
+  const settings = async (): Promise<ModelSettings> => ({ protocolVersion: PRODUCTION_PROTOCOL, available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
 
   return (request: IncomingMessage, response: ServerResponse, pathAndQuery: string) => {
     void (async () => {

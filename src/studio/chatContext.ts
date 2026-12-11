@@ -1,3 +1,4 @@
+import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import { AGENT_ASSET_CATALOG_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
   isSpecialistRole, type AgentAsset, type AgentInput, type AgentMessage, type RoleSettings, type SpecialistRole,
 } from '../director/agentProtocol.ts';
@@ -156,11 +157,11 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
   ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
   const request = history.at(-1)?.text ?? '';
   return {
-    profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
+    protocolVersion: PRODUCTION_PROTOCOL, profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
     contextSummary: activeSummary(chat)?.text,
     scriptCandidates,
     episode: {
-      number: episode.number, title: episode.title, summary: episode.summary, allowLegacyScriptEditing: episode.allowLegacyScriptEditing,
+      number: episode.number, title: episode.title, summary: episode.summary,
       directScript: episode.directScript || wantsDirectScript([...chat.messages.flatMap(message => message.role === 'user' ? [{ role: 'user' as const, text: message.text }] : []),
         ...history.slice(-1)]),
       manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text } : undefined,

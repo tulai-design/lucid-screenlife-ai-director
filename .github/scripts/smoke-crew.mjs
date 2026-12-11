@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { launch } from 'puppeteer-core';
+
+const protocol = 'lucid-production/1';
+const roles = ['writer', 'art_director', 'cinematographer', 'sound_designer', 'script_engineer', 'qc_reviewer'];
+const names = ['编剧', '美术', '摄影', '音效', '脚本', '审片'];
+const completed = new Set();
+const temp = await mkdtemp(join(tmpdir(), 'lucid-crew-smoke-'));
+const screenshots = process.env.CREW_SCREENSHOT_DIR;
+if (screenshots) await mkdir(screenshots, { recursive: true });
+const provider = createServer(async (req, res) => {
+  let data = ''; for await (const part of req) data += part;
+  const body = JSON.parse(data);
+  const system = body.messages.find(message => message.role === 'system')?.content ?? '';
+  const index = names.findIndex(name => system.includes(`的${name}子 Agent`));
+  const role = roles[index] ?? 'director';
+  const last = body.messages.at(-1);
+  const tools = body.tools ?? [];
+  let call;
+  if (last.role !== 'tool' && role === 'qc_reviewer' && JSON.stringify(body.messages).includes('CHECK_READ_ONLY_BOUNDARY')) {
+    call = { id: 'forbidden-qc', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ checkId: '10000000-0000-4000-8000-000000000001', candidate: '{"op":"wait","ms":1}' }) } };
+  } else if (last.role !== 'tool') {
+    const artwork = tools.find(tool => tool.function.name === 'set_publication_artwork');
+    const content = typeof last.content === 'string' ? last.content : JSON.stringify(last.content);
+    if (role === 'art_director' && artwork && content.includes('封面草稿')) {
+      const ref = content.match(/asset:[a-f0-9-]{36}/)?.[0];
+      call = { id: 'artwork', type: 'function', function: { name: 'set_publication_artwork', arguments: JSON.stringify({ cover: ref }) } };
+    } else {
+      const skill = tools.find(tool => tool.function.name === 'read_skill');
+      if (skill) call = { id: 'skill', type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
+    }
+  }
+  if (!call) completed.add(role);
+  const delta = call ? { tool_calls: [{ index: 0, ...call }] } : { content: `${role} 已完成本次职责核对。` };
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
+});
+provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
+const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
+const origin = `http://127.0.0.1:${port}`;
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  cwd: process.cwd(), env: { ...process.env, DIRECTOR_AI_CONFIG_DIR: temp, DIRECTOR_AI_MODEL: 'crew-test', DIRECTOR_AI_PROTOCOL: 'chat-completions',
+    DIRECTOR_AI_BASE_URL: `http://127.0.0.1:${provider.address().port}/v1`, DIRECTOR_AI_API_KEY: '' }, stdio: ['ignore', 'pipe', 'pipe'],
+});
+let logs = ''; vite.stdout.on('data', part => { logs += part; }); vite.stderr.on('data', part => { logs += part; });
+let browser;
+try {
+  const deadline = Date.now() + 20000;
+  while (true) {
+    const ok = await fetch(`${origin}/api/director/agent/config`).then(response => response.ok).catch(() => false);
+    if (ok) break;
+    if (Date.now() > deadline || vite.exitCode !== null) throw new Error(`Vite did not start: ${logs}`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const configuration = await (await fetch(`${origin}/api/director/agent/config`)).json();
+  assert.equal(configuration.protocolVersion, protocol);
+  const base = { protocolVersion: protocol, profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
+    team: { members: roles, mentions: roles, roles: {} }, workspaceTools: true, stageCheck: true };
+  async function request(payload) {
+    return fetch(`${origin}/api/director/agent/run`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
+  }
+  assert.equal((await request({ ...base, protocolVersion: 'old' })).status, 409);
+  assert.equal((await request({ ...base, team: { ...base.team, roles: { visual: {} } } })).status, 400);
+  assert.equal((await request({ ...base, team: { ...base.team, roles: { writer: { toolIds: ['generate_image'] } } } })).status, 400);
+  const response = await request(base); assert.equal(response.status, 200);
+  const events = (await response.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
+  assert.equal(events.some(event => event.type === 'error'), false, JSON.stringify(events));
+  for (const role of ['director', ...roles]) {
+    assert.ok(events.some(event => event.type === 'message-start' && event.member === role), role);
+    assert.ok(completed.has(role), role);
+  }
+  assert.equal(events.filter(event => event.type === 'tool' && event.tool.name === 'read_skill' && event.tool.state === 'done').length, 7);
+
+  const readonly = await request({ ...base, messages: [{ role: 'user', text: 'CHECK_READ_ONLY_BOUNDARY' }],
+    team: { members: ['qc_reviewer'], mentions: ['qc_reviewer'], roles: {} },
+    scriptCandidates: [{ checkId: '10000000-0000-4000-8000-000000000001', script: '{"op":"wait","ms":50}', report: { status: 'passed', checkedSteps: 1, issues: [] }, framing: { preset: '16:9' } }],
+  });
+  const qcEvents = (await readonly.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
+  assert.ok(qcEvents.some(event => event.type === 'tool' && event.tool.name === 'test_scene' && event.tool.state === 'error' && event.tool.detail.includes('不能修改')));
+  assert.equal(qcEvents.some(event => event.type === 'stage-check'), false);
+
+  browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
+  const page = await browser.newPage(); page.setDefaultTimeout(10000);
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  await page.setViewport({ width: 1440, height: 960 });
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('win7-stage:studio:role-settings', JSON.stringify({ visual: { profileId: 'fake-old-model' } }));
+    localStorage.setItem('lucid-screenlife-ai-director:studio:skills', JSON.stringify({ custom: [{ id: 'local:old', name: '旧技能', instructions: '旧记录', description: 'old' }] }));
+  });
+  await page.goto(`${origin}/studio`); await page.waitForSelector('.studio-chat-welcome');
+  const created = await page.evaluate(async () => {
+    const db = await import('/src/studio/projectStore.ts');
+    const id = 'local-seven-crew-test';
+    await db.createProject({ id, title: '七人制作组', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    const [ep] = await db.listEpisodes(id); const [chat] = await db.listChats(id);
+    const photo = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
+    const [asset] = await db.addProjectFiles(id, [new File([photo], '封面照片.jpg', { type: 'image/jpeg' })]);
+    await db.updateChat(id, chat.id, row => ({ ...row, memberSettings: { art_director: { toolIds: ['read_script', 'list_assets', 'set_publication_artwork'] } } }));
+    return { id, episode: ep.id, chat: chat.id, asset: asset.id };
+  });
+  const url = `${origin}/studio?story=${created.id}&chat=${created.chat}`;
+  await page.goto(url); await page.waitForSelector('.studio-chat-welcome');
+  assert.equal(await page.$$eval('.studio-starter-card', els => els.length), 7);
+  for (const role of roles) {
+    await page.click(`.studio-starter-card[data-role=${role}]`);
+    await page.waitForFunction(count => document.querySelector('.studio-welcome-roster')?.textContent.includes(`${count} 位 AI`), {}, roles.indexOf(role) + 2);
+    await page.$eval('.studio-composer textarea', el => { el.focus(); el.select(); }); await page.keyboard.press('Backspace');
+  }
+  assert.equal(await page.$('button[aria-label="邀请剧组成员"]'), null);
+  assert.equal(await page.$eval('.studio-welcome-overflow', el => el.textContent), '+2');
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-seven-crew.png') });
+  await page.click('.studio-welcome-overflow'); await page.waitForSelector('.studio-members-dialog');
+  assert.equal(await page.$$eval('.studio-members-list li', els => els.length), 8);
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.studio-members-dialog'));
+  await page.type('.studio-composer textarea', `@美术 请使用 asset:${created.asset} 保存封面草稿。`);
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(async data => (await (await import('/src/studio/projectStore.ts')).getEpisodeForExport(data.id, data.episode)).publicationArtwork?.cover?.ref === `asset:${data.asset}`, {}, created);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.ok(await page.$('[data-chat-message=assistant]'));
+  await page.goto(`${origin}/studio/settings?story=${created.id}`); await page.waitForSelector('.studio-role-row');
+  assert.equal(await page.$$eval('.studio-role-row', els => els.length), 7);
+  assert.ok(!await page.evaluate(() => document.body.innerText.includes('fake-old-model')));
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-role-models.png') });
+  await page.click('button[aria-label="配置美术角色"]'); await page.waitForSelector('.studio-role-dialog');
+  await page.click('.studio-role-dialog [role=tab]:nth-child(2)');
+  await page.waitForSelector('[aria-label="授权工具 设置发布封面和图片标题"]');
+  assert.equal(await page.$('[aria-label="授权工具 提交剧本提案"]'), null);
+  await page.keyboard.press('Escape');
+  await page.goto(`${origin}/studio/skills?story=${created.id}`); await page.waitForSelector('.studio-skill-list');
+  assert.equal(await page.$$eval('.studio-skill-list li', els => els.length), 10);
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await page.goto(url); await page.waitForSelector('.studio-team-bar');
+  await page.click('.studio-roster-trigger'); await page.waitForSelector('.studio-members-dialog');
+  await new Promise(resolve => setTimeout(resolve, 220));
+  assert.equal(await page.$$eval('.studio-members-list li', els => els.length), 8);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-seven-crew-mobile.png') });
+  assert.deepEqual(errors, []);
+  console.log('PASS: seven real server role loops, read_skill, protocol/permission rejection, six UI invites, new storage, optional art workspace receipt, seven model roles, ten skills and mobile roster.');
+} catch (error) {
+  console.error(logs.slice(-2000)); throw error;
+} finally {
+  await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {});
+  await new Promise(resolve => provider.close(resolve));
+  await rm(temp, { recursive: true, force: true });
+}

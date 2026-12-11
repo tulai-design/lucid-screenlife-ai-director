@@ -1,3 +1,5 @@
+import { CREW_ROLES, ROLE_PRESETS, SPECIALIST_CREW_ROLES, type AgentRoleId, type SpecialistCrewRole } from './crewProtocol.ts';
+import { PRODUCTION_PROTOCOL } from './productionContract.ts';
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 import type { StageFraming, VideoExportOptions } from './stageApi';
@@ -18,33 +20,17 @@ export const RESEARCH_TEXT_LIMIT = 2_000;
 export const RESOURCE_URL_LIMIT = 2_048;
 export const APIMART_TASK_ID = /^[\w-]{1,160}$/;
 
-export const STUDIO_ROLES = {
-  director: {
-    name: '导演', description: '接收需求、邀请成员、派工和合稿',
-    skills: '把创作需求拆成场次和交付物，协调各成员，提交可预览的剧本提案。',
-    constraints: '遵守群主的意图。只邀请当前任务需要的成员。保留未要求修改的段落，合稿后交由群主审阅。',
-  },
-  writer: {
-    name: '编剧', description: '场次、人物和对白',
-    skills: '设计可见的情节、场次节拍和人物口吻。把需要的 QQ 消息写成可直接使用的台词。',
-    constraints: '保持人物和时间线连续。用短句和动作表达情绪，保留用户指定的事实。交付剧情节拍和台词。',
-  },
-  visual: {
-    name: '视觉', description: '镜头、字幕和素材搭配',
-    skills: '阅读本次引用的图片，为窗口、镜头、画幅、字幕及素材使用给出具体建议。',
-    constraints: '只引用给定的文件和工具已保存的素材。区分实际看见的画面与建议补充的素材。只有工具成功后才说明已经生成文件。',
-  },
-  script: {
-    name: '脚本', description: 'JSONL 动作、事件顺序与回放检查',
-    skills: '将场次和镜头建议编排成桌面动作。依据原始行号检查改动顺序、锚点和时长，并给出 JSONL 草案。',
-    constraints: '一行一条 JSON 指令，沿用已知锚点和操作。仅交付草案，由导演提交最终提案。',
-  },
-} as const;
+export const STUDIO_ROLES = Object.fromEntries(CREW_ROLES.map(id => {
+  const role = ROLE_PRESETS[id];
+  return [id, { name: role.shortName, title: role.displayName, description: role.defaultResponsibilities[0],
+    skills: role.defaultResponsibilities.join('。'), constraints: role.defaultConstraints.join('。'),
+  }];
+})) as Record<AgentRoleId, { name: string; title: string; description: string; skills: string; constraints: string }>;
 
-export const SPECIALIST_ROLES = ['writer', 'visual', 'script'] as const;
-export type SpecialistRole = typeof SPECIALIST_ROLES[number];
-export type StudioRole = keyof typeof STUDIO_ROLES;
-export type RoleInstructions = { skills?: string; constraints?: string };
+export const SPECIALIST_ROLES = SPECIALIST_CREW_ROLES;
+export type SpecialistRole = SpecialistCrewRole;
+export type StudioRole = AgentRoleId;
+export type RoleInstructions = { responsibilities?: string; constraints?: string };
 export type RoleConfig = RoleInstructions & { profileId?: string; skillIds?: string[]; toolIds?: DirectorToolId[] };
 export type RoleSettings = Partial<Record<StudioRole, RoleConfig>>;
 export const ROLE_INSTRUCTION_LIMIT = 1500;
@@ -66,6 +52,7 @@ export interface ModelProfile {
 }
 
 export interface ModelSettings {
+  protocolVersion: typeof PRODUCTION_PROTOCOL;
   available: boolean;
   profiles: ModelProfile[];
 }
@@ -128,7 +115,6 @@ export interface AgentEpisode {
   number: number;
   title: string;
   summary: string;
-  allowLegacyScriptEditing?: boolean;
   directScript?: boolean;
   manuscript?: { title: string; text: string };
 }
@@ -197,6 +183,7 @@ export interface AgentAsset {
 }
 
 export interface AgentInput {
+  protocolVersion: typeof PRODUCTION_PROTOCOL;
   profileId: string;
   reasoningEffort?: ReasoningEffort | 'default';
   title: string;

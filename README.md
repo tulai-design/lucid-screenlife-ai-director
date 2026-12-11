@@ -22,6 +22,12 @@
 
 脚本语法和 MP4 导出见 [剧本工程说明](public/stories/README.md)。剧集与资源的保存方式见 [剧集与项目资源](docs/studio-project-structure.md)。
 
+### 专业制作团队
+
+导演常驻群聊，按题材邀请编剧、美术、摄影、音效、脚本和审片六种专业角色。模型页可为七个角色分别选模型、配置职责、工具和技能，未指定的专业成员跟随导演模型。内置十项技能按角色默认挂载。审片只读本轮指定候选；美术可在获授权后设置发布封面草稿。
+
+本版启用新的浏览器工作区 `lucid-production-workspace` 和设置命名空间 `lucid:production:1:`，不迁移旧项目或旧角色配置。服务端模型连接和密钥继续人工管理。浏览器与服务端须使用匹配的 `lucid-production/1` 协议。升级进度、已完成范围及后续门禁见 [专业制作团队开发计划](docs/plans/professional-crew-development-plan.md)。
+
 ### 本地运行
 
 ```sh

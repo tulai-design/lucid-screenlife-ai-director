@@ -769,8 +769,8 @@
 .studio-welcome-stack .studio-member-icon { width: 42px; height: 42px; }
 .studio-crew-role { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border: 2px solid white; border-radius: 50%; background: #edf2fc; color: #3765ad; }
 .studio-crew-portrait[data-role='writer'] .studio-crew-role { background: #f2eaf9; color: #8454a9; }
-.studio-crew-portrait[data-role='script'] .studio-crew-role { background: #f9efe1; color: #a06728; }
-.studio-crew-portrait[data-role='visual'] .studio-crew-role { background: #e5f3ed; color: #317f6d; }
+.studio-crew-portrait[data-role='script_engineer'] .studio-crew-role { background: #f9efe1; color: #a06728; }
+.studio-crew-portrait[data-role='art_director'] .studio-crew-role { background: #e5f3ed; color: #317f6d; }
 .studio [data-slot='button'].studio-welcome-invite { width: 40px; height: 40px; margin-left: 6px; border: 1px dashed #acb6c6; border-radius: 50%; background: rgb(255 255 255 / 72%); color: #72839c; box-shadow: 0 0 0 2px white; }
 .studio [data-slot='button'].studio-welcome-invite:hover { color: var(--studio-blue); background: var(--studio-blue-wash); border-color: var(--studio-blue); }
 .studio-chat-welcome .studio-welcome-roster { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 10px; margin: 1px 0 0; color: var(--studio-muted); font-size: 11px; }
@@ -4399,3 +4399,11 @@
 }
 .studio-activity-island > div { pointer-events: auto; }
 .studio-activity-island [aria-label='通知与任务'] { overscroll-behavior: contain; }
+
+.studio-roster-overflow { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 20px; background: var(--studio-inset); color: var(--studio-muted); font-size: 11px; }
+.studio [data-slot='button'].studio-welcome-overflow { width: 36px; height: 36px; margin-left: 1px; border-radius: 50%; background: var(--studio-inset); color: var(--studio-muted); font-size: 12px; box-shadow: 0 0 0 2px white; }
+.studio-crew-portrait[data-role='cinematographer'] .studio-crew-role { background: #e7eef8; color: #607eaf; }
+.studio-crew-portrait[data-role='sound_designer'] .studio-crew-role { background: #f8efdc; color: #a17c3e; }
+.studio-crew-portrait[data-role='qc_reviewer'] .studio-crew-role { background: #eaf1e9; color: #637f69; }
+.studio-role-name small { font-size: 11px; color: var(--studio-quiet); }
+.studio-members-list { max-height: min(45dvh, 340px); overflow-y: auto; }

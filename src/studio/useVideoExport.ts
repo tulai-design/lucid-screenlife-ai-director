@@ -1,23 +1,21 @@
 import { useEffect, useState } from 'react';
 import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
 import type { ProjectAsset } from './projectStore';
-import { STUDIO_STORAGE_NAMESPACE } from '../branding';
+import { PRODUCTION_STORAGE_PREFIX } from '../director/productionContract';
 import { exportActive, exportApiRequest as apiRequest, exportErrorStatus, submitVideoExport, type ExportAvailability } from './videoExportClient';
 
-const SESSION_JOB = `${STUDIO_STORAGE_NAMESPACE}:studio:export`;
-const LEGACY_SESSION_JOB = 'win7-stage:studio:export';
+const SESSION_JOB = `${PRODUCTION_STORAGE_PREFIX}export`;
 
 function rememberJob(id?: string) {
   try {
     if (id) sessionStorage.setItem(SESSION_JOB, id);
     else sessionStorage.removeItem(SESSION_JOB);
-    sessionStorage.removeItem(LEGACY_SESSION_JOB);
   } catch { /* Export also works with browser storage disabled. */ }
 }
 
 function restoreJob(): ExportJobState | null {
   try {
-    const id = sessionStorage.getItem(SESSION_JOB) ?? sessionStorage.getItem(LEGACY_SESSION_JOB);
+    const id = sessionStorage.getItem(SESSION_JOB);
     return id ? { id, title: '', status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0 } : null;
   } catch {
     return null;

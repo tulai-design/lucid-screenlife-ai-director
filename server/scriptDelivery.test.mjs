@@ -25,7 +25,7 @@ test('an episode without a manuscript can deliver a playable script while respec
   assert.equal(wantsDirectScript([...messages, { role: 'user', text: '请确认这份故事大纲作为本集定稿。' }]), false);
   assert.equal(wantsDirectScript([{ role: 'user', text: '不用重写原稿，确认这份故事原稿为定稿。' }]), false);
   assert.equal(capabilitiesFor('director', input).names.has('propose_script_edits'), true);
-  assert.equal(capabilitiesFor('script', input).names.has('propose_script_edits'), false);
+  assert.equal(capabilitiesFor('script_engineer', input).names.has('propose_script_edits'), false);
   const restricted = { ...input, team: { roles: { director: { toolIds: ['test_scene'] } }, mentions: [], members: [] } };
   assert.equal(capabilitiesFor('director', restricted).names.has('propose_script_edits'), false);
 });

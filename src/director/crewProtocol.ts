@@ -59,6 +59,7 @@ export const crewToolSchema = z.enum(CREW_TOOL_IDS as [CrewToolId, ...CrewToolId
 export interface RolePreset {
   id: AgentRoleId;
   displayName: string;
+  shortName: string;
   alwaysInGroup: boolean;
   recommendedModelTier: 'reasoning' | 'creative' | 'coding_fast' | 'multimodal';
   defaultResponsibilities: readonly string[];
@@ -66,37 +67,37 @@ export interface RolePreset {
   defaultTools: readonly CrewToolId[];
   allowedTools: readonly CrewToolId[];
   defaultSkills: readonly CrewSkillId[];
-  portrait: { seed: string; color: string; icon: 'clapperboard' | 'pen' | 'palette' | 'camera' | 'audio' | 'code' | 'check' };
+  portrait: { seed: string; color: string; colors: string[]; icon: 'clapperboard' | 'pen' | 'palette' | 'camera' | 'audio' | 'code' | 'check' };
 }
 const definitions: Omit<RolePreset, 'alwaysInGroup' | 'defaultTools' | 'allowedTools'>[] = [
-  { id: 'director', displayName: '总导演', recommendedModelTier: 'reasoning',
+  { id: 'director', shortName: '导演', displayName: '总导演', recommendedModelTier: 'reasoning',
     defaultResponsibilities: ['按题材组建剧组并编排阶段', '维护跨集事实，整合工件并提交群主提案'],
     defaultConstraints: ['原稿定稿与最终应用必须由群主确认', '只有同一候选的全稿试跑与盲审通过才能提案'],
-    defaultSkills: ['crew-orchestration', 'skill-creator'], portrait: { seed: 'Scene Director', color: '#5479cf', icon: 'clapperboard' } },
-  { id: 'writer', displayName: '主笔编剧', recommendedModelTier: 'creative',
+    defaultSkills: ['crew-orchestration', 'skill-creator'], portrait: { seed: 'Scene Director', color: '#5479cf', colors: ['#9fbdf1', '#3860ab', '#d3e2fa', '#5479cf', '#b6cde8'], icon: 'clapperboard' } },
+  { id: 'writer', shortName: '编剧', displayName: '主笔编剧', recommendedModelTier: 'creative',
     defaultResponsibilities: ['设计场次、人物、信息差和戏剧目标', '交付 Scene/Beat 双轨原稿'],
     defaultConstraints: ['以画面微动作和对白共同表达情绪', '禁止写像素坐标和 JSONL 语法'],
-    defaultSkills: ['screenlife-beats', 'chat-dialogue'], portrait: { seed: 'Dialogue Writer', color: '#916eb7', icon: 'pen' } },
-  { id: 'art_director', displayName: '美术与资产指导', recommendedModelTier: 'multimodal',
+    defaultSkills: ['screenlife-beats', 'chat-dialogue'], portrait: { seed: 'Dialogue Writer', color: '#916eb7', colors: ['#b98ee6', '#ece0f9', '#7854a1', '#e2c3f1', '#916eb7'], icon: 'pen' } },
+  { id: 'art_director', shortName: '美术', displayName: '美术与资产指导', recommendedModelTier: 'multimodal',
     defaultResponsibilities: ['统一视觉基调并准备真实图片素材', '标明画幅、窗口用途与封面安全区'],
     defaultConstraints: ['不修改剧情', '素材必须来自已保存且可验证的引用'],
-    defaultSkills: ['asset-direction', 'visual-continuity'], portrait: { seed: 'Art Director', color: '#54a38e', icon: 'palette' } },
-  { id: 'cinematographer', displayName: '摄影与动效指导', recommendedModelTier: 'reasoning',
+    defaultSkills: ['asset-direction', 'visual-continuity'], portrait: { seed: 'Art Director', color: '#54a38e', colors: ['#7bc8b9', '#cfede3', '#29786c', '#aedbcb', '#54a38e'], icon: 'palette' } },
+  { id: 'cinematographer', shortName: '摄影', displayName: '摄影与动效指导', recommendedModelTier: 'reasoning',
     defaultResponsibilities: ['定义每场首帧桌面布局', '按 Beat 编排镜头、光标和字幕安全区'],
     defaultConstraints: ['先核对舞台能力和真实锚点', '不设计舞台不支持的特效'],
-    defaultSkills: ['screen-cinematography', 'visual-continuity'], portrait: { seed: 'Cinematographer', color: '#607eaf', icon: 'camera' } },
-  { id: 'sound_designer', displayName: '音效与音乐指导', recommendedModelTier: 'creative',
+    defaultSkills: ['screen-cinematography', 'visual-continuity'], portrait: { seed: 'Cinematographer', color: '#607eaf', colors: ['#8da6d5', '#dce8fb', '#496b9f', '#7897c6', '#b0c7ea'], icon: 'camera' } },
+  { id: 'sound_designer', shortName: '音效', displayName: '音效与音乐指导', recommendedModelTier: 'creative',
     defaultResponsibilities: ['按 Beat 编排声音触发、音量与静默', '优先使用内置声音与项目音频'],
     defaultConstraints: ['不得虚构音频 ID 或未实现的动态处理', '事件偏移以毫秒为单位，缺能力时返回阻塞'],
-    defaultSkills: ['sound-design-beats'], portrait: { seed: 'Sound Designer', color: '#b28d51', icon: 'audio' } },
-  { id: 'script_engineer', displayName: '技术脚本师', recommendedModelTier: 'coding_fast',
+    defaultSkills: ['sound-design-beats'], portrait: { seed: 'Sound Designer', color: '#b28d51', colors: ['#d6b878', '#f2e6c9', '#92723d', '#d3aa64', '#c6a576'], icon: 'audio' } },
+  { id: 'script_engineer', shortName: '脚本', displayName: '技术脚本师', recommendedModelTier: 'coding_fast',
     defaultResponsibilities: ['把锁定原稿、分镜和声音表编译为 JSONL', '修复运行错误并交付完整试跑凭证'],
     defaultConstraints: ['不改核心对白、不添加冗余字幕', '禁止把未试跑的候选声明为完成'],
-    defaultSkills: ['jsonl-review'], portrait: { seed: 'Script Engineer', color: '#c38b46', icon: 'code' } },
-  { id: 'qc_reviewer', displayName: '审片与节奏监制', recommendedModelTier: 'reasoning',
+    defaultSkills: ['jsonl-review'], portrait: { seed: 'Script Engineer', color: '#c38b46', colors: ['#f3c385', '#fae3c7', '#ac6727', '#edaa66', '#e28a41'], icon: 'code' } },
+  { id: 'qc_reviewer', shortName: '审片', displayName: '审片与节奏监制', recommendedModelTier: 'reasoning',
     defaultResponsibilities: ['盲审候选的阅读、镜头、遮挡和音画同步', '输出有证据的 PASS/REVISE 与保留项'],
     defaultConstraints: ['只读指定候选，不提交修改提案', '不接收编译者辩解，未测得不等于通过'],
-    defaultSkills: ['qc-pacing-audit'], portrait: { seed: 'QC Reviewer', color: '#738878', icon: 'check' } },
+    defaultSkills: ['qc-pacing-audit'], portrait: { seed: 'QC Reviewer', color: '#738878', colors: ['#a9c6b2', '#dceee3', '#507761', '#829c8a', '#bbd5c2'], icon: 'check' } },
 ];
 export const ROLE_PRESETS = definitions.reduce((roles, role) => {
   const column = CREW_ROLES.indexOf(role.id);
@@ -121,3 +122,5 @@ export function crewRoleConfigSchema(role: AgentRoleId) {
     skillIds: z.array(z.string().min(1).max(100)).max(30).refine(ids => new Set(ids).size === ids.length, '技能重复'),
   });
 }
+
+export const MODEL_TIER_LABELS = { reasoning: '强推理', creative: '创意与写作', coding_fast: '代码与低延迟', multimodal: '多模态' } as const;

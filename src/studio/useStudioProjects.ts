@@ -15,21 +15,16 @@ const BLANK: StudioProject = {
   id: '', title: '导演台', description: '', baseUrl: null, bundledAssets: [], updatedAt: 0,
 };
 
-function legacyDraft(id: string): string | null {
-  try { return localStorage.getItem(`win7-stage:studio:${id}`); }
-  catch { return null; }
-}
-
 async function loadProject(id: string): Promise<StudioProject> {
   const saved = await getProject(id);
   if (saved) return saved;
-  if (id === 'draft') return createProject({ ...BLANK, id, title: '本地草稿', updatedAt: Date.now() }, { script: legacyDraft(id) ?? '' });
+  if (id === 'draft') return createProject({ ...BLANK, id, title: '本地草稿', updatedAt: Date.now() }, { script: '' });
   if (id.startsWith('local-')) throw new Error('本地项目不存在');
   const builtIn = await loadStoryProject(id);
   if (!builtIn) throw new Error('无法读取内置剧本');
   return createProject({
     ...BLANK, id, title: builtIn.title, baseUrl: builtIn.baseUrl, bundledAssets: builtIn.assets ?? [], updatedAt: Date.now(),
-  }, { scriptFile: builtIn.scriptFile, script: legacyDraft(id) ?? builtIn.script });
+  }, { scriptFile: builtIn.scriptFile, script: builtIn.script });
 }
 
 async function loadContents(id: string) {
@@ -93,12 +88,10 @@ export function useStudioProjects(report: (message: string) => void) {
     void (async () => {
       try {
         const [built, stored] = await Promise.all([loadStoryRegistry(), listProjects()]);
-        const legacy = legacyDraft('draft');
         const shared = new URLSearchParams(location.search).get('story');
         const preferred = shared && (shared === 'draft' || stored.some(item => item.id === shared) || built.some(item => item.id === shared)) ? shared : undefined;
         const id = preferred ?? stored.find(item => item.id.startsWith('local-'))?.id ?? built[0]?.id ?? 'draft';
         const opened = await loadProject(id);
-        if (legacy !== null && id !== 'draft' && !stored.some(item => item.id === 'draft')) await loadProject('draft');
         const [contents, freshLibrary, summaries] = await Promise.all([loadContents(id), listProjects(), listChatSummaries()]);
         if (!live) return;
         setBuiltIns(built);
@@ -243,9 +236,6 @@ export function useStudioProjects(report: (message: string) => void) {
         setChatSummaries(items => items.filter(item => item.projectId !== id));
         if (current.current === id) show(BLANK, { assets: [], chats: [], episodes: [], resources: [] });
       });
-      if (id === 'draft') {
-        try { localStorage.removeItem('win7-stage:studio:draft'); } catch { /* Legacy storage may be unavailable. */ }
-      }
       if (current.current) return;
       const stored = await listProjects();
       const fallback = stored.find(item => item.id.startsWith('local-'))?.id ?? builtIns[0]?.id;

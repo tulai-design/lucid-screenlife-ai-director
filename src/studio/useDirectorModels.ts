@@ -3,11 +3,11 @@ import type { ModelProfile, RoleSettings, StudioRole } from '../director/agentPr
 import { isContextWindow } from '../director/contextProtocol';
 import { isModelProtocol, supportedEffort } from '../director/modelReasoning';
 import { clearModelSettings, getModelSettings } from './agentClient';
-import { STUDIO_STORAGE_NAMESPACE } from '../branding';
+import { PRODUCTION_STORAGE_PREFIX } from '../director/productionContract';
+import { parseRoleSettings, ROLE_SETTINGS_KEY } from './roleSettings';
 
-const PROFILES_KEY = `${STUDIO_STORAGE_NAMESPACE}:studio:model-profiles`;
-const ROLES_KEY = `${STUDIO_STORAGE_NAMESPACE}:studio:role-settings`;
-const LEGACY_SKILLS = 'win7-stage:studio:skill-models';
+const PROFILES_KEY = `${PRODUCTION_STORAGE_PREFIX}model-profiles`;
+const ROLES_KEY = ROLE_SETTINGS_KEY;
 
 function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
@@ -15,7 +15,7 @@ function read<T>(key: string, fallback: T): T {
 }
 
 function cachedProfiles(): ModelProfile[] {
-  const saved = read<unknown>(PROFILES_KEY, read<unknown>('win7-stage:studio:model-profiles', []));
+  const saved = read<unknown>(PROFILES_KEY, []);
   if (!Array.isArray(saved)) return [];
   return saved.filter((item): item is ModelProfile => Boolean(item && typeof item.id === 'string' && typeof item.label === 'string' && typeof item.baseUrl === 'string' && typeof item.model === 'string'))
     .map(({ id, label, baseUrl, model, contextWindow, protocol, reasoningEffort }) => ({
@@ -27,14 +27,8 @@ function cachedProfiles(): ModelProfile[] {
 }
 
 function initialRoles(): RoleSettings {
-  const saved = read<RoleSettings | null>(ROLES_KEY, read<RoleSettings | null>('win7-stage:studio:role-settings', null));
-  if (saved) return saved;
-  const previous = read<Partial<Record<'story' | 'dialogue' | 'camera', string>>>(LEGACY_SKILLS, {});
-  return {
-    director: { profileId: previous.story },
-    writer: { profileId: previous.dialogue },
-    visual: { profileId: previous.camera },
-  };
+  try { return parseRoleSettings(read(ROLES_KEY, {})); }
+  catch { return {}; }
 }
 
 export function useDirectorModels(report: (message: string) => void) {
@@ -70,6 +64,7 @@ export function useDirectorModels(report: (message: string) => void) {
   }
 
   function saveRoles(next: RoleSettings) {
+    next = parseRoleSettings(next);
     try { localStorage.setItem(ROLES_KEY, JSON.stringify(next)); }
     catch { report('当前浏览器无法记住角色配置'); }
     currentRoles.current = next;

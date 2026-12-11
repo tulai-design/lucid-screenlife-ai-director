@@ -1,3 +1,4 @@
+import { MODEL_TIER_LABELS, ROLE_PRESETS } from '../director/crewProtocol';
 import { StudioModelIcon, StudioProviderIcon } from './StudioModelIcon';
 import { useState } from 'react';
 import { Check, Clock3, Pencil, Plug, Plus, RotateCcw, Settings2, SlidersHorizontal, Trash2, X } from 'lucide-react';
@@ -82,7 +83,7 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
   onSave(value: RoleConfig): void;
   onClose(): void;
 }) {
-  const [skills, setSkills] = useState(instructions?.skills ?? '');
+  const [skills, setSkills] = useState(instructions?.responsibilities ?? '');
   const [constraints, setConstraints] = useState(instructions?.constraints ?? '');
   const [skillIds, setSkillIds] = useState(selectedRoleSkills(role, instructions?.skillIds));
   const [toolIds, setToolIds] = useState(() => selectedRoleTools(role, instructions?.toolIds));
@@ -94,7 +95,7 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
       <DialogHeader><DialogTitle>{definition.name} · 角色配置</DialogTitle><DialogDescription>{definition.description}</DialogDescription></DialogHeader>
       <form className="studio-dialog-form" onSubmit={event => {
         event.preventDefault();
-        onSave({ skills: skills.trim() || undefined, constraints: constraints.trim() || undefined, skillIds: capabilities.skills.filter(skill => skillIds.includes(skill.id)).map(skill => skill.id), toolIds });
+        onSave({ responsibilities: skills.trim() || undefined, constraints: constraints.trim() || undefined, skillIds: capabilities.skills.filter(skill => skillIds.includes(skill.id)).map(skill => skill.id), toolIds });
       }}>
         <Tabs defaultValue="skills" className="studio-role-tabs">
           <TabsList className="studio-tabs" aria-label="角色配置类别">
@@ -124,7 +125,7 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
             })}
           </TabsContent>
           <TabsContent value="brief" className="studio-role-brief">
-            <Label htmlFor="studio-role-skills">补充技能</Label><p className="studio-role-default">{definition.skills}</p>
+            <Label htmlFor="studio-role-skills">补充职责</Label><p className="studio-role-default">{definition.skills}</p>
             <Textarea id="studio-role-skills" value={skills} maxLength={ROLE_INSTRUCTION_LIMIT} placeholder="添加需要使用的创作方法或交付要求" onChange={event => setSkills(event.target.value)} />
             <Label htmlFor="studio-role-constraints">补充约束</Label><p className="studio-role-default">{definition.constraints}</p>
             <Textarea id="studio-role-constraints" value={constraints} maxLength={ROLE_INSTRUCTION_LIMIT} placeholder="添加项目约定或创作限制" onChange={event => setConstraints(event.target.value)} />
@@ -170,7 +171,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
     <section className="studio-index-section" aria-label="模型配置">
       <h2>模型配置 <small>{models.profiles.length}</small></h2>
       {!models.available && <p className="studio-index-empty" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
-      {!models.profiles.length && models.available && <p className="studio-index-empty">使用工具的角色需要支持工具调用，视觉读取图片需要图像输入能力。</p>}
+      {!models.profiles.length && models.available && <p className="studio-index-empty">使用工具的角色需要支持工具调用，美术读取图片需要图像输入能力。</p>}
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
       {models.profiles.map(profile => <div className="studio-profile-row" key={profile.id}>
         <div className="studio-profile-identity"><StudioModelIcon model={profile.model} size={22} /><div><strong>{profile.label}</strong><code>{profile.model}</code><p title={profile.baseUrl}>{profile.baseUrl} · {profile.contextWindow !== undefined ? `${profile.contextWindow.toLocaleString()} Token` : '容量未配置'}
@@ -188,7 +189,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
         const entry = STUDIO_ROLES[role];
         const assigned = models.roles[role]?.profileId;
         return <div className="studio-profile-row studio-role-row" data-role={role} key={role}>
-          <div className="studio-role-name"><MemberIcon member={role} /><div><strong>{entry.name}</strong><p>{entry.description}</p></div></div>
+          <div className="studio-role-name"><MemberIcon member={role} /><div><strong>{entry.name}</strong><p>{entry.description}</p><small>建议模型：{MODEL_TIER_LABELS[ROLE_PRESETS[role].recommendedModelTier]}</small></div></div>
           <Select value={assigned || 'auto'} onValueChange={value => models.configureRole(role, { profileId: value === 'auto' ? undefined : value })}>
             <SelectTrigger aria-label={`${entry.name}模型`} className="studio-default-select"><SelectValue /></SelectTrigger>
             <SelectContent className="studio-model-options">

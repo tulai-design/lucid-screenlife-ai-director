@@ -1,3 +1,4 @@
+import { ROLE_PRESETS } from '../director/crewProtocol';
 import { useEffect, useState, type FormEvent } from 'react';
 import Avatar from 'boring-avatars';
 import { Activity, ChevronDown, Pencil, Settings2, Trash2, UserRoundPlus, UsersRound } from 'lucide-react';
@@ -9,16 +10,11 @@ import { SPECIALIST_ROLES, STUDIO_ROLES, type ModelProfile, type RoleSettings, t
 import { MAX_CHAT_TITLE_LENGTH } from './projectStore';
 
 type Member = StudioRole | 'owner';
-const AVATARS: Record<Member, { seed: string; colors: string[] }> = {
-  owner: { seed: 'Studio Host', colors: ['#e9e7e2', '#a9a59a', '#7f8794', '#d7dce3', '#f6eee3'] },
-  director: { seed: 'Scene Director', colors: ['#9fbdf1', '#3860ab', '#d3e2fa', '#5479cf', '#b6cde8'] },
-  writer: { seed: 'Dialogue Writer', colors: ['#b98ee6', '#ece0f9', '#7854a1', '#e2c3f1', '#916eb7'] },
-  visual: { seed: 'Visual Artist', colors: ['#7bc8b9', '#cfede3', '#29786c', '#aedbcb', '#54a38e'] },
-  script: { seed: 'Script Editor', colors: ['#f3c385', '#fae3c7', '#ac6727', '#edaa66', '#e28a41'] },
-};
 
 export function MemberIcon({ member, working = false }: { member: Member; working?: boolean }) {
-  const { seed, colors } = AVATARS[member];
+  const seed = member === 'owner' ? 'Studio Host' : ROLE_PRESETS[member].portrait.seed;
+  const colors = member === 'owner' ? ['#e9e7e2', '#a9a59a', '#7f8794', '#d7dce3', '#f6eee3']
+    : ROLE_PRESETS[member].portrait.colors;
   return <span className="studio-member-icon" data-member={member} data-working={working} aria-hidden="true">
     <Avatar name={seed} colors={colors} variant={member === 'owner' ? 'marble' : 'beam'} size="100%" />
     {working && <span className="studio-member-presence" />}
@@ -94,13 +90,14 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
               aria-label={waiting.length ? `管理和邀请群成员（当前 ${roster.length} 人）` : `查看群成员（当前 ${roster.length} 人）`}
               title={waiting.length ? '管理和邀请群成员' : '查看群成员'}>
               <span className="studio-roster-list">
-                {roster.map(member => {
+                {roster.slice(0, 5).map(member => {
                   const label = member === 'owner' ? '你' : STUDIO_ROLES[member].name;
                   const active = member !== 'owner' && working.has(member);
                   return <span className="studio-roster-member" data-working={active} key={member} title={active ? `${label}正在处理` : label}>
                     <MemberIcon member={member} working={active} /><span className="studio-roster-label">{label}</span>
                   </span>;
                 })}
+                {roster.length > 5 && <span className="studio-roster-overflow">+{roster.length - 5}</span>}
               </span>
               <span className="studio-roster-action-icon" aria-hidden="true">
                 {waiting.length ? <UserRoundPlus size={15} /> : <UsersRound size={15} />}

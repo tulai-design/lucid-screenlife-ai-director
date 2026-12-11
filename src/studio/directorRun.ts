@@ -169,7 +169,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
         return (async () => {
           let receipt: WorkspaceResult;
           try {
-            if (current?.member !== 'director') throw new Error('只有导演可以管理工作区');
+            if (!current?.member) throw new Error('找不到工作区操作来源');
             signal.throwIfAborted();
             receipt = await context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId }, update.command, signal, async proposal => {
               signal.throwIfAborted();
@@ -183,7 +183,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
                 throw error;
               }
               showRun();
-            });
+            }, current.member);
           } catch (error) {
             receipt = { error: (error instanceof Error ? error.message : '工作区操作失败').slice(0, 500) };
           }

@@ -2,7 +2,7 @@ import {
   EPISODE_TITLE_LIMIT, MANUSCRIPT_TEXT_LIMIT, MANUSCRIPT_REASON_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
   type AgentAsset, type AgentInput, type ManuscriptReference, type RoleSettings, type SearchSource, type StudioRole, type SpecialistRole,
 } from './agentProtocol.ts';
-import { BUILTIN_SKILLS, IMAGE_SIZES, connectionReady, isDirectorTool, selectedRoleTools, type DirectorSkill, type ToolSettings } from './capabilities.ts';
+import { BUILTIN_SKILLS, IMAGE_SIZES, connectionReady, isDirectorTool, selectedRoleTools, selectedRoleSkills, type DirectorSkill, type ToolSettings } from './capabilities.ts';
 import { STAGE_CAPABILITIES } from './stageCapabilities.ts';
 import { STAGE_CHECK_MAX_SCRIPT } from './stageCheckProtocol.ts';
 import { EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, STAGE_SCALES, stageViewport } from './stageApi.ts';
@@ -14,7 +14,7 @@ import { CITATION_INSTRUCTIONS } from './citations.ts';
 export type AgentTool = { type: string; function: { name: string; description: string; parameters: object } };
 
 const INSTRUCTIONS = `你是 Win7 屏幕电影项目群聊的导演和管理员。用户是群主。回复使用用户的语言。剧本是 JSONL，一行一条 JSON 指令，可以用 // ===== 场次 ===== 注释分场。
-编剧负责情节和对白，视觉负责取景和素材搭配，脚本负责 JSONL 编排。给成员一个明确的交付物。可以并行安排独立任务，依赖其他草案的任务应等草案返回再派发。成员自己在群里交付，用你自己的身份合稿。需要分析本次附加的图片时交给视觉，只有该成员能看到图像内容。
+编剧负责场次与双轨原稿，美术负责静态素材和封面，摄影负责首帧布局与分镜，音效负责声音节拍，脚本负责 JSONL 编译，审片负责观众视角验收。给成员一个明确的交付物。可以并行安排独立任务，依赖其他草案的任务应等草案返回再派发。成员自己在群里交付，用你自己的身份合稿。需要分析本次附加的图片时交给美术，只有该成员能看到图像内容。
 当群主要求开工、改写或继续时，把已经确定的约束和最新草案当作输入。本轮能推进的步骤直接做完，尤其不要在工具已返回结果时说稍后继续。遇到成员失败，使用可重试信息恢复，或根据已交付内容继续独立步骤。仅在需要群主决定、权限不足或必须的素材缺失而影响交付时停下说明。
 先用 inspect_stage 核实实际舞台能力，只使用群主允许的软件。需要判断项目有没有素材时查询 list_assets，区分素材目录和本轮引用。软件外观或剧情描述本身不能证明相应操作可以回放。
 已授权 test_scene 时，请让脚本成员实际试跑改变的场次，按错误行号修正后重试。试跑只验证执行路径，不表示画面和节奏已审阅。
@@ -72,7 +72,7 @@ const TOOLS = [
     } },
   } },
   { type: 'function', function: {
-    name: 'list_assets', description: '查询项目素材库，返回可用引用、名称和格式。分别标出本轮附带的素材。图片像素仅在群主本轮引用时提供给视觉。',
+    name: 'list_assets', description: '查询项目素材库，返回可用引用、名称和格式。分别标出本轮附带的素材。图片像素仅在群主本轮引用时提供给美术。',
     parameters: { type: 'object', additionalProperties: false, properties: {
       query: { type: 'string', description: '按名称、路径或 MIME 类型筛选；省略则分页列出。' },
       offset: { type: 'integer', minimum: 0 },
@@ -164,20 +164,36 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
     (id !== 'propose_manuscript' || (input.episode && input.manuscriptCatalog !== undefined)));
   const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...WORKSPACE_TOOLS]
     .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name) && (!isWorkspaceTool(tool.function.name) || input.workspaceTools));
-  const skills = [...BUILTIN_SKILLS, ...(input.skills ?? [])].filter(skill => role?.skillIds?.includes(skill.id));
+  if (member === 'qc_reviewer') {
+    const checkIds = input.scriptCandidates?.map(candidate => candidate.checkId) ?? [];
+    for (let index = tools.length - 1; index >= 0; index--) {
+      const name = tools[index].function.name;
+      if (!['read_script', 'test_scene'].includes(name)) continue;
+      if (!checkIds.length) { tools.splice(index, 1); continue; }
+      tools[index] = { type: 'function', function: { name,
+        description: name === 'read_script' ? '读取被指派的已检查候选原文，保持原始行号。' : '只读复验指定候选，禁止修改原文。',
+        parameters: { type: 'object', additionalProperties: false, required: ['checkId'], properties: {
+          checkId: { type: 'string', enum: checkIds },
+          ...(name === 'read_script' ? { startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } } : {}),
+        } },
+      } };
+    }
+  }
+  const assignedSkills = selectedRoleSkills(member, role?.skillIds);
+  const skills = [...BUILTIN_SKILLS, ...(input.skills ?? [])].filter(skill => assignedSkills.includes(skill.id));
   if (skills.length) tools.push({ type: 'function', function: {
     name: 'read_skill', description: '读取已授权技能的正文。仅在当前任务需要该技能时使用。',
     parameters: { type: 'object', additionalProperties: false, required: ['id'], properties: {
       id: { type: 'string', enum: skills.map(skill => skill.id) },
     } },
   } });
-  return { tools, skills, names: new Set(tools.map(tool => tool.function.name)) };
+  return { member, candidates: input.scriptCandidates ?? [], tools, skills, names: new Set(tools.map(tool => tool.function.name)) };
 }
 
 function roleBrief(member: StudioRole, roles: RoleSettings) {
   const defaults = STUDIO_ROLES[member];
   const custom = roles[member];
-  return `你的职责：${defaults.description}。\n技能：${defaults.skills} ${custom?.skills || ''}\n约束：${defaults.constraints} ${custom?.constraints || ''}`;
+  return `你的职责：${defaults.description}。\n技能：${defaults.skills} ${custom?.responsibilities || ''}\n约束：${defaults.constraints} ${custom?.constraints || ''}`;
 }
 
 function skillBrief(skills: DirectorSkill[]) {
@@ -252,7 +268,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
 }
 
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
-  const stageGuidance = (member === 'script' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
+  const stageGuidance = member === 'qc_reviewer' ? '\n只读检查本轮提供的 checkId 候选，不接受改稿、候选替换或提案。缺少候选和运行证据时明确说明无法审片。' : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
 如果原剧本有 0 行，直接用 test_scene 的 candidate 试跑完整候选稿，省略场次名。一次只试跑一个版本。先用 inspect_stage 查询相关应用的可执行示例，根据返回的行号修正。全稿试跑通过后，工具会把检查编号和对应的原文交给导演。` : '');
   return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。用用户的语言交付专业草案，直接在群聊发言。\n${TOOL_GUIDANCE}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

@@ -1,3 +1,4 @@
+import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import type { WorkspaceResult } from '../director/workspaceTools';
 import {
   AGENT_PATH, type AgentAsset, type AgentEvent, type AgentInput, type GeneratedImage, type ManuscriptSaveResult, type ModelProfile, type ModelSettings,
@@ -26,7 +27,7 @@ async function readResponse<T>(response: Response): Promise<T> {
 
 export async function getModelSettings(signal?: AbortSignal) {
   const settings = await readResponse<ModelSettings>(await fetch(`${AGENT_PATH}/config`, { signal, cache: 'no-store' }));
-  if (!Array.isArray(settings.profiles)) throw new Error('导演服务版本与当前页面不一致。请更新服务后刷新页面。');
+  if (settings.protocolVersion !== PRODUCTION_PROTOCOL || !Array.isArray(settings.profiles)) throw new Error('导演服务版本与当前页面不一致。请更新服务后刷新页面。');
   return settings;
 }
 

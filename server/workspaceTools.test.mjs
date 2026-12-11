@@ -8,13 +8,13 @@ test('workspace tools require browser support and director permissions', () => {
   const input = { messages: [{ role: 'user', text: '请更新项目简介' }] };
   assert.equal(capabilitiesFor('director', input).names.has('update_workspace_info'), false);
   const supported = { ...input, workspaceTools: true, team: { roles: {
-    visual: { toolIds: ['inspect_workspace', 'configure_member', 'delete_workspace_item'] },
+    art_director: { toolIds: ['inspect_workspace', 'configure_member', 'delete_workspace_item'] },
   } } };
   const director = capabilitiesFor('director', supported, { disabled: ['delete_workspace_item'] });
   assert.equal(director.names.has('update_workspace_info'), true);
   assert.equal(director.names.has('delete_workspace_item'), false);
   assert.equal(director.names.has('set_publication_artwork'), true);
-  assert.deepEqual([...capabilitiesFor('visual', supported).names], []);
+  assert.deepEqual([...capabilitiesFor('art_director', supported).names].filter(name => name !== 'read_skill'), []);
 });
 
 test('workspace updates can clear a summary and reject ambiguous targets or model changes', () => {

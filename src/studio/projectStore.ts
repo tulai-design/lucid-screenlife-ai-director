@@ -1,3 +1,4 @@
+import { PRODUCTION_WORKSPACE } from '../director/productionContract.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { isLocalProject, type WorkspaceDeletion } from '../director/workspaceTools.ts';
 import {
@@ -86,7 +87,6 @@ export interface StudioEpisode {
   scriptFile: string;
   script: string;
   revision: number;
-  allowLegacyScriptEditing?: boolean;
   directScript?: boolean;
   selectedManuscriptId?: string;
   scriptManuscriptId?: string;
@@ -141,11 +141,9 @@ export function summarizeChat({ id, projectId, episodeId, title, updatedAt, pinn
 }
 
 type EpisodeScript = Pick<StudioEpisode, 'script' | 'scriptFile' | 'revision'>;
-type LegacyStudioProject = Omit<StudioProject, 'description'> & EpisodeScript & { messages?: ProjectMessage[]; members?: SpecialistRole[] };
 
 export const NEW_CHAT_TITLE = '新对话';
 export const MAX_CHAT_TITLE_LENGTH = 120;
-export const legacyChatId = (projectId: string) => `legacy:${projectId}`;
 export const defaultEpisodeId = (projectId: string) => `episode:${projectId}:1`;
 
 function blankChat(projectId: string, episodeId: string, id: string = crypto.randomUUID(), updatedAt = Date.now()): StudioChat {
@@ -156,7 +154,7 @@ function defaultEpisode(projectId: string, updatedAt: number, initial?: Partial<
   return {
     id: defaultEpisodeId(projectId), projectId, number: 1, title: '第 1 集', summary: '',
     scriptFile: initial?.scriptFile || 'episode-01.jsonl', script: initial?.script ?? '', revision: initial?.revision ?? 0,
-    allowLegacyScriptEditing: Boolean(initial?.script?.trim()), updatedAt,
+    updatedAt,
   };
 }
 
@@ -171,59 +169,24 @@ export interface ProjectAsset {
 }
 
 export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'description' | 'updatedAt'>;
-const DB_NAME = 'win7-director-studio';
+const DB_NAME = PRODUCTION_WORKSPACE.name;
 let opening: Promise<IDBDatabase> | undefined;
 
 function database(): Promise<IDBDatabase> {
   if (!opening) opening = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 3);
+    const request = indexedDB.open(DB_NAME, PRODUCTION_WORKSPACE.version);
     let blocked = false;
     request.onblocked = () => {
       blocked = true;
       opening = undefined;
       reject(new Error('请关闭其他导演台标签页，再刷新以升级本地项目库'));
     };
-    request.onupgradeneeded = event => {
+    request.onupgradeneeded = () => {
       const db = request.result;
-      if (event.oldVersion === 0) {
-        db.createObjectStore('projects', { keyPath: 'id' });
-        db.createObjectStore('assets', { keyPath: 'id' }).createIndex('project', 'projectId');
+      db.createObjectStore('projects', { keyPath: 'id' });
+      for (const name of ['assets', 'chats', 'episodes', 'resources']) {
+        db.createObjectStore(name, { keyPath: 'id' }).createIndex('project', 'projectId');
       }
-      const tx = request.transaction!;
-      const chats = event.oldVersion < 2 ? db.createObjectStore('chats', { keyPath: 'id' }) : tx.objectStore('chats');
-      if (event.oldVersion < 2) chats.createIndex('project', 'projectId');
-      const episodes = db.createObjectStore('episodes', { keyPath: 'id' });
-      episodes.createIndex('project', 'projectId');
-      db.createObjectStore('resources', { keyPath: 'id' }).createIndex('project', 'projectId');
-      if (!event.oldVersion) return;
-
-      const cursor = tx.objectStore('projects').openCursor();
-      cursor.onsuccess = () => {
-        const row = cursor.result;
-        if (!row) return;
-        const { messages = [], members = [], script, scriptFile, revision, ...project } = row.value as LegacyStudioProject;
-        const episode = defaultEpisode(project.id, project.updatedAt, { script, scriptFile, revision });
-        episodes.add(episode);
-        if (event.oldVersion === 1) {
-          const chat = blankChat(project.id, episode.id, legacyChatId(project.id), project.updatedAt);
-          chats.add({ ...chat, messages, members, title: messages.length || members.length ? '项目对话' : NEW_CHAT_TITLE });
-        } else {
-          let hadChats = false;
-          const threads = chats.index('project').openCursor(project.id);
-          threads.onsuccess = () => {
-            const entry = threads.result;
-            if (entry) {
-              hadChats = true;
-              entry.update({ ...entry.value, episodeId: episode.id });
-              entry.continue();
-            } else if (!hadChats) {
-              chats.add(blankChat(project.id, episode.id, legacyChatId(project.id), project.updatedAt));
-            }
-          };
-        }
-        row.update({ ...project, description: '' });
-        row.continue();
-      };
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -493,8 +456,7 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
   });
 }
 
-// Earlier studio versions already persisted the exact input of every stage
-// check in the originating chat. Recover it without asking a model to rewrite it.
+// Read previously checked candidates from this workspace, preserving exact source.
 export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
   const accepted: ScriptCandidate[] = [];
   const seen = new Set<string>();

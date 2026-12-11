@@ -136,7 +136,7 @@ export default function StudioContextMeter({ context, chat, draft, model, models
     return <div className="studio-context-detail">
       {running ? <UsageDetails usage={running} active={active} /> :
         <p className="studio-context-help">按下一条导演请求估算，会随实际模型请求更新。</p>}
-      {next && next.imageCount > 0 && <p className="studio-context-help">本轮 {next.imageCount} 张图片将由视觉成员读取。</p>}
+      {next && next.imageCount > 0 && <p className="studio-context-help">本轮 {next.imageCount} 张图片将由美术成员读取。</p>}
       {summary && <div className="studio-context-summary-row">
         <span>已压缩 {summary.coveredMessages} 条消息</span>
         <Button size="xs" variant="ghost" onClick={() => { setExpanded(false); setError(''); setDialog('summary'); }}>查看摘要 <ChevronRight size={13} /></Button>

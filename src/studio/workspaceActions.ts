@@ -1,4 +1,4 @@
-import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings } from '../director/agentProtocol';
+import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings, type StudioRole } from '../director/agentProtocol';
 import { DIRECTOR_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
 import { isLocalProject, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
 import { episodeLabel } from './EpisodeLibrary';
@@ -9,7 +9,7 @@ import type { useCapabilities } from './useCapabilities';
 import type { useStudioProjects } from './useStudioProjects';
 
 export type WorkspaceAction = (scope: ChatScope, command: WorkspaceCommand, signal: AbortSignal,
-  proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>) => Promise<WorkspaceResult>;
+  proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>, actor: StudioRole) => Promise<WorkspaceResult>;
 
 export function chatRoles(roles: RoleSettings, chat: StudioChat): RoleSettings {
   return {
@@ -23,12 +23,15 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
 
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
   readRoles: () => RoleSettings): WorkspaceAction {
-  return async ({ projectId, episodeId, id: chatId }, command, signal, proposeDeletion) => {
+  return async ({ projectId, episodeId, id: chatId }, command, signal, proposeDeletion, actor) => {
     const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
     signal.throwIfAborted();
     if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
+    if (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(command.name) || capabilities.settings?.disabled.includes(command.name)) {
+      throw new Error('该成员未获授权执行此工作区操作');
+    }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
 
     if (command.name === 'inspect_workspace') {
@@ -39,7 +42,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
         episodes: episodes.map(({ number, title, summary, publicationArtwork }) => ({ number, title, summary, publicationArtwork })),
         members: SPECIALIST_ROLES.map(member => ({
           member, name: STUDIO_ROLES[member].name, joined: chat.members.includes(member),
-          defaultDuties: STUDIO_ROLES[member].description, duties: effective[member]?.skills, constraints: effective[member]?.constraints,
+          defaultDuties: STUDIO_ROLES[member].description, duties: effective[member]?.responsibilities, constraints: effective[member]?.constraints,
           toolIds: selectedRoleTools(member, effective[member]?.toolIds),
           availableToolIds: toolsForRole(member).filter(id => !capabilities.settings?.disabled.includes(id)),
           skillIds: selectedRoleSkills(member, effective[member]?.skillIds),
@@ -68,13 +71,13 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
         const patch = { ...stored.memberSettings?.[member] };
         if (addTools?.length || removeTools?.length) patch.toolIds = changeIds(selectedRoleTools(member, previous?.toolIds), addTools, removeTools);
         if (addSkills?.length || removeSkills?.length) patch.skillIds = changeIds(selectedRoleSkills(member, previous?.skillIds), addSkills, removeSkills);
-        if (duties !== undefined) patch.skills = duties;
+        if (duties !== undefined) patch.responsibilities = duties;
         if (constraints !== undefined) patch.constraints = constraints;
         return { ...stored, memberSettings: { ...stored.memberSettings, [member]: patch } };
       });
       const effective = chatRoles(readRoles(), saved)[member];
       const skillIds = selectedRoleSkills(member, effective?.skillIds).filter(id => enabledSkills.some(skill => skill.id === id));
-      const role = { skills: effective?.skills, constraints: effective?.constraints, skillIds, toolIds: selectedRoleTools(member, effective?.toolIds) };
+      const role = { responsibilities: effective?.responsibilities, constraints: effective?.constraints, skillIds, toolIds: selectedRoleTools(member, effective?.toolIds) };
       return { detail: `已配置本群${STUDIO_ROLES[member].name}`, output: { member, ...role },
         configured: { role, skills: enabledSkills.filter(skill => skill.id.startsWith('local:') && skillIds.includes(skill.id)) } };
     }
