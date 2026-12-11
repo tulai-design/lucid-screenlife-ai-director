@@ -95,6 +95,72 @@ try {
   assert.ok(pcm.some(byte => byte !== 0), 'QQ and keyboard audio must be encoded');
   console.log(`Verified ${frames.length} consecutive 30 fps frames, a smooth fade and audible AAC.`);
 
+  const laptop = await readFile('public/stories/secondhand-laptop-2010/story.jsonl', 'utf8');
+  // Reproduce the reported opening card with the same framing on a Retina display.
+  const laptopOpening = laptop.split('\n').slice(0, 11).join('\n');
+  await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
+  const openingData = await page.evaluate(async script => {
+    const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
+    const handle = await (await navigator.storage.getDirectory()).getFileHandle('laptop-opening.mp4', { create: true });
+    const wallpaper = document.createElement('canvas');
+    wallpaper.width = 1280;
+    wallpaper.height = 720;
+    const ctx = wallpaper.getContext('2d');
+    ['#e52424', '#1bca32', '#2435e5', '#e3d918'].forEach((color, i) => {
+      ctx.fillStyle = color;
+      ctx.fillRect((i % 2) * 640, Math.floor(i / 2) * 360, 640, 360);
+    });
+    const assetId = crypto.randomUUID();
+    const file = await new Promise(resolve => wallpaper.toBlob(resolve));
+    const rows = [
+      { op: 'wait', ms: 1400 },
+      { op: 'scene', phase: 'desktop', wallpaperUrl: `asset:${assetId}` },
+      { op: 'camera.fade', opacity: 0, duration: 0 },
+      { op: 'wait', ms: 1000 },
+    ];
+    await renderBrowserMp4({
+      title: '1400 块的二手本', script: [script, ...rows.map(row => JSON.stringify(row))].join('\n'), baseUrl: '/stories/secondhand-laptop-2010/',
+      preset: '16:9', stageScale: 'large', resolution: '1080p', quality: 'high',
+    }, [{ id: assetId, file }], handle, AbortSignal.timeout(60000), () => {});
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      handle.getFile().then(blob => reader.readAsDataURL(blob), reject);
+    });
+  }, laptopOpening);
+  const openingMp4 = join(temp, 'laptop-opening.mp4');
+  await writeFile(openingMp4, Buffer.from(openingData.split(',')[1], 'base64'));
+  if (process.env.BROWSER_MP4_OPENING_SAMPLE) {
+    execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', openingMp4, '-frames:v', '1', '-y', process.env.BROWSER_MP4_OPENING_SAMPLE]);
+  }
+  const { streams: [openingVideo] } = JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'json', openingMp4,
+  ], { encoding: 'utf8' }));
+  assert.deepEqual(openingVideo, { width: 1920, height: 1080 });
+  const titlePixels = execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', openingMp4, '-frames:v', '1',
+    '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 3 * 1024 * 1024 });
+  const titleBounds = { left: 1920, right: 0, top: 1080, bottom: 0 };
+  for (const [index, gray] of titlePixels.entries()) {
+    if (gray < 145) continue;
+    const x = index % 1920, y = Math.floor(index / 1920);
+    titleBounds.left = Math.min(titleBounds.left, x);
+    titleBounds.right = Math.max(titleBounds.right, x);
+    titleBounds.top = Math.min(titleBounds.top, y);
+    titleBounds.bottom = Math.max(titleBounds.bottom, y);
+  }
+  assert.ok(titleBounds.right > titleBounds.left && titleBounds.bottom > titleBounds.top, 'The title should be visible in the MP4');
+  assert.ok(Math.abs((titleBounds.left + titleBounds.right) / 2 - 960) < 30 &&
+    Math.abs((titleBounds.top + titleBounds.bottom) / 2 - 540) < 45, `The opening title must stay centered: ${JSON.stringify(titleBounds)}`);
+  const desktopPixels = execFileSync('ffmpeg', ['-v', 'error', '-ss', '2', '-i', openingMp4, '-frames:v', '1',
+    '-vf', 'scale=160:90', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  const colorAt = (x, y) => [...desktopPixels.subarray((y * 160 + x) * 3, (y * 160 + x) * 3 + 3)].map(channel => channel > 120);
+  assert.deepEqual([colorAt(40, 21), colorAt(120, 21), colorAt(40, 67), colorAt(120, 67)], [
+    [true, false, false], [false, true, false], [false, false, true], [true, true, false],
+  ], 'All four stage quadrants must appear in the final MP4');
+  console.log('Verified centered opening title and all four desktop quadrants at 16:9, 1.5×, 1080p, high quality and DPR 2.');
+  await page.setViewport({ width: 1440, height: 1000 });
+
   const cancelled = await page.evaluate(async () => {
     const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
     const parent = await navigator.storage.getDirectory();
@@ -169,7 +235,7 @@ try {
   if (process.env.BROWSER_MP4_FULL_STORIES) {
     for (const story of process.env.BROWSER_MP4_FULL_STORIES.split(',')) {
       const full = await browser.newPage();
-      await full.setViewport({ width: 1440, height: 1000 });
+      await full.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
       full.on('pageerror', error => errors.push(error.message));
       await full.goto(`${origin}/studio`);
       await full.waitForSelector('.studio-chat-welcome');
@@ -179,7 +245,7 @@ try {
         const script = await (await fetch(`${baseUrl}story.jsonl`)).text();
         const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
         const handle = await (await navigator.storage.getDirectory()).getFileHandle(`${story}.mp4`, { create: true });
-        const outcome = await renderBrowserMp4({ title: story, preset: '16:9', stageScale: 'large', baseUrl, script }, [], handle,
+        const outcome = await renderBrowserMp4({ title: story, preset: '16:9', stageScale: 'large', resolution: '1080p', quality: 'high', baseUrl, script }, [], handle,
           AbortSignal.timeout(660_000), frames => { if (frames % 1500 === 0) void window.reportBrowserExportProgress(frames); });
         const { size } = await handle.getFile();
         return { ...outcome, size };

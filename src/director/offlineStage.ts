@@ -25,7 +25,9 @@ export function createOfflineStage(root: HTMLElement): OfflineStage {
   root.setAttribute('drawable', '');
   document.body.append(canvas);
   canvas.append(root);
-  const ctx = canvas.getContext('2d', { alpha: false }) as (CanvasRenderingContext2D & { drawElementImage?(el: Element, x: number, y: number): void }) | null;
+  const ctx = canvas.getContext('2d', { alpha: false }) as (CanvasRenderingContext2D & {
+    drawElementImage?(el: Element, x: number, y: number, width: number, height: number): void;
+  }) | null;
   const videos = new WeakMap<HTMLVideoElement, { start: number; ended: boolean }>();
 
   function waitForMedia(video: HTMLVideoElement, event: string) {
@@ -86,9 +88,8 @@ export function createOfflineStage(root: HTMLElement): OfflineStage {
       await clock.advance(frame * 1000 / EXPORT_FRAME_RATE, () => updateMedia(false));
       await updateMedia(true);
       await clock.paint(canvas);
-      ctx!.resetTransform();
-      ctx!.setTransform(canvas.width / innerWidth, 0, 0, canvas.height / innerHeight, 0, 0);
-      ctx!.drawElementImage!(root, 0, 0);
+      // The default element size already accounts for the canvas grid. Map the whole stage once.
+      ctx!.drawElementImage!(root, 0, 0, canvas.width, canvas.height);
     },
     mix: (start, end) => audio.mix(start, end),
     stop() {
