@@ -91,6 +91,7 @@ export interface StudioEpisode {
   selectedManuscriptId?: string;
   scriptManuscriptId?: string;
   publicationArtwork?: PublicationArtwork;
+  publicationDraft?: { title: string; description: string; genre: string };
   updatedAt: number;
 }
 

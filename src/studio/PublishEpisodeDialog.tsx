@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowUpRight, Check, Globe, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, Globe, Info, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -16,21 +16,25 @@ import { PORTFOLIO_API, PUBLISH_API, PUBLISH_LIMITS, workHref, type PublishedWor
 import { episodeLabel } from './EpisodeLibrary';
 import type { ProjectAsset, StudioEpisode, StudioProject } from './projectStore';
 
-export default function PublishEpisodeDialog({ project, episode, assets, framing, onSaveArtwork, onUploadArtwork, onNotice, onStartTask, onClose }: {
+type DraftDetails = NonNullable<StudioEpisode['publicationDraft']>;
+
+export default function PublishEpisodeDialog({ project, episode, assets, framing, onSaveDraft, onUploadArtwork, onNotice, onStartTask, onClose }: {
   project: StudioProject;
   episode: StudioEpisode;
   assets: ProjectAsset[];
   framing: StageFraming;
-  onSaveArtwork(patch: PublicationArtwork): Promise<unknown>;
+  onSaveDraft(patch: PublicationArtwork, details: DraftDetails): Promise<unknown>;
   onUploadArtwork(file: File): Promise<ArtworkSource>;
   onClose(): void;
   onNotice(message: string): void;
   onStartTask(label: string): () => void;
 }) {
   const [work, setWork] = useState<PublishedWork>();
-  const [title, setTitle] = useState(project.title.slice(0, PUBLISH_LIMITS.title));
-  const [description, setDescription] = useState(project.description.slice(0, PUBLISH_LIMITS.description));
-  const [genre, setGenre] = useState('');
+  const [details, setDetails] = useState<DraftDetails>(() => episode.publicationDraft ?? {
+    title: project.title.slice(0, PUBLISH_LIMITS.title), description: project.description.slice(0, PUBLISH_LIMITS.description), genre: '',
+  });
+  const { title, description, genre } = details;
+  const [hasLocalDraft] = useState(() => Boolean(episode.publicationDraft));
   const [artworkPatch, setArtworkPatch] = useState<PublicationArtwork>({});
   const [uploaded, setUploaded] = useState<ArtworkSource[]>([]);
   const [imageUploading, setImageUploading] = useState(false);
@@ -40,6 +44,10 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   const availableImages = [...images, ...uploaded.filter(image => !images.some(existing => existing.ref === image.ref))];
   const missingImage = [artwork.cover?.ref, artwork.titleImage].find(ref => ref && !availableImages.some(image => image.ref === ref));
   const hasArtworkPatch = Object.keys(artworkPatch).length > 0;
+  const baseline = episode.publicationDraft ?? (work ? { title: work.title, description: work.description, genre: work.genre ?? '' } : {
+    title: project.title.slice(0, PUBLISH_LIMITS.title), description: project.description.slice(0, PUBLISH_LIMITS.description), genre: '',
+  });
+  const dirty = hasArtworkPatch || title !== baseline.title || description !== baseline.description || genre !== baseline.genre;
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
@@ -71,23 +79,26 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
       const item: PublishedWork = await response.json();
       if (controller.signal.aborted) return;
       setWork(item);
-      setTitle(item.title);
-      setDescription(item.description);
-      setGenre(item.genre ?? '');
+      if (!hasLocalDraft) setDetails({ title: item.title, description: item.description, genre: item.genre ?? '' });
     }).catch(error => { if (!controller.signal.aborted) setError(error.message ?? '读取已发布作品失败'); }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [project.id]);
+  }, [project.id, hasLocalDraft]);
 
-  async function saveArtwork() {
+  function changeDetails(patch: Partial<DraftDetails>) {
+    setDetails(current => ({ ...current, ...patch }));
+    setDraftSaved(false);
+  }
+
+  async function saveDraft() {
     setPending(true);
     setError('');
     try {
-      await onSaveArtwork(artworkPatch);
+      await onSaveDraft(artworkPatch, details);
       setArtworkPatch({});
       setDraftSaved(true);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存发布图片'); }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存发布草稿'); }
     finally { setPending(false); }
   }
 
@@ -113,7 +124,11 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
       const form = new FormData();
       form.set('request', manifest);
       for (const asset of replay.files) form.set(`asset:${asset.id}`, asset.file, asset.name);
-      if (hasArtworkPatch) await onSaveArtwork(artworkPatch);
+      if (dirty) {
+        await onSaveDraft(artworkPatch, details);
+        setArtworkPatch({});
+        setDraftSaved(true);
+      }
       const response = await fetch(PUBLISH_API, { method: 'POST', body: form });
       if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('当前部署没有连接作品发布服务');
       const result = await response.json();
@@ -144,7 +159,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending && !imageUploading) onClose(); }}>
-    <DialogContent className="studio-dialog studio-publish-dialog" showCloseButton={!pending && !imageUploading}>
+    <DialogContent className={`studio-dialog studio-publish-dialog${confirmRemoval || saved ? '' : ' studio-publish-details'}`} showCloseButton={!pending && !imageUploading}>
       <DialogHeader>
         <DialogTitle>{saved ? '本集已发布' : published ? '更新已发布的剧集' : '发布本集'}</DialogTitle>
         <DialogDescription>{episodeLabel(episode)}</DialogDescription>
@@ -156,36 +171,45 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
           <Button variant="destructive" disabled={pending} onClick={() => void remove()}><Trash2 size={14} /> {pending ? '正在下架…' : '确认下架本集'}</Button></DialogFooter>
       </> : saved ? <><p role="status">《{saved.title}》的观众现在可以在浏览器里回放本集。</p>
         <DialogFooter><Button variant="ghost" onClick={onClose}><Check size={14} /> 完成</Button><Button asChild><a href={workHref(saved.id, episode.id)} target="_blank" rel="noreferrer">查看发布页面 <ArrowUpRight size={15} /></a></Button></DialogFooter></> :
-        <form className="studio-dialog-form" onSubmit={event => void publish(event)}>
-          <Label htmlFor="publish-title">作品名称</Label>
-          <Input id="publish-title" disabled={pending || loading} value={title} onChange={event => setTitle(event.target.value)} required maxLength={PUBLISH_LIMITS.title} />
-          <Label htmlFor="publish-description">作品简介</Label>
-          <Textarea id="publish-description" disabled={pending || loading} value={description} onChange={event => setDescription(event.target.value)} rows={3} maxLength={PUBLISH_LIMITS.description} />
-          <Label htmlFor="publish-genre">类型（选填）</Label>
-          <Input id="publish-genre" disabled={pending || loading} value={genre} onChange={event => setGenre(event.target.value)} placeholder="例如悬疑、青春" maxLength={PUBLISH_LIMITS.genre} />
-          <PublicationArtworkFields artwork={artwork} images={availableImages} publishedCover={published?.coverUrl} publishedTitle={published?.titleImageUrl}
-            disabled={pending || loading} onChange={patch => { setArtworkPatch(previous => ({ ...previous, ...patch })); setDraftSaved(false); }}
-            onUpload={async file => {
-              setImageUploading(true);
-              try {
-                const source = await onUploadArtwork(file);
-                setUploaded(current => [...current, source]);
-                return source;
-              } finally { setImageUploading(false); }
-            }} />
-          {missingImage && <p role="alert" className="studio-dialog-error">请重新选择或移除已删除的发布图片。</p>}
-          {draftSaved && <p role="status" className="studio-config-help">发布图片已保存到草稿。</p>}
-          <div className="studio-publish-status">
-            <p>{replay.error ?? `将公开本集剧本及 ${replay.files?.length ?? 0} 项项目素材，使用 ${framing.preset} 画幅在观众浏览器中播放。`}</p>
-            {published?.videoUrl && <p>更新成功后会用浏览器回放替换此集的旧 MP4。</p>}
+        <form className="studio-publish-form" onSubmit={event => void publish(event)}>
+          <div className="studio-publish-columns">
+            <div className="studio-publish-fields">
+              <Label htmlFor="publish-title">作品名称</Label>
+              <Input id="publish-title" disabled={pending || loading} value={title} onChange={event => changeDetails({ title: event.target.value })} required maxLength={PUBLISH_LIMITS.title} />
+              <Label htmlFor="publish-description">作品简介</Label>
+              <Textarea id="publish-description" disabled={pending || loading} value={description} onChange={event => changeDetails({ description: event.target.value })} rows={4} maxLength={PUBLISH_LIMITS.description} />
+              <Label htmlFor="publish-genre">类型（选填）</Label>
+              <Input id="publish-genre" disabled={pending || loading} value={genre} onChange={event => changeDetails({ genre: event.target.value })} placeholder="例如悬疑、青春" maxLength={PUBLISH_LIMITS.genre} />
+            </div>
+            <PublicationArtworkFields artwork={artwork} images={availableImages} publishedCover={published?.coverUrl} publishedTitle={published?.titleImageUrl}
+              disabled={pending || loading} onChange={patch => { setArtworkPatch(previous => ({ ...previous, ...patch })); setDraftSaved(false); }}
+              onUpload={async file => {
+                setImageUploading(true);
+                try {
+                  const source = await onUploadArtwork(file);
+                  setUploaded(current => [...current, source]);
+                  return source;
+                } finally { setImageUploading(false); }
+              }} />
           </div>
+          {missingImage && <p role="alert" className="studio-dialog-error">请重新选择或移除已删除的发布图片。</p>}
           {error && <p className="studio-dialog-error" role="alert">{error}</p>}
           <DialogFooter>
-            {published && <Button type="button" variant="ghost" className="studio-danger-ghost" disabled={pending || imageUploading} onClick={() => { setError(''); setConfirmRemoval(true); }}><Trash2 size={14} /> 下架本集</Button>}
-            <Button type="button" variant="outline" disabled={pending || imageUploading} onClick={onClose}><X size={14} /> 取消</Button>
-            {hasArtworkPatch && <Button type="button" variant="outline" disabled={pending || imageUploading || Boolean(missingImage)}
-              onClick={() => void saveArtwork()}><Check size={14} /> 保存图片草稿</Button>}
-            <Button type="submit" disabled={!replay.files || pending || imageUploading || loading || !title.trim() || Boolean(missingImage)}><Globe size={15} /> {pending ? '正在发布…' : published ? '确认更新' : '确认公开发布'}</Button>
+            <div className="studio-publish-status" data-error={Boolean(replay.error)}>
+              <Info size={14} aria-hidden="true" />
+              <div>
+                <p>{replay.error ?? `公开本集剧本及 ${replay.files?.length ?? 0} 项素材（${framing.preset} 播放）`}</p>
+                {draftSaved && <p role="status">草稿已保存</p>}
+                {published?.videoUrl && <p>更新后将以浏览器回放替换旧 MP4。</p>}
+              </div>
+            </div>
+            <div className="studio-publish-actions">
+              {published && <Button type="button" variant="ghost" className="studio-danger-ghost" disabled={pending || imageUploading} onClick={() => { setError(''); setConfirmRemoval(true); }}><Trash2 size={14} /> 下架本集</Button>}
+              <Button type="button" variant="outline" disabled={pending || imageUploading} onClick={onClose}><X size={14} /> 取消</Button>
+              <Button type="button" variant="outline" disabled={!dirty || pending || imageUploading || loading}
+                onClick={() => void saveDraft()}><Check size={14} /> 保存草稿</Button>
+              <Button type="submit" disabled={!replay.files || pending || imageUploading || loading || !title.trim() || Boolean(missingImage)}><Globe size={15} /> {pending ? '正在发布…' : published ? '确认更新' : '确认公开发布'}</Button>
+            </div>
           </DialogFooter>
         </form>}
     </DialogContent>

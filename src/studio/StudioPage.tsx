@@ -981,7 +981,7 @@ export default function StudioPage() {
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
       {episode && episode.id === publication && <PublishEpisodeDialog key={episode.id} project={project} episode={episode}
         assets={projects.assets} framing={framing} onNotice={notify} onStartTask={beginTask}
-        onSaveArtwork={patch => projects.updatePublicationArtwork(project.id, episode.id, patch)}
+        onSaveDraft={(patch, draft) => projects.updatePublicationArtwork(project.id, episode.id, patch, draft)}
         onUploadArtwork={async file => {
           if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
           const [asset] = await uploadProjectFiles([file]);

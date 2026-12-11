@@ -332,9 +332,10 @@ export function useStudioProjects(report: (message: string) => void) {
     return save(projectId, () => updateEpisodeInfo(projectId, id, title, summary), showEpisode);
   }
 
-  function updatePublicationArtwork(projectId: string, id: string, patch: PublicationArtwork) {
+  function updatePublicationArtwork(projectId: string, id: string, patch: PublicationArtwork, draft?: StudioEpisode['publicationDraft']) {
     return save(projectId, () => updateEpisode(projectId, id, episode => ({
       ...episode, publicationArtwork: { ...episode.publicationArtwork, ...patch },
+      publicationDraft: draft ?? episode.publicationDraft,
     })), showEpisode);
   }
 
