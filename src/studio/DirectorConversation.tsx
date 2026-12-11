@@ -4,7 +4,7 @@ import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpRight, Bookmark, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileText, FolderOpen, Globe, Image as ImageIcon, ImagePlus, MessageCircle, Music2, Paperclip, PenLine, Play, Plug, Settings2, Sparkles, Users, X,
+  Activity, ArrowUpRight, AtSign, Bookmark, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileText, FolderOpen, Globe, Image as ImageIcon, ImagePlus, MessageCircle, Music2, Paperclip, PenLine, Play, Plug, Settings2, Sparkles, Users, X,
 } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
@@ -544,12 +544,11 @@ export default function DirectorConversation({
     const summary = running ? undefined : summarizeMemberWork(item);
     return <div className="studio-member-message" data-running={running} data-failed={Boolean(item.failure)}>
       {renderByline(item, summary?.text ?? item.text)}
-      {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : '导演派工'} · {item.task}</p>}
-      {running && <p className="studio-member-message-progress" role="status">{label}</p>}
+      {running && <span className="sr-only" role="status">{label}</span>}
       {summary?.text && <p className="studio-member-message-body">{summary.text}</p>}
       {needsStatus && <p className="studio-member-message-progress">{label}</p>}
       <Button variant="ghost" size="xs" className="studio-member-message-link"
-        aria-label={`查看${STUDIO_ROLES[member].name}的工作详情`}
+        aria-label={`查看${STUDIO_ROLES[member].name}的工作详情`} title={item.task}
         aria-expanded={liveOpen && workId === item.id} onClick={event => openWork(item.id, event.currentTarget)}>
         <Activity size={12} aria-hidden="true" />
         <span>{summary?.excerpt && !item.failure ? '查看完整交付' : '工作详情'}</span>
@@ -678,15 +677,10 @@ export default function DirectorConversation({
   const hasWorkspaceHistory = recentChats.length > 0 || recentFiles.length > 0;
   const starterPrompts = [
     { icon: Sparkles, label: '构思桌面微电影', prompt: '帮我构思一幕 2010 年代风格的桌面微电影：通过 QQ 聊天、千千静听和桌面弹窗展开一个有反转的短故事。' },
-    { icon: PenLine, label: `请 @编剧 写第 ${episode.number} 集原稿`, prompt: `@编剧 请为「${project.title.split('（')[0]}」第 ${episode.number} 集撰写一份完整故事原稿，包含场次节奏、角色对话和情绪转折。` },
+    { icon: PenLine, label: '写故事原稿', prompt: `${members.includes('writer') ? '@编剧' : '请导演邀请编剧'} 请为「${project.title.split('（')[0]}」第 ${episode.number} 集撰写一份完整故事原稿，包含场次节奏、角色对话和情绪转折。` },
     { icon: CodeXml, label: episode.selectedManuscriptId ? '按定稿编排 JSONL' : '编排 JSONL 剧本', prompt: episode.selectedManuscriptId ? '请根据本集已选定的故事定稿，编排完整的 JSONL 可回放剧本并试跑场次。' : '请把我们确定的剧情编排成可回放的 JSONL 剧本，并让 @脚本 试跑检查动作顺序。' },
-    { icon: ImagePlus, label: '请 @视觉 配图素材', prompt: '@视觉 请结合本集氛围，建议并生成几张关键画面素材（例如壁纸、聊天配图或角色头像）。' },
+    { icon: ImagePlus, label: '准备配图', prompt: `${members.includes('visual') ? '@视觉' : '请导演邀请视觉'} 请结合本集氛围，建议并生成几张关键画面素材（例如壁纸、聊天配图或角色头像）。` },
   ];
-
-  function roleModelProfile(role: 'director' | SpecialistRole) {
-    const assigned = roles[role]?.profileId;
-    return role !== 'director' && assigned ? models.find(item => item.id === assigned) : model;
-  }
 
   return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
@@ -698,17 +692,16 @@ export default function DirectorConversation({
       className="studio-thread"
       empty={<div className="studio-chat-welcome">
         <div className="studio-welcome-stack" aria-hidden="true">
-          {(['director', ...SPECIALIST_ROLES] as const).map(role => <MemberIcon key={role} member={role} />)}
+          {(['director', ...members] as const).map(role => <MemberIcon key={role} member={role} />)}
         </div>
         <div className="studio-welcome-context">
           <span>{project.title.split('（')[0]}</span>
           <i>·</i>
           <span>第 {episode.number} 集</span>
-          <i>·</i>
-          <span className="studio-welcome-state" data-ready={Boolean(episode.script.trim())}>{episode.script.trim() ? '已有 JSONL' : '待编排'}</span>
+
         </div>
         <h2>这段故事，从哪一幕开始？</h2>
-        <p>在创作群里直接讨论想法，或用 <code>@</code> 点名成员、引用项目素材。</p>
+
       </div>}
       isMessageStreaming={message => isStreaming(messages.get(message.id))}
       beforeMessage={message => {
@@ -795,81 +788,25 @@ export default function DirectorConversation({
         </div>
         {isEmpty && <div className="studio-empty-deck">
           <div className="studio-starter-chips" aria-label="快捷开场">
-            {starterPrompts.map(({ icon: Icon, label, prompt }) => <Button key={label} variant="outline" size="sm" className="studio-starter-chip"
+            {starterPrompts.map(({ icon: Icon, label, prompt }) => <Button key={label} variant="ghost" size="sm" className="studio-starter-chip"
               onClick={() => setLocalSeed(prompt)}><Icon size={13} /> {label}</Button>)}
           </div>
-          <div className="studio-empty-bento">
-            <section className="studio-bento-card" aria-label="创作团队">
-              <header className="studio-bento-head">
-                <h3><Users size={14} /> 创作团队</h3>
-                <Button variant="ghost" size="xs" onClick={onSettings}><Settings2 size={13} /> 模型设置</Button>
-              </header>
-              <ul className="studio-bento-list">
-                {(['director', ...SPECIALIST_ROLES] as const).map(role => {
-                  const info = STUDIO_ROLES[role];
-                  const assigned = roleModelProfile(role);
-                  return <li key={role}>
-                    <Button variant="ghost" className="studio-bento-row" onClick={() => {
-                      if (role === 'director') { if (!assigned?.configured) onSettings(); else setLocalSeed('我们来聊聊这一集的故事大纲和情绪节奏。'); }
-                      else setLocalSeed(`@${info.name} `);
-                    }}>
-                      <MemberIcon member={role} />
-                      <span className="studio-bento-copy">
-                        <strong>{info.name}</strong>
-                        <small>{info.description}</small>
-                      </span>
-                      <span className="studio-bento-status" data-ready={Boolean(assigned?.configured)}>
-                        {assigned?.configured ? assigned.label : '待连接'}
-                      </span>
-                    </Button>
-                  </li>;
-                })}
-              </ul>
-            </section>
-
-            <section className="studio-bento-card" aria-label={hasWorkspaceHistory ? '最近与项目文件' : '创作步骤'}>
-              <header className="studio-bento-head">
-                <h3>{hasWorkspaceHistory ? <><Clock3 size={14} /> 最近与项目文件</> : <><Clapperboard size={14} /> 创作路径</>}</h3>
-                {hasWorkspaceHistory ? <Button variant="ghost" size="xs" onClick={() => onOpenResources('manuscripts')}><FolderOpen size={13} /> 资源库</Button>
-                  : <Button variant="ghost" size="xs" onClick={onViewScript}><CodeXml size={13} /> 剧本</Button>}
-              </header>
-              {hasWorkspaceHistory ? <ul className="studio-bento-list">
-                {recentChats.slice(0, 2).map(item => <li key={item.id}>
-                  <Button variant="ghost" className="studio-bento-row" onClick={() => onSelectChat(item.id)}>
-                    <span className="studio-bento-icon"><MessageCircle size={14} /></span>
-                    <span className="studio-bento-copy">
-                      <strong title={item.title}>{item.title}</strong>
-                      <small>历史对话</small>
-                    </span>
-                    <span className="studio-bento-time">{formatRelative(item.updatedAt)}</span>
-                  </Button>
-                </li>)}
-                {recentFiles.slice(0, recentChats.length ? 2 : 4).map(file => <li key={file.id}>
-                  <Button variant="ghost" className="studio-bento-row" onClick={() => setLocalSeed(file.mention)}>
-                    <span className="studio-bento-icon" data-kind={file.kind}>{file.kind === 'manuscript' ? <FileText size={14} /> : <ImageIcon size={14} />}</span>
-                    <span className="studio-bento-copy">
-                      <strong title={file.title}>{file.title}</strong>
-                      <small>{file.kind === 'manuscript' ? '点击 @ 引用原稿' : '点击 @ 引用素材'}</small>
-                    </span>
-                    <span className="studio-bento-time">{formatRelative(file.time)}</span>
-                  </Button>
-                </li>)}
-              </ul> : <ul className="studio-bento-list">
-                <li><Button variant="ghost" className="studio-bento-row" onClick={() => setLocalSeed('我想拍一条怀旧桌面电影，先帮我构思 3 个不同方向的故事大纲。')}>
-                  <span className="studio-bento-step">01</span>
-                  <span className="studio-bento-copy"><strong>构思大纲与故事定稿</strong><small>和导演、编剧敲定场次与对白</small></span>
-                </Button></li>
-                <li><Button variant="ghost" className="studio-bento-row" onClick={() => setLocalSeed('@视觉 结合故事风格准备配图与素材，@脚本 编排并试跑 JSONL 剧本。')}>
-                  <span className="studio-bento-step">02</span>
-                  <span className="studio-bento-copy"><strong>配图与编排 JSONL 剧本</strong><small>自动试跑场次并检查窗口动作</small></span>
-                </Button></li>
-                <li><Button variant="ghost" className="studio-bento-row" onClick={onViewScript}>
-                  <span className="studio-bento-step">03</span>
-                  <span className="studio-bento-copy"><strong>舞台回放并导出 MP4</strong><small>在模拟桌面实时预览成片并发布</small></span>
-                </Button></li>
-              </ul>}
-            </section>
-          </div>
+          {hasWorkspaceHistory && <section className="studio-start-resources" aria-label="最近与项目文件">
+            <header><h3>继续创作</h3><Button variant="ghost" size="xs" onClick={() => onOpenResources('manuscripts')}><FolderOpen size={13} /> 资源库</Button></header>
+            <ul>
+              {recentChats.slice(0, 2).map(item => <li key={item.id}>
+                <Button variant="ghost" className="studio-start-resource" onClick={() => onSelectChat(item.id)}>
+                  <MessageCircle size={15} /><span title={item.title}>{item.title}</span><time>{formatRelative(item.updatedAt)}</time><ArrowUpRight size={13} />
+                </Button>
+              </li>)}
+              {recentFiles.slice(0, recentChats.length ? 2 : 3).map(file => <li key={file.id}>
+                <Button variant="ghost" className="studio-start-resource" onClick={() => { const source = sources.find(source => source.id === file.id); if (source) setLocalSeed(`@${source.label} `); else onOpenResources('manuscripts'); }}>
+                  {file.kind === 'manuscript' ? <FileText size={15} /> : <ImageIcon size={15} />}
+                  <span title={file.title}>{file.title}</span><time>{formatRelative(file.time)}</time><AtSign size={13} />
+                </Button>
+              </li>)}
+            </ul>
+          </section>}
         </div>}
       </div>}
     />
