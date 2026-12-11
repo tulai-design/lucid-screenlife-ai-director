@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Avatar from 'boring-avatars';
 import { Activity, ChevronDown, Pencil, Settings2, Trash2, UserRoundPlus, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -40,14 +40,16 @@ interface Props {
   onChatList(opener: HTMLButtonElement): void;
   onRename(title: string): Promise<unknown>;
   onDeleteChat(): void;
+  detailsOpen: boolean;
+  onDetailsOpenChange(open: boolean): void;
 }
 
-export default function StudioTeam({ title, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename, onDeleteChat }: Props) {
-  const [open, setOpen] = useState(false);
+export default function StudioTeam({ title, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename, onDeleteChat, detailsOpen: open, onDetailsOpenChange: setOpen }: Props) {
   const [inviting, setInviting] = useState<SpecialistRole>();
   const [error, setError] = useState('');
   const [name, setName] = useState(title);
   const [saving, setSaving] = useState(false);
+  useEffect(() => { if (open) { setName(title); setError(''); } }, [open, title]);
   const roster: Member[] = ['owner', 'director', ...members];
   const waiting = SPECIALIST_ROLES.filter(member => !members.includes(member));
 
@@ -85,7 +87,7 @@ export default function StudioTeam({ title, members, profiles, roles, director, 
           <ChevronDown size={15} className="studio-chat-switch" aria-hidden="true" />
         </Button>
       </h1>
-      <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) { setName(title); setError(''); } }}>
+      <Dialog open={open} onOpenChange={setOpen}>
         <div className="studio-team-actions" aria-label="对话成员与动态">
           <DialogTrigger asChild>
             <Button variant="ghost" size="sm" className="studio-roster-trigger" data-can-invite={waiting.length > 0 || undefined}

@@ -4,7 +4,7 @@ import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpRight, AtSign, Bookmark, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileText, FolderOpen, Globe, Image as ImageIcon, ImagePlus, MessageCircle, Music2, Paperclip, PenLine, Play, Plug, Settings2, Sparkles, Users, X,
+  Activity, ArrowUpRight, Bookmark, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, Music2, Paperclip, Play, Plug, Settings2, Sparkles, Users, X,
 } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
@@ -38,6 +38,7 @@ import {
   type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
+import StudioWelcome, { WelcomeCrew } from './StudioWelcome';
 import StageCheckResult from './StageCheckResult';
 import ChatImages from './ChatImages';
 import ChatExportCard from './ChatExportCard';
@@ -255,6 +256,9 @@ export default function DirectorConversation({
   const [effortByModel, setEffortByModel] = useState<ReadonlyMap<string, ReasoningEffort | 'default'>>(() => new Map());
   const [applying, setApplying] = useState(false);
   const [localSeed, setLocalSeed] = useState<string>();
+  const [teamOpen, setTeamOpen] = useState(false);
+  const [starterPending, setStarterPending] = useState<SpecialistRole>();
+  const starterLock = useRef(false);
   const [copiedId, setCopiedId] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
   const [liveOpen, setLiveOpen] = useState(false);
@@ -470,8 +474,9 @@ export default function DirectorConversation({
 
   const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
-  const transcript = useMemo(() => conversation.map(message => message.role === 'assistant' && isSpecialistRole(message.member)
-    ? { id: message.id, role: 'assistant' as const, text: '' } : message), [conversation]);
+  const isEmpty = !conversation.some(message => message.role !== 'system');
+  const transcript = useMemo(() => (isEmpty ? [] : conversation).map(message => message.role === 'assistant' && isSpecialistRole(message.member)
+    ? { id: message.id, role: 'assistant' as const, text: '' } : message), [conversation, isEmpty]);
 
   function openWork(id?: string, opener?: HTMLElement) {
     if (!liveOpen) panelOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -500,13 +505,6 @@ export default function DirectorConversation({
     } catch { /* Clipboard may be unavailable. */ }
   }
 
-  function formatRelative(timestamp: number) {
-    const diff = Date.now() - timestamp;
-    if (diff < 60_000) return '刚刚';
-    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-    return new Date(timestamp).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
-  }
 
   function renderByline(item: ProjectMessage, copyText?: string) {
     const member = item.member ?? 'director';
@@ -665,45 +663,31 @@ export default function DirectorConversation({
     </>;
   }
 
-  const isEmpty = conversation.length === 0;
   const activeSuggestion = suggestion?.text ?? localSeed;
-  const recentFiles = useMemo(() => [
-    ...resources.filter(item => item.kind === 'manuscript').slice(0, 2).map(item => ({
-      id: item.id, kind: 'manuscript' as const, title: item.title, time: item.createdAt, mention: `@${item.title} `,
-    })),
-    ...[...assets].sort((a, b) => b.addedAt - a.addedAt).slice(0, 2).map(item => ({
-      id: item.id, kind: 'asset' as const, title: item.name, time: item.addedAt, mention: `@${item.name} `,
-    })),
-  ].sort((a, b) => b.time - a.time).slice(0, 3), [resources, assets]);
-  const hasWorkspaceHistory = recentChats.length > 0 || recentFiles.length > 0;
-  const starterPrompts = [
-    { icon: Sparkles, label: '构思桌面微电影', prompt: '帮我构思一幕 2010 年代风格的桌面微电影：通过 QQ 聊天、千千静听和桌面弹窗展开一个有反转的短故事。' },
-    { icon: PenLine, label: '写故事原稿', prompt: `${members.includes('writer') ? '@编剧' : '请导演邀请编剧'} 请为「${project.title.split('（')[0]}」第 ${episode.number} 集撰写一份完整故事原稿，包含场次节奏、角色对话和情绪转折。` },
-    { icon: CodeXml, label: episode.selectedManuscriptId ? '按定稿编排 JSONL' : '编排 JSONL 剧本', prompt: episode.selectedManuscriptId ? '请根据本集已选定的故事定稿，编排完整的 JSONL 可回放剧本并试跑场次。' : '请把我们确定的剧情编排成可回放的 JSONL 剧本，并让 @脚本 试跑检查动作顺序。' },
-    { icon: ImagePlus, label: '准备配图', prompt: `${members.includes('visual') ? '@视觉' : '请导演邀请视觉'} 请结合本集氛围，建议并生成几张关键画面素材（例如壁纸、聊天配图或角色头像）。` },
-  ];
+  async function startWithMember(text: string, member?: SpecialistRole) {
+    if (starterLock.current || active) return;
+    starterLock.current = true;
+    setStarterPending(member);
+    try {
+      if (member && !members.includes(member)) await invite(member);
+      if (!contextDraft.text.includes(text.trim())) setLocalSeed(text);
+      else conversationRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus({ preventScroll: true });
+    } catch (failure) { onNotice(failure instanceof Error ? failure.message : '无法邀请成员', 'error'); }
+    finally { starterLock.current = false; setStarterPending(undefined); }
+  }
+  const contextMeter = <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
+    onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />;
 
-  return <section ref={conversationRef} className="studio-conversation" data-live-panel={liveOpen && !compact} aria-label="创作群聊">
+  return <section ref={conversationRef} className="studio-conversation" data-welcome={isEmpty} data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
+      detailsOpen={teamOpen} onDetailsOpenChange={setTeamOpen}
       onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} onDeleteChat={onDeleteChat} />
     <AIChat
       messages={transcript}
       status={compacting ? 'ready' : status}
       className="studio-thread"
-      empty={<div className="studio-chat-welcome">
-        <div className="studio-welcome-stack" aria-hidden="true">
-          {(['director', ...members] as const).map(role => <MemberIcon key={role} member={role} />)}
-        </div>
-        <div className="studio-welcome-context">
-          <span>{project.title.split('（')[0]}</span>
-          <i>·</i>
-          <span>第 {episode.number} 集</span>
-
-        </div>
-        <h2>这段故事，从哪一幕开始？</h2>
-
-      </div>}
+      empty={<WelcomeCrew members={members} onManage={() => setTeamOpen(true)} />}
       isMessageStreaming={message => isStreaming(messages.get(message.id))}
       beforeMessage={message => {
         const item = messages.get(message.id);
@@ -735,7 +719,7 @@ export default function DirectorConversation({
       composer={<div className="studio-conversation-footer">
         {!model?.configured && <div className="studio-connect-banner" role="status">
           <Settings2 size={15} aria-hidden="true" />
-          <span>尚未连接导演模型，配置 API Key 后即可开始创作群聊。</span>
+          <span>连接导演模型，让剧组开始创作。</span>
           <Button variant="outline" size="xs" onClick={onSettings}><Plug size={13} /> 配置模型</Button>
         </div>}
         {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
@@ -772,7 +756,9 @@ export default function DirectorConversation({
               const selected = effort === 'default' ? effort : supportedEffort(model, effort);
               if (selected) setEffortByModel(previous => new Map(previous).set(id, selected));
             }} />}
-          footer={<div className="studio-composer-footer-actions">{projectPicker}{authoring}</div>}
+          footer={<div className="studio-composer-footer-actions">
+            {projectPicker}<div className="studio-composer-utilities">{authoring}{contextMeter}</div>
+          </div>}
           models={modelOptions.length ? modelOptions : [{ name: '未配置模型' }]}
           placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
           onModelChange={id => { if (models.some(profile => profile.id === id)) onDirectorModelChange(id); }}
@@ -781,32 +767,13 @@ export default function DirectorConversation({
           restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}
           onSubmit={send} onQueue={queueMessage} queuePending={Boolean(queue?.items.length)}
           onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }} />
-        <div className="studio-conversation-context">
-          <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
-            onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />
-        </div>
-        {isEmpty && <div className="studio-empty-deck">
-          <div className="studio-starter-chips" aria-label="快捷开场">
-            {starterPrompts.map(({ icon: Icon, label, prompt }) => <Button key={label} variant="ghost" size="sm" className="studio-starter-chip"
-              onClick={() => setLocalSeed(prompt)}><Icon size={13} /> {label}</Button>)}
-          </div>
-          {hasWorkspaceHistory && <section className="studio-start-resources" aria-label="最近与项目文件">
-            <header><h3>继续创作</h3><Button variant="ghost" size="xs" onClick={() => onOpenResources('manuscripts')}><FolderOpen size={13} /> 资源库</Button></header>
-            <ul>
-              {recentChats.slice(0, 2).map(item => <li key={item.id}>
-                <Button variant="ghost" className="studio-start-resource" onClick={() => onSelectChat(item.id)}>
-                  <MessageCircle size={15} /><span title={item.title}>{item.title}</span><time>{formatRelative(item.updatedAt)}</time><ArrowUpRight size={13} />
-                </Button>
-              </li>)}
-              {recentFiles.slice(0, recentChats.length ? 2 : 3).map(file => <li key={file.id}>
-                <Button variant="ghost" className="studio-start-resource" onClick={() => { const source = sources.find(source => source.id === file.id); if (source) setLocalSeed(`@${source.label} `); else onOpenResources('manuscripts'); }}>
-                  {file.kind === 'manuscript' ? <FileText size={15} /> : <ImageIcon size={15} />}
-                  <span title={file.title}>{file.title}</span><time>{formatRelative(file.time)}</time><AtSign size={13} />
-                </Button>
-              </li>)}
-            </ul>
-          </section>}
-        </div>}
+        {isEmpty && <StudioWelcome members={members} episode={episode} projectTitle={project.title.split('（')[0]}
+          busy={active} inviting={starterPending} onStart={(text, member) => void startWithMember(text, member)}
+          recentChats={recentChats} assets={assets} resources={resources} onChat={onSelectChat} onResources={onOpenResources}
+          onReference={id => {
+            const source = sources.find(item => item.id === id);
+            if (source) setLocalSeed(`@${source.label} `);
+          }} />}
       </div>}
     />
     {liveOpen && <StudioLiveSession messages={conversation} episode={episode} resources={resources} assets={assets}
