@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -79,7 +79,10 @@ function getTools() {
   const browser = findBrowser();
   const configuredFfmpeg = process.env.FFMPEG_BIN;
   const ffmpeg = configuredFfmpeg && existsSync(configuredFfmpeg) ? configuredFfmpeg : findOnPath('ffmpeg');
-  return { browser, ffmpeg };
+  const probeName = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';
+  const ffprobe = [process.env.FFPROBE_BIN, ffmpeg && join(dirname(ffmpeg), probeName)]
+    .find((candidate): candidate is string => Boolean(candidate && existsSync(candidate))) ?? findOnPath('ffprobe');
+  return { browser, ffmpeg, ffprobe };
 }
 
 function parseExport(body: unknown): ExportRequest {
@@ -190,7 +193,7 @@ async function checkDiskSpace(extraBytes = 0) {
 }
 
 async function renderVideo(
-  job: Job, origin: string, executablePath: string, ffmpeg: string, files: Map<string, Blob>,
+  job: Job, origin: string, executablePath: string, ffmpeg: string, ffprobe: string, files: Map<string, Blob>,
   { restricted, inContainer, signal }: { restricted: boolean; inContainer: boolean; signal: AbortSignal },
 ) {
   const { viewport, capture, output, captureFrameRate } = exportGeometry(job.request);
@@ -312,18 +315,28 @@ async function renderVideo(
   job.assets.clear();
   const highResolution = job.request.resolution === '1440p';
   const bitrateLimit = highQuality ? (highResolution ? 28 : 18) : (highResolution ? 16 : 10);
+  const { stdout } = await runFile(ffprobe, [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', capturePath,
+  ], { signal }).catch((error: unknown) => {
+    signal.throwIfAborted();
+    console.error('MP4 capture probe failed:', error);
+    throw new Error('无法读取浏览器录制时长，详情见服务日志。');
+  });
+  const duration = Number(stdout.trim());
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error('浏览器返回了无效的录制时长。');
   // Crop requires a source at least as large as the requested capture, before any downsampling.
   const filters = [`crop=${capture.width}:${capture.height}:0:0`];
-  // Convert from Chromium's capture timestamps before resizing, leaving the audio clock alone.
-  filters.push(`fps=${EXPORT_FRAME_RATE}`);
+  filters.push(`fps=${EXPORT_FRAME_RATE}:start_time=0`);
   if (capture.width !== output.width || capture.height !== output.height) filters.push(`scale=${output.width}:${output.height}:flags=lanczos`);
-  filters.push('setsar=1');
+  // Chromium's tracks can end at different times. Hold the last frame or pad silence out to the recording's end.
+  filters.push('setsar=1', 'tpad=stop_mode=clone:stop=-1');
   await runFile(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2', '-i', capturePath,
     '-filter_threads', '2', '-vf', filters.join(','),
     '-c:v', 'libx264', '-preset', highQuality ? 'faster' : 'veryfast', '-crf', highQuality ? '13' : '16', '-pix_fmt', 'yuv420p',
     '-threads:v', highResolution ? '3' : '2', '-maxrate', `${bitrateLimit}M`, '-bufsize', `${bitrateLimit * 2}M`,
-    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputPath,
+    '-af', 'aresample=first_pts=0,apad', '-c:a', 'aac', '-b:a', '192k', '-t', String(duration),
+    '-movflags', '+faststart', '-y', outputPath,
   ], { signal }).catch((error: unknown) => {
     signal.throwIfAborted();
     console.error('MP4 encoding failed:', error);
@@ -375,11 +388,12 @@ export function createDirectorExportService({ restricted = false, inContainer = 
       const [id, action, assetId] = parts;
       if (parts.length > 3 || (assetId && action !== 'asset')) { json(response, 404, { message: '找不到导出接口' }); return; }
       if (!id && request.method === 'GET') {
-        const { browser, ffmpeg } = getTools();
+        const { browser, ffmpeg, ffprobe } = getTools();
         json(response, 200, {
-          available: Boolean(browser && ffmpeg),
+          available: Boolean(browser && ffmpeg && ffprobe),
           message: !browser ? '需要 Chromium 浏览器，或通过 CHROME_BIN 指定路径' :
-            !ffmpeg ? '需要 FFmpeg，或通过 FFMPEG_BIN 指定路径' : undefined,
+            !ffmpeg ? '需要 FFmpeg，或通过 FFMPEG_BIN 指定路径' :
+            !ffprobe ? '需要 FFmpeg 套件中的 ffprobe，或通过 FFPROBE_BIN 指定路径' : undefined,
         });
         return;
       }
@@ -392,9 +406,9 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         const existing = submissionId && submitted.get(submissionId);
         if (existing) { json(response, 202, existing.state); return; }
         if (closing) { json(response, 503, { message: '导出服务正在关闭' }); return; }
-        const { browser, ffmpeg } = getTools();
-        if (!browser || !ffmpeg) {
-          json(response, 503, { message: '未找到 Chromium 浏览器或 FFmpeg' });
+        const { browser, ffmpeg, ffprobe } = getTools();
+        if (!browser || !ffmpeg || !ffprobe) {
+          json(response, 503, { message: '未找到 Chromium 浏览器、FFmpeg 或 ffprobe' });
           return;
         }
         if (active) {
@@ -432,7 +446,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         const diskCheck = setInterval(() => {
           void checkDiskSpace().catch(error => disk.abort(error));
         }, DISK_CHECK_MS).unref();
-        job.completion = renderVideo(job, origin, browser, ffmpeg, files, { restricted, inContainer, signal }).then(() => {
+        job.completion = renderVideo(job, origin, browser, ffmpeg, ffprobe, files, { restricted, inContainer, signal }).then(() => {
           signal.throwIfAborted();
           job.state.status = 'completed';
           reportExport(job, 'MP4 已就绪，可以下载');

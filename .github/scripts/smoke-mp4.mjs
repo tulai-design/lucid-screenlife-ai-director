@@ -56,9 +56,13 @@ async function downloadFile(jobUrl, path, job, width, height) {
   assert.deepEqual(streams.filter(stream => stream.codec_type === 'video').map(({ codec_name, width, height }) => ({ codec_name, width, height })), [
     { codec_name: 'h264', width, height },
   ]);
-  assert.equal(streams.find(stream => stream.codec_type === 'video')?.avg_frame_rate, '30/1');
-  assert.ok(streams.some(stream => stream.codec_type === 'audio' && stream.codec_name === 'aac'));
-  return streams;
+  const picture = streams.find(stream => stream.codec_type === 'video');
+  const audio = streams.find(stream => stream.codec_type === 'audio' && stream.codec_name === 'aac');
+  assert.equal(picture.avg_frame_rate, '30/1');
+  assert.ok(audio, 'The export must contain AAC audio');
+  const timing = `video ${picture.start_time}s + ${picture.duration}s, audio ${audio.start_time}s + ${audio.duration}s`;
+  assert.ok(Math.abs(Number(picture.duration) - Number(audio.duration)) < 0.35, `${width}×${height}: Audio and picture durations drifted apart (${timing})`);
+  console.log(`Verified ${width}×${height} MP4 (${timing})`);
 }
 
 const form = new FormData();
@@ -158,9 +162,7 @@ const classicUrl = `${exportPath}/${classic.id}`;
 const classicJob = await waitForExport(classicUrl);
 assert.ok(classicJob.logs?.some(log => log.message.includes('视口 960×720') && log.message.includes('采样 1952×1464') && log.message.includes('最高 45 帧/秒')));
 const classicPath = join(smokeDir, 'lucid-export-4-3-ci.mp4');
-const classicStreams = await downloadFile(classicUrl, classicPath, classicJob, 1920, 1440);
-const [classicVideo, classicAudio] = ['video', 'audio'].map(type => classicStreams.find(stream => stream.codec_type === type));
-assert.ok(Math.abs(Number(classicVideo.duration) - Number(classicAudio.duration)) < 0.35, 'Audio and picture durations drifted apart');
+await downloadFile(classicUrl, classicPath, classicJob, 1920, 1440);
 const fadeText = execFileSync('ffmpeg', [
   '-v', 'error', '-i', classicPath, '-an', '-vf', 'crop=160:96:1600:40,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-',
 ], { encoding: 'utf8' });
