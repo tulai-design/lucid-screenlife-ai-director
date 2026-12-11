@@ -1,5 +1,10 @@
-import { validateCandidateReview, type CandidateReview } from '../director/candidateReview.ts';
-import { PRODUCTION_WORKSPACE } from '../director/productionContract.ts';
+import { approvalSchema } from '../director/productionProtocol.ts';
+import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
+import { saveArtifact, readArtifact, ARTIFACT_STORES, currentArtifact, requireManuscriptApproval, mediaArtifact, putMediaArtifact, type ArtifactScope } from './artifactStore.ts';
+import { artifactRef, sameArtifact, type ArtifactRef } from '../director/artifactProtocol.ts';
+import { manuscriptMarkdown } from '../director/artifactValidation.ts';
+import { validateCandidateReview } from '../director/candidateReview.ts';
+import { database, result, write } from './workspaceDatabase.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { isLocalProject, type WorkspaceDeletion } from '../director/workspaceTools.ts';
 import {
@@ -56,7 +61,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   workspaceDeletions?: WorkspaceDeletion[];
   failure?: string;
   thoughts?: MessageThought[];
-  qcReview?: CandidateReview;
+  artifactDeliveries?: { ref: ArtifactRef; summary: string }[];
   modelUsage?: ContextUsage[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
   manuscriptProposal?: ManuscriptProposal & { episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected' };
@@ -91,6 +96,7 @@ export interface StudioEpisode {
   revision: number;
   directScript?: boolean;
   selectedManuscriptId?: string;
+  manuscriptApprovalId?: string;
   scriptManuscriptId?: string;
   publicationArtwork?: PublicationArtwork;
   publicationDraft?: { title: string; description: string; genre: string };
@@ -105,6 +111,7 @@ interface ResourceBase {
 }
 
 export interface ManuscriptResource extends ResourceBase {
+  artifact: ArtifactRef;
   kind: 'manuscript';
   text: string;
   chatId: string;
@@ -171,61 +178,6 @@ export interface ProjectAsset {
 }
 
 export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'description' | 'updatedAt'>;
-const DB_NAME = PRODUCTION_WORKSPACE.name;
-let opening: Promise<IDBDatabase> | undefined;
-
-function database(): Promise<IDBDatabase> {
-  if (!opening) opening = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, PRODUCTION_WORKSPACE.version);
-    let blocked = false;
-    request.onblocked = () => {
-      blocked = true;
-      opening = undefined;
-      reject(new Error('请关闭其他导演台标签页，再刷新以升级本地项目库'));
-    };
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      db.createObjectStore('projects', { keyPath: 'id' });
-      for (const name of ['assets', 'chats', 'episodes', 'resources']) {
-        db.createObjectStore(name, { keyPath: 'id' }).createIndex('project', 'projectId');
-      }
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      if (blocked) { db.close(); return; }
-      db.onversionchange = () => { db.close(); opening = undefined; };
-      resolve(db);
-    };
-    request.onerror = () => {
-      if (!blocked) { opening = undefined; reject(request.error); }
-    };
-  });
-  return opening;
-}
-
-function result<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function write<T>(stores: string | string[], run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
-  const db = await database();
-  const tx = db.transaction(stores, 'readwrite');
-  const complete = new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('本地保存已中断'));
-  });
-  try {
-    const [value] = await Promise.all([run(tx), complete]);
-    return value;
-  } catch (error) {
-    try { tx.abort(); } catch { /* Already closed. */ }
-    throw error;
-  }
-}
-
 export async function listProjects(): Promise<ProjectSummary[]> {
   const db = await database();
   const records: StudioProject[] = await result(db.transaction('projects').objectStore('projects').getAll());
@@ -312,13 +264,16 @@ export function updateEpisodeInfo(projectId: string, id: string, title?: string,
 }
 
 export async function selectEpisodeManuscript(projectId: string, episodeId: string, resourceId: string | undefined) {
-  return write(['episodes', 'resources'], async tx => {
+  return write(ARTIFACT_STORES, async tx => {
     const episode = await ownedEpisode(tx, projectId, episodeId);
+    let manuscriptApprovalId: string | undefined;
     if (resourceId) {
       const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(resourceId));
-      if (!resource || resource.kind !== 'manuscript' || resource.projectId !== projectId) throw new Error('请选用当前项目里的原稿');
+      if (!resource || resource.kind !== 'manuscript' || resource.projectId !== projectId || resource.artifact.episodeId !== episodeId) throw new Error('请选用本集的原稿');
+      await currentArtifact(tx, resource.artifact);
+      manuscriptApprovalId = await approveManuscript(tx, episode, resource.artifact);
     }
-    const next = { ...episode, selectedManuscriptId: resourceId, directScript: resourceId ? false : episode.directScript, updatedAt: Date.now() };
+    const next = { ...episode, selectedManuscriptId: resourceId, manuscriptApprovalId, directScript: resourceId ? false : episode.directScript, updatedAt: Date.now() };
     await result(tx.objectStore('episodes').put(next));
     return next;
   });
@@ -375,19 +330,20 @@ export async function updateChat(projectId: string, id: string, change: (stored:
   });
 }
 
-export function sendQueuedMessage(projectId: string, id: string, entry: QueuedChatMessage, preparedEpisode: StudioEpisode,
+export async function sendQueuedMessage(projectId: string, id: string, entry: QueuedChatMessage, preparedEpisode: StudioEpisode,
   prepare: (stored: StudioChat, files: ProjectAsset[]) => StudioChat, signal: AbortSignal) {
+  const assets = projectFiles(projectId, entry.files);
+  const artifacts = await Promise.all(assets.map(mediaArtifact));
   // Remove the pending entry, append its user message, and register any attachments in one transaction.
-  return write(['chats', 'episodes', 'assets'], async tx => {
+  return write(['chats', 'episodes', 'assets', 'artifacts', 'artifactHeads'], async tx => {
     const chat = await ownedChat(tx, projectId, id);
     const episode = await ownedEpisode(tx, projectId, chat.episodeId);
     const queue = beginQueuedMessage(chat, episode, entry);
     if (!queue || episode.id !== preparedEpisode.id || episode.revision !== preparedEpisode.revision ||
       episode.script !== preparedEpisode.script || episode.selectedManuscriptId !== preparedEpisode.selectedManuscriptId) return;
     signal.throwIfAborted();
-    const assets = projectFiles(projectId, entry.files);
     const next = { ...prepare(chat, assets), messageQueue: queue, updatedAt: Date.now() };
-    await Promise.all([result(tx.objectStore('chats').put(next)), ...assets.map(asset => result(tx.objectStore('assets').add(asset)))]);
+    await Promise.all([result(tx.objectStore('chats').put(next)), ...assets.map((asset, i) => Promise.all([result(tx.objectStore('assets').add(asset)), putMediaArtifact(tx, artifacts[i])]))]);
     return { chat: next, assets };
   });
 }
@@ -411,13 +367,16 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     const episode = await getEpisodeForExport(projectId, chat.episodeId);
     const proposal = chat.messages.find(message => message.id === messageId)?.proposal;
     const manuscript = (await listResources(projectId)).find(resource => resource.id === episode.selectedManuscriptId && resource.kind === 'manuscript');
-    if (!proposal || manuscript?.kind !== 'manuscript' || !proposal.checkId || !proposal.checkReport?.evidence) throw new Error('缺少确认定稿、完整试跑或审片凭证');
-    await validateCandidateReview(proposal.qcReview, { script: proposal.script, checkId: proposal.checkId, evidence: proposal.checkReport.evidence, manuscript: { title: manuscript.title, text: manuscript.text } });
-    if (proposal.qcReview?.verdict !== 'PASS' || !completeStageCheck(proposal.script, proposal.checkReport) || proposal.checkFraming && !sameStageFraming(proposal.checkFraming, proposal.checkReport.evidence.framing)) throw new Error('该候选尚未完成试跑和盲审');
+    if (!proposal?.artifacts?.qc || manuscript?.kind !== 'manuscript') throw new Error('缺少确认定稿或工件凭证');
+    const scope = { projectId, episodeId: episode.id, actor: 'owner' as const };
+    const [candidate, check, qc] = await Promise.all([readArtifact(scope, proposal.artifacts.candidate), readArtifact(scope, proposal.artifacts.check), readArtifact(scope, proposal.artifacts.qc)]);
+    if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || qc.kind !== 'qc_report' || !sameArtifact(check.body.candidate, artifactRef(candidate)) || !sameArtifact(qc.body.check, artifactRef(check)) || !sameArtifact(qc.body.candidate, artifactRef(candidate)) || !sameArtifact(candidate.body.manuscript, manuscript.artifact) || candidate.body.script !== proposal.script || check.body.checkId !== proposal.checkId) throw new Error('提案与已保存工件不一致');
+    await validateCandidateReview(qc.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.title, text: manuscript.text } });
+    if (qc.body.review.verdict !== 'PASS' || !completeStageCheck(candidate.body.script, check.body.runtimeReport) || proposal.checkFraming && !sameStageFraming(proposal.checkFraming, check.body.execution.framing)) throw new Error('该候选尚未完成试跑和盲审');
     approvedManuscript = manuscript;
     verifiedProposal = proposal;
   }
-  return write(['episodes', 'chats', 'resources'], async tx => {
+  return write(ARTIFACT_STORES, async tx => {
     const chats = tx.objectStore('chats');
     const chat: StudioChat | undefined = await result(chats.get(chatId));
     if (!chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
@@ -426,6 +385,8 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     if (!proposal || proposal.status !== 'pending') return { episode, chat };
     const applied = status === 'applied';
     if (applied) {
+      for (const ref of Object.values(proposal.artifacts ?? {})) await currentArtifact(tx, ref);
+      if (approvedManuscript) await requireManuscriptApproval(tx, episode, approvedManuscript.artifact);
       const current = await result<ProjectResource | undefined>(tx.objectStore('resources').get(episode.selectedManuscriptId ?? ''));
       if (!approvedManuscript || current?.kind !== 'manuscript' || current.id !== approvedManuscript.id || current.text !== approvedManuscript.text || current.title !== approvedManuscript.title || JSON.stringify(proposal) !== JSON.stringify(verifiedProposal)) throw new Error('审批期间定稿或提案已变化，请重新审片');
     }
@@ -449,7 +410,7 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
 }
 
 export async function decideManuscriptProposal(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
-  return write(['episodes', 'chats', 'resources'], async tx => {
+  return write(ARTIFACT_STORES, async tx => {
     const chats = tx.objectStore('chats');
     const chat: StudioChat | undefined = await result(chats.get(chatId));
     if (!chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
@@ -462,8 +423,10 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
       if (proposal.episodeId !== episode.id || ((episode.selectedManuscriptId ?? null) !== proposal.previousId &&
         episode.selectedManuscriptId !== proposal.resourceId)) throw new Error('本集定稿已有变化，请让导演重新建议');
       const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(proposal.resourceId));
-      if (resource?.kind !== 'manuscript' || resource.projectId !== projectId) throw new Error('找不到当前项目的这份原稿');
-      nextEpisode = { ...episode, selectedManuscriptId: resource.id, directScript: false, updatedAt: Date.now() };
+      if (resource?.kind !== 'manuscript' || resource.projectId !== projectId || resource.artifact.episodeId !== episode.id || !sameArtifact(resource.artifact, proposal.artifact)) throw new Error('找不到本集的这份原稿');
+      await currentArtifact(tx, resource.artifact);
+      const manuscriptApprovalId = await approveManuscript(tx, episode, resource.artifact);
+      nextEpisode = { ...episode, selectedManuscriptId: resource.id, manuscriptApprovalId, directScript: false, updatedAt: Date.now() };
       await result(tx.objectStore('episodes').put(nextEpisode));
     }
     const nextChat = {
@@ -492,8 +455,7 @@ export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
       if (!candidate) continue;
       const framing = candidate.framing;
       if (failed.get(script)?.some(check => !check || !framing || sameStageFraming(check, framing))) continue;
-      const review = [...chat.messages].reverse().find(message => message.member === 'qc_reviewer' && message.qcReview?.checkId === candidate.checkId)?.qcReview;
-      accepted.push(review ? { ...candidate, qcReview: review } : candidate);
+      accepted.push(candidate);
       seen.add(script);
       if (accepted.length === 4) return accepted;
     }
@@ -512,7 +474,7 @@ export function stageCandidateForTool(tool: ProjectToolCall): ScriptCandidate | 
   const script = tool.stageCheckSnapshot?.script;
   if (script && tool.name === 'test_scene' && tool.state === 'done' && tool.stageCheckId && ASSET_ID.test(tool.stageCheckId) &&
       tool.stageCheck && completeStageCheck(script, tool.stageCheck)) {
-    return { checkId: tool.stageCheckId, script, report: tool.stageCheck,
+    return { checkId: tool.stageCheckId, script, report: tool.stageCheck, ...(tool.stageCheck.artifacts && { artifacts: tool.stageCheck.artifacts }),
       ...(tool.stageCheckSnapshot?.framing && { framing: tool.stageCheckSnapshot.framing }) };
   }
 }
@@ -531,13 +493,13 @@ export async function updateProjectInfo(id: string, title?: string, description?
 
 export async function deleteLocalProject(projectId: string) {
   if (!isLocalProject(projectId)) throw new Error('只能删除本地项目');
-  const childStores = ['episodes', 'chats', 'resources', 'assets'];
+  const childStores = ARTIFACT_STORES.filter(name => name !== 'projects');
   await write(['projects', ...childStores], async tx => {
     const projects = tx.objectStore('projects');
     if (!await result(projects.getKey(projectId))) throw new Error('本地项目已删除或不存在');
     await Promise.all(childStores.map(async name => {
       const store = tx.objectStore(name);
-      const keys = await result(store.index('project').getAllKeys(projectId));
+      const keys = await result(store.index(['episodes', 'chats', 'resources', 'assets'].includes(name) ? 'project' : 'projectId').getAllKeys(projectId));
       await Promise.all(keys.map(key => result(store.delete(key))));
     }));
     await result(projects.delete(projectId));
@@ -618,23 +580,14 @@ export async function listResources(projectId: string): Promise<ProjectResource[
 export async function saveAgentManuscript(
   projectId: string, chatId: string, messageId: string, saveId: string, draft: ManuscriptDraft,
 ): Promise<ManuscriptResource> {
-  if (!isManuscriptDraft(draft) || !ASSET_ID.test(saveId) || !ASSET_ID.test(messageId)) throw new Error('原稿标题、正文或来源无效');
-  const id = `manuscript:${chatId}:${saveId}`;
-  return write(['chats', 'resources'], async tx => {
-    const chat: StudioChat | undefined = await result(tx.objectStore('chats').get(chatId));
-    const message = chat?.messages.find(item => item.id === messageId);
-    if (!chat || chat.projectId !== projectId || message?.role !== 'assistant' || (message.member !== 'director' && message.member !== 'writer')) {
-      throw new Error('找不到这份原稿在当前群聊中的来源');
-    }
-    const store = tx.objectStore('resources');
-    const existing: ManuscriptResource | undefined = await result(store.get(id));
-    if (existing) return existing;
-    const resource: ManuscriptResource = {
-      id, projectId, title: draft.title.trim(), kind: 'manuscript', text: draft.text, chatId, messageId, createdAt: Date.now(),
-    };
-    await result(store.add(resource));
-    return resource;
-  });
+  if (!isManuscriptDraft(draft) || !ASSET_ID.test(saveId) || !ASSET_ID.test(messageId)) throw new Error('原稿结构或来源无效');
+  const chat = await getChat(projectId, chatId);
+  const message = chat.messages.find(item => item.id === messageId);
+  if (message?.member !== 'writer' && message?.member !== 'director') throw new Error('找不到原稿来源成员');
+  const saved = await saveArtifact({ projectId, episodeId: chat.episodeId, chatId, runId: message.roundId ?? saveId, taskId: messageId, actor: message.member },
+    { kind: 'manuscript', body: { title: draft.title, scenes: draft.scenes }, summary: draft.title, idempotencyKey: draft.idempotencyKey, previous: draft.previous });
+  if (saved.kind !== 'manuscript') throw new Error('原稿存储类型错误');
+  return { id: saved.id, projectId, kind: 'manuscript', title: saved.body.title, text: manuscriptMarkdown(saved.body), chatId, messageId, createdAt: saved.createdAt, artifact: artifactRef(saved) };
 }
 
 export function sourceUrl(value: string): string {
@@ -677,15 +630,16 @@ function projectFiles(projectId: string, files: File[], source?: ProjectAsset['s
 
 export async function addProjectFiles(projectId: string, files: File[], source?: ProjectAsset['source']): Promise<ProjectAsset[]> {
   const assets = projectFiles(projectId, files, source);
-  return write(['projects', 'assets'], async tx => {
+  const artifacts = await Promise.all(assets.map(mediaArtifact));
+  return write(['projects', 'assets', 'artifacts', 'artifactHeads'], async tx => {
     if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
     const store = tx.objectStore('assets');
-    await Promise.all(assets.map(item => result(store.add(item))));
+    await Promise.all(assets.map((item, i) => Promise.all([result(store.add(item)), putMediaArtifact(tx, artifacts[i])])));
     return assets;
   });
 }
 
-export async function saveGeneratedImage(projectId: string, { id, name, type, base64 }: GeneratedImage): Promise<ProjectAsset> {
+export async function saveGeneratedImage(projectId: string, { id, name, type, base64 }: GeneratedImage, generation?: { scope: ArtifactScope; taskId: string }): Promise<ProjectAsset> {
   if (!ASSET_ID.test(id) || !['image/png', 'image/jpeg', 'image/webp'].includes(type) ||
       !base64 || base64.length > Math.ceil(MAX_PROJECT_ASSET_BYTES / 3) * 4) throw new Error('生成图片的数据无效');
   const encoded = atob(base64);
@@ -693,7 +647,12 @@ export async function saveGeneratedImage(projectId: string, { id, name, type, ba
   for (let index = 0; index < encoded.length; index++) pixels[index] = encoded.charCodeAt(index);
   if (!pixels.length || pixels.length > MAX_PROJECT_ASSET_BYTES) throw new Error('生成图片超出素材大小限制');
   const asset: ProjectAsset = { id, name, type, projectId, file: new Blob([pixels], { type }), addedAt: Date.now(), source: { kind: 'generated' } };
-  return write(['projects', 'assets'], async tx => {
+  const artifact = await mediaArtifact(asset);
+  if (generation && artifact?.kind === 'asset') {
+    await saveArtifact(generation.scope, { kind: 'asset', body: { ...artifact.body, origin: { kind: 'generated', provider: 'APIMart', taskId: generation.taskId } }, summary: name, idempotencyKey: `image:${generation.taskId}`, media: asset });
+    return asset;
+  }
+  return write(['projects', 'assets', 'artifacts', 'artifactHeads'], async tx => {
     const project = await result(tx.objectStore('projects').getKey(projectId));
     if (!project) throw new Error('找不到生成图片所属的项目');
     const store = tx.objectStore('assets');
@@ -703,6 +662,7 @@ export async function saveGeneratedImage(projectId: string, { id, name, type, ba
       return previous;
     }
     await result(store.add(asset));
+    await putMediaArtifact(tx, artifact);
     return asset;
   });
 }
@@ -714,4 +674,12 @@ export function assetsForScript(script: string, assets: ProjectAsset[]): Project
     if (!asset) throw new Error(`找不到剧本引用的本地素材 ${id}`);
     return asset;
   });
+}
+
+async function approveManuscript(tx: IDBTransaction, episode: StudioEpisode, ref: ArtifactRef) {
+  const artifact = await currentArtifact(tx, ref);
+  const approval = approvalSchema.parse({ protocolVersion: PRODUCTION_PROTOCOL, id: crypto.randomUUID(), projectId: episode.projectId,
+    episodeId: episode.id, runId: artifact.runId, action: 'manuscript', target: ref, status: 'approved', requestedBy: 'director', decidedBy: 'owner', decidedAt: Date.now() });
+  await result(tx.objectStore('approvals').add(approval));
+  return approval.id;
 }

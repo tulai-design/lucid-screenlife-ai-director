@@ -1,3 +1,4 @@
+import type { ArtifactRef } from './artifactProtocol';
 import { candidateReviewSchema, reviewMatchesEvidence, type CandidateReview } from './candidateReview.ts';
 import { parseDirectorScript } from './parser.ts';
 import { isStageCheckReport, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from './stageCheckProtocol.ts';
@@ -11,6 +12,7 @@ export interface ScriptCandidate {
   report: StageCheckReport;
   framing?: StageFraming;
   qcReview?: CandidateReview;
+  artifacts?: { candidate: ArtifactRef; check: ArtifactRef; qc?: ArtifactRef };
 }
 
 export function completeStageCheck(script: string, report: StageCheckReport) {
@@ -49,7 +51,7 @@ export function proposalFromCandidate(base: string, candidate: ScriptCandidate, 
     summary: summary?.trim().slice(0, 300) || `已试跑通过的 ${candidate.report.checkedSteps} 步 JSONL`,
     script: candidate.script,
     edits: [{ startLine: 1, deleteCount: base ? base.split(/\r?\n/).length : 0, replacement: candidate.script }],
-    qcReview: candidate.qcReview, checkId: candidate.checkId,
+    artifacts: candidate.artifacts, qcReview: candidate.qcReview, checkId: candidate.checkId,
     checkReport: candidate.report,
     ...(candidate.framing && { checkFraming: candidate.framing }),
   };

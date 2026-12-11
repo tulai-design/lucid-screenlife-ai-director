@@ -1,8 +1,10 @@
+import { isStageCheckReport, type StageCheckReport } from './stageCheckProtocol.ts';
+import { candidateReviewSchema } from './candidateReview.ts';
 import { z } from 'zod';
 import { crewRoleSchema } from './crewProtocol.ts';
 import { ARTIFACT_SCHEMA_VERSION, beatIdSchema, beatRefSchema, contentHashSchema, framingSchema, lineRangeSchema, msSchema, rectSchema,
   revisionSchema, sceneIdSchema, scopeSchema, textSchema, timestampSchema, uuidSchema } from './productionContract.ts';
-import { executionStampSchema, qcAssessmentSchema, sceneStateSchema } from './qcProtocol.ts';
+import { executionStampSchema, sceneStateSchema } from './qcProtocol.ts';
 
 export const ARTIFACT_PREFIX = { project_bible: 'bible', manuscript: 'ms', storyboard: 'sb', audio_cue: 'ac', asset: 'asset', script_candidate: 'sc', script_check: 'chk', qc_report: 'qc' } as const;
 export const artifactKindSchema = z.enum(['project_bible', 'manuscript', 'storyboard', 'audio_cue', 'asset', 'script_candidate', 'script_check', 'qc_report']);
@@ -69,12 +71,14 @@ export const audioCueBodySchema = z.strictObject({
   silence: z.array(z.strictObject({ beat: beatRefSchema, triggerEventId: textSchema(120), durationMs: msSchema, intent: textSchema(500) })).max(200),
 }).refine(body => body.cues.length + body.silence.length > 0, '必须有声音安排或明确静默');
 export const candidateBodySchema = z.strictObject({
+  assets: z.array(typedRef('asset')).max(200),
   manuscript: typedRef('manuscript'), storyboard: typedRef('storyboard').optional(), audioCue: typedRef('audio_cue').optional(),
   script: z.string().min(1).max(140000).refine(value => Boolean(value.trim()), '候选正文不能为空'), execution: executionStampSchema,
   lineMap: z.array(z.strictObject({ beat: beatRefSchema, lines: lineRangeSchema })).min(1).max(2000),
 });
 export const scriptCheckBodySchema = z.strictObject({
-  candidate: typedRef('script_candidate'), execution: executionStampSchema,
+  checkId: uuidSchema, candidate: typedRef('script_candidate'), execution: executionStampSchema,
+  runtimeReport: z.custom<StageCheckReport>(isStageCheckReport),
   status: z.enum(['passed', 'failed', 'unavailable']), coverage: z.enum(['full', 'partial']),
   checkedSteps: z.number().int().nonnegative(), totalSteps: z.number().int().positive(),
   issues: z.array(z.strictObject({ code: textSchema(80), lines: lineRangeSchema.optional(), message: textSchema(500) })).max(100),
@@ -89,7 +93,7 @@ export const scriptCheckBodySchema = z.strictObject({
   }
   if (body.status === 'passed' && body.coverage === 'full' && !body.sceneStates.length) ctx.addIssue({ code: 'custom', path: ['sceneStates'], message: '完整通过须附场末状态' });
 });
-export const qcReportBodySchema = z.strictObject({ candidate: typedRef('script_candidate'), check: typedRef('script_check'), assessment: qcAssessmentSchema });
+export const qcReportBodySchema = z.strictObject({ candidate: typedRef('script_candidate'), check: typedRef('script_check'), review: candidateReviewSchema });
 export const assetBodySchema = z.strictObject({
   name: textSchema(255), mediaType: z.enum(['image', 'audio']), mime: textSchema(80), byteLength: z.number().int().positive().max(96 * 1024 * 1024),
   fileHash: contentHashSchema, purpose: textSchema(1000),
@@ -122,7 +126,7 @@ export const artifactSchema = z.discriminatedUnion('kind', variants).superRefine
   if (!artifact.id.startsWith(`${ARTIFACT_PREFIX[artifact.kind]}:`)) ctx.addIssue({ code: 'custom', path: ['id'], message: '工件种类与 ID 前缀不一致' });
   const writers: Record<typeof artifact.kind, readonly string[]> = {
     project_bible: ['director', 'owner'], manuscript: ['director', 'writer', 'owner'], storyboard: ['cinematographer'],
-    audio_cue: ['sound_designer'], asset: ['director', 'art_director', 'owner'], script_candidate: ['script_engineer', 'owner'],
+    audio_cue: ['sound_designer'], asset: ['director', 'art_director', 'owner'], script_candidate: ['director', 'script_engineer', 'owner'],
     script_check: ['stage'], qc_report: ['qc_reviewer'],
   };
   if (!writers[artifact.kind].includes(artifact.authorRole)) ctx.addIssue({ code: 'custom', path: ['authorRole'], message: '该角色不能生产此类工件' });

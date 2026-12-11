@@ -1,3 +1,4 @@
+import type { ArtifactRef } from './artifactProtocol';
 import { stageEvidenceSchema, type EvidenceRunInput, type StageEvidence } from './stageEvidence.ts';
 import type { StageFraming } from './stageApi.ts';
 import { APP_NAME } from '../branding.ts';
@@ -15,6 +16,7 @@ export interface StageCheckRequest {
   throughLine?: number;
   scene?: string;
   capture?: EvidenceRunInput;
+  candidateArtifact?: ArtifactRef;
 }
 
 export interface StageCheckIssue {
@@ -31,6 +33,7 @@ export interface StageCheckReport {
   failedAtLine?: number;
   issues: StageCheckIssue[];
   evidence?: StageEvidence;
+  artifacts?: { candidate: ArtifactRef; check: ArtifactRef };
 }
 
 export function isStageCheckReport(value: unknown): value is StageCheckReport {

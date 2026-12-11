@@ -1,6 +1,9 @@
+import { saveManuscriptSchema } from './artifactValidation.ts';
+import { artifactRefSchema, type ArtifactRef } from './artifactProtocol.ts';
+import type { z } from 'zod';
 import type { CandidateReview } from './candidateReview';
 import { CREW_ROLES, ROLE_PRESETS, SPECIALIST_CREW_ROLES, type AgentRoleId, type SpecialistCrewRole } from './crewProtocol.ts';
-import { PRODUCTION_PROTOCOL } from './productionContract.ts';
+import { PRODUCTION_PROTOCOL, contractIssueSchema, type ContractIssue } from './productionContract.ts';
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 import type { StageFraming, VideoExportOptions } from './stageApi';
@@ -72,6 +75,7 @@ export interface ScriptProposal {
   checkReport?: StageCheckReport;
   checkFraming?: StageFraming;
   qcReview?: CandidateReview;
+  artifacts?: { candidate: ArtifactRef; check: ArtifactRef; qc?: ArtifactRef };
 }
 
 export interface AgentToolCall {
@@ -118,7 +122,7 @@ export interface AgentEpisode {
   title: string;
   summary: string;
   directScript?: boolean;
-  manuscript?: { title: string; text: string };
+  manuscript?: { title: string; text: string; artifact: ArtifactRef };
 }
 
 export interface GeneratedImage {
@@ -128,47 +132,44 @@ export interface GeneratedImage {
   base64: string;
 }
 
-export interface ManuscriptDraft {
-  title: string;
-  text: string;
-}
+export type ManuscriptDraft = z.infer<typeof saveManuscriptSchema>;
 
 export interface ManuscriptReference {
   id: string;
   title: string;
   excerpt: string;
+  artifact: ArtifactRef;
   episodeNumber?: number;
 }
 
 export interface ManuscriptProposal {
   resourceId: string;
+  artifact: ArtifactRef;
   reason: string;
   continueScript?: boolean;
 }
 
 export type ManuscriptSaveResult =
   | ({ saved: true } & ManuscriptReference)
-  | { saved: false; error: string };
+  | { saved: false; error: string; issues?: ContractIssue[] };
 
 export function isManuscriptReference(value: unknown): value is ManuscriptReference {
   const item = value as Partial<ManuscriptReference> | null | undefined;
-  return Boolean(item && typeof item.id === 'string' && /^manuscript:[\w:-]{1,230}$/.test(item.id) &&
+  return Boolean(item && typeof item.id === 'string' && /^ms:[a-f0-9-]{36}$/.test(item.id) &&
     typeof item.title === 'string' && item.title.trim() && item.title.length <= EPISODE_TITLE_LIMIT &&
-    typeof item.excerpt === 'string' && item.excerpt.length <= MANUSCRIPT_REASON_LIMIT &&
+    artifactRefSchema.safeParse(item.artifact).success && item.artifact?.id === item.id && item.artifact?.kind === 'manuscript' && typeof item.excerpt === 'string' && item.excerpt.length <= MANUSCRIPT_REASON_LIMIT &&
     (item.episodeNumber === undefined || Number.isSafeInteger(item.episodeNumber) && item.episodeNumber > 0));
 }
 
 export function isManuscriptDraft(value: unknown): value is ManuscriptDraft {
-  const draft = value as Partial<ManuscriptDraft> | null | undefined;
-  return Boolean(draft && typeof draft.title === 'string' && draft.title.trim() && draft.title.length <= EPISODE_TITLE_LIMIT &&
-    typeof draft.text === 'string' && draft.text.trim() && draft.text.length <= MANUSCRIPT_TEXT_LIMIT);
+  return saveManuscriptSchema.safeParse(value).success;
 }
 
 export function isManuscriptSaveResult(value: unknown): value is ManuscriptSaveResult {
   if (!value || typeof value !== 'object') return false;
-  const result = value as Partial<{ saved: boolean; error: string }>;
+  const result = value as Partial<{ saved: boolean; error: string; issues: ContractIssue[] }>;
   return result.saved === true ? isManuscriptReference(value)
-    : result.saved === false && typeof result.error === 'string' && Boolean(result.error.trim()) && result.error.length <= 500;
+    : result.saved === false && typeof result.error === 'string' && Boolean(result.error.trim()) && result.error.length <= 500 && (result.issues === undefined || Array.isArray(result.issues) && result.issues.length <= 30 && result.issues.every(issue => contractIssueSchema.safeParse(issue).success));
 }
 
 export interface AgentMessage {
@@ -186,6 +187,8 @@ export interface AgentAsset {
 
 export interface AgentInput {
   protocolVersion: typeof PRODUCTION_PROTOCOL;
+  artifacts: { ref: ArtifactRef; summary: string }[];
+  artifactScope: { projectId: string; episodeId: string; runId: string };
   profileId: string;
   reasoningEffort?: ReasoningEffort | 'default';
   title: string;
@@ -209,12 +212,11 @@ export interface AgentInput {
   manuscriptStorage?: boolean;
   workspaceTools?: boolean;
   manuscriptCatalog?: ManuscriptReference[];
-  manuscriptCandidate?: ManuscriptDraft;
   videoExport?: VideoExportOptions;
 }
 
 export type AgentEvent =
-  | { type: 'qc-review'; id: string; review: CandidateReview }
+  | { type: 'artifact-saved'; id: string; artifact: ArtifactRef; summary: string }
   | { type: 'message-start'; id: string; member: StudioRole; modelLabel: string; task?: string; assignedBy?: 'director' | 'owner'; receives?: AgentDelivery[] }
   | { type: 'member-joined'; id: string; member: SpecialistRole; invitedBy: 'director' | 'owner' }
   | { id: string; type: 'text-delta'; delta: string }
@@ -225,7 +227,6 @@ export type AgentEvent =
   | { id: string; type: 'tool'; tool: AgentToolCall }
   | { id: string; type: 'citation-sources'; sources: SearchSource[] }
   | { id: string; type: 'workspace-request'; requestId: string; command: WorkspaceCommand }
-  | { id: string; type: 'generated-image'; image: GeneratedImage }
   | { id: string; type: 'save-manuscript'; saveId: string; draft: ManuscriptDraft }
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }
   | { id: string; type: 'stage-check'; check: StageCheckRequest }

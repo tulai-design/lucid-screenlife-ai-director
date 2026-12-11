@@ -78,7 +78,7 @@ test('review recovers exact JSONL from an old complete trial and retains version
   assert.equal(isProposalStale({ ...episode, selectedManuscriptId: 'manuscript:new' }, proposal), true);
 });
 
-test('recovering a story draft uses the original text even after chat compaction', () => {
+test('chat prose is never inferred as a persisted manuscript', () => {
   const text = '# 本集故事大纲\n\n' + '编剧交付的正文。\n'.repeat(60);
   const chat = { members: ['writer'], messages: [
     { id: 'draft', role: 'assistant', member: 'writer', text, tools: [{ name: 'inspect_stage', state: 'done', detail: '工具回执' }] },
@@ -87,6 +87,6 @@ test('recovering a story draft uses the original text even after chat compaction
   const context = { project: { title: '项目' }, episode: { title: '第 1 集', number: 1, summary: '', script: '' },
     assets: [], bundled: new Map(), resources: [], manuscriptEpisodes: new Map(), roles: {}, skills: [], disabledSkills: [] };
   const input = prepareContextInput(context, chat, 'model', contextHistory(chat), [], [], []);
-  assert.deepEqual(input.manuscriptCandidate, { title: '本集故事大纲', text });
+  assert.equal('manuscriptCandidate' in input, false);
   assert.deepEqual(input.messages, [{ role: 'user', member: undefined, text: '确认定稿' }]);
 });

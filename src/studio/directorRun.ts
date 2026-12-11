@@ -1,3 +1,6 @@
+import { artifactIssues } from '../director/artifactValidation';
+import { listArtifacts } from './artifactStore';
+import { artifactCandidates, persistTrial } from './productionArtifacts';
 import type { WorkspaceResult } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import type { ComposerMessage } from '@/components/kokonutui/ai-composer';
@@ -137,8 +140,8 @@ export async function runDirectorConversation(message: ComposerMessage, context:
           run.set(update.id, { ...current, modelUsage: [...(current.modelUsage ?? []).filter(usage => usage.step !== update.usage.step), update.usage] });
         }
         break;
-      case 'qc-review':
-        if (current?.member === 'qc_reviewer') run.set(update.id, { ...current, qcReview: update.review });
+      case 'artifact-saved':
+        if (current) run.set(update.id, { ...current, artifactDeliveries: [...current.artifactDeliveries ?? [], { ref: update.artifact, summary: update.summary }] });
         break;
       case 'context-summary':
         break;
@@ -159,22 +162,13 @@ export async function runDirectorConversation(message: ComposerMessage, context:
       case 'citation-sources':
         if (current) run.set(update.id, { ...current, citationSources: update.sources });
         break;
-      case 'generated-image':
-        return onGeneratedImage(update.image).then(asset => {
-          stageLibrary.set(asset.id, asset);
-          const reply = run.get(update.id);
-          if (!reply || signal.aborted) return;
-          run.set(update.id, attachImage(reply, asset));
-          showRun();
-          void persist().catch(() => {});
-        });
       case 'workspace-request':
         return (async () => {
           let receipt: WorkspaceResult;
           try {
             if (!current?.member) throw new Error('找不到工作区操作来源');
             signal.throwIfAborted();
-            receipt = await context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId }, update.command, signal, async proposal => {
+            receipt = await context.onWorkspace({ projectId: project.id, episodeId: episode.id, id: chatId, runId: roundId, taskId: update.id }, update.command, signal, async proposal => {
               signal.throwIfAborted();
               const reply = run.get(update.id);
               if (!reply) throw new Error('找不到删除提案来源');
@@ -187,8 +181,15 @@ export async function runDirectorConversation(message: ComposerMessage, context:
               }
               showRun();
             }, current.member);
+            if (update.command.name === 'persist_generated_image') {
+              const asset = await onGeneratedImage(update.command.image);
+              stageLibrary.set(asset.id, asset);
+              const reply = run.get(update.id);
+              if (reply) run.set(update.id, attachImage(reply, asset));
+              showRun();
+            }
           } catch (error) {
-            receipt = { error: (error instanceof Error ? error.message : '工作区操作失败').slice(0, 500) };
+            receipt = { error: (error instanceof Error ? error.message : '工作区操作失败').slice(0, 500), issues: artifactIssues(error) };
           }
           await submitWorkspaceReceipt(update.requestId, receipt, signal);
         })();
@@ -200,10 +201,10 @@ export async function runDirectorConversation(message: ComposerMessage, context:
             await persist();
             signal.throwIfAborted();
             const resource = await onSaveManuscript(update.id, update.saveId, update.draft);
-            outcome = { saved: true, id: resource.id, title: resource.title, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT), episodeNumber: base.number };
+            outcome = { saved: true, id: resource.id, title: resource.title, artifact: resource.artifact, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT), episodeNumber: base.number };
           } catch (failure) {
             signal.throwIfAborted();
-            outcome = { saved: false, error: failure instanceof Error && failure.message.trim() ? failure.message.slice(0, 500) : '浏览器保存原稿失败' };
+            outcome = { saved: false, error: failure instanceof Error && failure.message.trim() ? failure.message.slice(0, 500) : '浏览器保存原稿失败', issues: artifactIssues(failure) };
           }
           await submitManuscriptSave(update.saveId, outcome, signal);
         })();
@@ -221,8 +222,21 @@ export async function runDirectorConversation(message: ComposerMessage, context:
         const { script, scene, checkId } = update.check;
         const checkedFraming = update.check.framing ?? framing;
         checkScripts.set(checkId, { script, scene, framing: checkedFraming });
-        return checkStagePlayback(update.check, { baseUrl: project.baseUrl, library: stageLibrary, ...checkedFraming }, signal)
-          .then(report => submitStageCheck(checkId, report, signal));
+        return (async () => {
+          const report = await checkStagePlayback(update.check, { baseUrl: project.baseUrl, library: stageLibrary, ...checkedFraming }, signal);
+          try {
+          if (report.evidence && current?.member) {
+            const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === episode.selectedManuscriptId);
+            if (manuscript?.kind !== 'manuscript') throw new Error('候选工件必须锁定本集已确认原稿');
+            const dependencies = (await listArtifacts(project.id)).sort((a, b) => b.createdAt - a.createdAt).filter(item => item.status === 'current' && item.ref.episodeId === episode.id && ['storyboard', 'audio_cue'].includes(item.ref.kind)).map(item => item.ref);
+            report.artifacts = await persistTrial({ projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: update.id, actor: current.member }, script, checkId, report, manuscript.artifact, dependencies, update.check.candidateArtifact);
+          }
+          } catch (error) {
+            await submitStageCheck(checkId, { status: 'unavailable', checkedSteps: 0, issues: [{ line: 0, code: 'stage', message: (error instanceof Error ? error.message : '试跑工件保存失败').slice(0, 500) }] }, signal);
+            return;
+          }
+          await submitStageCheck(checkId, report, signal);
+        })();
       }
       case 'video-export': {
         if (!current) break;
@@ -349,8 +363,8 @@ export async function runDirectorConversation(message: ComposerMessage, context:
     const history = contextHistory(saved);
     // Current attachments already travel in the dedicated assets/research fields.
     history[history.length - 1] = { role: 'user', text: user.text };
-    const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions.filter(member => saved.members.includes(member)));
-    await requestDirector({ ...input, workspaceTools: true }, signal, receive);
+    const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions.filter(member => saved.members.includes(member)), await artifactCandidates(project.id, episode.id));
+    await requestDirector({ ...input, artifactScope: { projectId: project.id, episodeId: episode.id, runId: roundId }, artifacts: (await listArtifacts(project.id)).filter(item => item.status === 'current' && (!item.ref.episodeId || item.ref.episodeId === episode.id)).map(({ ref, summary }) => ({ ref, summary })), workspaceTools: true }, signal, receive);
     signal.throwIfAborted();
     cancelTimers();
     await persist();

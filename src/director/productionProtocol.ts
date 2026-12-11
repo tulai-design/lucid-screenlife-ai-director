@@ -1,13 +1,14 @@
+import { ARTIFACT_SCHEMA_VERSION } from './productionContract.ts';
 import { z } from 'zod';
 import { artifactRef, artifactRefSchema, artifactSchema, sameArtifact, type ArtifactRef } from './artifactProtocol.ts';
 import { CREW_TEMPLATES, specialistCrewRoleSchema } from './crewProtocol.ts';
 import { executionStampSchema } from './qcProtocol.ts';
-import { PRODUCTION_BUDGET, PRODUCTION_PROTOCOL, canonicalJson, contractIssueSchema, hashContract, revisionSchema, sceneIdSchema, textSchema, timestampSchema, uuidSchema } from './productionContract.ts';
+import { PRODUCTION_BUDGET, PRODUCTION_PROTOCOL, canonicalJson, contractIssueSchema, hashContract, revisionSchema, sceneIdSchema, textSchema, timestampSchema, uuidSchema, workspaceIdSchema } from './productionContract.ts';
 
 export const PRODUCTION_STAGES = ['INIT', 'MANUSCRIPT_SAVED', 'ASSETS_READY', 'STORYBOARD_READY', 'SCRIPT_CHECKED', 'QC_PASSED', 'PROPOSED'] as const;
 export const productionStageSchema = z.enum(PRODUCTION_STAGES);
 export const executionStatusSchema = z.enum(['pending', 'running', 'waiting_approval', 'blocked', 'completed', 'failed', 'cancelled']);
-export const runScopeSchema = z.strictObject({ projectId: uuidSchema, episodeId: uuidSchema, runId: uuidSchema });
+export const runScopeSchema = z.strictObject({ projectId: workspaceIdSchema, episodeId: workspaceIdSchema, runId: uuidSchema });
 export const taskScopeSchema = z.strictObject({ ...runScopeSchema.shape, taskId: uuidSchema, attempt: revisionSchema });
 export const handoffEnvelopeSchema = z.strictObject({
   protocolVersion: z.literal(PRODUCTION_PROTOCOL), ...taskScopeSchema.shape,
@@ -15,7 +16,7 @@ export const handoffEnvelopeSchema = z.strictObject({
   sceneScope: z.array(sceneIdSchema).min(1).max(200), objective: textSchema(2000),
   inputArtifacts: z.array(artifactRefSchema.extend({ summary: textSchema(150) })).max(200),
   constraints: z.array(textSchema(1000)).max(50), expectedOutput: z.enum(['artifact_ref', 'qc_report', 'plan_summary']),
-  outputSchemaVersion: z.literal(1), idempotencyKey: uuidSchema,
+  outputSchemaVersion: z.literal(ARTIFACT_SCHEMA_VERSION), idempotencyKey: uuidSchema,
   permissionRevision: revisionSchema, execution: executionStampSchema,
 }).superRefine((input, ctx) => {
   if (new Set(input.sceneScope).size !== input.sceneScope.length) ctx.addIssue({ code: 'custom', path: ['sceneScope'], message: '重复场次' });
@@ -116,7 +117,7 @@ export const finalEvidenceSchema = z.strictObject({
   if (!sameArtifact(check.body.candidate, artifactRef(candidate)) || !sameArtifact(qc.body.candidate, artifactRef(candidate))) issue('candidate', '试跑和审片必须对应同一候选');
   if (!sameArtifact(qc.body.check, artifactRef(check))) issue('check', '审片引用了不同试跑凭证');
   if (check.body.coverage !== 'full' || check.body.status !== 'passed') issue('check', '必须完整试跑通过');
-  if (qc.body.assessment.verdict !== 'PASS') issue('qc', '审片未通过');
+  if (qc.body.review.verdict !== 'PASS') issue('qc', '审片未通过');
   if (canonicalJson(candidate.body.execution) !== canonicalJson(input.execution) || canonicalJson(check.body.execution) !== canonicalJson(input.execution)) issue('execution', '引擎、画幅或能力版本不同，必须重新试跑');
   if (approval.action !== 'manuscript' || approval.status !== 'approved' || approval.runId !== input.runId || !sameArtifact(approval.target, artifactRef(manuscript))) issue('manuscriptApproval', '缺少本运行当前原稿的人工确认');
   const dependencies = [candidate.body.manuscript, candidate.body.storyboard, candidate.body.audioCue, ...candidate.upstreamRefs].filter((ref): ref is ArtifactRef => Boolean(ref));

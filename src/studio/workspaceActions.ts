@@ -1,14 +1,18 @@
+import { artifactRef } from '../director/artifactProtocol';
+import { readArtifact, saveArtifact } from './artifactStore';
+import { validateCandidateReview } from '../director/candidateReview';
+import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation';
 import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings, type StudioRole } from '../director/agentProtocol';
 import { DIRECTOR_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
 import { isLocalProject, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
 import { episodeLabel } from './EpisodeLibrary';
 import { publicationImages } from './publicationImages';
 import type { ChatScope } from './messageQueue';
-import { getChat, getProject, listAssets, listEpisodes, type StudioChat } from './projectStore';
+import { saveGeneratedImage, getChat, getProject, listAssets, listEpisodes, type StudioChat } from './projectStore';
 import type { useCapabilities } from './useCapabilities';
 import type { useStudioProjects } from './useStudioProjects';
 
-export type WorkspaceAction = (scope: ChatScope, command: WorkspaceCommand, signal: AbortSignal,
+export type WorkspaceAction = (scope: ChatScope & { runId: string; taskId: string }, command: WorkspaceCommand, signal: AbortSignal,
   proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>, actor: StudioRole) => Promise<WorkspaceResult>;
 
 export function chatRoles(roles: RoleSettings, chat: StudioChat): RoleSettings {
@@ -23,16 +27,44 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
 
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
   readRoles: () => RoleSettings): WorkspaceAction {
-  return async ({ projectId, episodeId, id: chatId }, command, signal, proposeDeletion, actor) => {
+  return async ({ projectId, episodeId, id: chatId, runId, taskId }, command, signal, proposeDeletion, actor) => {
     const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
     signal.throwIfAborted();
     if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
-    if (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(command.name) || capabilities.settings?.disabled.includes(command.name)) {
-      throw new Error('该成员未获授权执行此工作区操作');
+    const permission = command.name === 'persist_generated_image' ? 'generate_image' : command.name;
+    if (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission)) {
+      artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
+    const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor };
+    if (command.name === 'persist_generated_image') {
+      const asset = await saveGeneratedImage(projectId, command.image, { scope: artifactScope, taskId: command.taskId });
+      const entries = await import('./artifactStore').then(module => module.listArtifacts(projectId));
+      const ref = entries.find(item => item.ref.id === `asset:${asset.id}` && item.status === 'current')?.ref;
+      if (!ref) throw new Error('生成图片未完成持久化');
+      return { detail: asset.name, output: { artifact: ref } };
+    }
+    if (command.name === 'read_artifact') {
+      const artifact = await readArtifact(artifactScope, command.data.ref);
+      return { detail: artifact.summary, output: { artifact } };
+    }
+    if (command.name === 'save_storyboard' || command.name === 'save_audio_cue' || command.name === 'submit_qc_report') {
+      const kind = command.name === 'save_storyboard' ? 'storyboard' : command.name === 'save_audio_cue' ? 'audio_cue' : 'qc_report';
+      if (command.name === 'submit_qc_report') {
+        const candidate = await readArtifact(artifactScope, command.data.body.candidate);
+        const check = await readArtifact(artifactScope, command.data.body.check);
+        if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || check.body.candidate.id !== candidate.id || check.body.candidate.revision !== candidate.revision || check.body.candidate.contentHash !== candidate.contentHash) throw new Error('审片候选与凭证不一致');
+        const manuscript = await readArtifact(artifactScope, candidate.body.manuscript);
+        if (manuscript.kind !== 'manuscript' || episodes.find(ep => ep.id === episodeId)?.selectedManuscriptId !== manuscript.id) throw new Error('原稿尚未确认或已更改');
+        await validateCandidateReview(command.data.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
+      }
+      signal.throwIfAborted();
+      const saved = await saveArtifact(artifactScope, { kind, ...command.data }, signal);
+      return { detail: saved.summary, output: { artifact: artifactRef(saved), summary: saved.summary } };
+    }
+
 
     if (command.name === 'inspect_workspace') {
       const effective = chatRoles(roles, chat);

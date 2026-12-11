@@ -1,3 +1,4 @@
+import ArtifactLibrary from './ArtifactLibrary';
 import MediaPreviewDialog, { formatBytes, formatMimeLabel, triggerDownload, useObjectUrl, type MediaEntry } from './MediaPreviewDialog';
 import {
   useCallback, useEffect, useId, useMemo, useRef, useState,
@@ -973,7 +974,7 @@ export default function ResourceLibrary({
     }}>
 
     <header className="studio-index-heading studio-finder-page-head">
-      <div><FolderOpen size={22} /><h1>资源库</h1></div>
+      <div><FolderOpen size={22} /><h1>资源库</h1></div><ArtifactLibrary projectId={project.id} />
       <div className="studio-detail-actions">
         {!atProjects && <><Button variant="outline" size="sm" disabled={locked} onClick={() => setMediaDialog('research')}><Plus size={14} /> 添加资料</Button>
         <Button variant="outline" size="sm" disabled={locked} onClick={() => setMediaDialog('image')}><Link2 size={14} /> 图片链接</Button>

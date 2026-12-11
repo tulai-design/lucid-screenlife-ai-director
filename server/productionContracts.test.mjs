@@ -6,7 +6,7 @@ import { artifactRef, artifactRefSchema, artifactSchema, manuscriptBodySchema, s
 import { handoffEnvelopeSchema, handoffOutcomeSchema, handoffReuseKey, productionRunSchema, finalEvidenceSchema, validateFinalEvidence, approvalSchema, taskAttemptSchema } from '../src/director/productionProtocol.ts';
 import { PRODUCTION_PROTOCOL, canonicalJson, hashContract } from '../src/director/productionContract.ts';
 import { minimumReadingMs, audioSyncPass, isLargeCameraMove, exceedsMotionWindow, hasGeometricOcclusion, qcAssessmentSchema, sceneStateSchema } from '../src/director/qcProtocol.ts';
-import { finalFixture, makeArtifact, envelope, id, scope, execution, beat, manuscriptBody } from './fixtures/productionContracts.mjs';
+import { finalFixture, makeArtifact, envelope, id, scope, execution, beat, manuscriptBody, qcAssessment } from './fixtures/productionContracts.mjs';
 
 // Wire payloads have no shared object aliases.
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -149,12 +149,12 @@ test('QC boundaries are explicit and unavailable evidence cannot pass', async ()
   assert.equal(hasGeometricOcclusion({ x: 0, y: 0, width: 100, height: 100 }, { x: 90, y: 0, width: 100, height: 100 }), true);
   assert.equal(hasGeometricOcclusion({ x: 0, y: 0, width: 100, height: 100 }, { x: 91, y: 0, width: 100, height: 100 }), false);
   const { qc, check } = await finalFixture();
-  const unknown = clone(qc.body.assessment); unknown.rules.audio_sync = { status: 'unavailable', reason: '未取得真实播放证据' };
+  const unknown = clone(qcAssessment); unknown.rules.audio_sync = { status: 'unavailable', reason: '未取得真实播放证据' };
   assert.equal(qcAssessmentSchema.safeParse(unknown).success, false);
   unknown.verdict = 'REVISE'; assert.ok(qcAssessmentSchema.safeParse(unknown).success);
-  const phantom = clone(qc.body.assessment); phantom.rules.reading = { status: 'pass', evidenceIds: [id(99)] };
+  const phantom = clone(qcAssessment); phantom.rules.reading = { status: 'pass', evidenceIds: [id(99)] };
   assert.equal(qcAssessmentSchema.safeParse(phantom).success, false);
-  const unmeasured = clone(qc.body.assessment);
+  const unmeasured = clone(qcAssessment);
   unmeasured.evidence.push({ id: id(98), beat, lines: { start: 1, end: 1 }, interval: { startMs: 0, endMs: 1000 }, basis: 'logical_timeline', description: '只有脚本时长' });
   unmeasured.rules.audio_sync = { status: 'pass', evidenceIds: [id(98)] };
   assert.equal(qcAssessmentSchema.safeParse(unmeasured).success, false);

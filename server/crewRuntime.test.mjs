@@ -29,7 +29,7 @@ test('production role catalog and ten skill defaults come from G00 presets', () 
   }
 });
 
-test('all 18 active business tools honor default, allowed, global disable and browser availability', () => {
+test('all 22 active business tools honor default, allowed, global disable and browser availability', () => {
   for (const role of CREW_ROLES) for (const tool of TOOL_IDS) {
     const mode = CREW_TOOL_MATRIX[tool][CREW_ROLES.indexOf(role)];
     assert.equal(capabilitiesFor(role, base, ready).names.has(tool), mode === 'enabled', `${role}/${tool}: default`);
@@ -44,7 +44,7 @@ test('all 18 active business tools honor default, allowed, global disable and br
   assert.equal(capabilitiesFor('director', { ...base, workspaceTools: false }, ready).names.has('update_workspace_info'), false);
   assert.equal(capabilitiesFor('script_engineer', { ...base, stageCheck: false }, ready).names.has('test_scene'), false);
   for (const role of CREW_ROLES) for (const tool of ['read_artifact', 'save_storyboard', 'save_audio_cue', 'submit_qc_report']) {
-    assert.equal(capabilitiesFor(role, base, ready).names.has(tool), false, 'G03 tools must not be advertised before implementation');
+    assert.equal(capabilitiesFor(role, { ...base, workspaceTools: false }, ready).names.has(tool), false, 'artifact tools require a browser persistence channel');
   }
 });
 

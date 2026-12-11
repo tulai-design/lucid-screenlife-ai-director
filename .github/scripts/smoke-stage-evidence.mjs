@@ -92,7 +92,7 @@ try {
     const [episode] = await db.listEpisodes(projectId); const [chat] = await db.listChats(projectId);
     const writerMessage = crypto.randomUUID();
     await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [{ id: writerMessage, member: 'writer', role: 'assistant', text: '定稿' }] }));
-    const manuscript = await db.saveAgentManuscript(projectId, chat.id, writerMessage, crypto.randomUUID(), { title: '静默', text: '保持空白等待。' });
+    const manuscript = await db.saveAgentManuscript(projectId, chat.id, writerMessage, crypto.randomUUID(), { idempotencyKey: crypto.randomUUID(), title: '静默', scenes: [{ id: 'Scene 01', title: '等待', timeAnchor: '深夜', objective: '保持静默', hook: '结束', beats: [{ id: 'Beat 01', windowIntent: '桌面', emotion: '平静', screenAction: '保持空白等待。', dialogue: [], subtext: '空白', triggers: ['等待'], pacing: '等待 3.6 秒' }] }] });
     await db.selectEpisodeManuscript(projectId, episode.id, manuscript.id);
     const current = await db.getEpisodeForExport(projectId, episode.id);
     const candidateScript = '// Scene 01 / Beat 01\n{"op":"wait","ms":3600}';
@@ -102,9 +102,15 @@ try {
     if (report.status !== 'passed') throw Error(JSON.stringify(report));
     const qcReview = { checkId, candidateHash: await hashContract(candidateScript), manuscriptHash: await hashContract({ title: manuscript.title, text: manuscript.text }),
       verdict: 'PASS', findings: [], rules: { reading: 'not_applicable', motion: 'not_applicable', occlusion: 'not_applicable', audio_sync: 'not_applicable' }, explanation: '仅含静默等待的测试', preserve: [] };
-    const proposal = reviewedCandidate(current, { checkId, script: candidateScript, report, framing, qcReview });
+    const { persistTrial, persistReview } = await import('/src/studio/productionArtifacts.ts');
+    const { artifactRef } = await import('/src/director/artifactProtocol.ts');
+    const scope = { projectId, episodeId: episode.id, chatId: chat.id, runId: crypto.randomUUID(), taskId: crypto.randomUUID(), actor: 'script_engineer' };
+    const artifacts = await persistTrial(scope, candidateScript, checkId, report, manuscript.artifact);
+    const qc = await persistReview({ ...scope, taskId: crypto.randomUUID(), actor: 'qc_reviewer' }, qcReview, artifacts);
+    artifacts.qc = artifactRef(qc);
+    const proposal = reviewedCandidate(current, { checkId, script: candidateScript, report, framing, qcReview, artifacts });
     const messageId = crypto.randomUUID();
-    await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [...value.messages, { id: messageId, role: 'assistant', member: 'director', text: '', proposal: { ...proposal, qcReview: undefined } }] }));
+    await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [...value.messages, { id: messageId, role: 'assistant', member: 'director', text: '', proposal: { ...proposal, artifacts: { ...proposal.artifacts, qc: undefined } } }] }));
     let blocked = false;
     try { await db.applyChatProposal(projectId, chat.id, messageId, 'applied'); } catch { blocked = true; }
     if (!blocked) throw Error('Unreviewed proposal was applied');

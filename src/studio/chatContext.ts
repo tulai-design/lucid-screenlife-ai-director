@@ -126,15 +126,6 @@ export function summaryStillMatches(chat: StudioChat, previous: ContextSummary |
     current.entries.every((entry, index) => entry.id === plan.entries[index].id && entry.text === plan.entries[index].text);
 }
 
-function manuscriptCandidate(chat: StudioChat, episodeTitle: string) {
-  const draft = [...chat.messages].reverse().find(message => message.role === 'assistant' && message.member === 'writer' &&
-    !message.failure && !message.replyStatus && message.text.length >= 300 && message.text.length <= MANUSCRIPT_TEXT_LIMIT &&
-    /大纲|原稿|分场|正文|故事稿/.test(message.text) && !/\x60{3}\s*(?:jsonl|ndjson)/i.test(message.text));
-  if (!draft) return;
-  const heading = draft.text.match(/^#{1,4}\s+(.+?)\s*$/m)?.[1];
-  return { title: (heading || `${episodeTitle} · 故事稿`).slice(0, EPISODE_TITLE_LIMIT), text: draft.text };
-}
-
 export function prepareContextInput(context: InputContext, chat: StudioChat, profileId: string, history: AgentMessage[],
   assets: AgentAsset[], research: Extract<ProjectResource, { kind: 'research' }>[], mentions: SpecialistRole[],
   scriptCandidates = passedCandidates(chat),
@@ -143,7 +134,7 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
   const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === episode.selectedManuscriptId);
   const manuscriptCatalog = resources.flatMap(resource => {
     if (resource.kind !== 'manuscript') return [];
-    return [{ id: resource.id, title: resource.title, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT),
+    return [{ id: resource.id, title: resource.title, artifact: resource.artifact, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT),
       episodeNumber: manuscriptEpisodes.get(resource.chatId) }];
   }).sort((first, second) => Number(second.episodeNumber === episode.number) - Number(first.episodeNumber === episode.number)).slice(0, MANUSCRIPT_CATALOG_LIMIT);
   const enabled = new Set(skills.filter(skill => !disabledSkills.includes(skill.id)).map(skill => skill.id));
@@ -157,18 +148,17 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
   ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
   const request = history.at(-1)?.text ?? '';
   return {
-    protocolVersion: PRODUCTION_PROTOCOL, profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
+    protocolVersion: PRODUCTION_PROTOCOL, artifacts: [], artifactScope: { projectId: project.id, episodeId: episode.id, runId: crypto.randomUUID() }, profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
     contextSummary: activeSummary(chat)?.text,
     scriptCandidates,
     episode: {
       number: episode.number, title: episode.title, summary: episode.summary,
       directScript: episode.directScript || wantsDirectScript([...chat.messages.flatMap(message => message.role === 'user' ? [{ role: 'user' as const, text: message.text }] : []),
         ...history.slice(-1)]),
-      manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text } : undefined,
+      manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text, artifact: manuscript.artifact } : undefined,
     },
     research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
     assetCatalog, stageCheck: true, stageFraming: context.framing, manuscriptStorage: true, manuscriptCatalog, videoExport,
-    manuscriptCandidate: !manuscriptCatalog.length && wantsManuscriptFinalization(request) ? manuscriptCandidate(chat, episode.title) : undefined,
     team: { members: chat.members, mentions: mentions.filter(isSpecialistRole), roles: activeRoles },
     skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
   };

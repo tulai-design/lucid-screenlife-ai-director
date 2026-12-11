@@ -31,8 +31,8 @@ test('blind QC and script input whitelist excludes compiler rationale, previous 
   const qcRequest = await isolatedMemberRequest('qc_reviewer', input, [candidate], 'TASK_WITH_COMPILER_SECRET');
   assert.doesNotMatch(qcRequest.content, /SECRET/);
   assert.match(qcRequest.content, /锁定原稿/);
-  assert.match(qcRequest.content, /3600/);
-  assert.match(qcRequest.content, /sourceHash/);
+  assert.doesNotMatch(qcRequest.content, /3600/);
+  assert.match(qcRequest.content, /checkId/);
   const scriptRequest = await isolatedMemberRequest('script_engineer', input, [candidate], '编译本场');
   assert.doesNotMatch(scriptRequest.content, /SECRET/); assert.match(scriptRequest.content, /previousStates/);
 });

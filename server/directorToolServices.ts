@@ -113,7 +113,8 @@ async function downloadImage(taskId: string, task: Record<string, unknown>, sign
   const data = await readProviderBytes(response, MAX_PROJECT_ASSET_BYTES);
   const type = imageType(data);
   const hash = createHash('sha256').update(`apimart-image:${taskId}`).digest('hex');
-  const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+  // Stable custom UUIDv8, including RFC variant bits, for retries of the same provider task.
+  const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-${((parseInt(hash[16], 16) & 3) | 8).toString(16)}${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   return { id, type, name: `生图-${id.slice(0, 8)}.${type === 'image/jpeg' ? 'jpg' : type.split('/')[1]}`, base64: data.toString('base64') };
 }
 

@@ -1,3 +1,7 @@
+import { finalFixture } from '../../server/fixtures/productionContracts.mjs';
+import { artifactRef } from '../../src/director/artifactProtocol.ts';
+import { manuscriptMarkdown } from '../../src/director/artifactValidation.ts';
+import { PRODUCTION_PROTOCOL } from '../../src/director/productionContract.ts';
 import { fixtureReport, fixtureReview } from '../../server/fixtures/stageEvidence.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -8,16 +12,18 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { launch } from 'puppeteer-core';
 
-const protocol = 'lucid-production/1';
+const protocol = PRODUCTION_PROTOCOL;
+const fixture = await finalFixture();
+const fixtures = [fixture.manuscript, fixture.candidate, fixture.check, fixture.qc];
 const roles = ['writer', 'art_director', 'cinematographer', 'sound_designer', 'script_engineer', 'qc_reviewer'];
 const names = ['编剧', '美术', '摄影', '音效', '脚本', '审片'];
 const completed = new Set();
-const proofScript = '{"op":"wait","ms":50}';
-const proofId = '10000000-0000-4000-8000-000000000001';
-const lockedManuscript = { title: '定稿', text: '保持静默，等候。' };
-const proof = await fixtureReport(proofScript);
-const proofReview = await fixtureReview(proofId, proofScript, lockedManuscript);
-const proofCandidate = { checkId: proofId, script: proofScript, report: proof, framing: proof.evidence.framing };
+const proofScript = fixture.candidate.body.script;
+const proofId = fixture.check.body.checkId;
+const lockedManuscript = { title: fixture.manuscript.body.title, text: manuscriptMarkdown(fixture.manuscript.body), artifact: artifactRef(fixture.manuscript) };
+const proof = fixture.check.body.runtimeReport;
+const proofReview = fixture.qc.body.review;
+const proofCandidate = { checkId: proofId, script: proofScript, report: proof, framing: proof.evidence.framing, artifacts: { candidate: artifactRef(fixture.candidate), check: artifactRef(fixture.check) } };
 const temp = await mkdtemp(join(tmpdir(), 'lucid-crew-smoke-'));
 const screenshots = process.env.CREW_SCREENSHOT_DIR;
 if (screenshots) await mkdir(screenshots, { recursive: true });
@@ -33,7 +39,7 @@ const provider = createServer(async (req, res) => {
   if (last.role !== 'tool' && role === 'director' && JSON.stringify(body.messages).includes('SUBMIT_GATED')) {
     call = { id: 'proposal', type: 'function', function: { name: 'propose_script_edits', arguments: JSON.stringify({ summary: '送审等待片段', checkId: proofId }) } };
   } else if (last.role !== 'tool' && role === 'qc_reviewer' && JSON.stringify(body.messages).includes('CHECK_READ_ONLY_BOUNDARY')) {
-    call = { id: 'forbidden-qc', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ checkId: '10000000-0000-4000-8000-000000000001', candidate: '{"op":"wait","ms":1}' }) } };
+    call = { id: 'forbidden-qc', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ checkId: proofId, candidate: '{"op":"wait","ms":1}' }) } };
   } else if (last.role !== 'tool') {
     const artwork = tools.find(tool => tool.function.name === 'set_publication_artwork');
     const content = typeof last.content === 'string' ? last.content : JSON.stringify(last.content);
@@ -45,6 +51,7 @@ const provider = createServer(async (req, res) => {
       if (skill) call = { id: 'skill', type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
     }
   }
+  if (!call && role === 'qc_reviewer' && last.role === 'tool' && last.tool_call_id === 'skill') call = { id: 'submit-review', type: 'function', function: { name: 'submit_qc_report', arguments: JSON.stringify({ idempotencyKey: '10000000-0000-4000-8000-000000000091', summary: '静默片段通过', body: fixture.qc.body }) } };
   if (!call) completed.add(role);
   const delta = call ? { tool_calls: [{ index: 0, ...call }] } : { content: role === 'qc_reviewer' ? JSON.stringify(proofReview) : `${role} 已完成本次职责核对。` };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -70,20 +77,40 @@ try {
   }
   const configuration = await (await fetch(`${origin}/api/director/agent/config`)).json();
   assert.equal(configuration.protocolVersion, protocol);
-  const base = { protocolVersion: protocol, profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
+  const base = { protocolVersion: protocol, artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId }, artifacts: fixtures.map(artifact => ({ ref: artifactRef(artifact), summary: artifact.summary })), profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
     episode: { number: 1, title: '第一集', summary: '', manuscript: lockedManuscript }, scriptCandidates: [proofCandidate],
-    team: { members: roles, mentions: roles, roles: {} }, workspaceTools: true, stageCheck: true };
+    team: { members: roles, mentions: roles, roles: {} }, workspaceTools: true, stageCheck: true, stageFraming: proof.evidence.framing };
   async function request(payload) {
     return fetch(`${origin}/api/director/agent/run`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
+  }
+  async function collect(response) {
+    const events = []; let buffer = '';
+    for await (const chunk of response.body) {
+      buffer += new TextDecoder().decode(chunk);
+      while (buffer.includes('\n')) {
+        const end = buffer.indexOf('\n'); const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+        if (!line.trim()) continue;
+        const event = JSON.parse(line); events.push(event);
+        if (event.type === 'workspace-request') {
+          const command = event.command;
+          const reply = command.name === 'read_artifact'
+            ? { detail: '持久化夹具', output: { artifact: fixtures.find(item => item.id === command.data.ref.id) } }
+            : command.name === 'submit_qc_report' ? { detail: '静默片段通过', output: { artifact: artifactRef(fixture.qc), summary: '静默片段通过' } } : { error: '不支持的夹具命令' };
+          const receipt = await fetch(`${origin}/api/director/agent/workspace-receipt/${event.requestId}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(reply) });
+          assert.ok(receipt.ok, await receipt.text());
+        }
+      }
+    }
+    return events;
   }
   assert.equal((await request({ ...base, protocolVersion: 'old' })).status, 409);
   assert.equal((await request({ ...base, team: { ...base.team, roles: { visual: {} } } })).status, 400);
   assert.equal((await request({ ...base, team: { ...base.team, roles: { writer: { toolIds: ['generate_image'] } } } })).status, 400);
   const response = await request(base); assert.equal(response.status, 200);
-  const events = (await response.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const events = await collect(response);
   assert.equal(events.some(event => event.type === 'error'), false, JSON.stringify(events));
   for (const role of ['director', ...roles]) {
-    assert.ok(events.some(event => event.type === 'message-start' && event.member === role), role);
+    assert.ok(events.some(event => event.type === 'message-start' && event.member === role), `${role}: ${JSON.stringify(events)}`);
     assert.ok(completed.has(role), role);
   }
   assert.equal(events.filter(event => event.type === 'tool' && event.tool.name === 'read_skill' && event.tool.state === 'done').length, 7);
@@ -92,14 +119,14 @@ try {
     team: { members: ['qc_reviewer'], mentions: ['qc_reviewer'], roles: { qc_reviewer: { responsibilities: 'CHECK_READ_ONLY_BOUNDARY' } } },
     scriptCandidates: [proofCandidate],
   });
-  const qcEvents = (await readonly.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const qcEvents = await collect(readonly);
   assert.ok(qcEvents.some(event => event.type === 'tool' && event.tool.name === 'test_scene' && event.tool.state === 'error' && event.tool.detail.includes('不能修改')));
   assert.equal(qcEvents.some(event => event.type === 'stage-check'), false);
 
   for (const reviewed of [false, true]) {
     const proposalResponse = await request({ ...base, messages: [{ role: 'user', text: 'SUBMIT_GATED 请提交候选' }], team: { members: [], mentions: [], roles: {} },
-      scriptCandidates: [{ ...proofCandidate, ...(reviewed ? { qcReview: proofReview } : {}) }] });
-    const result = (await proposalResponse.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
+      scriptCandidates: [{ ...proofCandidate, ...(reviewed ? { qcReview: proofReview, artifacts: { ...proofCandidate.artifacts, qc: artifactRef(fixture.qc) } } : {}) }] });
+    const result = await collect(proposalResponse);
     assert.equal(result.some(event => event.type === 'message-end' && event.proposal), reviewed, JSON.stringify(result));
   }
 

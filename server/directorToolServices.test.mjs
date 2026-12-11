@@ -1,3 +1,4 @@
+import { uuidSchema } from '../src/director/productionContract.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recoverGeneratedImage } from './directorToolServices.ts';
@@ -25,6 +26,7 @@ test('APIMart recovery uses the original task and accepts both verified delivery
   host = 'upload.apimart.ai';
   const second = await recoverGeneratedImage(settings, taskId, new AbortController().signal);
   assert.equal(image.id, second.id);
+  assert.equal(uuidSchema.safeParse(image.id).success, true);
   assert.equal(image.type, 'image/png');
   assert.equal(image.base64, Buffer.from(bytes).toString('base64'));
   assert.equal(fetch.mock.callCount(), 4);

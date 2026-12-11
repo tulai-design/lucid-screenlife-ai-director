@@ -1,3 +1,4 @@
+import { contractIssueSchema } from '../src/director/productionContract.ts';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '../src/director/agentProtocol.ts';
 import type { WorkspaceCommand, WorkspaceResult } from '../src/director/workspaceTools.ts';
@@ -14,6 +15,7 @@ export function workspaceRequests() {
       if (!reply || typeof reply !== 'object' || ('error' in reply
         ? typeof reply.error !== 'string' || !reply.error || reply.error.length > 500
         : typeof reply.detail !== 'string' || reply.detail.length > 500 || !reply.output || typeof reply.output !== 'object' || Array.isArray(reply.output))) return 'invalid';
+      if ('error' in reply && reply.issues !== undefined && (!Array.isArray(reply.issues) || reply.issues.length > 30 || reply.issues.some(issue => !contractIssueSchema.safeParse(issue).success))) return 'invalid';
       resolve(reply);
       return 'ok';
     },

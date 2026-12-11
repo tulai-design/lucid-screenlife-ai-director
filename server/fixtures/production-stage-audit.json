@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "lucid-production/1",
+  "protocolVersion": "lucid-production/2",
   "sample": "凌晨两点零七分的撤回",
   "auditBasis": "source-and-parser",
   "targetFraming": { "preset": "16:9", "stageScale": "large" },

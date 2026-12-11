@@ -34,7 +34,7 @@ export async function validateCandidateReview(review: unknown, input: { script: 
   const parsed = candidateReviewSchema.parse(review);
   const evidence = stageEvidenceSchema.parse(input.evidence);
   if (parsed.checkId !== input.checkId || await hashContract(input.script) !== parsed.candidateHash ||
-      await hashContract(input.manuscript) !== parsed.manuscriptHash || !reviewMatchesEvidence(parsed, evidence)) throw new Error('审片结果不对应当前定稿、候选或真实试跑证据');
+      await hashContract({ title: input.manuscript.title, text: input.manuscript.text }) !== parsed.manuscriptHash || !reviewMatchesEvidence(parsed, evidence)) throw new Error('审片结果不对应当前定稿、候选或真实试跑证据');
   if (parsed.findings.some(finding => finding.line > input.script.split(/\r?\n/).length)) throw new Error('审片问题行号超出候选范围');
   return parsed;
 }

@@ -1,3 +1,5 @@
+import ArtifactLibrary from './ArtifactLibrary';
+import { artifactCandidates } from './productionArtifacts';
 import { StudioModelIcon } from './StudioModelIcon';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
@@ -34,7 +36,7 @@ import type { useDirectorRuns } from './useDirectorRuns';
 import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
-  isProposalStale, sourceUrl, reviewedCandidate, passedCandidates, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
+  isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
   type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
@@ -410,8 +412,15 @@ export default function DirectorConversation({
     }
   }
 
+  const [storedCandidates, setStoredCandidates] = useState<ScriptCandidate[]>([]);
+  useEffect(() => {
+    let live = true;
+    const refresh = () => { void artifactCandidates(project.id, episode.id).then(items => { if (live) setStoredCandidates(items); }, () => { if (live) setStoredCandidates([]); }); };
+    refresh(); window.addEventListener('lucid:artifacts-changed', refresh);
+    return () => { live = false; window.removeEventListener('lucid:artifacts-changed', refresh); };
+  }, [project.id, episode.id, episode.selectedManuscriptId, episode.manuscriptApprovalId, active]);
   async function offerCandidate(candidate: ScriptCandidate) {
-    candidate = passedCandidates({ ...chat, messages: conversation }).find(item => item.checkId === candidate.checkId) ?? candidate;
+    candidate = (await artifactCandidates(project.id, episode.id)).find(item => item.artifacts?.candidate.id === candidate.artifacts?.candidate.id) ?? candidate;
     if (active || applying || candidate.script === episode.script) return;
     setApplying(true);
     setError('');
@@ -597,7 +606,7 @@ export default function DirectorConversation({
         inheritedSources={item.text.includes('](#source-') && !tools?.some(tool => tool.sources?.length) ? item.citationSources : undefined}
         savedUrls={savedUrls} onSave={onSaveResearch}
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
-        reviewedCandidates={passedCandidates({ ...chat, messages: conversation })} onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
+        reviewedCandidates={storedCandidates} onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
       {item.workspaceDeletions?.map(proposal => <WorkspaceDeletionCard key={proposal.id} proposal={proposal}
         busy={active} exists={proposal.projectId === project.id && (!proposal.episodeId || workspaceEpisodes.some(row => row.id === proposal.episodeId))}
         onDecision={approved => approved ? onDeleteWorkspace(proposal) : onCommit(stored => ({
@@ -615,7 +624,7 @@ export default function DirectorConversation({
           return status === 'submitted' || status === 'expired' && result.status === 'released'
             ? { ...message, videoExport: result } : message;
         }) }))} />}
-      {item.qcReview && <div className="studio-qc-verdict" role="status"><strong>{item.qcReview.verdict === 'PASS' ? '审片通过' : '需要修订'}</strong><p>{item.qcReview.explanation}</p>{item.qcReview.findings.map((finding, index) => <p key={index}>{finding.severity} · L{finding.line} · {finding.message}</p>)}</div>}
+      {item.artifactDeliveries?.map(delivery => <ArtifactLibrary key={delivery.ref.id} projectId={project.id} initial={delivery.ref} label={delivery.summary} />)}
       {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
       {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
       {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}

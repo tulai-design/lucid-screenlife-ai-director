@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { launch } from 'puppeteer-core';
+import { manuscriptBody, execution } from '../../server/fixtures/productionContracts.mjs';
+
+const temp = await mkdtemp(join(tmpdir(), 'lucid-artifacts-'));
+const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
+const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
+const origin = `http://127.0.0.1:${port}`;
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  env: { ...process.env, DIRECTOR_AI_CONFIG_DIR: temp }, stdio: ['ignore', 'pipe', 'pipe'],
+});
+let logs = ''; vite.stdout.on('data', value => { logs += value; }); vite.stderr.on('data', value => { logs += value; });
+let browser;
+try {
+  for (let i = 0; !await fetch(origin).then(r => r.ok).catch(() => false); i++) { if (i > 100) throw new Error(logs); await new Promise(resolve => setTimeout(resolve, 100)); }
+  browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
+  const page = await browser.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
+  await page.setViewport({ width: 1440, height: 960 }); await page.goto(`${origin}/studio`); await page.waitForSelector('.studio-chat-welcome');
+  const saved = await page.evaluate(async ({ manuscriptBody, execution }) => {
+    const db = await import('/src/studio/projectStore.ts');
+    const store = await import('/src/studio/artifactStore.ts');
+    const { artifactRef } = await import('/src/director/artifactProtocol.ts');
+    const { database, result, write } = await import('/src/studio/workspaceDatabase.ts');
+    const { artifactIssues } = await import('/src/director/artifactValidation.ts');
+    const assert = (value, message) => { if (!value) throw new Error(message); };
+    const rejects = async (work, code) => {
+      try { await work(); } catch (error) {
+        const issues = artifactIssues(error);
+        assert(issues.some(issue => issue.code === code), `${code}: ${JSON.stringify(issues)}`);
+        return issues;
+      }
+      throw new Error(`Expected ${code}`);
+    };
+    const projectId = 'local-g03-artifacts';
+    await db.createProject({ id: projectId, title: '工件版本验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    const [episode] = await db.listEpisodes(projectId), [chat] = await db.listChats(projectId);
+    const scope = { projectId, episodeId: episode.id, chatId: chat.id, taskId: crypto.randomUUID(), runId: crypto.randomUUID(), actor: 'writer' };
+    const manuscriptWrite = { kind: 'manuscript', body: manuscriptBody, summary: '深夜 · 原稿', idempotencyKey: crypto.randomUUID() };
+    const manuscript = await store.saveArtifact(scope, manuscriptWrite);
+    const ms = artifactRef(manuscript);
+    const oversized = structuredClone(manuscriptWrite); oversized.idempotencyKey = crypto.randomUUID();
+    oversized.body.scenes[0].beats = Array.from({ length: 100 }, (_, i) => ({ ...manuscriptBody.scenes[0].beats[0], id: `Beat ${String(i + 1).padStart(2, '0')}`, screenAction: '界'.repeat(6000) }));
+    await rejects(() => store.saveArtifact(scope, oversized), 'INVALID_CONTRACT');
+    const repeat = await store.saveArtifact(scope, manuscriptWrite);
+    assert(repeat.id === ms.id && repeat.revision === ms.revision, 'Idempotent save made another version');
+    await rejects(() => store.saveArtifact(scope, { ...manuscriptWrite, summary: 'different' }), 'INVALID_CONTRACT');
+    const storyboard = { kind: 'storyboard', summary: '深夜 · 分镜', idempotencyKey: crypto.randomUUID(), body: {
+      manuscript: ms, execution, scenes: [{ sceneId: 'Scene 01', initialLayout: { windows: [{ instanceId: 'note', appId: 'notepad', bounds: { x: 10, y: 10, width: 600, height: 400 }, zIndex: 1, focused: true }], reservedAreas: [] },
+        beats: [{ beatId: 'Beat 01', anchors: ['notepad.textarea'], camera: { focus: 'notepad.textarea', scale: 1.2, durationMs: 500, resetAt: '本 Beat 末' }, cursor: '停在末尾', subtitlePolicy: 'none', subtitleRegions: [], assets: [] }] }],
+    } };
+    const cameraScope = { ...scope, actor: 'cinematographer', taskId: crypto.randomUUID() };
+    await rejects(() => store.saveArtifact(cameraScope, storyboard), 'APPROVAL_REQUIRED');
+    await db.selectEpisodeManuscript(projectId, episode.id, manuscript.id);
+    const badAnchor = structuredClone(storyboard); badAnchor.body.scenes[0].beats[0].anchors = ['window:imaginary'];
+    const issues = await rejects(() => store.saveArtifact(cameraScope, badAnchor), 'CAPABILITY_MISSING');
+    assert(issues[0].path.includes('beats'), 'No field location');
+    const badBeat = structuredClone(storyboard); badBeat.body.scenes[0].beats[0].beatId = 'Beat 09';
+    const beatIssues = await rejects(() => store.saveArtifact(cameraScope, badBeat), 'INVALID_CONTRACT');
+    assert(beatIssues[0].scene.beatId === 'Beat 09', 'No Beat location');
+    await rejects(() => store.saveArtifact({ ...scope, actor: 'writer' }, storyboard), 'INVALID_CONTRACT');
+    const first = await store.saveArtifact(cameraScope, storyboard);
+    const revised = { ...storyboard, previous: artifactRef(first), summary: '深夜 · 修订分镜', idempotencyKey: crypto.randomUUID() };
+    const writes = await Promise.allSettled([store.saveArtifact(cameraScope, revised), store.saveArtifact(cameraScope, { ...revised, idempotencyKey: crypto.randomUUID() })]);
+    assert(writes.filter(item => item.status === 'fulfilled').length === 1, 'Both optimistic writers succeeded');
+    const latest = writes.find(item => item.status === 'fulfilled').value;
+    await rejects(() => store.readArtifact(cameraScope, artifactRef(first)), 'STALE_ARTIFACT');
+    await rejects(() => store.readArtifact({ ...cameraScope, projectId: 'local-another-project' }, artifactRef(latest)), 'SCOPE_MISMATCH');
+    await rejects(() => store.saveArtifact({ ...cameraScope, projectId: 'local-another-project' }, { ...revised, previous: artifactRef(latest) }), 'SCOPE_MISMATCH');
+    await rejects(() => store.readArtifact({ ...cameraScope, actor: 'writer' }, artifactRef(latest)), 'PERMISSION_DENIED');
+    const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
+    const [photo] = await db.addProjectFiles(projectId, [new File([image], '雨夜.jpg', { type: 'image/jpeg' })]);
+    const media = (await store.listArtifacts(projectId)).find(item => item.ref.id === `asset:${photo.id}`).ref;
+    const generated = { id: crypto.randomUUID(), name: '生成图片.jpg', type: 'image/jpeg', base64: btoa(Array.from(new Uint8Array(await image.arrayBuffer()), byte => String.fromCharCode(byte)).join('')) };
+    const generation = { scope: { ...scope, actor: 'art_director', taskId: crypto.randomUUID() }, taskId: 'image-task-fixture' };
+    await db.saveGeneratedImage(projectId, generated, generation);
+    await db.saveGeneratedImage(projectId, generated, generation);
+    const generatedRef = (await store.listArtifacts(projectId)).find(item => item.ref.id === `asset:${generated.id}`).ref;
+    const generatedArtifact = await store.readArtifact({ ...scope, actor: 'art_director' }, generatedRef);
+    assert(generatedArtifact.revision === 1 && generatedArtifact.authorRole === 'art_director' && generatedArtifact.body.origin.taskId === generation.taskId, 'Generated asset receipt lost source or duplicated');
+    const audio = { kind: 'audio_cue', summary: '深夜 · 声音表', idempotencyKey: crypto.randomUUID(), body: { manuscript: ms, capabilityVersion: 'win7-capabilities/1', silence: [], cues: [{
+      id: crypto.randomUUID(), beat: { sceneId: 'Scene 01', beatId: 'Beat 01' }, trackId: 'notice', source: { kind: 'asset', ref: media }, triggerEventId: 'open', offsetMs: 0, action: 'play', volume: .2, durationMs: 500, loop: false, intent: '提示',
+    }] } };
+    const soundScope = { ...scope, taskId: crypto.randomUUID(), actor: 'sound_designer' };
+    await rejects(() => store.saveArtifact(soundScope, audio), 'ASSET_MISSING');
+    audio.body.cues[0].source = { kind: 'builtin', soundId: 'imaginary' };
+    await rejects(() => store.saveArtifact(soundScope, audio), 'CAPABILITY_MISSING');
+    audio.body.cues[0].source.soundId = 'ding';
+    await store.saveArtifact(soundScope, audio);
+    const withImage = structuredClone(revised); withImage.previous = artifactRef(latest); withImage.idempotencyKey = crypto.randomUUID(); withImage.body.scenes[0].beats[0].assets = [media];
+    const imageBoard = await store.saveArtifact(cameraScope, withImage);
+    await db.deleteProjectAsset(projectId, photo.id);
+    await rejects(() => store.readArtifact(cameraScope, artifactRef(imageBoard)), 'ASSET_MISSING');
+    // A late transaction error rolls back the head, journal and projection together.
+    const checkpoint = await database();
+    const before = await result(checkpoint.transaction('traceEvents').objectStore('traceEvents').count());
+    const badWrite = { ...manuscriptWrite, idempotencyKey: crypto.randomUUID() };
+    const abort = new AbortController(); abort.abort();
+    try { await store.saveArtifact(scope, badWrite, abort.signal); throw Error('aborted write succeeded'); } catch (error) { assert(error.name === 'AbortError', error.message); }
+    await write(['traceEvents'], async tx => { await result(tx.objectStore('traceEvents').add({ id: 'rollback-probe', projectId })); throw Error('forced failure'); }).catch(() => {});
+    assert(await result(checkpoint.transaction('traceEvents').objectStore('traceEvents').count()) === before, 'Failed write advanced journal');
+    const next = await store.saveArtifact(scope, { ...manuscriptWrite, previous: ms, body: { ...manuscriptBody, title: '修改后的深夜' }, idempotencyKey: crypto.randomUUID() });
+    await rejects(() => store.readArtifact(cameraScope, artifactRef(latest)), 'STALE_ARTIFACT');
+    const entries = await store.listArtifacts(projectId);
+    assert(entries.some(item => item.ref.kind === 'audio_cue' && item.status === 'stale'), 'Transitive stale audio still current');
+    assert((await store.inspectArtifact(projectId, ms)).revision === 1, 'Owner cannot inspect history');
+    const unapproved = { ...storyboard, body: { ...storyboard.body, manuscript: artifactRef(next) }, idempotencyKey: crypto.randomUUID() };
+    await rejects(() => store.saveArtifact(cameraScope, unapproved), 'APPROVAL_REQUIRED');
+    await db.selectEpisodeManuscript(projectId, episode.id, next.id);
+    const current = await store.saveArtifact(cameraScope, unapproved);
+    return { projectId, episodeId: episode.id, chatId: chat.id, current: artifactRef(current), count: entries.length };
+  }, { manuscriptBody, execution });
+  assert.ok(saved.count >= 4);
+  await page.goto(`${origin}/studio/resources?story=${saved.projectId}&episode=${encodeURIComponent(saved.episodeId)}&chat=${saved.chatId}`);
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.includes('制作工件')));
+  await page.click('button[aria-label="打开制作工件"]');
+  await page.waitForSelector('.studio-artifact-dialog');
+  await page.waitForSelector('.studio-artifact-row'); await page.click('.studio-artifact-row');
+  await page.waitForSelector('.studio-artifact-document');
+  assert.ok(await page.$('.studio-artifact-dependencies button'));
+  if (process.env.CREW_SCREENSHOT_DIR) {
+    await mkdir(process.env.CREW_SCREENSHOT_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.CREW_SCREENSHOT_DIR, 'g03-artifact-library.png') });
+  }
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.evaluate(async id => { const db = await import('/src/studio/projectStore.ts'); await db.deleteLocalProject(id); const store = await import('/src/studio/artifactStore.ts'); if ((await store.listArtifacts(id)).length) throw Error('Project deletion left artifact heads'); }, saved.projectId);
+  assert.deepEqual(errors, []);
+  console.log('PASS: durable/idempotent artifacts, approval, concurrent revision lock, role/scope/Scene/Beat/media preflight, recursive invalidation, rollback, history and desktop/mobile artifact UI.');
+} catch (error) { console.error(logs.slice(-3000)); for (const page of await browser?.pages() ?? []) { console.error((await page.content()).slice(-12000)); await page.screenshot({ path: '/tmp/lucid-artifact-failure.png' }); } throw error; }
+finally { await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {}); await rm(temp, { force: true, recursive: true }); }

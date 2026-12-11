@@ -1,8 +1,11 @@
+import { finalFixture, manuscriptBody } from './fixtures/productionContracts.mjs';
+import { artifactRef } from '../src/director/artifactProtocol.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { manuscriptSaves } from './manuscriptSaves.ts';
 
-const draft = { title: '月台', text: '# 月台\n\n第一段。\n\n第二段。' };
+const draft = { ...manuscriptBody, idempotencyKey: '10000000-0000-4000-8000-000000000081' };
+const reference = artifactRef((await finalFixture()).manuscript);
 
 test('the manuscript tool reports success only after browser acknowledgement', async () => {
   const saves = manuscriptSaves();
@@ -17,7 +20,7 @@ test('the manuscript tool reports success only after browser acknowledgement', a
   await Promise.resolve();
   assert.equal(finished, false);
   assert.equal(saves.accept(saveId, { saved: true }), 'invalid');
-  const saved = { saved: true, id: 'manuscript:chat:fixture', title: draft.title, excerpt: draft.text, episodeNumber: 1 };
+  const saved = { saved: true, id: reference.id, artifact: reference, title: draft.title, excerpt: '场次正文', episodeNumber: 1 };
   assert.equal(saves.accept(saveId, saved), 'ok');
   assert.deepEqual(await pending, saved);
   assert.equal(saves.accept(saveId, saved), 'missing');

@@ -9,6 +9,8 @@ interface StageCapability {
   example?: string;
 }
 
+export const STAGE_CAPABILITY_VERSION = 'win7-capabilities/1';
+
 export const STAGE_CAPABILITIES = {
   desktop: {
     name: 'Windows 7 桌面', windows: [],

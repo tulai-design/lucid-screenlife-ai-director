@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 /** Target protocol. Runtime adoption happens in G01–G03, without legacy readers. */
-export const PRODUCTION_PROTOCOL = 'lucid-production/1' as const;
-export const ARTIFACT_SCHEMA_VERSION = 1 as const;
-export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace', version: 1 } as const;
-export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:1:';
+export const PRODUCTION_PROTOCOL = 'lucid-production/2' as const;
+export const ARTIFACT_SCHEMA_VERSION = 2 as const;
+export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v2', version: 1 } as const;
+export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:2:';
 export const PRODUCTION_BUDGET = { memberSoftRounds: 8, memberHardRounds: 12, maxSceneRepairs: 2, bibleTokens: 1500 } as const;
 
 export const uuidSchema = z.uuid();
@@ -13,7 +13,8 @@ export const revisionSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGE
 export const timestampSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const msSchema = z.number().int().min(0).max(86_400_000);
 export const textSchema = (max = 2000) => z.string().trim().min(1).max(max);
-export const scopeSchema = z.strictObject({ projectId: uuidSchema, episodeId: uuidSchema.nullable() });
+export const workspaceIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:-]{0,159}$/);
+export const scopeSchema = z.strictObject({ projectId: workspaceIdSchema, episodeId: workspaceIdSchema.nullable() });
 export const framingSchema = z.strictObject({
   preset: z.enum(['16:9', '16:10', '4:3', '1:1', '9:16']), stageScale: z.enum(['normal', 'large']),
 });

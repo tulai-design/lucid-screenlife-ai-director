@@ -15,6 +15,10 @@ export const LOCAL_SKILL_ID = /^local:[a-f0-9-]{36}$/;
 export { BUILTIN_SKILLS } from './crewSkills.ts';
 
 export const DIRECTOR_TOOLS = {
+  read_artifact: { name: '读取制作工件', description: '按角色和版本读取当前制作工件。', group: 'project' },
+  save_storyboard: { name: '保存分镜表', description: '保存首帧布局与逐 Beat 分镜。', group: 'project' },
+  save_audio_cue: { name: '保存声音表', description: '保存合法音源和事件节拍。', group: 'project' },
+  submit_qc_report: { name: '提交审片报告', description: '保存针对同一候选与凭证的审片结论。', group: 'project' },
   read_script: { name: '读取剧本', description: '按原始行号读取当前 JSONL。', group: 'project' },
   list_assets: { name: '查看素材引用', description: '列出本轮引用，或按名称查询项目素材库。', group: 'project' },
   inspect_stage: { name: '查询舞台能力', description: '查询已接入的软件、动作和 JSONL 锚点。', group: 'project' },
