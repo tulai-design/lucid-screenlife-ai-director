@@ -45,6 +45,10 @@ import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, typ
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
 
+function tracePreview(text: string) {
+  return text.length > 4000 ? `${text.slice(0, 4000)}\n…（仅记录前 4000 字符）` : text;
+}
+
 const MAX_SCRIPT_LENGTH = STAGE_CHECK_MAX_SCRIPT;
 const RETRYABLE_MODEL_STATUS = new Set([408, 500, 502, 503, 504, 529]);
 const usageUnsupported = new WeakSet<Provider>();
@@ -657,7 +661,7 @@ async function runAgent(
   async function executeTool(call: ToolCall, messageId: string, step: number, access: ReturnType<typeof capability>, toolSignal: AbortSignal, waitingOnTools = false) {
     toolSignal.throwIfAborted();
     const { name, arguments: args } = call.function;
-    const tool = { id: `${step}:${call.id}`, name };
+    const tool = { id: `${step}:${call.id}`, name, trace: { input: tracePreview(args) } };
     let imageResult: AgentToolCall['image'];
     const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult } });
     running();
@@ -855,9 +859,11 @@ async function runAgent(
       failure = detail;
       output = { error: detail };
     }
-    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult } });
+    const content = JSON.stringify(output);
+    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult,
+      trace: { ...tool.trace, output: tracePreview(content) } } });
     if (sources?.length || name === 'delegate_to_member' && !failure) emitSources(messageId);
-    return { message: { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify(output) }, error: failure };
+    return { message: { role: 'tool' as const, tool_call_id: call.id, content }, error: failure };
   }
 
   const directMentions = await Promise.all((input.team?.mentions ?? []).map(async member => {

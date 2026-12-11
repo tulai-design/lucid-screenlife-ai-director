@@ -9,6 +9,7 @@ import { isSpecialistRole, STUDIO_ROLES, type StudioRole } from '../director/age
 import { connectionReady, DIRECTOR_TOOLS, isDirectorTool, type DirectorSkill, type ToolSettings } from '../director/capabilities';
 import { memberWorkStatus } from './memberWork';
 import type { ProjectAsset, ProjectMessage, ProjectResource, StudioEpisode } from './projectStore';
+import StudioRunDetail from './StudioRunDetail';
 import { MemberIcon } from './StudioTeam';
 
 function toolKind(name: string): ToolKind {
@@ -36,7 +37,7 @@ interface SessionOutput {
 
 export default function StudioLiveSession({
   messages, episode, resources, assets, skills, disabledSkills, toolSettings, active, roundId, compact,
-  selectedId, onSelect, onClose, onJumpToMessage, onViewScript, onOpenResources, restoreFocus, renderWork,
+  selectedId, onSelect, onClose, onJumpToMessage, onViewScript, onOpenResources, onStop, restoreFocus, renderWork,
 }: {
   messages: ProjectMessage[];
   episode: StudioEpisode;
@@ -54,9 +55,11 @@ export default function StudioLiveSession({
   onJumpToMessage(messageId: string): void;
   onViewScript(): void;
   onOpenResources(tab?: 'manuscripts' | 'research' | 'media'): void;
+  onStop(): void;
   restoreFocus(): void;
   renderWork(message: ProjectMessage): ReactNode;
 }) {
+  const [view, setView] = useState<'overview' | 'run'>('overview');
   const [now, setNow] = useState(Date.now);
   const details = useRef<HTMLElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
@@ -76,12 +79,13 @@ export default function StudioLiveSession({
   const relative = (timestamp: number) => Math.max(0, (timestamp - startedAt) / 1000);
 
   useEffect(() => {
-    if (!runningRound) return;
+    if (!active) return;
     const timer = window.setInterval(() => setNow(Date.now()), 350);
     return () => window.clearInterval(timer);
-  }, [runningRound]);
+  }, [active]);
 
   useEffect(() => {
+    if (selectedId) setView('overview');
     if (!selectedId) { if (scrollArea.current) scrollArea.current.scrollTop = 0; return; }
     details.current?.focus({ preventScroll: true });
     details.current?.scrollIntoView({ block: 'nearest' });
@@ -192,6 +196,11 @@ export default function StudioLiveSession({
   </header>;
 
   const body = <div className="studio-live-scroll" ref={scrollArea}>
+    <div className="studio-run-switch" role="group" aria-label="会话工作台视图">
+      <Button size="xs" variant="ghost" aria-pressed={view === 'overview'} onClick={() => setView('overview')}><Layers size={13} />概览</Button>
+      <Button size="xs" variant="ghost" aria-pressed={view === 'run'} onClick={() => setView('run')}><Activity size={13} />运行详情</Button>
+    </div>
+    {view === 'run' ? <StudioRunDetail messages={messages} activeRoundId={roundId} active={active} now={now} onStop={onStop} /> : <>
     <details className="studio-inspector-group" open>
       <summary><ChevronDown size={14} /><span>协作进度</span>{runningRound && <small className="studio-inspector-live-tag">进行中</small>}</summary>
       <div className="studio-inspector-body">
@@ -268,9 +277,10 @@ export default function StudioLiveSession({
         {enabledServices.includes('web_search') && <p className="studio-inspector-footnote"><Globe2 size={12} /> 已接入联网搜索与素材检索</p>}
       </div>
     </details>
+    </>}
   </div>;
 
-  if (!compact) return <aside className="studio-live-panel" aria-label="会话工作台">{heading}{body}</aside>;
+  if (!compact) return <aside className="studio-live-panel" data-view={view} aria-label="会话工作台">{heading}{body}</aside>;
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="studio-dialog studio-live-panel studio-live-drawer" showCloseButton={false} aria-describedby={undefined}
       onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}>

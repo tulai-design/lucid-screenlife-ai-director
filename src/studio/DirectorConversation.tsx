@@ -878,6 +878,7 @@ export default function DirectorConversation({
       active={active} roundId={runs.current?.roundId} compact={compact}
       selectedId={workId} onSelect={setWorkId} onClose={closeWork}
       onJumpToMessage={jumpToMessage} onViewScript={onViewScript} onOpenResources={onOpenResources}
+      onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }}
       restoreFocus={() => panelOpener.current?.focus()}
       renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}<ChatImages message={item} assets={assets} streaming={isStreaming(item)} onAssets={onAssets} />{renderDetails(item)}</>} />}
   </section>;

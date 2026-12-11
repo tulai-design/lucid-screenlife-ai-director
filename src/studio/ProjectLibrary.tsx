@@ -51,11 +51,11 @@ export default function ProjectLibrary({
       <div>
         <FolderKanban size={22} />
         <h1>项目</h1>
-        <p>管理本地创作工作区，或打开内置示例剧本快速体验。</p>
       </div>
-      <Button disabled={loading} onClick={onCreate}><Plus size={16} /> 新建项目</Button>
+      <Button size="sm" disabled={loading} onClick={onCreate}><Plus size={16} /> 新建项目</Button>
     </header>
 
+    <div className="studio-index-body">
     {project.id && !loading && <section className="studio-index-section studio-project-hero" aria-label="当前工作区">
       <div className="studio-project-hero-top">
         <div className="studio-project-hero-identity">
@@ -69,9 +69,7 @@ export default function ProjectLibrary({
               {project.updatedAt > 0 && <span className="studio-project-time"><Clock3 size={12} /> {formatUpdated(project.updatedAt)}</span>}
             </div>
             <h2>{project.title}</h2>
-            <p className={currentDescription ? 'studio-project-hero-desc' : 'studio-project-hero-desc is-empty'}>
-              {currentDescription || '还没有项目简介，可以点击右上角补充故事设定或背景。'}
-            </p>
+            {currentDescription && <p className="studio-project-hero-desc">{currentDescription}</p>}
           </div>
         </div>
         <div className="studio-detail-actions">
@@ -111,10 +109,10 @@ export default function ProjectLibrary({
                   <strong className="studio-project-tile-title">{item.title}</strong>
                   {active ? <span className="studio-tile-active"><Check size={12} /> 当前</span> : <ArrowUpRight size={15} className="studio-tile-arrow" />}
                 </div>
-                <p className="studio-project-tile-desc">{item.description || '本地创作项目，包含剧集、群聊与素材库。'}</p>
+                {item.description && <p className="studio-project-tile-desc">{item.description}</p>}
                 <div className="studio-project-tile-meta">
                   <span><Clock3 size={12} /> {formatUpdated(item.updatedAt) || '已保存'}</span>
-                  <span className="studio-tile-meta-status">{active ? '正在使用' : '切换进入'}</span>
+
                 </div>
               </Button>
               <Button variant="ghost" size="icon-xs" className="studio-tile-delete studio-danger-ghost" disabled={loading}
@@ -151,18 +149,19 @@ export default function ProjectLibrary({
               <strong className="studio-project-tile-title">{title}</strong>
               {active ? <span className="studio-tile-active"><Check size={12} /> 当前</span> : <ArrowUpRight size={15} className="studio-tile-arrow" />}
             </div>
-            <p className="studio-project-tile-desc">{description || '内置示范剧本，可直接回放舞台或参考编排结构。'}</p>
+            {description && <p className="studio-project-tile-desc">{description}</p>}
             <div className="studio-project-tile-meta">
               <span className="studio-tile-tags">
                 {item.tags?.slice(0, 2).map(tag => <em key={tag}>{tag}</em>) ?? <><Sparkles size={12} /> 内置示范</>}
               </span>
-              <span>{active ? '正在使用' : '打开示例'}</span>
+
             </div>
           </Button>;
         })}
       </nav>
     </section>}
 
+    </div>
     {deleting && <WorkspaceDeleteDialog label={deleting.title} kind="project" onDelete={() => onDelete(deleting.id)} onClose={() => setDeleting(undefined)} />}
     {editing && <DetailsDialog title="编辑项目信息" description="项目信息会保存在当前浏览器。" nameLabel="项目名称" initialName={project.title}
       summaryLabel="项目简介" initialSummary={project.description} submitLabel="保存" onSave={onUpdate} onClose={() => setEditing(false)} />}

@@ -136,10 +136,11 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
     return assigned.length ? assigned.map(role => STUDIO_ROLES[role].name).join('、') : '尚未分配';
   }
 
-  return <section className="studio-index studio-capability-page">
+  return <section className="studio-index studio-capability-page studio-tools-page">
     <header className="studio-index-heading studio-capability-heading">
-      <div><Wrench size={22} /><h1>工具</h1><p>连接外部服务，管理群聊角色可调用的工具。</p></div>
+      <div><Wrench size={22} /><h1>工具</h1></div>
     </header>
+    <div className="studio-index-body">
     {(toolError || error) && <p className="studio-dialog-error studio-capability-error" role="alert">{error || toolError}</p>}
     {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取工具配置…</p>}
     <div className="studio-group-header">
@@ -194,6 +195,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
       })}</ul>
     </section>
     <p className="studio-index-foot">工具配置和 API Key 保存在导演服务的配置目录。角色授权可在模型设置里调整。</p>
+    </div>
     {editing && settings && <ServiceDialog tool={editing} settings={settings} update={updateTools} onClose={() => setEditing(undefined)} />}
   </section>;
 }

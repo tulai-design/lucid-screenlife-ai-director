@@ -689,7 +689,7 @@ export default function StudioPage() {
     !video.availability ? '正在检查导出服务' :
     !video.availability.available ? video.availability.message || '当前部署未提供 MP4 渲染服务' :
     video.busy ? '已有导出任务在运行' : video.releasing ? '正在清理服务器成片' : undefined;
-  const projectPicker = (next: StudioSection) => <ProjectPicker project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
+  const projectPicker = (next: StudioSection) => <ProjectPicker side={next === 'episodes' ? 'bottom' : 'top'} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   return (
     <main className="studio">

@@ -154,11 +154,12 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
     finally { setRemoving(undefined); }
   }
 
-  return <section className="studio-index">
+  return <section className="studio-index studio-models-page">
     <header className="studio-index-heading">
-      <div><Settings2 size={22} /><h1>模型设置</h1><p>为创作群里的每个角色配置模型、技能和工具。</p></div>
-      <Button onClick={() => setEditing({})} disabled={!models.available}><Plus size={17} /> 添加模型</Button>
+      <div><Settings2 size={22} /><h1>模型</h1></div>
+      <Button size="sm" onClick={() => setEditing({})} disabled={!models.available}><Plus size={17} /> 添加模型</Button>
     </header>
+    <div className="studio-index-body">
     <div className="studio-provider-bar" aria-label="快捷配置供应商">
       <span className="studio-provider-label">快捷添加</span>
       <div className="studio-provider-presets">
@@ -166,22 +167,6 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
           onClick={() => setEditing({ provider })}><StudioProviderIcon provider={provider} /> {MODEL_PROVIDERS[provider].name}</Button>)}
       </div>
     </div>
-    <section className="studio-index-section studio-timing-card" aria-label="运行时限">
-      <div className="studio-capability-row">
-        <span className="studio-capability-icon"><Clock3 size={19} aria-hidden="true" /></span>
-        <div className="studio-capability-copy">
-          <h2>运行时限</h2>
-          {timing ? <div className="studio-timing-pills">
-            <span>无进展 <strong>{timing.modelIdleSeconds} 秒</strong></span>
-            <span>子 Agent <strong>{timing.memberMaxMinutes} 分钟</strong></span>
-            <span>整轮 <strong>{timing.roundMaxMinutes} 分钟</strong></span>
-          </div>
-            : <p>{capabilities.settings ? '当前导演服务版本尚不支持设置运行时限' : capabilities.toolError || '正在读取运行时限…'}</p>}
-        </div>
-        <Button variant="outline" size="sm" disabled={!timing} onClick={() => { setTimingSaved(false); setEditingTiming(true); }}><SlidersHorizontal size={14} /> 配置时限</Button>
-      </div>
-      {timingSaved && <p className="studio-config-help" role="status">已保存，从下一轮群聊起生效。</p>}
-    </section>
     <section className="studio-index-section" aria-label="模型配置">
       <h2>模型配置 <small>{models.profiles.length}</small></h2>
       {!models.available && <p className="studio-index-empty" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
@@ -216,7 +201,24 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
         </div>;
       })}
     </section>
+    <section className="studio-index-section studio-timing-card" aria-label="运行时限">
+      <div className="studio-capability-row">
+        <span className="studio-capability-icon"><Clock3 size={19} aria-hidden="true" /></span>
+        <div className="studio-capability-copy">
+          <h2>运行时限</h2>
+          {timing ? <div className="studio-timing-pills">
+            <span>无进展 <strong>{timing.modelIdleSeconds} 秒</strong></span>
+            <span>子 Agent <strong>{timing.memberMaxMinutes} 分钟</strong></span>
+            <span>整轮 <strong>{timing.roundMaxMinutes} 分钟</strong></span>
+          </div>
+            : <p>{capabilities.settings ? '当前导演服务版本尚不支持设置运行时限' : capabilities.toolError || '正在读取运行时限…'}</p>}
+        </div>
+        <Button variant="outline" size="sm" disabled={!timing} onClick={() => { setTimingSaved(false); setEditingTiming(true); }}><SlidersHorizontal size={14} /> 配置时限</Button>
+      </div>
+      {timingSaved && <p className="studio-config-help" role="status">已保存，从下一轮群聊起生效。</p>}
+    </section>
     <p className="studio-index-foot">角色分配保存在当前浏览器。模型配置和 API Key 保存在导演服务的配置目录。</p>
+    </div>
     {editing && <ModelDialog initial={editing.profile} preset={editing.provider} profiles={models.profiles} available={models.available} onClose={() => setEditing(undefined)} onChange={models.upsert} />}
     {editingTiming && timing && <AgentTimingDialog timing={timing} onSave={async value => {
       await capabilities.updateTools({ type: 'agent-timing', timing: value });

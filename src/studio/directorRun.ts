@@ -133,6 +133,9 @@ export async function runDirectorConversation(message: ComposerMessage, context:
         break;
       case 'context-usage':
         contextUsage[update.usage.member] = update.usage;
+        if (current && update.usage.status !== 'streaming') {
+          run.set(update.id, { ...current, modelUsage: [...(current.modelUsage ?? []).filter(usage => usage.step !== update.usage.step), update.usage] });
+        }
         break;
       case 'context-summary':
         break;
@@ -249,7 +252,7 @@ export async function runDirectorConversation(message: ComposerMessage, context:
         const thoughts = new Map(current.thoughts?.map(thought => [thought.step, thought]));
         const previous = thoughts.get(update.step);
         if (update.type === 'reasoning-delta') {
-          thoughts.set(update.step, { step: update.step, text: (previous?.text ?? '') + update.delta });
+          thoughts.set(update.step, { step: update.step, startedAt: previous?.startedAt ?? Date.now(), text: (previous?.text ?? '') + update.delta });
         } else if (previous) {
           thoughts.set(update.step, { ...previous, durationMs: update.durationMs });
         }

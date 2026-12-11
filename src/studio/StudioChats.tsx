@@ -6,11 +6,12 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSepa
 import { isLocalProject } from '../director/workspaceTools';
 import type { ProjectSummary, StudioChat, StudioEpisode } from './projectStore';
 
-export function ProjectPicker({ project, projects, loading, onSelect }: {
+export function ProjectPicker({ project, projects, loading, onSelect, side = 'top' }: {
   project: Pick<ProjectSummary, 'id' | 'title'>;
   projects: Pick<ProjectSummary, 'id' | 'title'>[];
   loading: boolean;
   onSelect(id: string): void;
+  side?: 'top' | 'bottom';
 }) {
   const local = projects.filter(item => isLocalProject(item.id));
   const samples = projects.filter(item => !isLocalProject(item.id));
@@ -18,7 +19,7 @@ export function ProjectPicker({ project, projects, loading, onSelect }: {
     <SelectTrigger className="studio-project-picker" aria-label="选择项目" title={project.title}>
       <FolderOpen size={15} aria-hidden="true" /> <span>{project.title.split('（')[0]}</span>
     </SelectTrigger>
-    <SelectContent className="studio-project-options" position="popper" align="start" side="top" sideOffset={8}>
+    <SelectContent className="studio-project-options" position="popper" align="start" side={side} sideOffset={8}>
       {local.length > 0 && <SelectGroup>
         <SelectLabel className="studio-menu-label">我的项目</SelectLabel>
         {local.map(({ id, title }) => <SelectItem key={id} value={id} textValue={title}>

@@ -84,9 +84,9 @@ export default function SkillsPage({ capabilities, roles }: { capabilities: Retu
   const custom = LOCAL_SKILL_ID.test(skill.id);
   const assigned = (['director', ...SPECIALIST_ROLES] as const).filter(role => selectedRoleSkills(role, roles[role]?.skillIds).includes(skill.id));
 
-  return <section className="studio-index studio-capability-page">
+  return <section className="studio-index studio-capability-page studio-skills-page">
     <header className="studio-index-heading studio-capability-heading">
-      <div><BookOpen size={22} /><h1>技能</h1><p>管理创作指南，并在模型设置中分配给群聊角色。</p></div>
+      <div><BookOpen size={22} /><h1>技能</h1></div>
       <div className="studio-capability-actions">
         <Input type="file" accept=".md,text/markdown" ref={input} hidden className="hidden" aria-label="导入技能文件" onChange={async event => {
           const file = event.currentTarget.files?.[0];
@@ -96,8 +96,8 @@ export default function SkillsPage({ capabilities, roles }: { capabilities: Retu
           try { setEditing(await importSkill(file)); }
           catch (failure) { setError(failure instanceof Error ? failure.message : '无法读取技能文件'); }
         }} />
-        <Button variant="outline" onClick={() => input.current?.click()}><Upload size={15} /> 导入 Markdown</Button>
-        <Button onClick={() => setEditing({ id: `local:${crypto.randomUUID()}`, name: '', description: '', instructions: '' })}><Plus size={16} /> 新建技能</Button>
+        <Button size="sm" variant="outline" onClick={() => input.current?.click()}><Upload size={15} /> 导入 Markdown</Button>
+        <Button size="sm" onClick={() => setEditing({ id: `local:${crypto.randomUUID()}`, name: '', description: '', instructions: '' })}><Plus size={16} /> 新建技能</Button>
       </div>
     </header>
     {error && <p className="studio-dialog-error studio-capability-error" role="alert">{error}</p>}
@@ -131,7 +131,7 @@ export default function SkillsPage({ capabilities, roles }: { capabilities: Retu
         <div className="studio-skill-body"><MessageMarkdown text={skill.instructions} /></div>
       </article>
     </div>
-    <p className="studio-index-foot">技能保存在当前浏览器。导入支持带 YAML 元数据的 SKILL.md，使用其中的说明文字。</p>
+
     {editing && <SkillEditor key={editing.id} initial={editing} exists={skills.some(item => item.id === editing.id)} onClose={() => setEditing(undefined)}
       onSave={next => { saveSkill(next); setSelected(next.id); setEditing(undefined); }}
       onRemove={() => { removeSkill(editing.id); setSelected(skills[0].id); setEditing(undefined); }} />}

@@ -93,6 +93,7 @@ export interface AgentToolCall {
   sources?: SearchSource[];
   stageCheck?: StageCheckReport;
   stageCheckId?: string;
+  trace?: { input?: string; output?: string };
   image?: { size?: string; assetRef?: string };
 }
 

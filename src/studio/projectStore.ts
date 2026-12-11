@@ -33,6 +33,7 @@ export interface MessageThought {
   step: number;
   text: string;
   durationMs?: number;
+  startedAt?: number;
 }
 
 export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
@@ -52,6 +53,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   workspaceDeletions?: WorkspaceDeletion[];
   failure?: string;
   thoughts?: MessageThought[];
+  modelUsage?: ContextUsage[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
   manuscriptProposal?: ManuscriptProposal & { episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected' };
   proposal?: ScriptProposal & {
