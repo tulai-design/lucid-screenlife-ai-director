@@ -1,3 +1,4 @@
+import { BUILTIN_SOUND_IDS } from './soundCatalog.ts';
 import { z } from 'zod';
 import { manuscriptBodySchema, artifactRefSchema, storyboardBodySchema, audioCueBodySchema, qcReportBodySchema, candidateBodySchema, sameArtifact, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
 import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
@@ -33,7 +34,7 @@ export function bodyRefs(body: unknown): ArtifactRef[] {
   }
   visit(body); return [...references.values()];
 }
-const builtinSounds = new Set(['startup', 'shutdown', 'ding', 'error', 'balloon', 'recycle', 'qq-msg', 'qq-online', 'qq-login', 'qq-nudge', 'qq-sys']);
+const builtinSounds = new Set<string>(BUILTIN_SOUND_IDS);
 export function registeredAnchor(anchor: string) {
   if (anchor.startsWith('window:') && !Object.values(STAGE_CAPABILITIES).some(capability => (capability.windows as readonly string[]).includes(anchor.slice(7)))) return false;
   return Object.values(STAGE_CAPABILITIES).some(capability => capability.anchors.some(pattern => {

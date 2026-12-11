@@ -40,6 +40,7 @@ export default function StageCheckResult({ id, report, label, framing, onOpenLin
       {report.evidence.sceneStates.map((scene, index) => <div key={index}>
         <strong>{scene.sceneId} · L{scene.line}</strong><p>窗口 {scene.world.windows.map(window => window.title).join('、') || '无'} · 镜头 {scene.camera.scale.toFixed(2)}× · {scene.world.clock.time ?? '系统时间'}</p>
         <p>声音 {scene.audioTracks.map(track => `${track.trackId}${track.mode === 'validation_silent' ? '（静音验证）' : ''}`).join('、') || '无自定义轨道'}</p>
+        {Boolean(scene.videoTracks?.length) && <p>视频 {scene.videoTracks!.map(track => `${track.id} · ${track.currentTime.toFixed(1)} 秒${track.paused ? ' · 已暂停' : ''}`).join('、')}</p>}
       </div>)}
     </div>;
 

@@ -24,12 +24,28 @@
     },
     {
       "id": "window-initial-layout",
-      "status": "equivalent",
+      "status": "available",
       "need": "左侧记事本与右侧 QQ 同屏，露出标题栏",
-      "sources": ["src/components/xp/XpWindow.tsx", "src/director/DirectorEngine.ts", "src/types/os.ts"],
-      "anchors": ["window:notepad.titlebar", "window:qq-chat"],
-      "examples": [{ "op": "cursor.drag", "from": "window:notepad.titlebar", "to": { "x": 180, "y": 110 }, "duration": 500 }],
-      "note": "目前通过标题栏拖动等效实现；没有已注册的通用 window.layout 指令，须按画幅用运行态验证坐标及遮挡。"
+      "sources": [
+        "src/components/xp/XpWindow.tsx",
+        "src/director/DirectorEngine.ts",
+        "src/types/os.ts"
+      ],
+      "anchors": [
+        "window:notepad.titlebar",
+        "window:qq-chat"
+      ],
+      "examples": [
+        {
+          "op": "os.layout",
+          "instanceId": "actual-window-id",
+          "x": 40,
+          "y": 60,
+          "width": 640,
+          "height": 480
+        }
+      ],
+      "note": "os.layout 使用实际 instanceId 设置窗口边界，须通过场末快照获取实例 ID。"
     },
     {
       "id": "online-notification",
@@ -42,11 +58,23 @@
     },
     {
       "id": "notification-anchor",
-      "status": "missing",
+      "status": "available",
       "need": "精准定位刚出现的系统通知",
-      "sources": ["src/components/xp/Taskbar.tsx", "src/director/stageCapabilities.ts"],
-      "anchors": [], "examples": [],
-      "note": "xp-balloon 存在但无对应 data-director-id；需在 G08 新增锚点并纳入能力目录。"
+      "sources": [
+        "src/components/xp/Taskbar.tsx",
+        "src/director/stageCapabilities.ts"
+      ],
+      "anchors": [
+        "desktop.notification"
+      ],
+      "examples": [
+        {
+          "op": "os.balloon",
+          "title": "提示",
+          "message": "系统通知"
+        }
+      ],
+      "note": "已注册 desktop.notification，真实 DOM 锚点已由浏览器回归验证。"
     },
     {
       "id": "qq-arrival",
@@ -59,11 +87,22 @@
     },
     {
       "id": "qq-recall",
-      "status": "missing",
+      "status": "available",
       "need": "按消息 ID 撤回并替换为系统提示",
-      "sources": ["src/director/types.ts", "src/types/qq.ts", "src/App.tsx"],
-      "anchors": [], "examples": [],
-      "note": "qq.history 重置历史不能代替真实撤回语义；G08 补充稳定消息 ID、撤回指令、界面与校验。"
+      "sources": [
+        "src/director/types.ts",
+        "src/types/qq.ts",
+        "src/App.tsx"
+      ],
+      "anchors": [],
+      "examples": [
+        {
+          "op": "qq.recall",
+          "friendId": "zhou",
+          "messageId": "clue"
+        }
+      ],
+      "note": "qq.history/qq.incoming 支持稳定 id，qq.recall 保留位置并替换为撤回提示，缺失 ID 返回错误。"
     },
     {
       "id": "unsent-draft",

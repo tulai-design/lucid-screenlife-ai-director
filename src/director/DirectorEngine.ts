@@ -1,6 +1,8 @@
 import { RuntimeObserver } from './runtimeObserver';
 import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration, stageStepLocation, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from './stageEvidence';
 import { soundEngine } from '../utils/sound';
+import type { SoundKey } from './soundCatalog';
+import { StageVideo } from './StageVideo';
 import {
   CameraEasing,
   CameraState,
@@ -76,6 +78,8 @@ export class DirectorEngine {
   private currentAudioEvents: StageStepEvidence['audioEvents'] = [];
   private runtimeObserver: RuntimeObserver | undefined;
   private observedSubtitle: SubtitleState = { ...INITIAL_SUBTITLE_STATE };
+  private videos: StageVideo;
+  private mediaAbort = new AbortController();
 
   private evidenceCamera() { const camera = this.cb.getCamera(); return { scale: camera.scale, x: camera.tx, y: camera.ty }; }
   private visibleText(): StageStepEvidence['visibleText'] {
@@ -103,6 +107,7 @@ export class DirectorEngine {
   constructor(bridge: DirectorBridge, callbacks: DirectorEngineCallbacks) {
     this.bridge = bridge;
     this.cb = callbacks;
+    this.videos = new StageVideo(callbacks.getStageEl);
   }
 
   private cancelCreep() {
@@ -133,6 +138,8 @@ export class DirectorEngine {
   }
 
   public stop() {
+    this.mediaAbort.abort(new Error('__DIRECTOR_ABORT__'));
+    this.videos.stop();
     this.runtimeObserver?.finish(false); this.runtimeObserver = undefined;
     this.runId += 1;
     this.status = 'idle';
@@ -149,6 +156,7 @@ export class DirectorEngine {
     this.cancelShake();
     this.followInitialized = false;
     soundEngine.stopCustomUrl();
+    soundEngine.setPlaybackPaused(false);
     const keepRatio = this.cb.getCamera().aspectRatio;
     this.cb.setCamera(() => ({ ...INITIAL_CAMERA_STATE, aspectRatio: keepRatio, durationMs: 350 }));
     this.cb.setCursor(() => ({ ...INITIAL_CURSOR_STATE }));
@@ -161,6 +169,8 @@ export class DirectorEngine {
   public pause() {
     if (this.status !== 'playing') return;
     this.status = 'paused';
+    this.videos.pause();
+    soundEngine.setPlaybackPaused(true);
     this.cb.onStatusChange('paused');
     this.pausePromise = new Promise<void>((res) => {
       this.pauseResolve = res;
@@ -170,6 +180,8 @@ export class DirectorEngine {
   public resume() {
     if (this.status !== 'paused') return;
     this.status = 'playing';
+    soundEngine.setPlaybackPaused(false);
+    this.videos.resume();
     this.cb.onStatusChange('playing');
     if (this.pauseResolve) {
       this.pauseResolve();
@@ -179,6 +191,10 @@ export class DirectorEngine {
   }
 
   public async play(steps: ParsedDirectorStep[], validate = false, capture?: EvidenceRunInput): Promise<DirectorRunResult> {
+    this.mediaAbort.abort(new Error('__DIRECTOR_ABORT__'));
+    this.mediaAbort = new AbortController();
+    this.videos.stop();
+    soundEngine.setPlaybackPaused(false);
     this.runId += 1;
     const myRun = this.runId;
     this.validating = validate;
@@ -232,7 +248,7 @@ export class DirectorEngine {
           if (duration.timing !== 'exact' && !this.evidence.limitations.includes('timing_estimated')) this.evidence.limitations.push('timing_estimated');
           if (!marker || marker.throughLine === item.line || i === steps.length - 1) {
             this.evidence.sceneStates.push({ sceneId, beatId, line: item.line, logicalTimeMs: this.logicalTimeMs, candidateHash: capture.sourceHash,
-              world: this.bridge.getWorldState(), camera: this.evidenceCamera(), audioTracks: soundEngine.getStoryTracks(),
+              world: this.bridge.getWorldState(), camera: this.evidenceCamera(), audioTracks: soundEngine.getStoryTracks(), videoTracks: this.videos.snapshot(),
             });
           }
         }
@@ -249,6 +265,7 @@ export class DirectorEngine {
       this.evidence.limitations.push('speaker_output_not_measured'); this.runtimeObserver = undefined; }
     if (this.runId === myRun) {
       if (result.status === 'failed') {
+        this.mediaAbort.abort(); this.videos.stop(); soundEngine.stopCustomUrl();
         // Stop any sibling operations still running after a parallel step failed.
         this.runId += 1;
         this.cancelCreep();
@@ -263,6 +280,7 @@ export class DirectorEngine {
   }
 
   private async checkPauseAndAbort(myRun: number) {
+    this.videos.check();
     if (this.runId !== myRun) throw new Error('__DIRECTOR_ABORT__');
     if (this.pausePromise) {
       await this.pausePromise;
@@ -673,6 +691,11 @@ export class DirectorEngine {
         await this.sleep(140, myRun);
         return;
       }
+      case 'os.layout': {
+        this.bridge.layoutWindow(step.instanceId, { x: step.x, y: step.y, width: step.width, height: step.height }, step.focus);
+        await this.sleep(80, myRun);
+        return;
+      }
 
       case 'os.network': {
         this.bridge.setNetworkConnected(step.connected, step.notify);
@@ -880,7 +903,7 @@ export class DirectorEngine {
             this.bridge.setQQTyping(step.from, false);
           }
         }
-        this.bridge.qqIncomingMessage(step.from, step.text, step.nudge, resolvedImg);
+        this.bridge.qqIncomingMessage(step.from, step.text, step.nudge, resolvedImg, step.id);
         return;
       }
 
@@ -1935,6 +1958,7 @@ export class DirectorEngine {
           case 'qq-login': soundEngine.playQQLogin(); break;
           case 'qq-nudge': soundEngine.playQQNudge(); break;
           case 'qq-sys': soundEngine.playQQSystem(); break;
+          default: soundEngine.playSample(step.sound as SoundKey); break;
         } });
         return;
       }
@@ -1957,6 +1981,28 @@ export class DirectorEngine {
       case 'audio.stop': {
         this.currentAudioEvents.push({ action: 'stop', sourceRef: step.id || '*', mode: this.validating ? 'validation_silent' : 'audible' });
         soundEngine.stopCustomUrl(step.id);
+        return;
+      }
+
+      case 'audio.volume': {
+        soundEngine.setTrackVolume(step.id, step.volume, this.validating ? 0 : step.duration ?? 0);
+        if (step.duration) await this.sleep(step.duration, myRun);
+        return;
+      }
+      case 'qq.recall': {
+        this.bridge.recallQQMessage(step.friendId, step.messageId, step.text);
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'video.play': {
+        const src = this.resolveAsset(step.src);
+        if (!src) throw new Error('找不到视频素材引用');
+        await this.videos.play(step, src, this.validating, this.mediaAbort.signal);
+        return;
+      }
+      case 'video.stop': {
+        this.videos.stop(step.id);
         return;
       }
 

@@ -1750,6 +1750,13 @@ export const App: React.FC = () => {
         focusWindow(targetWin.id);
       }
     },
+    layoutWindow: (instanceId, bounds, focus = true) => {
+      const window = windows.find(item => item.id === instanceId);
+      if (!window) throw new Error('窗口实例不存在：' + instanceId);
+      if (bounds.width < (window.minWidth ?? 100) || bounds.height < (window.minHeight ?? 80)) throw new Error('布局小于窗口最小尺寸');
+      setWindows(previous => previous.map(item => item.id === instanceId ? { ...item, ...bounds, minimized: false, maximized: false, animState: 'idle', animBounds: false } : item));
+      if (focus) focusWindow(instanceId);
+    },
     setNetworkConnected: (connected, notify = false) => {
       setNetworkConnected(connected);
       if (connected) {
@@ -1895,10 +1902,12 @@ export const App: React.FC = () => {
       }
     },
     setQQHistory: (targetId, msgs, clear = true) => {
+      const ids = msgs.flatMap(message => message.id ?? []);
+      if (new Set(ids).size !== ids.length) throw new Error('历史消息 ID 重复');
       const friend = friendsRef.current.find((f) => f.id === targetId);
       const curProfile = qqProfileRef.current;
       const converted: QQMessage[] = msgs.map((m, idx) => ({
-        id: `m-cfg-${Date.now()}-${idx}`,
+        id: m.id ?? `m-cfg-${Date.now()}-${idx}`,
         senderId: m.sender === 'me' ? 'me' : m.sender === 'system' ? 'system' : targetId,
         senderName:
           m.senderName ||
@@ -1938,11 +1947,18 @@ export const App: React.FC = () => {
       handleQQLogout();
       ambientSentRef.current = true;
     },
-    qqIncomingMessage: (friendId, text, nudge, imageUrl) => {
+    recallQQMessage: (friendId, messageId, text) => {
+      const message = (messagesMap[friendId] ?? []).find(item => item.id === messageId);
+      if (!message) throw new Error('找不到需要撤回的消息：' + messageId);
+      setMessagesMap(previous => ({ ...previous, [friendId]: (previous[friendId] ?? []).map(item => item.id === messageId
+        ? { ...item, type: 'system', imageUrl: undefined, content: text ?? `${item.senderName}撤回了一条消息` } : item) }));
+    },
+    qqIncomingMessage: (friendId, text, nudge, imageUrl, id) => {
+      if (id && (messagesMap[friendId] ?? []).some(message => message.id === id)) throw new Error('消息 ID 已存在：' + id);
       const friend = friendsRef.current.find((f) => f.id === friendId) || INITIAL_QQ_FRIENDS.find((f) => f.id === friendId);
       if (!friend) return;
       const incoming: QQMessage = {
-        id: `m-dir-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: id ?? `m-dir-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         senderId: friendId,
         senderName: friend.nickname,
         content: text,
@@ -2030,6 +2046,7 @@ export const App: React.FC = () => {
       clearWindows: () => directorBridgeRef.current?.clearWindows(),
       openApp: (...a) => directorBridgeRef.current?.openApp(...a),
       focusApp: (...a) => directorBridgeRef.current?.focusApp(...a),
+      layoutWindow: (...a) => directorBridgeRef.current!.layoutWindow(...a),
       setNetworkConnected: (...a) => directorBridgeRef.current?.setNetworkConnected(...a),
       closeApp: (...a) => directorBridgeRef.current?.closeApp(...a),
       showBalloon: (...a) => directorBridgeRef.current?.showBalloon(...a),
@@ -2049,6 +2066,7 @@ export const App: React.FC = () => {
       setQQLoginConfig: (...a) => directorBridgeRef.current?.setQQLoginConfig(...a),
       qqLogout: () => directorBridgeRef.current?.qqLogout(),
       qqIncomingMessage: (...a) => directorBridgeRef.current?.qqIncomingMessage(...a),
+      recallQQMessage: (...a) => directorBridgeRef.current!.recallQQMessage(...a),
       setQQTyping: (...a) => directorBridgeRef.current?.setQQTyping(...a),
       qqFriendOnline: (...a) => directorBridgeRef.current?.qqFriendOnline(...a),
       qqFriendNudge: (...a) => directorBridgeRef.current?.qqFriendNudge(...a),

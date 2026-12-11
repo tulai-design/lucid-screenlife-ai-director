@@ -43,6 +43,7 @@ export interface DirectorGroupConfig {
 }
 
 export interface DirectorHistoryMessage {
+  id?: string;
   sender: 'me' | 'friend' | 'system';
   senderName?: string;
   text: string;
@@ -233,6 +234,7 @@ export type DirectorStep =
     }
   | {
       op: 'qq.incoming';
+      id?: string;
       from: string; // friendId e.g. 'f-2'
       text: string;
       imageUrl?: string; // Optional image sent in QQ chat (supports ./assets/...)
@@ -470,18 +472,7 @@ export type DirectorStep =
   | {
       op: 'audio.sfx';
       triggerEventId?: string;
-      sound:
-        | 'startup'
-        | 'shutdown'
-        | 'ding'
-        | 'error'
-        | 'balloon'
-        | 'recycle'
-        | 'qq-msg'
-        | 'qq-online'
-        | 'qq-login'
-        | 'qq-nudge'
-        | 'qq-sys';
+      sound: import('./soundCatalog').BuiltinSoundId;
     }
   | {
       op: 'audio.play';
@@ -496,6 +487,11 @@ export type DirectorStep =
       op: 'audio.stop';
       id?: string;
     }
+  | { op: 'audio.volume'; id: string; volume: number; duration?: number }
+  | { op: 'qq.recall'; friendId: string; messageId: string; text?: string }
+  | { op: 'os.layout'; instanceId: string; x: number; y: number; width: number; height: number; focus?: boolean }
+  | { op: 'video.play'; id: string; src: string; x?: number; y?: number; width?: number; height?: number; muted?: boolean; volume?: number; loop?: boolean; wait?: boolean }
+  | { op: 'video.stop'; id?: string }
   | {
       op: 'parallel';
       steps: DirectorStep[];
@@ -588,6 +584,7 @@ export interface DirectorBridge {
   clearWindows: () => void;
   openApp: (appId: AppId, payload?: Record<string, any>) => void;
   focusApp: (appId: AppId, targetId?: string) => void;
+  layoutWindow: (instanceId: string, bounds: { x: number; y: number; width: number; height: number }, focus?: boolean) => void;
   setNetworkConnected: (connected: boolean, notify?: boolean) => void;
   closeApp: (target: AppId | 'all') => void;
   showBalloon: (title: string, message: string, icon?: 'info' | 'qq' | 'warning') => void;
@@ -606,7 +603,8 @@ export interface DirectorBridge {
   qqLogin: (account?: string) => void;
   setQQLoginConfig: (cfg: DirectorQQLoginConfig) => void;
   qqLogout: () => void;
-  qqIncomingMessage: (friendId: string, text: string, nudge?: boolean, imageUrl?: string) => void;
+  qqIncomingMessage: (friendId: string, text: string, nudge?: boolean, imageUrl?: string, id?: string) => void;
+  recallQQMessage: (friendId: string, messageId: string, text?: string) => void;
   setQQTyping: (friendId: string, active: boolean) => void;
   qqFriendOnline: (friendId: string) => void;
   qqFriendNudge: (friendId: string) => void;

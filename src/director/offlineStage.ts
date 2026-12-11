@@ -62,15 +62,20 @@ export function createOfflineStage(root: HTMLElement): OfflineStage {
         if (video.error) throw new Error('舞台视频无法读取');
         if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) await waitForMedia(video, 'loadeddata');
       }
-      const time = Math.max(0, (clock.now() - playback.start) / 1000);
+      const managed = Boolean(video.dataset.directorVideo);
+      const start = managed ? Number(video.dataset.directorVideoStart) : playback.start;
+      const now = managed && video.dataset.directorVideoPausedAt ? Number(video.dataset.directorVideoPausedAt) : clock.now();
+      const elapsed = Math.max(0, (now - start) / 1000);
+      const time = managed && video.loop && Number.isFinite(video.duration) && video.duration > 0 ? elapsed % video.duration : elapsed;
       if (Number.isFinite(video.duration) && time >= video.duration && !playback.ended) {
         playback.ended = true;
         video.dispatchEvent(new Event('ended'));
         await clock.flush();
       }
-      if (draw && !playback.ended && Math.abs(video.currentTime - time) > .0001) {
+      const seekTime = managed && Number.isFinite(video.duration) ? Math.min(time, Math.max(0, video.duration - 1 / EXPORT_FRAME_RATE)) : time;
+      if (draw && (!playback.ended || managed) && Math.abs(video.currentTime - seekTime) > .0001) {
         const ready = waitForMedia(video, 'seeked');
-        video.currentTime = time;
+        video.currentTime = seekTime;
         await ready;
       }
     }));

@@ -83,7 +83,7 @@ try {
     const generatedRef = (await store.listArtifacts(projectId)).find(item => item.ref.id === `asset:${generated.id}`).ref;
     const generatedArtifact = await store.readArtifact({ ...scope, actor: 'art_director' }, generatedRef);
     assert(generatedArtifact.revision === 1 && generatedArtifact.authorRole === 'art_director' && generatedArtifact.body.origin.taskId === generation.taskId, 'Generated asset receipt lost source or duplicated');
-    const audio = { kind: 'audio_cue', summary: '深夜 · 声音表', idempotencyKey: crypto.randomUUID(), body: { manuscript: ms, capabilityVersion: 'win7-capabilities/1', silence: [], cues: [{
+    const audio = { kind: 'audio_cue', summary: '深夜 · 声音表', idempotencyKey: crypto.randomUUID(), body: { manuscript: ms, capabilityVersion: 'win7-capabilities/2', silence: [], cues: [{
       id: crypto.randomUUID(), beat: { sceneId: 'Scene 01', beatId: 'Beat 01' }, trackId: 'notice', source: { kind: 'asset', ref: media }, triggerEventId: 'open', offsetMs: 0, action: 'play', volume: .2, durationMs: 500, loop: false, intent: '提示',
     }] } };
     const soundScope = { ...scope, taskId: crypto.randomUUID(), actor: 'sound_designer' };

@@ -46,3 +46,13 @@ public/stories/
 - `/studio/settings` 可添加多个兼容 Chat Completions 的模型，分别为导演、编剧、视觉和脚本选模型，并补充技能和约束。调用工具的角色需要支持工具调用。子 Agent 默认跟随导演的模型。新安装的本机默认模型目录是 `~/.config/lucid-screenlife-ai-director/models/`。已有本机配置可继续读取，也可用 `DIRECTOR_AI_CONFIG_DIR` 指定目录。Docker Compose 将模型和工具配置保存在持久卷中。
 - 用 `@` 选择素材库上传的文件、剧本自带的图片和音频，或直接添加附件。发送后会记录素材引用。引用图片以缩略图发给视觉模型，音频随消息提供可用于剧本的引用。上传的原件保存在浏览器中。
 - 专项成员在群聊中流式交付草案，支持 Markdown 和模型接口返回的思考文本。成员、消息、思考和工具记录保存在本地。导演用工具提交经过校验的 JSONL 提案，由群主预览和应用。导出使用已应用的剧本和它引用的本地素材。单独下载 JSONL 时，本地素材以 `asset:<UUID>` 引用保存。
+
+### 舞台媒体与精确操作
+
+- `audio.sfx` 可用声音目录中的 ID，Agent 通过 `inspect_stage` 的 audio 项读取实际目录。
+- `{"op":"audio.volume","id":"bgm","volume":0,"duration":1200}` 对自定义音轨做 1.2 秒线性淡出；脚本等待淡变完成。volume 为 0–1，duration 为毫秒。
+- `{"op":"video.play","id":"clip","src":"./assets/clip.mp4","x":80,"y":90,"width":640,"height":360,"wait":true}` 展示并播放视频。默认铺满舞台，播放完保留末帧。`video.stop` 可按 id 移除，省略 id 则移除全部。循环视频不能 wait。
+- `video:<id>` 可用于镜头定位；有音轨视频参与播放及离线混音。无音轨素材请设 muted:true。视频声音未形成逐事件同步证据时，审片不会自动通过。
+- `qq.incoming` 和 `qq.history` 的消息可指定 id。`{"op":"qq.recall","friendId":"lin","messageId":"clue"}` 只撤回对应消息。
+- `os.layout` 使用实际窗口 instanceId 和 x/y/width/height 设置窗口布局。实例 ID 来自试跑快照，不能用 appId 猜测。小于窗口最小尺寸时返回错误。
+- 系统通知的锚点为 `desktop.notification`，仅在通知出现时可定位。

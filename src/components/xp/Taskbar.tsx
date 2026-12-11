@@ -558,7 +558,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
 
       {/* Official Windows 7 Notification Area Balloon */}
       {balloon && (
-        <div className="xp-balloon" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="xp-balloon" data-director-id="desktop.notification" onMouseDown={(e) => e.stopPropagation()}>
           <div className="xp-balloon-row">
             <div className="xp-balloon-icon">
               {balloon.icon === 'qq' ? (

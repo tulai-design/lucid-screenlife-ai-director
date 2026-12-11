@@ -4,7 +4,7 @@ import { sceneMarkers } from './scriptScenes.ts';
 import { contentHashSchema, framingSchema, msSchema, rectSchema, textSchema } from './productionContract.ts';
 
 export const STAGE_EVIDENCE_VERSION = 'lucid-stage-evidence/2' as const;
-export const STAGE_ENGINE_VERSION = 'win7-stage/3' as const;
+export const STAGE_ENGINE_VERSION = 'win7-stage/4' as const;
 const cameraSchema = z.strictObject({ scale: z.number().positive(), x: z.number().finite(), y: z.number().finite() });
 export const worldStateSchema = z.strictObject({
   clock: z.strictObject({ time: z.string().nullable(), date: z.string().nullable() }),
@@ -34,7 +34,8 @@ export const stageEvidenceSchema = z.strictObject({
   coverage: z.enum(['full', 'partial']), totalSteps: z.number().int().positive(),
   steps: z.array(stageStepEvidenceSchema).max(5000),
   sceneStates: z.array(z.strictObject({ sceneId: textSchema(160), beatId: z.string().max(160).nullable(), line: z.number().int().positive(),
-    logicalTimeMs: msSchema, candidateHash: contentHashSchema, world: worldStateSchema, camera: cameraSchema, audioTracks: z.array(audioStateSchema).max(100) })).max(300),
+    logicalTimeMs: msSchema, candidateHash: contentHashSchema, world: worldStateSchema, camera: cameraSchema, audioTracks: z.array(audioStateSchema).max(100),
+    videoTracks: z.array(z.strictObject({ id: textSchema(80), sourceRef: textSchema(1000), currentTime: z.number().nonnegative(), paused: z.boolean(), loop: z.boolean(), muted: z.boolean() })).max(100).optional() })).max(300),
   observation: runtimeObservationSchema.optional(),
   limitations: z.array(z.enum(['accelerated_timing', 'audio_not_observed', 'partial_coverage', 'timing_estimated', 'sampling_not_continuous', 'speaker_output_not_measured'])).max(6),
 }).superRefine((evidence, ctx) => {
@@ -78,6 +79,8 @@ export function declaredStepDuration(step: Record<string, unknown>): { ms: numbe
   }
   if (typeof op === 'string' && (op.startsWith('camera.') || op.startsWith('cursor.'))) return { ms: Number(step.duration ?? 800), timing: 'estimated' };
   if (op === 'audio.play') return { ms: 0, timing: step.wait ? 'unavailable' : 'estimated' };
+  if (op === 'audio.volume') return { ms: Number(step.duration ?? 0), timing: 'exact' };
+  if (op === 'video.play') return { ms: 0, timing: step.wait ? 'unavailable' : 'estimated' };
   return { ms: 0, timing: 'unavailable' };
 }
 

@@ -2,7 +2,17 @@ import type { OfflineSoundSink } from '../utils/sound';
 
 export const EXPORT_SAMPLE_RATE = 48_000;
 
-type Clip = { start: number; stop: number; buffer: Promise<AudioBuffer>; gain: number; rate: number; loop: boolean; offset?: number; id?: string; finish?: () => void };
+type Clip = { start: number; stop: number; buffer: Promise<AudioBuffer>; gain: number; rate: number; loop: boolean; offset?: number; id?: string; finish?: () => void;
+  levels?: { start: number; end: number; from: number; to: number }[] };
+
+function gainAt(clip: Clip, time: number) {
+  let gain = clip.gain;
+  for (const level of clip.levels ?? []) {
+    if (time < level.start) break;
+    gain = time >= level.end ? level.to : level.from + (level.to - level.from) * (time - level.start) / (level.end - level.start);
+  }
+  return gain;
+}
 const MAX_MUSIC_BYTES = 32 * 1024 * 1024;
 
 export class OfflineStageAudio implements OfflineSoundSink {
@@ -131,6 +141,14 @@ export class OfflineStageAudio implements OfflineSoundSink {
     }
   }
 
+  volume(id: string, gain: number, duration: number) {
+    const clip = [...this.clips].reverse().find(clip => clip.id === id && clip.stop > this.now());
+    if (!clip) throw new Error(`音轨不存在或已结束：${id}`);
+    const start = this.now(), from = gainAt(clip, start);
+    clip.levels ??= [];
+    clip.levels.push({ start, end: start + duration, from, to: gain });
+  }
+
   async mix(startSample: number, endSample: number) {
     const output = this.decoder.createBuffer(2, endSample - startSample, EXPORT_SAMPLE_RATE);
     const next: Clip[] = [];
@@ -149,7 +167,7 @@ export class OfflineStageAudio implements OfflineSoundSink {
           const index = Math.floor(position) % buffer.length;
           const fraction = position % 1;
           const after = source[index + 1] ?? (clip.loop ? source[0] : 0);
-          data[sample - startSample] += (source[index] + (after - source[index]) * fraction) * clip.gain;
+          data[sample - startSample] += (source[index] + (after - source[index]) * fraction) * gainAt(clip, sample / EXPORT_SAMPLE_RATE);
         }
       }
     }

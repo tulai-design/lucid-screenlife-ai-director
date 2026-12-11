@@ -36,6 +36,7 @@ const BUNDLED_ASSET_TYPES: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
   avif: 'image/avif', svg: 'image/svg+xml', bmp: 'image/bmp',
   mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', flac: 'audio/flac',
+  mp4: 'video/mp4',
 };
 
 export function bundledAssetType(path: string) {

@@ -1,9 +1,11 @@
 import type { DirectorStep, ParseResult, ParsedDirectorStep } from './types';
+import { BUILTIN_SOUND_IDS } from './soundCatalog.ts';
 
 const VALID_OPS = new Set<string>([
   'scene',
   'os.open',
   'os.focus',
+  'os.layout',
   'os.network',
   'os.close',
   'os.wallpaper',
@@ -28,6 +30,7 @@ const VALID_OPS = new Set<string>([
   'qq.loginConfig',
   'qq.logout',
   'qq.incoming',
+  'qq.recall',
   'qq.typing',
   'qq.online',
   'qq.nudge',
@@ -60,6 +63,9 @@ const VALID_OPS = new Set<string>([
   'audio.sfx',
   'audio.play',
   'audio.stop',
+  'audio.volume',
+  'video.play',
+  'video.stop',
   'parallel',
 ]);
 
@@ -72,6 +78,9 @@ const REQUIRED_STRINGS: Record<string, string[]> = {
   'cursor.hover': ['target'], 'cursor.select': ['target'], type: ['text'], key: ['key'],
   'camera.fit': ['target'], 'camera.macro': ['target'], subtitle: ['text'],
   'audio.sfx': ['sound'], 'audio.play': ['src'],
+  'audio.volume': ['id'], 'video.play': ['id', 'src'],
+  'os.layout': ['instanceId'],
+  'qq.recall': ['friendId', 'messageId'],
 };
 
 const REQUIRED_ARRAYS: Record<string, string> = {
@@ -109,6 +118,23 @@ function stepError(input: unknown): string | null {
     }
   }
   if ((op === 'audio.play' || op === 'audio.sfx') && step.triggerEventId !== undefined && (typeof step.triggerEventId !== 'string' || !/^[A-Za-z0-9_:-]{1,100}$/.test(step.triggerEventId))) return `${op} 的 triggerEventId 需使用 Event 注释中的有效编号`;
+  if (op === 'audio.sfx' && !BUILTIN_SOUND_IDS.includes(step.sound as never)) return 'audio.sfx 的声音 ID 不在内置目录中';
+  if (op === 'audio.volume' || op === 'audio.play' || op === 'video.play') {
+    if ((op === 'audio.volume' || step.volume !== undefined) && (typeof step.volume !== 'number' || !Number.isFinite(step.volume) || step.volume < 0 || step.volume > 1)) return `${op} 的 volume 需要 0 到 1`;
+    for (const key of ['loop', 'wait', 'muted']) if (step[key] !== undefined && typeof step[key] !== 'boolean') return `${op} 的 ${key} 需要 true 或 false`;
+    if (step.loop && step.wait) return `${op} 循环播放不能等待结束`;
+    if (step.id !== undefined && (typeof step.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(step.id))) return `${op} 的 id 需为 1–80 位字母、数字、下划线或连字符`;
+    if ('src' in step && (typeof step.src !== 'string' || !step.src.trim())) return `${op} 的 src 不能为空`;
+  }
+  if (op === 'video.play') {
+    for (const key of ['x', 'y', 'width', 'height']) if (step[key] !== undefined && (typeof step[key] !== 'number' || !Number.isFinite(step[key]) || step[key] < 0 || (key === 'width' || key === 'height') && step[key] === 0)) return `video.play 的 ${key} 无效`;
+  }
+  if (op === 'os.layout') {
+    for (const field of ['x', 'y', 'width', 'height']) if (typeof step[field] !== 'number' || !Number.isFinite(step[field]) || step[field] < 0 || (field === 'width' || field === 'height') && step[field] === 0) return `os.layout 的 ${field} 无效`;
+    if (step.focus !== undefined && typeof step.focus !== 'boolean') return 'os.layout 的 focus 需要 true 或 false';
+  }
+  if (op === 'qq.incoming' && step.id !== undefined && (typeof step.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(step.id))) return 'qq.incoming 的 id 无效';
+  if (op === 'qq.recall' && (step.text !== undefined && typeof step.text !== 'string' || !step.friendId || !step.messageId)) return 'qq.recall 的目标或提示文字无效';
   if (step.target !== undefined && typeof step.target !== 'string') return `${op} 的 target 需要文本锚点`;
   if (op === 'camera.aspect' && step.ratio !== 'full' && step.ratio !== '16:9' && step.ratio !== '9:16') return 'camera.aspect 的 ratio 需要 full、16:9 或 9:16';
   if (op === 'parallel' && Array.isArray(step.steps)) {

@@ -2,72 +2,15 @@ import type { StageAudioState } from '../director/stageEvidence';
 // Authentic Windows 7, QQ 2010 & Mechanical Keyboard/Mouse Foley Audio Engine
 // Plays real PCM WAV / MP3 samples via Web Audio API AudioBuffers with capture stream fan-out.
 
-export type SoundKey =
-  | 'win7-startup'
-  | 'win7-logon'
-  | 'win7-logoff'
-  | 'win7-shutdown'
-  | 'win7-ding'
-  | 'win7-error'
-  | 'win7-critical'
-  | 'win7-exclamation'
-  | 'win7-balloon'
-  | 'win7-notify'
-  | 'win7-recycle'
-  | 'win7-nav'
-  | 'win7-hw-insert'
-  | 'win7-hw-remove'
-  | 'qq-msg'
-  | 'qq-online'
-  | 'qq-system'
-  | 'qq-call'
-  | 'key-1'
-  | 'key-2'
-  | 'key-3'
-  | 'key-4'
-  | 'key-5'
-  | 'key-space'
-  | 'key-enter'
-  | 'key-backspace'
-  | 'mouse-down'
-  | 'mouse-up';
-
-const SOUND_URLS: Record<SoundKey, string> = {
-  'win7-startup': '/sounds/win7/startup-chord.mp3',
-  'win7-logon': '/sounds/win7/logon.wav',
-  'win7-logoff': '/sounds/win7/logoff.wav',
-  'win7-shutdown': '/sounds/win7/shutdown.wav',
-  'win7-ding': '/sounds/win7/ding.wav',
-  'win7-error': '/sounds/win7/error.wav',
-  'win7-critical': '/sounds/win7/critical-stop.wav',
-  'win7-exclamation': '/sounds/win7/exclamation.wav',
-  'win7-balloon': '/sounds/win7/balloon.wav',
-  'win7-notify': '/sounds/win7/notify.wav',
-  'win7-recycle': '/sounds/win7/recycle.wav',
-  'win7-nav': '/sounds/win7/nav-start.wav',
-  'win7-hw-insert': '/sounds/win7/hw-insert.wav',
-  'win7-hw-remove': '/sounds/win7/hw-remove.wav',
-  'qq-msg': '/sounds/qq2010/msg.wav',
-  'qq-online': '/sounds/qq2010/global.wav',
-  'qq-system': '/sounds/qq2010/system.wav',
-  'qq-call': '/sounds/qq2010/call_incoming.wav',
-  'key-1': '/sounds/foley/key1.mp3',
-  'key-2': '/sounds/foley/key2.mp3',
-  'key-3': '/sounds/foley/key3.mp3',
-  'key-4': '/sounds/foley/key4.mp3',
-  'key-5': '/sounds/foley/key5.mp3',
-  'key-space': '/sounds/foley/space.mp3',
-  'key-enter': '/sounds/foley/enter.mp3',
-  'key-backspace': '/sounds/foley/backspace.mp3',
-  'mouse-down': '/sounds/foley/mouse_down.wav',
-  'mouse-up': '/sounds/foley/mouse_up.wav',
-};
+import { SOUND_URLS, type SoundKey } from '../director/soundCatalog';
+export type { SoundKey } from '../director/soundCatalog';
 
 export interface PlaybackObservation { source: string; triggerId?: string; triggerAt: number | null; startAt: number | null; running: boolean }
 export interface OfflineSoundSink {
   sample(url: string, gain: number, rate: number, delaySec: number, durationSec?: number): void;
   play(id: string, url: string, gain: number, loop: boolean, wait: boolean): Promise<void>;
   stop(id?: string): void;
+  volume(id: string, gain: number, duration: number): void;
   generate(gain: number, duration: number, schedule: (context: BaseAudioContext, output: AudioNode, at: number, gain: number) => void, key?: string): void;
   loadMusic(sources: string[], title: string): Promise<AudioBuffer>;
   setMusic(buffer?: AudioBuffer, offset?: number, gain?: number): void;
@@ -85,8 +28,12 @@ class SoundEngine {
   private loadingPromises = new Map<SoundKey, Promise<AudioBuffer | null>>();
   private customUrlCache = new Map<string, AudioBuffer>();
   private activeCustomTracks = new Map<string, AudioBufferSourceNode>();
+  private customGains = new Map<string, GainNode>();
+  private trackLoads = new Map<string, object>();
   private storyTracks = new Map<string, StageAudioState>();
-  public getStoryTracks() { return [...this.storyTracks.values()].map(track => ({ ...track })); }
+  public getStoryTracks() { return [...this.storyTracks.values()].map(track => ({ ...track,
+    volume: this.customGains.has(track.trackId) && this.volume > 0 ? Math.max(0, Math.min(1, this.customGains.get(track.trackId)!.gain.value / this.volume)) : track.volume,
+  })); }
   private corePreload?: Promise<unknown>;
   private playbackPaused = false;
   private lastKeyIdx = -1;
@@ -405,6 +352,8 @@ class SoundEngine {
     const fail = () => this.reportPlayback({ source: url, triggerId, triggerAt, startAt: null, running: false });
     const trackId = opts?.id || url;
     this.stopCustomUrl(trackId);
+    const load = {};
+    this.trackLoads.set(trackId, load);
     const metadata: StageAudioState = { trackId, sourceRef: url, volume: opts?.volume ?? .85, loop: Boolean(opts?.loop), startedAtMs: opts?.logicalTimeMs ?? 0, mode: opts?.validation ? 'validation_silent' : 'audible' };
     if (!opts?.validation && (this.muted || this.volume <= 0)) { fail(); return; }
     const ctx = this.getCtx();
@@ -424,6 +373,8 @@ class SoundEngine {
       }
     }
 
+    if (this.trackLoads.get(trackId) !== load) return;
+    this.trackLoads.delete(trackId);
     if (opts?.validation) { if (opts.loop) this.storyTracks.set(trackId, metadata); return; }
 
     const src = ctx.createBufferSource();
@@ -436,6 +387,7 @@ class SoundEngine {
     src.connect(gainNode);
     gainNode.connect(this.getOut(ctx));
     this.activeCustomTracks.set(trackId, src);
+    this.customGains.set(trackId, gainNode);
     this.storyTracks.set(trackId, metadata);
 
     const done = new Promise<void>((resolve) => {
@@ -443,7 +395,9 @@ class SoundEngine {
         if (this.activeCustomTracks.get(trackId) === src) {
           this.activeCustomTracks.delete(trackId);
           this.storyTracks.delete(trackId);
+          this.customGains.delete(trackId);
         }
+        src.disconnect(); gainNode.disconnect();
         resolve();
       };
     });
@@ -457,6 +411,8 @@ class SoundEngine {
 
   public stopCustomUrl(id?: string) {
     this.offlineSink?.stop(id);
+    if (id) { this.trackLoads.delete(id); this.customGains.delete(id); }
+    else { this.trackLoads.clear(); this.customGains.clear(); }
     if (id) this.storyTracks.delete(id); else this.storyTracks.clear();
     if (id) {
       const node = this.activeCustomTracks.get(id);
@@ -470,6 +426,18 @@ class SoundEngine {
       try { node.stop(); } catch { /* ignore */ }
     });
     this.activeCustomTracks.clear();
+  }
+
+  public setTrackVolume(id: string, volume: number, durationMs = 0) {
+    if (this.offlineSink) { this.offlineSink.volume(id, volume * this.volume, durationMs / 1000); return; }
+    const metadata = this.storyTracks.get(id);
+    if (!metadata) throw new Error(`音轨不存在或已结束：${id}`);
+    this.storyTracks.set(id, { ...metadata, volume });
+    const node = this.customGains.get(id), context = this.ctx;
+    if (!node || !context) return;
+    node.gain.cancelAndHoldAtTime(context.currentTime);
+    if (durationMs) node.gain.linearRampToValueAtTime(volume * this.volume, context.currentTime + durationMs / 1000);
+    else node.gain.setValueAtTime(volume * this.volume, context.currentTime);
   }
 }
 

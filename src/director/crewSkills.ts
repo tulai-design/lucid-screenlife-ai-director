@@ -40,7 +40,7 @@ const instructions: Record<CrewSkillId, string> = {
   'sound-design-beats': `# 听觉叙事与声画节拍
 先调用 inspect_stage 和 list_assets，区分内置声音 ID、现有项目音频与尚待制作的音源。禁止把 ambience_rain_low 等示意名称当成真实音源。
 按 Scene/Beat 输出音源、轨道 ID、触发事件、毫秒偏移、音量、循环、淡入淡出和停止/静默意图。优先使用已有键盘与退格反馈、QQ 提示音与项目音频，检查动作自带声音，避免重复响铃。
-显式 audio.play/audio.sfx 的 triggerEventId 需对应触发动作前的 // Event 唯一编号；不能把音频请求本身冒充视觉事件。关键音效不得早于事件，延迟上限 300ms。缺少淡变等舞台能力时明确阻塞；不能假定自定义轨道停止就能停止所有界面声音。
+显式 audio.play/audio.sfx 的 triggerEventId 需对应触发动作前的 // Event 唯一编号；不能把音频请求本身冒充视觉事件。关键音效不得早于事件，延迟上限 300ms。用 inspect_stage 查询 audio 的真实内置目录；逐轨 audio.volume 使用 id、volume 和 duration 做淡变；audio.stop 只停止自定义轨道，不会停止所有界面声音。
 未提供音频生成或声音表保存工具时只交付真实可执行建议和缺口，不虚构文件或 ac: 编号。`,
   'jsonl-review': `# JSONL 编译与回放检查
 读取锁定原稿、分镜、声音表与舞台能力。保留核心对白和亮点，禁止私加冗余字幕。按 Scene/Beat 标注原始行号，使用真实素材 ID、锚点及正式 op。

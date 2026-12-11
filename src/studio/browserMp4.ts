@@ -49,8 +49,9 @@ function preflightMedia(steps: ParsedDirectorStep[], baseUrl: string | null) {
         const resolved = resolveStoryAssetUrl(child, baseUrl);
         if (!resolved) continue;
         const url = new URL(resolved, location.origin);
-        if (url.protocol !== 'data:' && url.origin !== location.origin) throw new Error('请先把外部图片和音频保存到本集素材库');
-        (record.op === 'audio.play' ? audio : pictures).add(url.href);
+        if (url.protocol !== 'data:' && url.origin !== location.origin) throw new Error('请先把外部媒体保存到本集素材库');
+        if (record.op === 'audio.play' || record.op === 'video.play' && record.muted !== true) audio.add(url.href);
+        else if (record.op !== 'video.play') pictures.add(url.href);
         record[key] = url.href;
       } else if (typeof child === 'object') visit(child);
     }

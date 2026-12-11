@@ -1,4 +1,5 @@
 import type { AppId } from '../types/os';
+import { BUILTIN_SOUND_CATALOG } from './soundCatalog.ts';
 
 interface StageCapability {
   name: string;
@@ -7,20 +8,32 @@ interface StageCapability {
   anchors: readonly string[];
   limits: string;
   example?: string;
+  sounds?: typeof BUILTIN_SOUND_CATALOG;
 }
 
-export const STAGE_CAPABILITY_VERSION = 'win7-capabilities/1';
+export const STAGE_CAPABILITY_VERSION = 'win7-capabilities/2';
+
 
 export const STAGE_CAPABILITIES = {
+  audio: {
+    name: '舞台声音', windows: [], anchors: [], sounds: BUILTIN_SOUND_CATALOG,
+    actions: 'audio.sfx 播放目录内置音效；audio.play 使用真实素材 src、轨道 id、volume(0–1)、loop、wait。audio.volume 按轨道 id 调整音量，duration 指定线性淡变毫秒数，0 为立即调整。audio.stop 按 id 停止，省略 id 停止全部自定义轨道。',
+    limits: '循环轨不能 wait。雨声等非目录音效需要真实素材。audio.stop 仅处理自定义音轨，系统与应用声音独立。',
+  },
+  video: {
+    name: '舞台视频', windows: [], anchors: ['video:<视频ID>'],
+    actions: 'video.play 在舞台中展示真实 MP4 素材，id 和 src 必填，x/y/width/height 使用舞台像素坐标，默认铺满舞台。可设 muted、volume、loop、wait。video.stop 按 id 移除，省略 id 移除全部。播放结束保留末帧，可用镜头定位 video:<id>。',
+    limits: '不是视频通话或三维场景。loop 与 wait 互斥。无音轨视频请设 muted:true。逐帧导出需要浏览器能解码素材及音轨。',
+  },
   desktop: {
     name: 'Windows 7 桌面', windows: [],
-    actions: '可设置时间、桌面背景、通知和窗口状态。支持鼠标点击、拖动、键盘、字幕和镜头。壁纸可由 os.wallpaper 使用已存在的素材引用。',
-    anchors: ['desktop.surface', 'taskbar.clock', 'window:<appId>'],
+    actions: '可设置时间、桌面背景、通知和窗口状态。os.layout 使用实际窗口 instanceId 设置 x/y/width/height，可设 focus；instanceId 来自试跑场末快照。支持鼠标点击、拖动、键盘、字幕和镜头。壁纸可由 os.wallpaper 使用已存在的素材引用。',
+    anchors: ['desktop.surface', 'desktop.notification', 'taskbar.clock', 'window:<appId>'],
     limits: '能表现插卡、弹窗或磁盘界面。真实 SD 卡、底层数据恢复和操作系统功能不会在舞台中执行。',
   },
   qq: {
     name: 'QQ2010', windows: ['qq-login', 'qq-main', 'qq-chat', 'qq-msgmgr'],
-    actions: '可设置好友、头像、在线状态和历史消息。先 qq.history 填入指定好友记录，再打开聊天窗口，点击消息记录或打开独立消息管理器 qq-msgmgr。支持收发消息、对方正在输入和窗口抖动。',
+    actions: '可设置好友、头像、在线状态和历史消息。qq.history 的每条消息及 qq.incoming 可指定唯一 id；qq.recall 用 friendId/messageId 撤回该消息，保留原位置并显示撤回提示。先 qq.history 填入指定好友记录，再打开聊天窗口。支持收发消息、对方正在输入和窗口抖动。',
     anchors: ['qq.friend:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.chat.typing', 'qq.chat.history-toggle:<好友ID>', 'qq.chat.history-panel:<好友ID>', 'window:qq-msgmgr'],
     limits: '消息记录侧栏仅在聊天窗口打开且启用消息记录后可定位。独立消息管理器可通过 payload.initialTargetId 选择好友。',
     example: [

@@ -76,7 +76,11 @@ export class RuntimeObserver {
       const ownWindow = windows.find(window => window.contains(el));
       const ownZ = ownWindow ? Number(getComputedStyle(ownWindow).zIndex) || 0 : Infinity;
       const bounds = anchor === 'subtitle' ? rect(box) : textBounds(el, raw, box);
-      const obscured = bounds.x < Math.max(0,box.left) - 2 || bounds.y < Math.max(0,box.top) - 2 || bounds.x+bounds.width > Math.min(innerWidth,box.right) + 2 || bounds.y+bounds.height > Math.min(innerHeight,box.bottom) + 2 || windows.some(window => {
+      const videoCover = anchor !== 'subtitle' && [...document.querySelectorAll<HTMLVideoElement>('[data-director-video]')].some(video => {
+        const cover = video.getBoundingClientRect();
+        return cover.width > 0 && cover.height > 0 && hasGeometricOcclusion(bounds, rect(cover));
+      });
+      const obscured = videoCover || bounds.x < Math.max(0,box.left) - 2 || bounds.y < Math.max(0,box.top) - 2 || bounds.x+bounds.width > Math.min(innerWidth,box.right) + 2 || bounds.y+bounds.height > Math.min(innerHeight,box.bottom) + 2 || windows.some(window => {
         if (window === ownWindow || window.contains(el) || (Number(getComputedStyle(window).zIndex) || 0) <= ownZ) return false;
         const cover = window.getBoundingClientRect();
         return cover.width > 0 && cover.height > 0 && hasGeometricOcclusion(bounds, rect(cover));
