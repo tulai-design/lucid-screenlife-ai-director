@@ -25,6 +25,7 @@ import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptS
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
+import { artifactRef, type ProductionArtifact } from '../director/artifactProtocol';
 import {
   MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type ManuscriptResource, type ProjectAsset, type ProjectMessage, type ProjectVideoExport,
   type sendQueuedMessage, type StageCheckSnapshot, type StudioChat,
@@ -265,27 +266,33 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         }
         break;
       case 'stage-check-script':
-        checkScripts.set(update.checkId, { script: update.script, scene: update.scene, framing: update.framing });
+        checkScripts.set(update.checkId, { script: update.script, scene: update.scene, framing: update.framing, purpose: update.purpose });
         break;
       case 'stage-check': {
-        const { script, scene, checkId } = update.check;
+        const { script, scene, checkId, purpose } = update.check;
+        const probe = purpose === 'probe';
         const checkedFraming = update.check.framing ?? framing;
-        checkScripts.set(checkId, { script, scene, framing: checkedFraming });
+        checkScripts.set(checkId, { script, scene, framing: checkedFraming, purpose });
         return (async () => {
           let report: StageCheckReport;
           try {
             report = await durableReceipt(update.binding!,update.check,async()=>{
-              const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === episode.selectedManuscriptId);
-              if (manuscript?.kind !== 'manuscript' || !current?.member) throw Error('候选工件必须锁定本集已确认原稿');
+              if (!current?.member) throw Error('找不到本次试跑的发起成员');
               const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: update.id, actor: current.member, fence };
-              const source = await readArtifact(scope, manuscript.artifact);
-              if (source.kind !== 'manuscript') throw Error('试跑需锁定本集已确认原稿');
+              let source: Extract<ProductionArtifact, { kind: 'manuscript' }> | undefined;
+              if (!probe) {
+                const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === episode.selectedManuscriptId);
+                if (manuscript?.kind !== 'manuscript') throw Error('候选工件必须锁定本集已确认原稿。验证独立片段可用临时试跑。');
+                const locked = await readArtifact(scope, manuscript.artifact);
+                if (locked.kind !== 'manuscript') throw Error('试跑需锁定本集已确认原稿');
+                source = locked;
+              }
               const trial = new AbortController();
               const checked = await checkStagePlayback(update.check, {
-                baseUrl: project.baseUrl, library: stageLibrary, ...checkedFraming, manuscript: source.body,
+                baseUrl: project.baseUrl, library: stageLibrary, ...checkedFraming, manuscript: source?.body,
                 onSurface(surface) {
                   if (surface) runningChecks.set(checkId, {
-                    id: checkId, scene: scene ?? (update.check.throughLine ? `截至第 ${update.check.throughLine} 行` : '全稿'),
+                    id: checkId, scene: probe ? (scene ? `临时试跑 · ${scene}` : '临时试跑') : scene ?? (update.check.throughLine ? `截至第 ${update.check.throughLine} 行` : '全稿'),
                     realtime: update.check.mode === 'playback', surface,
                     stop: () => trial.abort(new Error('已停止本次试跑')),
                   });
@@ -297,9 +304,9 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
                 if (!trial.signal.aborted) throw error;
                 return { status: 'unavailable' as const, checkedSteps: 0, issues: [{ line: 0, code: 'stage' as const, message: '已停止本次试跑' }] };
               });
-              if(checked.evidence){
+              if (source && checked.evidence) {
                 const dependencies=(await listArtifacts(project.id)).sort((a,b)=>b.createdAt-a.createdAt).filter(item=>item.status==='current'&&item.ref.episodeId===episode.id&&['storyboard','audio_cue'].includes(item.ref.kind)).map(item=>item.ref);
-                checked.artifacts=await persistTrial(scope,script,checkId,checked,manuscript.artifact,dependencies,update.check.candidateArtifact);
+                checked.artifacts=await persistTrial(scope,script,checkId,checked,artifactRef(source),dependencies,update.check.candidateArtifact);
               }
               return checked;
             });

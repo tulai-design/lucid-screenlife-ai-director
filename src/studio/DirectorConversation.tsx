@@ -226,7 +226,7 @@ function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOp
       if (!report) return null;
       const check = tool.stageCheckSnapshot;
       const candidate = reviewedCandidates.find(candidate => candidate.checkId === tool.stageCheckId) ?? stageCandidateForTool(tool);
-      return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene} framing={check?.framing}
+      return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene} framing={check?.framing} purpose={check?.purpose}
         onOpenLine={check ? line => onOpenCheckLine(check, line) : undefined}
         onReview={candidate && candidate.script !== currentScript ? () => onCandidate(candidate) : undefined} reviewDisabled={candidateDisabled || !candidate?.qcReview} />;
     })}

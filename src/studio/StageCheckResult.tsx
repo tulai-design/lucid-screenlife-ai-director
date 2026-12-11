@@ -2,17 +2,18 @@ import AITestResults, { type TestCase } from '@/components/kokonutui/ai-test-res
 import { CircleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DialogClose } from '@/components/ui/dialog';
-import type { StageCheckReport } from '../director/stageCheckProtocol';
+import type { StageCheckPurpose, StageCheckReport } from '../director/stageCheckProtocol';
 import { STAGE_SCALE_LABELS, type StageFraming } from '../director/stageApi';
 import DiagnosticDetails from './DiagnosticDetails';
 import { stageFailureSummary } from './diagnosticPresentation';
 import { QC_RULES } from '../director/qcProtocol';
 
-export default function StageCheckResult({ id, report, label, framing, onOpenLine, onReview, reviewDisabled }: {
+export default function StageCheckResult({ id, report, label, framing, purpose, onOpenLine, onReview, reviewDisabled }: {
   id: string;
   report: StageCheckReport;
   label?: string;
   framing?: StageFraming;
+  purpose?: StageCheckPurpose;
   onOpenLine?(line: number): void;
   onReview?(): Promise<void>;
   reviewDisabled?: boolean;
@@ -21,7 +22,8 @@ export default function StageCheckResult({ id, report, label, framing, onOpenLin
     ? <Button variant="ghost" size="xs" className="studio-check-line" aria-label={`查看剧本第 ${line} 行`} onClick={() => onOpenLine(line)}>
       查看 L{line}
     </Button> : undefined;
-  const displayName = [label ?? '剧本检查结果', framing && `${framing.preset} · ${STAGE_SCALE_LABELS[framing.stageScale ?? 'normal']}`].filter(Boolean).join(' · ');
+  const probe = purpose === 'probe';
+  const displayName = [label ?? (probe ? '临时片段检查结果' : '剧本检查结果'), framing && `${framing.preset} · ${STAGE_SCALE_LABELS[framing.stageScale ?? 'normal']}`].filter(Boolean).join(' · ');
   const observation = report.evidence?.observation;
   const sampling = report.evidence?.mode === 'validation' ? '加速验证只检查执行，请真实播放后复验'
     : observation && observation.maxSampleGapMs > QC_RULES.maxSampleGapMs
@@ -36,7 +38,7 @@ export default function StageCheckResult({ id, report, label, framing, onOpenLin
   }) : [];
   const auditSuites = report.audit ? [{ id: `${id}:qc`, name: report.audit.verdict === 'PASS' ? '量化审片通过' : '量化审片需修复或补充证据', tests: auditTests }] : [];
   const evidence = report.evidence && <div className="studio-check-evidence">
-      <p>{report.evidence.coverage === 'full' ? '全稿' : '局部'}验证 · {report.evidence.sceneStates.length} 场状态 · {report.evidence.mode === 'validation' ? '加速静音试跑，未验证真实音画同步' : '实际播放采样 · 音频节点时序'}</p>
+      <p>{probe ? '仅用于诊断' : report.evidence.coverage === 'full' ? '全稿验证' : '局部验证'} · {report.evidence.sceneStates.length} 场状态 · {report.evidence.mode === 'validation' ? '加速静音试跑，未验证真实音画同步' : '实际播放采样 · 音频节点时序'}</p>
       {report.evidence.sceneStates.map((scene, index) => <div key={index}>
         <strong>{scene.sceneId} · L{scene.line}</strong><p>窗口 {scene.world.windows.map(window => window.title).join('、') || '无'} · 镜头 {scene.camera.scale.toFixed(2)}× · {scene.world.clock.time ?? '系统时间'}</p>
         <p>声音 {scene.audioTracks.map(track => `${track.trackId}${track.mode === 'validation_silent' ? '（静音验证）' : ''}`).join('、') || '无自定义轨道'}</p>
@@ -45,7 +47,7 @@ export default function StageCheckResult({ id, report, label, framing, onOpenLin
     </div>;
 
   if (report.status !== 'passed') {
-    const state = report.status === 'unavailable' ? '试跑未完成' : '试跑未通过';
+    const state = `${probe ? '临时' : ''}${report.status === 'unavailable' ? '试跑未完成' : '试跑未通过'}`;
     const summary = stageFailureSummary(report);
     const lines = [...new Set([report.failedAtLine, ...report.issues.map(issue => issue.line)].filter((line): line is number => typeof line === 'number' && line > 0))];
     const { status, checkedSteps, throughLine, failedAtLine, issues, audit } = report;
@@ -70,7 +72,7 @@ export default function StageCheckResult({ id, report, label, framing, onOpenLin
   }
 
   const summary = report.audit?.verdict === 'REVISE' ? '执行通过 · 量化检查待处理' : `执行通过 · ${report.checkedSteps} 步`;
-  return <div className="studio-stage-check-card"><AITestResults className="studio-stage-check-result" command="场次试跑" summary={summary} openSuites={Boolean(onOpenLine)}
+  return <div className="studio-stage-check-card"><AITestResults className="studio-stage-check-result" command={probe ? '临时试跑' : '场次试跑'} summary={summary} openSuites={Boolean(onOpenLine)}
     suites={[{ id, name: displayName, tests: [{ name: `已检查 ${report.checkedSteps} 步`, status: 'pass', action: lineAction(report.throughLine) }] }, ...auditSuites]} />
     {evidence}
     {onReview && <div className="studio-checked-candidate-actions"><Button size="xs" variant="outline" disabled={reviewDisabled} onClick={() => void onReview()}>审阅此版</Button></div>}

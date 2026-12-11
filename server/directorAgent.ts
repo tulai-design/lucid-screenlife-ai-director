@@ -43,7 +43,7 @@ import { ASSET_ID, bundledAssetType, isSupportedAsset, referencedAssets } from '
 import { STAGE_CAPABILITIES } from '../src/director/stageCapabilities';
 import { describeScriptOperation, SCRIPT_FORMAT, SCRIPT_OPERATIONS } from '../src/director/scriptReference';
 import { resolveSceneTitle, sceneMarkers } from '../src/director/scriptScenes';
-import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from '../src/director/stageCheckProtocol';
+import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckPurpose, type StageCheckReport } from '../src/director/stageCheckProtocol';
 import { DEFAULT_FRAME_PRESET, isStageFraming, isVideoExportOptions, sameStageFraming, type VideoExportOptions } from '../src/director/stageApi';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline';
 import { BodyError, json, localOrigin, readJson } from './localHttp';
@@ -581,7 +581,10 @@ async function runAgent(
           detail = [app && STAGE_CAPABILITIES[app].name, operation?.op].filter(Boolean).join(' · ');
         }
       } else if (name === 'test_scene') {
-        const { edits, candidate, scene, throughLine, mode } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number; mode?: 'validation' | 'playback' };
+        const { edits, candidate, scene, throughLine, mode, purpose } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number; mode?: 'validation' | 'playback'; purpose?: StageCheckPurpose };
+        if (purpose !== undefined && purpose !== 'candidate' && purpose !== 'probe') throw new Error('试跑用途须为 candidate 或 probe');
+        const probe = purpose === 'probe';
+        if (probe && candidate === undefined) artifactFailure('INVALID_CONTRACT', '临时试跑需要在 candidate 提供可独立运行的 JSONL 片段', ['candidate']);
         if (mode !== undefined && !['validation', 'playback'].includes(mode)) throw new Error('试跑模式无效');
         if ((scene !== undefined && (typeof scene !== 'string' || !scene.trim() || scene.length > 160 || throughLine !== undefined)) ||
             (throughLine !== undefined && (!Number.isInteger(throughLine) || throughLine < 1))) throw new Error('请输入场次标题或有效的停止行号');
@@ -599,7 +602,7 @@ async function runAgent(
           ({ line, code: 'syntax' as const, message: message.slice(0, 500) }));
         if (syntaxIssues.length) {
           stageCheckId = randomUUID();
-          emit({ type: 'stage-check-script', id: messageId, checkId: stageCheckId, script, scene: sceneMatch?.label, framing: checkFraming });
+          emit({ type: 'stage-check-script', id: messageId, checkId: stageCheckId, script, scene: sceneMatch?.label, framing: checkFraming, purpose });
           stageCheck = { status: 'failed', checkedSteps: 0, throughLine: end, failedAtLine: syntaxIssues[0].line, issues: syntaxIssues };
         } else {
           if (selectedScene && !sceneMatch) {
@@ -608,11 +611,11 @@ async function runAgent(
           }
           if (!steps.some(item => item.line <= (end ?? Infinity))) throw new Error('候选范围没有可执行的 JSONL 指令');
           stageCheckId = randomUUID();
-          stageCheck = await checkStage(messageId, { script, mode, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: qcCandidate }, toolSignal, stageCheckId);
+          stageCheck = await checkStage(messageId, { script, mode, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: qcCandidate, purpose }, toolSignal, stageCheckId);
         }
         if (stageCheck.evidence && stageCheck.evidence.sourceHash !== await hashContract(script)) throw new Error('试跑回执与候选原文不一致');
-        if (stageCheck.evidence) { stageCheck.audit = quantitativeQc(stageCheck.evidence); stageCheck.auditHash = await hashContract(stageCheck.audit); }
-        const complete = completeStageCheck(script, stageCheck);
+        if (!probe && stageCheck.evidence) { stageCheck.audit = quantitativeQc(stageCheck.evidence); stageCheck.auditHash = await hashContract(stageCheck.audit); }
+        const complete = !probe && completeStageCheck(script, stageCheck);
         if (qcCandidate && complete && stageCheck.artifacts) qcTrials.set(messageId, stageCheckId);
         if (complete && stageCheck.artifacts) {
           const candidate = { checkId: stageCheckId, script, report: stageCheck, framing: checkFraming, artifacts: stageCheck.artifacts };
@@ -625,7 +628,7 @@ async function runAgent(
           const olderCandidates = [...candidates.entries()].filter(([id]) => id !== stageCheckId);
           candidates.clear(); candidates.set(stageCheckId, candidate);
           for (const [id, previous] of olderCandidates) candidates.set(id, previous);
-        } else if (stageCheck.status === 'failed' && !qcCandidate) {
+        } else if (!probe && stageCheck.status === 'failed' && !qcCandidate) {
           passedScripts.delete(script);
           for (const [id, candidate] of candidates) {
             if (candidate.script === script && (!candidate.framing || sameStageFraming(candidate.framing, checkFraming))) candidates.delete(id);
@@ -635,9 +638,10 @@ async function runAgent(
           checkId: stageCheckId, status: stageCheck.status, checkedSteps: stageCheck.checkedSteps, issues: stageCheck.issues,
           complete, artifacts: stageCheck.artifacts, audit: stageCheck.audit,
           sampling: stageCheck.evidence?.observation && { complete: stageCheck.evidence.observation.complete, maxSampleGapMs: stageCheck.evidence.observation.maxSampleGapMs },
-        } : { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming };
+        } : { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming, ...(probe && { purpose, note: '临时片段执行结果，仅用于诊断' }) };
         detail = stageCheck.status === 'passed' && stageCheck.audit?.verdict === 'REVISE'
           ? `执行通过 · ${stageCheck.checkedSteps} 步 · 量化检查待处理` : stageCheckSummary(stageCheck);
+        if (probe) detail = `临时试跑 · ${detail}`;
         if (stageCheck.status !== 'passed') {
           failure = detail;
           issues = stageCheck.issues.map(issue => ({

@@ -21,6 +21,20 @@ test('a one-time browser report resumes just its waiting tool call', async () =>
   assert.equal(checks.accept(id, passed), 'missing');
 });
 
+test('a probe returns observations without accepting candidate credentials', async () => {
+  const checks = stageChecks();
+  const events = [];
+  const run = checks.runner(event => events.push(event));
+  const pending = run('director', { script, purpose: 'probe' }, new AbortController().signal);
+  await waitFor(() => events.length > 0);
+  const request = events[0].check;
+  assert.equal(request.purpose, 'probe');
+  assert.equal(checks.accept(request.checkId, { ...passed, artifacts: { candidate: {}, check: {} } }), 'invalid');
+  assert.equal(checks.accept(request.checkId, { ...passed, auditHash: 'forged' }), 'invalid');
+  assert.equal(checks.accept(request.checkId, passed), 'ok');
+  assert.deepEqual(await pending, passed);
+});
+
 test('parallel requests run in browser order, and cancelled checks release their slot', async () => {
   const checks = stageChecks();
   const controller = new AbortController();

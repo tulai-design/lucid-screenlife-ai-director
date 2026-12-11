@@ -16,9 +16,28 @@ const started = new Promise(resolve => { requestStarted = resolve; });
 const provider = createServer(async (request, response) => {
   let input = '';
   for await (const part of request) input += part;
-  assert.match(input, /RUN_DIAGNOSTICS/);
   response.writeHead(200, { 'content-type': 'text/event-stream', 'request-id': 'claude_fixture_1' });
   const send = event => response.write(`data: ${JSON.stringify(event)}\n\n`);
+  if (input.includes('PROBE_WITHOUT_MANUSCRIPT')) {
+    const { messages } = JSON.parse(input);
+    const answered = messages.at(-1)?.content?.some?.(part => part.type === 'tool_result');
+    send({ type: 'message_start', message: { model: 'claude-haiku-4-5', usage: { input_tokens: 120 } } });
+    if (answered) {
+      send({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '临时试跑结果已返回。' } });
+    } else {
+      send({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'test_scene', id: 'standalone-probe', input: {} } });
+      send({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({
+        purpose: 'probe', mode: 'playback',
+        candidate: '{"op":"scene","phase":"desktop"}\n{"op":"subtitle","text":"临时舞台验证","duration":2500,"blocking":true}',
+      }) } });
+    }
+    send({ type: 'content_block_stop', index: 0 });
+    send({ type: 'message_delta', delta: { stop_reason: answered ? 'end_turn' : 'tool_use' } });
+    send({ type: 'message_stop' });
+    response.end();
+    return;
+  }
+  assert.match(input, /RUN_DIAGNOSTICS/);
   send({ type: 'message_start', message: { model: 'claude-haiku-4-5', usage: { input_tokens: 240 } } });
   await new Promise(resolve => { finishRequest = resolve; requestStarted(); });
   send({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'inspect_stage', id: 'test_tool', input: {} } });
@@ -191,6 +210,44 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.deepEqual(errors, []);
   console.log('Verified run diagnostics, compact errors on desktop and mobile, and copyable original diagnostics');
+
+  await page.setViewport({ width: 1440, height: 900 });
+  const probeUrl = await page.evaluate(async () => {
+    const db = await import('/src/studio/projectStore.ts');
+    const id = 'local-standalone-probe-test';
+    await db.createProject({ id, title: '临时试跑测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    const [chat] = await db.listChats(id);
+    return { projectId: id, chatId: chat.id };
+  });
+  await page.goto(`${origin}/studio?story=${probeUrl.projectId}&chat=${probeUrl.chatId}`);
+  await page.waitForSelector('.studio-composer textarea');
+  await page.type('.studio-composer textarea', 'PROBE_WITHOUT_MANUSCRIPT 试一下临时的字幕片段');
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForSelector('.studio-stage-check-dock[data-preview]');
+  assert.match(await page.$eval('.studio-stage-check-dock', element => element.textContent), /临时试跑/);
+  await page.waitForFunction(async ({ projectId, chatId }) => {
+    const { getChat } = await import('/src/studio/projectStore.ts');
+    const chat = await getChat(projectId, chatId);
+    return chat.messages.some(message => message.tools?.some(tool => tool.stageCheckSnapshot?.purpose === 'probe' && tool.state === 'done'));
+  }, {}, probeUrl);
+  const probe = await page.evaluate(async ({ projectId, chatId }) => {
+    const { getChat, listEpisodes, passedCandidates } = await import('/src/studio/projectStore.ts');
+    const { listArtifacts } = await import('/src/studio/artifactStore.ts');
+    const chat = await getChat(projectId, chatId);
+    const tool = chat.messages.flatMap(message => message.tools ?? []).find(tool => tool.stageCheckSnapshot?.purpose === 'probe');
+    const [episode] = await listEpisodes(projectId);
+    return { report: tool.stageCheck, artifacts: await listArtifacts(projectId), candidates: passedCandidates(chat), script: episode.script };
+  }, probeUrl);
+  assert.equal(probe.report.status, 'passed');
+  assert.equal(probe.report.checkedSteps, 2);
+  assert.equal(probe.report.evidence.mode, 'playback');
+  assert.equal(probe.report.artifacts, undefined);
+  assert.equal(probe.report.audit, undefined);
+  assert.deepEqual(probe.artifacts, []);
+  assert.deepEqual(probe.candidates, []);
+  assert.equal(probe.script, '');
+  assert.deepEqual(errors, []);
+  console.log('Verified the director can play a temporary script in an empty project without creating a candidate or changing the episode.');
 } finally {
   finishRequest?.();
   await browser?.close();

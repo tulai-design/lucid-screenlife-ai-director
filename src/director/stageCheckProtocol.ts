@@ -9,6 +9,7 @@ export const STAGE_CHECK_MAX_ISSUES = 10;
 export const STAGE_CHECK_MAX_SCRIPT = 140000;
 export const STAGE_CHECK_MESSAGE = `${APP_NAME}:stage-check`;
 export const STAGE_CHECK_FRAME = '/stage?mode=check';
+export type StageCheckPurpose = 'candidate' | 'probe';
 
 export interface StageCheckRequest {
   checkId: string;
@@ -18,6 +19,7 @@ export interface StageCheckRequest {
   scene?: string;
   capture?: EvidenceRunInput;
   mode?: 'validation' | 'playback';
+  purpose?: StageCheckPurpose;
   candidateArtifact?: ArtifactRef;
 }
 

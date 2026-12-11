@@ -16,6 +16,7 @@ import {
 } from '../director/agentProtocol.ts';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
 import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExportOptions } from '../director/stageApi.ts';
+import type { StageCheckPurpose } from '../director/stageCheckProtocol.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
 import { normalizeSourceUrl } from '../director/citations.ts';
@@ -27,6 +28,7 @@ export interface StageCheckSnapshot {
   script: string;
   scene?: string;
   framing?: StageFraming;
+  purpose?: StageCheckPurpose;
 }
 
 export type ProjectToolCall = AgentToolCall & { stageCheckSnapshot?: StageCheckSnapshot; startedAt?: number; endedAt?: number };
@@ -463,7 +465,7 @@ export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
   for (const message of [...chat.messages].reverse()) {
     for (const tool of [...(message.tools ?? [])].reverse()) {
       const script = tool.stageCheckSnapshot?.script;
-      if (!script || seen.has(script)) continue;
+      if (!script || tool.stageCheckSnapshot?.purpose === 'probe' || seen.has(script)) continue;
       if (tool.stageCheck?.status === 'failed') {
         failed.set(script, [...(failed.get(script) ?? []), tool.stageCheckSnapshot?.framing]);
         continue;
@@ -489,7 +491,7 @@ export function reviewedCandidate(episode: StudioEpisode, candidate: ScriptCandi
 
 export function stageCandidateForTool(tool: ProjectToolCall): ScriptCandidate | undefined {
   const script = tool.stageCheckSnapshot?.script;
-  if (script && tool.name === 'test_scene' && tool.state === 'done' && tool.stageCheckId && ASSET_ID.test(tool.stageCheckId) &&
+  if (script && tool.stageCheckSnapshot?.purpose !== 'probe' && tool.name === 'test_scene' && tool.state === 'done' && tool.stageCheckId && ASSET_ID.test(tool.stageCheckId) &&
       tool.stageCheck && completeStageCheck(script, tool.stageCheck)) {
     return { checkId: tool.stageCheckId, script, report: tool.stageCheck, ...(tool.stageCheck.artifacts && { artifacts: tool.stageCheck.artifacts }),
       ...(tool.stageCheckSnapshot?.framing && { framing: tool.stageCheckSnapshot.framing }) };

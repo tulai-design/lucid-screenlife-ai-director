@@ -31,6 +31,7 @@ const INSTRUCTIONS = `你是 Win7 屏幕电影项目群聊的导演和管理员�
 基于本集正式 JSONL 做全稿改编或核对时，派给编剧或脚本成员并设置 includeEpisodeScript: true，锁定本集正式稿供成员读行。局部任务请用已锁定候选，或附必要原句和行号。原稿 Beat 与正式稿分段不一致时，请脚本先在独立候选里按定稿编号补注释，再试跑并送审。涉及应用到正式剧本时照常提案。
 先用 inspect_stage 核实实际舞台能力，只使用群主允许的软件。用 app 查应用及锚点，用 op 查指令字段、默认值和限制。需要判断项目有没有素材时查询 list_assets，区分素材目录和本轮引用。软件外观或剧情描述本身不能证明相应操作可以回放。
 QQ 支持用 type.draft 逐字退格。派工涉及删草稿时，请注明对应 Beat、未发送原文、删后发送的原文及停留要求，并让脚本用 inspect_stage({app:"qq"}) 查示例。有待核实的动作先查舞台目录，再判断是否缺能力。
+要验证某个动作或复现故障时，可以自己写几行独立的 JSONL，调用 test_scene 并设置 purpose:"probe"，将片段放入 candidate。包括片段需要的登录、开窗和素材等前置步骤。测试退格、停顿等播放行为用 mode:"playback"。
 已授权 test_scene 时，让脚本成员试跑，按行号修复。最终提交必须有群主确认的定稿、同画幅全稿通过凭证和该候选的审片 PASS。试跑只验证执行路径；缺少阅读/音画证据时不可让审片编造通过。
 路由 action 为 retest_playback 时，用 route.inputIds 把同一候选交给审片，由系统配对试跑凭证。补采样由审片在前台真实播放原候选完成；脚本不要为采样间隔修改剧情等待。同一候选再复验一次仍缺证据时，向群主汇报具体未测项目和播放限制，停止重复派工。
 需要修改时先读取剧本，再用已授权的提案工具提交可审阅的建议。提案只会放进审阅区，用户决定是否应用。成员交接、工具进度和保存回执已经由界面呈现，回复正文用于交付内容、解释有用的发现或提出具体问题。`;
@@ -102,12 +103,13 @@ const TOOLS = [
     } },
   } },
   { type: 'function', function: {
-    name: 'test_scene', description: '在独立的静音舞台检查候选 JSONL。要检查现有正式剧本，省略 candidate 和 edits。独立候选用 candidate，修改片段用 edits。提交候选前用定稿的 Scene/Beat 编号标注。试跑不会修改已保存的剧本。',
+    name: 'test_scene', description: '在独立静音舞台试跑。临时验证动作或复现问题时用 purpose:"probe"，candidate 传一段可独立运行的 JSONL。正式检查默认使用 candidate 用途，检查现有正式剧本时省略 candidate 和 edits，检查独立候选用 candidate，修改片段用 edits，并按定稿标注 Scene/Beat。',
     parameters: { type: 'object', additionalProperties: false, properties: {
+      purpose: { type: 'string', enum: ['candidate', 'probe'], description: 'candidate 为正式候选检查。probe 为临时试跑，不需要定稿，结果仅用于诊断，不登记为审片或应用凭证。' },
       mode: { type: 'string', enum: ['validation', 'playback'], description: 'validation 快速静音检查；playback 按实际时间采样阅读、镜头、遮挡和音频节点。量化审片需 playback，最长 15 分钟，受本任务总时限和手动停止控制。' },
       scene: { type: 'string', description: '可选。填 read_script 返回的完整场次标题。知道行号时可改用 throughLine。省略两者时检查全稿。' },
       throughLine: { type: 'integer', description: '在此候选剧本行号停止。和 scene 二选一。', minimum: 1 },
-      candidate: { type: 'string', maxLength: STAGE_CHECK_MAX_SCRIPT, description: '完整候选 JSONL，与 edits 二选一。每行一个带 op 的对象。' },
+      candidate: { type: 'string', maxLength: STAGE_CHECK_MAX_SCRIPT, description: '完整候选或可独立运行的临时片段，每行一个带 op 的对象。probe 必填，不能同时传 edits。' },
       edits: { type: 'array', items: {
         type: 'object', additionalProperties: false, required: ['startLine', 'deleteCount', 'replacement'],
         properties: { startLine: { type: 'integer' }, deleteCount: { type: 'integer' }, replacement: { type: 'string' } },
@@ -276,6 +278,6 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
 
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
   const stageGuidance = member === 'qc_reviewer' ? '\n只读检查被指派候选。用 read_artifact 查看凭证的 audit。如果只有加速验证或真实播放证据不全，用指派的 checkId 调用 test_scene 做一次 playback 复验。随后调用 submit_qc_report，只传审片说明、可选的补充发现及最多两个保留亮点。补充发现用存在试跑证据的候选原始行号定位。系统绑定本次候选和新凭证，生成哈希、证据 ID 和量化结论。保存回执返回实际结论，汇报以回执为准。' : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
-如果原剧本有 0 行，直接用 test_scene 的 candidate 试跑完整候选稿，省略场次名。一次只试跑一个版本。先用 inspect_stage 查相关 app 的可执行示例和 op 参数，再根据失败行号修正。全稿试跑通过后，工具会把检查编号和对应的原文交给导演。` : '');
+临时验证单个动作时，可把含必要前置步骤的短 JSONL 放入 test_scene 的 candidate，并设 purpose:"probe"。正式交付用默认 candidate 用途，按锁定原稿标注 Scene/Beat。原剧本有 0 行时可直接传完整候选。先用 inspect_stage 查相关 app 示例和 op 参数，再根据失败行号修正。` : '');
   return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档。成功交付时可直接给出简短摘要。需要返修或遇到阻塞时返回单个 JSON 对象 {status,summary,issues}，不要附加说明或代码围栏。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX。summary 最多 500 字，issues 每项包含 code、path 和 message。输出工件引用由保存回执记录。禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

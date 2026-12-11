@@ -240,7 +240,7 @@ export type AgentEvent =
   | { id: string; type: 'save-manuscript'; binding?: ReceiptBinding; saveId: string; draft: ManuscriptDraft }
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }
   | { id: string; type: 'stage-check'; binding?: ReceiptBinding; check: StageCheckRequest }
-  | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string; framing?: StageFraming }
+  | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string; framing?: StageFraming; purpose?: StageCheckRequest['purpose'] }
   | { type: 'video-export'; binding?: ReceiptBinding; id: string; requestId: string; options: VideoExportOptions; autoStart: boolean }
   | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: VideoExportOptions }
   | { type: 'done' }

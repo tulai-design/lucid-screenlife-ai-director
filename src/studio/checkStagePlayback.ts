@@ -188,7 +188,7 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
       for (const sound of report.evidence.observation?.sounds ?? []) sound.source = refs.get(sound.source) ?? sound.source;
       for (const step of report.evidence.steps) for (const audio of step.audioEvents) audio.sourceRef = refs.get(audio.sourceRef) ?? audio.sourceRef;
     }
-    if (report.evidence) { report.audit = quantitativeQc(report.evidence); report.auditHash = await hashContract(report.audit); }
+    if (check.purpose !== 'probe' && report.evidence) { report.audit = quantitativeQc(report.evidence); report.auditHash = await hashContract(report.audit); }
     return report;
   } catch (error) {
     signal.throwIfAborted();
