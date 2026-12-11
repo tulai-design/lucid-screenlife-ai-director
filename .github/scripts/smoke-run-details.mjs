@@ -103,6 +103,13 @@ try {
       .catch(async error => { throw new Error(`${error.message}\n${await page.$eval('.studio-main', element => element.innerText)}`); });
     const selected = await page.$eval('.ui-ard-row__main[data-kind="model"][data-state="failed"]', element => element.getAttribute('aria-pressed'));
     assert.equal(selected, 'true', 'The failed request should be the default selection');
+    const inactiveRow = '.ui-ard-row__main[aria-pressed="false"]';
+    await page.hover(inactiveRow);
+    await page.waitForFunction(selector => {
+      const button = document.querySelector(selector);
+      return getComputedStyle(button.parentElement).backgroundColor === 'rgb(248, 250, 252)' && getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)';
+    }, {}, inactiveRow);
+    assert.equal(await page.$eval('.ui-ard-row[data-open]', element => getComputedStyle(element).backgroundColor), 'rgb(237, 243, 252)');
     assert.match(await page.$eval('.ui-ard-stats', element => element.textContent), /估算费用≈ \$.*Token≈ .*240 入/);
     assert.match(await page.$eval('[aria-label="上游响应（已脱敏）"] pre', element => element.textContent), /partial_json/);
     await page.click('.studio-copy-diagnostic');
@@ -121,8 +128,69 @@ try {
   }
   await page.reload();
   await inspect();
+
+  const legacyReason = JSON.stringify([{ code: 'invalid_value', values: Array(30).fill('INVALID_CONTRACT'), path: ['issues', 0, 'code'] }]).slice(0, 500);
+  const mappings = Array.from({ length: 24 }, (_, index) => `lineMap.${index}: Scene/Beat 不存在于锁定原稿`).join('；').slice(0, 500);
+  const longToolOutput = '候选试跑明细\n' + 'Scene 001 / Beat 001\n'.repeat(200) + 'LAST_TOOL_DIAGNOSTIC';
+  await page.evaluate(async ({ projectId, chatId, legacyReason, mappings, longToolOutput }) => {
+    const db = await import('/src/studio/projectStore.ts');
+    const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
+    const { write, result } = await import('/src/studio/workspaceDatabase.ts');
+    const [run] = await listRecoveryRuns(projectId, chatId);
+    await write('productionRuns', async tx => {
+      await result(tx.objectStore('productionRuns').put({ ...run, reason: legacyReason }));
+    });
+    await db.updateChat(projectId, chatId, chat => ({ ...chat, messages: [...chat.messages, {
+      id: crypto.randomUUID(), role: 'assistant', member: 'director', roundId: run.id, text: '试跑检查已返回。', tools: [{
+        id: 'mapping-test', name: 'test_scene', state: 'error', detail: mappings,
+        trace: { input: '{"mode":"validation"}', output: longToolOutput },
+        stageCheck: { status: 'unavailable', checkedSteps: 0, issues: [{ code: 'stage', line: 0, message: mappings }, { code: 'line_map', line: 222, message: '原稿缺少对应的 Beat' }] },
+      }],
+    }] }));
+  }, { projectId, chatId, legacyReason, mappings, longToolOutput });
+  await page.reload();
+  const card = '.studio-check-failure';
+  const recovery = '.studio-run-recovery[data-run-status="failed"]';
+  await page.waitForSelector(card);
+  await page.waitForSelector(recovery);
+  const read = selector => page.$eval(selector, element => element.innerText);
+  assert.match(await read(card), /Scene\/Beat 与已确认原稿不匹配 · 至少 \d+ 处/);
+  assert.match(await read(card), /2 条诊断/);
+  assert.match(await read(recovery), /运行回执的字段格式有误/);
+  assert.doesNotMatch(await read(recovery), /invalid_value|INVALID_CONTRACT/);
+  const toolTrace = '.studio-tool-trace';
+  if (await page.$eval(`${toolTrace} button[aria-expanded]`, element => element.getAttribute('aria-expanded')) === 'false') {
+    await page.click(`${toolTrace} button[aria-expanded]`);
+  }
+  await page.waitForSelector(`${toolTrace} [data-tool-result]`);
+  assert.doesNotMatch(await read(`${toolTrace} ol`), /lineMap\.|LAST_TOOL_DIAGNOSTIC/);
+  assert.ok(await page.$eval(`${toolTrace} li[data-state="output-error"]`, element => element.getBoundingClientRect().height < 72));
+  if (process.env.RUN_DETAIL_SCREENSHOTS) {
+    await page.$eval(card, element => element.scrollIntoView({ block: 'center' }));
+    await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, 'compact-trial-errors.png') });
+  }
+
+  async function copyFromDiagnostic(trigger, expectText, overflow = false) {
+    await page.click(trigger);
+    const dialog = '.studio-error-dialog';
+    await page.waitForSelector(dialog, { visible: true });
+    if (overflow) assert.ok(await page.$eval(`${dialog} .studio-error-dialog-body`, element => element.scrollHeight > element.clientHeight));
+    await page.click(`${dialog} .studio-error-dialog-footer button`);
+    assert.match(await page.evaluate(() => window.copiedDiagnostic), expectText);
+    if (overflow && process.env.RUN_DETAIL_SCREENSHOTS) await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, 'full-diagnostics.png') });
+    await page.click(`${dialog} button[aria-label="关闭诊断"]`);
+    await page.waitForSelector(dialog, { hidden: true });
+  }
+
+  await copyFromDiagnostic(`${card} .studio-diagnostic-trigger`, /lineMap\.0[\s\S]*"line": 222/);
+  await copyFromDiagnostic(`${toolTrace} .studio-diagnostic-trigger`, /LAST_TOOL_DIAGNOSTIC/, true);
+  await copyFromDiagnostic(`${recovery} .studio-diagnostic-trigger`, /invalid_value[\s\S]*LAST_TOOL_DIAGNOSTIC/, true);
+  await page.setViewport({ width: 390, height: 844 });
+  assert.ok(await page.$eval(recovery, element => element.getBoundingClientRect().height < 90));
+  assert.ok(await page.$eval(card, element => element.getBoundingClientRect().height < 152));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.deepEqual(errors, []);
-  console.log('Verified floating status island, failed model diagnostics, clipboard and reload persistence');
+  console.log('Verified run diagnostics, compact errors on desktop and mobile, and copyable original diagnostics');
 } finally {
   finishRequest?.();
   await browser?.close();

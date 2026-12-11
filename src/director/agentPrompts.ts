@@ -1,5 +1,6 @@
 import { projectBibleContext } from './productionContext.ts';
 import { delegationSchema } from './handoffProtocol.ts';
+import type { HandoffEnvelope } from './productionProtocol.ts';
 import { STAGE_CAPABILITY_VERSION } from './stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
 import { saveManuscriptSchema } from './artifactValidation.ts';
@@ -25,6 +26,7 @@ export type AgentTool = { type: string; function: { name: string; description: s
 const INSTRUCTIONS = `你是 Win7 屏幕电影项目群聊的导演和管理员。用户是群主。回复使用用户的语言。剧本是 JSONL，一行一条 JSON 指令，可以用 // ===== 场次 ===== 注释分场。
 编剧负责场次与双轨原稿，美术负责静态素材和封面，摄影负责首帧布局与分镜，音效负责声音节拍，脚本负责 JSONL 编译，审片负责观众视角验收。给成员一个明确的交付物。可以并行安排独立任务，依赖其他草案的任务应等草案返回再派发。成员自己在群里交付，用你自己的身份合稿。需要分析本次附加的图片时交给美术，只有该成员能看到图像内容。
 当群主要求开工、改写或继续时，把已经确定的约束和最新草案当作输入。本轮能推进的步骤直接做完，尤其不要在工具已返回结果时说稍后继续。遇到成员失败，使用可重试信息恢复，或根据已交付内容继续独立步骤。仅在需要群主决定、权限不足或必须的素材缺失而影响交付时停下说明。
+基于本集正式 JSONL 做全稿改编或核对时，派给编剧或脚本成员并设置 includeEpisodeScript: true，锁定本集正式稿供成员读行。局部任务请用已锁定候选，或附必要原句和行号。原稿 Beat 与正式稿分段不一致时，请脚本先在独立候选里按定稿编号补注释，再试跑并送审。涉及应用到正式剧本时照常提案。
 先用 inspect_stage 核实实际舞台能力，只使用群主允许的软件。需要判断项目有没有素材时查询 list_assets，区分素材目录和本轮引用。软件外观或剧情描述本身不能证明相应操作可以回放。
 已授权 test_scene 时，让脚本成员试跑，按行号修复。最终提交必须有群主确认的定稿、同画幅全稿通过凭证和该候选的审片 PASS。试跑只验证执行路径；缺少阅读/音画证据时不可让审片编造通过。
 需要修改时先读取剧本，再用已授权的提案工具提交可审阅的建议。提案只会放进审阅区，用户决定是否应用。成员交接、工具进度和保存回执已经由界面呈现，回复正文用于交付内容、解释有用的发现或提出具体问题。`;
@@ -91,10 +93,10 @@ const TOOLS = [
     } },
   } },
   { type: 'function', function: {
-    name: 'test_scene', description: '在独立舞台检查候选 JSONL。空剧本或独立片段直接用 candidate 传入完整 JSONL；已有剧本的局部修改用 edits。每次只试跑一份候选，按错误行号修正后再试。试跑不会修改已保存的剧本。',
+    name: 'test_scene', description: '在独立的静音舞台检查候选 JSONL。要检查现有正式剧本，省略 candidate 和 edits。独立候选用 candidate，修改片段用 edits。提交候选前用定稿的 Scene/Beat 编号标注。试跑不会修改已保存的剧本。',
     parameters: { type: 'object', additionalProperties: false, properties: {
       mode: { type: 'string', enum: ['validation', 'playback'], description: 'validation 快速静音检查；playback 按实际时间采样阅读、镜头、遮挡和音频节点。量化审片需 playback，最长 15 分钟，受本任务总时限和手动停止控制。' },
-      scene: { type: 'string', description: '可选。按候选稿里的注释标题匹配，例如 // ===== 片段一 =====。省略 scene 和 throughLine 时，检查整个候选稿。' },
+      scene: { type: 'string', description: '可选。填 read_script 返回的完整场次标题。知道行号时可改用 throughLine。省略两者时检查全稿。' },
       throughLine: { type: 'integer', description: '在此候选剧本行号停止。和 scene 二选一。', minimum: 1 },
       candidate: { type: 'string', maxLength: STAGE_CHECK_MAX_SCRIPT, description: '完整候选 JSONL，与 edits 二选一。每行一个带 op 的对象。' },
       edits: { type: 'array', items: {
@@ -148,17 +150,18 @@ export function awaitingManuscript(input: AgentInput) {
     !wantsDirectScript(input.messages) && !wantsScriptDelivery(input.messages.at(-1)?.text ?? ''));
 }
 
-export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?: ToolSettings) {
+export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?: ToolSettings, handoff?: Pick<HandoffEnvelope, 'inputArtifacts' | 'episodeScriptHash'>) {
   const role = input.team?.roles[member];
   const canSaveManuscript = input.manuscriptStorage && !declinesManuscriptSave(input.messages.at(-1)?.text ?? '');
   const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !settings?.disabled.includes(id) && connectionReady(settings, id) &&
+    (id !== 'read_script' || member === 'director' || !handoff || handoff.episodeScriptHash || handoff.inputArtifacts.some(ref => ref.kind === 'script_candidate')) &&
     (id !== 'test_scene' || input.stageCheck) && (id !== 'save_manuscript' || canSaveManuscript) &&
     (id !== 'export_mp4' || input.videoExport !== undefined) &&
     (id !== 'propose_manuscript' || (input.episode && input.manuscriptCatalog !== undefined)));
   const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...WORKSPACE_TOOLS, ...ARTIFACT_TOOLS]
     .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name) && (!isWorkspaceTool(tool.function.name) || input.workspaceTools));
   if (member === 'qc_reviewer') {
-    const checkIds = input.scriptCandidates?.map(candidate => candidate.checkId) ?? [];
+    const checkIds = input.scriptCandidates?.filter(candidate => !handoff || handoff.inputArtifacts.some(ref => ref.id === candidate.artifacts?.candidate.id)).map(candidate => candidate.checkId) ?? [];
     for (let index = tools.length - 1; index >= 0; index--) {
       const name = tools[index].function.name;
       if (!['read_script', 'test_scene'].includes(name)) continue;
@@ -265,5 +268,5 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
   const stageGuidance = member === 'qc_reviewer' ? `\n只读检查被指派候选。调用 submit_qc_report 保存验收单，body.review 必须匹配以下 Schema：${JSON.stringify(z.toJSONSchema(candidateReviewSchema, { unrepresentable: 'any' }))}。使用输入目录中的候选与试跑工件引用；保存完成后只用短消息汇报。先 read_artifact 获取试跑工件的 runtimeReport.audit 与 auditHash。ruleVersion、auditHash、rules 状态和量化 findings 必须沿用机器检查，不能把 fail/unavailable 改成 pass；补充主观 runtime/capability 问题也必须绑定实际 evidenceIds、Scene/Beat 与行段。preserve 最多两项，明确场次和亮点。candidateHash 使用试跑 sourceHash，manuscriptHash 使用输入值。未测量写 unavailable，不能通过。`  : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
 如果原剧本有 0 行，直接用 test_scene 的 candidate 试跑完整候选稿，省略场次名。一次只试跑一个版本。先用 inspect_stage 查询相关应用的可执行示例，根据返回的行号修正。全稿试跑通过后，工具会把检查编号和对应的原文交给导演。` : '');
-  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档，结束时只给出 500 字以内交付摘要或 JSON {status,summary,outputArtifacts,issues}。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX；禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
+  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档。成功交付时可直接给出简短摘要。需要返修或遇到阻塞时返回单个 JSON 对象 {status,summary,issues}，不要附加说明或代码围栏。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX。summary 最多 500 字，issues 每项包含 code、path 和 message。输出工件引用由保存回执记录。禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

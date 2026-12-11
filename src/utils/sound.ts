@@ -84,6 +84,14 @@ class SoundEngine {
 
   public volume = 0.78;
   public muted = false;
+  private muteOutput = false;
+
+  // Keep the audio graph running for timing evidence while silencing its speaker output.
+  public get outputMuted() { return this.muteOutput; }
+  public set outputMuted(muted: boolean) {
+    this.muteOutput = muted;
+    if (this.masterGain) this.masterGain.gain.value = muted ? 0 : 1;
+  }
 
   private getCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -93,9 +101,7 @@ class SoundEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
-        this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = 1;
-        this.masterGain.connect(this.ctx.destination);
+        this.getOut(this.ctx);
       }
     }
     if (!this.playbackPaused && this.ctx?.state === 'suspended') {
@@ -120,7 +126,7 @@ class SoundEngine {
   private getOut(ctx: AudioContext): AudioNode {
     if (!this.masterGain) {
       this.masterGain = ctx.createGain();
-      this.masterGain.gain.value = 1;
+      this.masterGain.gain.value = this.outputMuted ? 0 : 1;
       this.masterGain.connect(ctx.destination);
     }
     return this.masterGain;

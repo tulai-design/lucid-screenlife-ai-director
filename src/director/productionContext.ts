@@ -46,6 +46,7 @@ export async function memberContext(input: AgentInput, envelope: HandoffEnvelope
     stable: { role: 'system' as const, content: `L1 已确认项目设定\n${prefix}`, cacheable: true },
     dynamic: userPrompt([
       promptPart('project', `L2 锁定工件目录：${JSON.stringify(envelope.inputArtifacts)}`),
+      promptPart('project', Boolean(envelope.episodeScriptHash) && '本次全稿任务另有锁定的本集正式 JSONL，可用 read_script 按原始行号读取。'),
       promptPart('results', qc && JSON.stringify({ manuscriptHash, candidates: input.scriptCandidates?.filter(candidate => candidate.artifacts && envelope.inputArtifacts.some(ref => ref.id === candidate.artifacts!.candidate.id)).map(candidate => ({ checkId: candidate.checkId, artifacts: candidate.artifacts })) })),
       promptPart('request', JSON.stringify({ taskId: envelope.taskId, attempt: envelope.attempt, stage: envelope.stage, sceneScope: envelope.sceneScope,
         objective: qc ? '独立审阅锁定原稿、候选与试跑证据；复审只参考自身先前问题。' : envelope.objective,

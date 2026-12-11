@@ -55,6 +55,8 @@ export interface ToolCallItem {
   state?: ToolCallState;
   /** Shown in place of the result when the call fails. */
   error?: string;
+  /** Optional control for additional tool output. */
+  action?: ReactNode;
   /** Demo only: how long the call takes, in ms. */
   duration?: number;
   icon?: ReactNode;
@@ -398,7 +400,7 @@ export default function AIToolCalls({
                 initial={{ height: 0, opacity: 0 }}
                 transition={{ duration: 0.3, ease: EASE_OUT }}
               >
-                <ol className="ml-[9.5px] border-zinc-200 border-l pt-1 pl-[18px] dark:border-zinc-700/80">
+                <ol className="ml-[9.5px] border-zinc-200 border-l pt-1 pl-[18px] dark:border-zinc-700/80" tabIndex={0} aria-label="工具调用明细">
                   <AnimatePresence initial={false}>
                     {calls.map((call) => (
                       <CallRow
@@ -507,7 +509,7 @@ function CallRow({ call, elapsed }: { call: ToolCallItem; elapsed?: number }) {
             {call.detail}
           </span>
         ) : null}
-        <span className="ml-auto shrink-0 pl-2 text-[12px] tabular-nums">
+        <span data-tool-result="" className="ml-auto shrink-0 pl-2 text-[12px] tabular-nums">
           <AnimatePresence initial={false} mode="popLayout">
             <motion.span
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -527,6 +529,7 @@ function CallRow({ call, elapsed }: { call: ToolCallItem; elapsed?: number }) {
             </motion.span>
           </AnimatePresence>
         </span>
+        {call.action && <span className="shrink-0">{call.action}</span>}
       </div>
     </motion.li>
   );

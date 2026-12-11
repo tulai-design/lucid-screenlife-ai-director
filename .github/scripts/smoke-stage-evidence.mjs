@@ -19,7 +19,7 @@ let logs = ''; vite.stdout.on('data', value => { logs += value; }); vite.stderr.
 let browser;
 try {
   for (let i = 0; !await fetch(origin).then(r => r.ok).catch(() => false); i++) { if (i > 100) throw new Error(logs); await new Promise(r => setTimeout(r, 100)); }
-  browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
+  browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true, args: ['--autoplay-policy=no-user-gesture-required'] });
   const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.setViewport({ width: 1440, height: 960 }); await page.goto(`${origin}/studio`);
   await page.waitForSelector('.studio-chat-welcome');
@@ -57,12 +57,49 @@ try {
     const check = { checkId: crypto.randomUUID(), script };
     const full = await checkStagePlayback(check, context, AbortSignal.timeout(50000));
     const partial = await checkStagePlayback({ ...check, checkId: crypto.randomUUID(), throughLine: 9 }, context, AbortSignal.timeout(50000));
+    const alignments = { ...context, manuscript: { scenes: [{ id: 'Scene 001', beats: [{ id: 'Beat 001' }] }] } };
+    const checkFrame = 'iframe.studio-stage-check-frame';
+    let createdForRejectedTrial = false;
+    const iframeObserver = new MutationObserver(records => {
+      createdForRejectedTrial ||= records.some(record => [...record.addedNodes].some(node => node instanceof Element && node.querySelector(checkFrame)));
+    });
+    iframeObserver.observe(document.body, { childList: true });
+    const unaligned = await checkStagePlayback({ ...check, checkId: crypto.randomUUID(), mode: 'playback' }, alignments, AbortSignal.timeout(15000));
+    iframeObserver.disconnect();
+    const playbackScript = ['// Scene 001 / Beat 001', '// Event rain-start',
+      '{"op":"wait","ms":0}', JSON.stringify({ op: 'audio.play', src: `asset:${audioId}`, loop: true, triggerEventId: 'rain-start' }),
+      '{"op":"audio.sfx","sound":"qq-msg"}', '{"op":"wait","ms":1800}'].join('\n');
+    const playing = checkStagePlayback({ checkId: crypto.randomUUID(), script: playbackScript, mode: 'playback' }, alignments, AbortSignal.timeout(15000));
+    const until = performance.now() + 10000;
+    let runningFrame;
+    while (performance.now() < until) {
+      runningFrame = document.querySelector(checkFrame)?.contentWindow;
+      if (runningFrame?.__SIM_DIRECTOR__?.getStatus() === 'playing') break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const hiddenAudio = await runningFrame.eval('import("/src/utils/sound.ts")');
+    const outputGain = hiddenAudio.soundEngine.getAudioRouting().out.gain.value;
+    const playback = await playing;
+    const playbackFrameRemoved = !document.querySelector(checkFrame);
+    const { soundEngine: studioAudio } = await import('/src/utils/sound.ts');
     library.set(audioId, { id: audioId, name: 'broken.wav', type: 'audio/wav', file: new Blob([new Uint8Array(10)], { type: 'audio/wav' }) });
     const brokenAudio = await checkStagePlayback({ checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'audio.play', src: `asset:${audioId}`, loop: true }) }, context, AbortSignal.timeout(15000));
-    return { full, partial, brokenAudio, complete: completeStageCheck(script, full), partialComplete: completeStageCheck(script, partial), sourceHash: await hashContract(script),
+    return { full, partial, brokenAudio, unaligned, createdForRejectedTrial, outputGain, playback, playbackFrameRemoved, studioOutputMuted: studioAudio.outputMuted,
+      complete: completeStageCheck(script, full), partialComplete: completeStageCheck(script, partial), sourceHash: await hashContract(script),
       schema: full.evidence && stageEvidenceSchema.safeParse(full.evidence), imageId, script };
   });
   assert.equal(result.full.status, 'passed', JSON.stringify(result.full));
+  assert.equal(result.unaligned.status, 'failed');
+  assert.equal(result.unaligned.issues[0].code, 'line_map');
+  assert.equal(result.unaligned.failedAtLine, 3);
+  assert.equal(result.createdForRejectedTrial, false);
+  assert.equal(result.playback.status, 'passed', JSON.stringify(result.playback));
+  assert.equal(result.outputGain, 0);
+  assert.equal(result.studioOutputMuted, false);
+  assert.equal(result.playbackFrameRemoved, true);
+  const sounds = result.playback.evidence.observation.sounds;
+  assert.ok(sounds.some(sound => sound.source === 'qq-msg' && sound.running && sound.startMs !== null), JSON.stringify(sounds));
+  assert.ok(sounds.some(sound => sound.triggerId === 'rain-start' && sound.running && sound.startMs !== null), JSON.stringify(sounds));
   assert.equal(result.brokenAudio.status, 'failed', JSON.stringify(result.brokenAudio));
   assert.ok(result.brokenAudio.issues.some(issue => issue.message.includes('解码')));
   assert.equal(result.schema.success, true, JSON.stringify(result.schema));
@@ -124,7 +161,7 @@ try {
   const inspection = await page.evaluate(async result => {
     const db = await import('/src/studio/projectStore.ts');
     const projectId = 'local-g02-evidence-display';
-    await db.createProject({ id: projectId, title: '场末状态验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    await db.createProject({ id: projectId, title: '场末状态验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: result.script.replaceAll(`asset:${result.imageId}`, '/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg').split('\n').filter(line => !line.includes('"op":"audio.')).join('\n') });
     const [chat] = await db.listChats(projectId);
     await db.updateChat(projectId, chat.id, current => ({ ...current, members: ['script_engineer'], messages: [
       { id: crypto.randomUUID(), role: 'user', text: '试跑两场，核对桌面和声音状态。' },
@@ -140,7 +177,14 @@ try {
   if (screenshots) await page.screenshot({ path: join(screenshots, 'g02-stage-evidence.png') });
   assert.equal(application.blocked, true); assert.equal(application.matches, true); assert.equal(application.revision, 1);
   assert.equal(evidence.steps[0].beatId, 'Beat 01');
+  await page.goto(`${origin}/studio?story=${inspection.projectId}&chat=${inspection.chatId}&view=stage`);
+  await page.waitForSelector('button[aria-label="试跑Scene 01"]');
+  await page.click('button[aria-label="试跑Scene 01"]');
+  await page.waitForSelector('.studio-stage-check-dock[data-preview="expanded"]');
+  assert.match(await page.$eval('.studio-stage-check-toolbar', element => element.textContent), /Scene 01快速试跑 · 静音/);
+  await page.click('.studio-stage-check-dock button[title="停止试跑"]');
+  await page.waitForSelector('.studio-stage-check-dock', { hidden: true });
   assert.deepEqual(errors, []);
-  console.log('PASS: real two-scene iframe trial, desktop/focus/wallpaper/camera/audio state, durable refs, source hash, logical vs accelerated time, partial rejection and IndexedDB application gate.');
+  console.log('PASS: real stage evidence, silent playback with observed audio nodes, Scene/Beat preflight and manual trial preview.');
 } catch (error) { console.error(logs.slice(-3000)); throw error; }
 finally { await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {}); await rm(temp, { force: true, recursive: true }); }

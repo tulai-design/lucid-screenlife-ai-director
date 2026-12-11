@@ -12,10 +12,10 @@ import { executeToolBatch } from './toolExecution.ts';
 import { delegationSchema, routeHandoff, type Delegation } from '../src/director/handoffProtocol.ts';
 import { projectBibleContext } from '../src/director/productionContext.ts';
 import { streamReply } from './agentModelLoop.ts';
-import { artifactRefSchema, artifactSchema, artifactRef, sameArtifact } from '../src/director/artifactProtocol.ts';
+import { artifactRefSchema, artifactSchema, artifactRef, sameArtifact, type ArtifactRef } from '../src/director/artifactProtocol.ts';
 import { isArtifactTool } from '../src/director/artifactTools.ts';
 import { artifactFailure, artifactIssues, bodyRefs, manuscriptMarkdown, saveManuscriptSchema, ArtifactValidationError, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
-import { sceneIdSchema, scopeSchema, uuidSchema } from '../src/director/productionContract.ts';
+import { sceneIdSchema, scopeSchema, uuidSchema, type ContractIssue } from '../src/director/productionContract.ts';
 import { hashContract } from '../src/director/productionContract.ts';
 import { validateCandidateReview } from '../src/director/candidateReview.ts';
 import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
@@ -37,7 +37,7 @@ import {
 import { parseDirectorScript } from '../src/director/parser';
 import { ASSET_ID, bundledAssetType, isSupportedAsset, referencedAssets } from '../src/director/projectAssets';
 import { STAGE_CAPABILITIES } from '../src/director/stageCapabilities';
-import { sceneMarkers } from '../src/director/scriptScenes';
+import { resolveSceneTitle, sceneMarkers } from '../src/director/scriptScenes';
 import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from '../src/director/stageCheckProtocol';
 import { DEFAULT_FRAME_PRESET, isStageFraming, isVideoExportOptions, sameStageFraming, type VideoExportOptions } from '../src/director/stageApi';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline';
@@ -411,18 +411,21 @@ async function runAgent(
     let stageCheckId: string | undefined;
     let output: unknown;
     let failure: string | undefined;
+    let issues: ContractIssue[] | undefined;
     let toolError: ReturnType<typeof diagnosticError> | undefined;
     let upstream: ReturnType<typeof toolUpstreamDiagnostic>;
     try {
       if (input.recovery && ['export_mp4','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
       if (!access.names.has(name)) artifactFailure('PERMISSION_DENIED', '该工具未对这个角色启用');
       let readSource = input.script;
+      let qcCandidate: ArtifactRef | undefined;
       if (access.member === 'qc_reviewer' && (name === 'read_script' || name === 'test_scene')) {
         const value = JSON.parse(args || '{}');
         const allowed = name === 'read_script' ? ['checkId', 'startLine', 'endLine'] : ['checkId', 'mode'];
         if (!value || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('审片只能读取或复验指定候选，不能修改剧本');
         const assigned = access.candidates.find(candidate => candidate.checkId === value.checkId && candidate.artifacts && tasks.allowed(messageId, candidate.artifacts.candidate));
-        if (!assigned) throw new Error('该候选未分配给审片');
+        if (!assigned?.artifacts) throw new Error('该候选未分配给审片');
+        qcCandidate = assigned.artifacts.candidate;
         readSource = assigned.script;
         args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script, mode: value.mode });
       }
@@ -488,16 +491,16 @@ async function runAgent(
         }
       } else if (name === 'read_script') {
         const task = tasks.records.get(messageId);
-        if (task) {
-          const ref = task.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
-          if (!ref) artifactFailure('PERMISSION_DENIED', '本任务未锁定可读 JSONL 候选，请读取原稿或分镜工件');
+        if (task && !task.envelope.episodeScriptHash) {
+          const ref = qcCandidate ?? task.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
+          if (!ref) artifactFailure('PERMISSION_DENIED', '本任务未锁定可读剧本，请由导演补派本集正式稿或候选稿', ['read_script']);
           const source = await fetchArtifact(requestWorkspace, messageId, ref, toolSignal);
           output = artifactSlice(source, task.envelope.sceneScope);
           detail = '已读取锁定场次原始行号';
         } else {
-        const script = numberedScript(readSource, args);
-        output = script;
-        detail = `${script.returnedLines} 行`;
+          const script = numberedScript(readSource, args);
+          output = script;
+          detail = `${script.returnedLines} 行`;
         }
       } else if (name === 'list_assets') {
         const { query, offset = 0 } = (JSON.parse(args || '{}') ?? {}) as { query?: string; offset?: number };
@@ -522,23 +525,27 @@ async function runAgent(
         if (candidate !== undefined && (edits !== undefined || typeof candidate !== 'string' || !candidate.trim() || candidate.length > MAX_SCRIPT_LENGTH)) {
           throw new Error('candidate 须为完整 JSONL，且不能同时提供 edits');
         }
-        const script = candidate ?? (edits === undefined ? input.script : applyScriptEdits(input.script, edits).script);
+        const script = candidate ?? (edits === undefined || Array.isArray(edits) && edits.length === 0 ? input.script : applyScriptEdits(input.script, edits).script);
         if (!script.trim()) throw new Error('原剧本为 0 行，请把完整 JSONL 放入 candidate，再试跑候选稿');
         const { steps, errors } = parseDirectorScript(script);
-        const sceneMatch = scene ? sceneMarkers(script, steps).find(item => item.label.slice(0, 160) === scene.trim()) : undefined;
+        const selectedScene = scene ? resolveSceneTitle(scene, sceneMarkers(script, steps).map(item => ({ ...item, label: item.label.slice(0, 160) }))) : undefined;
+        const sceneMatch = selectedScene?.match;
         const end = sceneMatch?.throughLine ?? throughLine;
         if (end && end > script.split(/\r?\n/).length) throw new Error('停止行号超出候选剧本范围');
-        const issues = errors.filter(item => item.line <= (end ?? Infinity)).slice(0, 4).map(({ line, message }) =>
+        const syntaxIssues = errors.filter(item => item.line <= (end ?? Infinity)).slice(0, 4).map(({ line, message }) =>
           ({ line, code: 'syntax' as const, message: message.slice(0, 500) }));
-        if (issues.length) {
+        if (syntaxIssues.length) {
           stageCheckId = randomUUID();
           emit({ type: 'stage-check-script', id: messageId, checkId: stageCheckId, script, scene: sceneMatch?.label, framing: checkFraming });
-          stageCheck = { status: 'failed', checkedSteps: 0, throughLine: end, failedAtLine: issues[0].line, issues };
+          stageCheck = { status: 'failed', checkedSteps: 0, throughLine: end, failedAtLine: syntaxIssues[0].line, issues: syntaxIssues };
         } else {
-          if (scene && !sceneMatch) throw new Error('候选稿没有这个场次标题，可省略 scene 来试跑完整候选稿');
+          if (selectedScene && !sceneMatch) {
+            const choices = selectedScene.choices.slice(0, 4).map(item => `${item.label.slice(0, 64)}（截至第 ${item.throughLine} 行）`).join('、');
+            artifactFailure('INVALID_CONTRACT', choices ? `场次无法唯一定位。请选择完整标题或指定 throughLine：${choices}` : '剧本没有可定位的场次，请指定 throughLine 或省略 scene 检查全稿', ['scene']);
+          }
           if (!steps.some(item => item.line <= (end ?? Infinity))) throw new Error('候选范围没有可执行的 JSONL 指令');
           stageCheckId = randomUUID();
-          stageCheck = await checkStage(messageId, { script, mode, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: access.member === 'qc_reviewer' ? access.candidates.find(candidate => candidate.script === script)?.artifacts?.candidate : undefined }, toolSignal, stageCheckId);
+          stageCheck = await checkStage(messageId, { script, mode, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: qcCandidate }, toolSignal, stageCheckId);
         }
         if (stageCheck.evidence && stageCheck.evidence.sourceHash !== await hashContract(script)) throw new Error('试跑回执与候选原文不一致');
         if (stageCheck.evidence) { stageCheck.audit = quantitativeQc(stageCheck.evidence); stageCheck.auditHash = await hashContract(stageCheck.audit); }
@@ -558,7 +565,14 @@ async function runAgent(
         }
         output = { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming };
         detail = stageCheckSummary(stageCheck);
-        if (stageCheck.status !== 'passed') failure = detail;
+        if (stageCheck.status !== 'passed') {
+          failure = detail;
+          issues = stageCheck.issues.map(issue => ({
+            code: issue.code === 'asset' ? 'ASSET_MISSING' : issue.code === 'timeout' ? 'EVIDENCE_MISSING' : 'INVALID_CONTRACT',
+            path: [issue.code === 'line_map' ? 'lineMap' : 'test_scene'], message: issue.message || detail,
+            ...(issue.line > 0 && { lines: { start: issue.line, end: issue.line } }),
+          }));
+        }
       } else if (name === 'invite_member') {
         const { member } = teamRequest(args);
         invite(member, 'director');
@@ -682,7 +696,8 @@ async function runAgent(
       failure = detail;
       upstream = toolUpstreamDiagnostic(error);
       toolError = upstream?.error ?? sanitizeDiagnostic(diagnosticError(error)) as ReturnType<typeof diagnosticError>;
-      output = { error: detail, issues: artifactIssues(error) };
+      issues = artifactIssues(error);
+      output = { error: detail, issues };
     }
     const content = JSON.stringify(output);
     const outputDiagnostic = diagnosticSnapshot(output);
@@ -690,7 +705,7 @@ async function runAgent(
       trace: { ...tool.trace, output: outputDiagnostic.text, outputTokens: estimateTokens(content ?? ''),
         truncated: tool.trace.truncated || outputDiagnostic.truncated, error: toolError, upstream } } });
     if (sources?.length || name === 'delegate_to_member' && !failure) emitSources(messageId);
-    return { message: { role: 'tool' as const, tool_call_id: call.id, content }, error: failure };
+    return { message: { role: 'tool' as const, tool_call_id: call.id, content }, error: failure, issues };
   }
 
   if(input.recovery) {

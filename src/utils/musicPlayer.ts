@@ -1187,14 +1187,15 @@ class QQMusicPlayerEngine {
 
   private syncAudioGain() {
     const effective = this.muted || soundEngine.muted ? 0 : this.volume * soundEngine.volume;
+    const directVolume = soundEngine.outputMuted ? 0 : Math.max(0, Math.min(1, effective));
     if (this.activeAudioEl === this.plainAudio && this.plainAudio) {
-      this.plainAudio.volume = Math.max(0, Math.min(1, effective));
+      this.plainAudio.volume = directVolume;
       return;
     }
     if (this.mediaGainNode) {
       this.mediaGainNode.gain.value = effective;
     } else if (this.htmlAudio) {
-      this.htmlAudio.volume = Math.max(0, Math.min(1, effective));
+      this.htmlAudio.volume = directVolume;
     }
   }
 

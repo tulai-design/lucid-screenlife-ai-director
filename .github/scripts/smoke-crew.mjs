@@ -27,6 +27,7 @@ const proofReview = fixture.qc.body.review;
 const proofCandidate = { checkId: proofId, script: proofScript, report: proof, framing: proof.evidence.framing, artifacts: { candidate: artifactRef(fixture.candidate), check: artifactRef(fixture.check) } };
 const temp = await mkdtemp(join(tmpdir(), 'lucid-crew-smoke-'));
 const screenshots = process.env.CREW_SCREENSHOT_DIR;
+const revisionSummary = '已保存原稿，尚需与正式剧本核对。' + '这段摘要超过五百字。'.repeat(55);
 if (screenshots) await mkdir(screenshots, { recursive: true });
 const provider = createServer(async (req, res) => {
   let data = ''; for await (const part of req) data += part;
@@ -54,7 +55,27 @@ const provider = createServer(async (req, res) => {
   }
   if (!call && role === 'qc_reviewer' && last.role === 'tool' && last.tool_call_id === 'skill') call = { id: 'submit-review', type: 'function', function: { name: 'submit_qc_report', arguments: JSON.stringify({ idempotencyKey: '10000000-0000-4000-8000-000000000091', summary: '静默片段通过', body: fixture.qc.body }) } };
   const serialized = JSON.stringify(body.messages);
+  if (serialized.includes('LOCKED_SOURCE_PROBE') && last.role !== 'tool') {
+    if (role === 'director') {
+      call = { id: 'lock-source', type: 'function', function: { name: 'delegate_to_member', arguments: JSON.stringify({
+        member: 'writer', objective: 'LOCKED_SOURCE_PROBE 核对正式剧本', includeEpisodeScript: true, purpose: 'consult',
+      }) } };
+    } else if (role === 'writer') {
+      assert.ok(tools.some(tool => tool.function.name === 'read_script'));
+      call = { id: 'read-locked-script', type: 'function', function: { name: 'read_script', arguments: '{"startLine":2,"endLine":2}' } };
+    }
+  }
+  if (role === 'script_engineer' && serialized.includes('EMPTY_EDIT_PROBE') && last.role !== 'tool') {
+    call = { id: 'check-current', type: 'function', function: { name: 'test_scene', arguments: '{"edits":[],"mode":"validation"}' } };
+  }
+  if (role === 'script_engineer' && serialized.includes('PREVIEW_PROBE') && last.role !== 'tool') {
+    call = { id: 'preview-trial', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({
+      mode: 'playback', candidate: '// Scene 01 / Beat 01\n{"op":"wait","ms":15000}',
+    }) } };
+  }
   if (role === 'writer' && serialized.includes('WRITER_PROBE') && last.role !== 'tool') call = { id: 'save-story', type: 'function', function: { name: 'save_manuscript', arguments: JSON.stringify({ ...manuscriptBody, idempotencyKey: '10000000-0000-4000-8000-000000000090' }) } };
+  const revision = role === 'writer' && serialized.includes('REVISION_RECEIPT');
+  if (revision && last.role !== 'tool') call = { id: 'save-revision', type: 'function', function: { name: 'save_manuscript', arguments: JSON.stringify({ ...manuscriptBody, title: '待核对原稿', idempotencyKey: '10000000-0000-4000-8000-000000000092' }) } };
   if (role === 'writer' && serialized.includes('BUDGET_PROBE')) {
     budgetCalls++;
     if (last.role === 'user' && String(last.content).includes('8 轮')) budgetReminders++;
@@ -68,7 +89,9 @@ const provider = createServer(async (req, res) => {
   }
   if(!call&&role==='writer'&&serialized.includes('SAVE_INTERRUPT'))await new Promise(resolve=>setTimeout(resolve,4000));
   if (!call) completed.add(role);
-  const delta = call ? { tool_calls: role === 'writer' && serialized.includes('BUDGET_PROBE') ? [0,1,2].map(index => ({ ...call, index, id: call.id + '-' + index })) : [{ index: 0, ...call }] } : { content: role === 'qc_reviewer' ? JSON.stringify(proofReview) : `${role} 已完成本次职责核对。` };
+  let content = role === 'qc_reviewer' ? JSON.stringify(proofReview) : `${role} 已完成本次职责核对。`;
+  if (revision) content = JSON.stringify({ status: 'REVISE', summary: revisionSummary, outputArtifacts: [artifactRef(fixture.manuscript).id], issues: ['没有读取正式剧本，需逐行核对。'] });
+  const delta = call ? { tool_calls: role === 'writer' && serialized.includes('BUDGET_PROBE') ? [0,1,2].map(index => ({ ...call, index, id: call.id + '-' + index })) : [{ index: 0, ...call }] } : { content };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
 });
@@ -107,6 +130,13 @@ try {
         const end = buffer.indexOf('\n'); const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
         if (!line.trim()) continue;
         const event = JSON.parse(line); events.push(event);
+        if (event.type === 'stage-check') {
+          assert.equal(event.check.script, proofScript);
+          const receipt = await fetch(`${origin}/api/director/agent/stage-check/${event.check.checkId}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ binding: event.binding, result: {
+            status: 'failed', checkedSteps: 0, failedAtLine: 2, issues: [{ line: 2, code: 'line_map', message: '定稿缺少对应 Beat' }],
+          } }) });
+          assert.ok(receipt.ok, await receipt.text());
+        }
         if (event.type === 'workspace-request') {
           const command = event.command;
           let reply = command.name === 'read_artifact'
@@ -132,6 +162,16 @@ try {
     assert.ok(completed.has(role), role);
   }
   assert.equal(events.filter(event => event.type === 'tool' && event.tool.name === 'read_skill' && event.tool.state === 'done').length, 7);
+  const sourceEvents = await collect(await request({ ...base, script: proofScript,
+    messages: [{ role: 'user', text: 'LOCKED_SOURCE_PROBE 让编剧核对当前剧本。' }],
+    team: { members: ['writer'], mentions: [], roles: {} },
+  }));
+  const sourceHandoff = sourceEvents.find(event => event.type === 'handoff' && event.record.outcome)?.record;
+  assert.match(sourceHandoff?.envelope.episodeScriptHash ?? '', /^sha256:/);
+  assert.equal(sourceHandoff?.outcome.status, 'DONE');
+  const lockedRead = sourceEvents.find(event => event.type === 'tool' && event.tool.name === 'read_script' && event.tool.state === 'done');
+  assert.equal(JSON.parse(lockedRead?.tool.trace.output).lines, `2: ${proofScript.split('\n')[1]}`);
+  console.log('PASS: writer can read the explicitly locked episode script by original line number.');
 
   const readonly = await request({ ...base, messages: [{ role: 'user', text: 'CHECK_READ_ONLY_BOUNDARY' }],
     team: { members: ['qc_reviewer'], mentions: ['qc_reviewer'], roles: { qc_reviewer: { responsibilities: 'CHECK_READ_ONLY_BOUNDARY' } } },
@@ -140,6 +180,15 @@ try {
   const qcEvents = await collect(readonly);
   assert.ok(qcEvents.some(event => event.type === 'tool' && event.tool.name === 'test_scene' && event.tool.state === 'error' && event.tool.detail.includes('不能修改')));
   assert.equal(qcEvents.some(event => event.type === 'stage-check'), false);
+  const failedTrial = await collect(await request({ ...base, script: proofScript,
+    messages: [{ role: 'user', text: 'EMPTY_EDIT_PROBE 请交付 JSONL。' }],
+    team: { members: ['script_engineer'], mentions: ['script_engineer'], roles: {} },
+  }));
+  assert.equal(failedTrial.filter(event => event.type === 'stage-check').length, 1);
+  const failedOutcome = failedTrial.find(event => event.type === 'handoff' && event.record.outcome)?.record.outcome;
+  assert.equal(failedOutcome?.status, 'NEED_UPSTREAM_FIX');
+  assert.deepEqual(failedOutcome.issues, [{ code: 'INVALID_CONTRACT', path: ['lineMap'], message: '定稿缺少对应 Beat', lines: { start: 2, end: 2 } }]);
+  console.log('PASS: empty edits run the current script and mapping issues reach the handoff with line numbers.');
 
   for (const reviewed of [false, true]) {
     const proposalResponse = await request({ ...base, messages: [{ role: 'user', text: 'SUBMIT_GATED 请提交候选' }], team: { members: [], mentions: [], roles: {} },
@@ -238,7 +287,7 @@ try {
   await page.type('.studio-composer textarea','@编剧 WRITER_PROBE SAVE_INTERRUPT 请保存原稿。');await page.click('button[aria-label="发送消息"]');
   await page.waitForFunction(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).some(item=>item.kind==='manuscript'),{},created);
   const beforeRecoveryCount=await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).filter(item=>item.kind==='manuscript').length,created);
-  await page.reload();await page.waitForSelector('.studio-run-recovery button');await page.click('.studio-run-recovery button');
+  await page.reload();await page.waitForSelector('.studio-run-recovery button[aria-label="继续任务"]');await page.click('.studio-run-recovery button[aria-label="继续任务"]');
   await page.waitForFunction(async data=>{const run=(await (await import('/src/studio/runRecovery.ts')).listRecoveryRuns(data.id,data.chat))[0];return run.attempt===2&&run.status==='completed';},{timeout:20000},created);
   assert.equal(await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).filter(item=>item.kind==='manuscript').length,created),beforeRecoveryCount,'Saved writer output was regenerated after refresh');
   await page.evaluate(async data => {
@@ -248,6 +297,49 @@ try {
     await store.selectEpisodeManuscript(data.id, data.episode, manuscript.id);
   }, created);
   await page.goto(url); await page.waitForSelector('.studio-composer textarea');
+  await send('@编剧 REVISION_RECEIPT 请保存待核对原稿。');
+  const revisionDelivery = await page.evaluate(async data => {
+    const db = await import('/src/studio/projectStore.ts');
+    const chat = await db.getChat(data.id, data.chat);
+    const reply = chat.messages.find(message => message.member === 'writer' && message.task?.includes('REVISION_RECEIPT'));
+    return { text: reply?.text, outcome: reply?.handoff?.outcome, state: reply?.handoff?.state };
+  }, created);
+  assert.equal(revisionDelivery.text, `${revisionSummary.slice(0, 499)}…`);
+  assert.equal(revisionDelivery.state, 'blocked');
+  assert.equal(revisionDelivery.outcome.status, 'REVISE');
+  assert.equal(revisionDelivery.outcome.issues[0].message, '没有读取正式剧本，需逐行核对。');
+  assert.equal(revisionDelivery.outcome.outputArtifacts[0].kind, 'manuscript');
+  assert.notEqual(revisionDelivery.outcome.outputArtifacts[0].id, artifactRef(fixture.manuscript).id);
+  assert.ok(await page.$$eval('.studio-member-message-progress', elements => elements.some(element => element.textContent === '待返修')));
+  console.log('PASS: malformed member receipt fields preserve the saved artifact, plain summary and REVISE status.');
+  await page.type('.studio-composer textarea', '@脚本 PREVIEW_PROBE 请实时试跑候选。');
+  await page.click('button[aria-label="发送消息"]');
+  const trialDock = '.studio-stage-check-dock[data-preview]';
+  await page.waitForSelector(`${trialDock} iframe`, { visible: true });
+  const trialFrame = await page.$(`${trialDock} iframe`);
+  assert.match(await page.$eval(trialDock, element => element.textContent), /实时试跑 · 静音/);
+  await page.waitForFunction(selector => {
+    const frame = document.querySelector(`${selector} iframe`);
+    return frame?.contentWindow.__SIM_DIRECTOR__?.getStatus() === 'playing' && frame.getBoundingClientRect().width < 400;
+  }, {}, trialDock);
+  await page.click('button[aria-label="收起试跑画面"]');
+  await page.waitForSelector('.studio-stage-check-dock[data-preview="collapsed"]');
+  await page.click('button[aria-label="展开试跑画面"]');
+  assert.equal(await page.$eval(`${trialDock} iframe`, (frame, original) => frame === original, trialFrame), true);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'live-trial-preview.png') });
+  await page.setViewport({ width: 390, height: 844 });
+  assert.equal(await page.$eval(trialDock, element => element.getBoundingClientRect().right <= innerWidth), true);
+  await page.click(`${trialDock} button[title="停止试跑"]`);
+  await page.setViewport({ width: 1440, height: 960 });
+  await page.waitForSelector(trialDock, { hidden: true });
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  const stoppedTrial = await page.evaluate(async data => {
+    const db = await import('/src/studio/projectStore.ts');
+    const chat = await db.getChat(data.id, data.chat);
+    return chat.messages.find(message => message.member === 'script_engineer' && message.task?.includes('PREVIEW_PROBE'))?.tools?.find(tool => tool.name === 'test_scene');
+  }, created);
+  assert.equal(stoppedTrial?.stageCheck.issues[0].message, '已停止本次试跑');
+  console.log('PASS: live trial preview uses the running frame, collapses without a reload and can stop only the trial.');
   const beforeBudget = budgetCalls;
   await send('@编剧 BUDGET_PROBE 按职责继续检查');
   assert.equal(budgetCalls - beforeBudget, 12);
@@ -283,17 +375,17 @@ try {
   const stoppedRound = await page.evaluate(async data=>{const {listRecoveryRuns}=await import('/src/studio/runRecovery.ts');return (await listRecoveryRuns(data.id,data.chat))[0];},created);
   assert.equal(stoppedRound.status,'paused');
   if(screenshots)await page.screenshot({path:join(screenshots,'g06-paused-run.png')});
-  await page.reload();await page.waitForSelector('.studio-run-recovery button');
+  await page.reload();await page.waitForSelector('.studio-run-recovery button[aria-label="继续任务"]');
   const beforeResumeUsers=await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).getChat(data.id,data.chat)).messages.filter(message=>message.role==='user').length,created);
-  await page.click('.studio-run-recovery button');
+  await page.click('.studio-run-recovery button[aria-label="继续任务"]');
   await page.waitForFunction(async data=>{const {listRecoveryRuns}=await import('/src/studio/runRecovery.ts');const run=(await listRecoveryRuns(data.id,data.chat))[0];return run.attempt===2&&run.status==='running';},{},created);
-  const rival=await browser.newPage();await rival.goto(url);await rival.waitForSelector('.studio-run-recovery button');
-  await rival.click('.studio-run-recovery button');
+  const rival=await browser.newPage();await rival.goto(url);await rival.waitForSelector('.studio-run-recovery button[aria-label="继续任务"]');
+  await rival.click('.studio-run-recovery button[aria-label="继续任务"]');
   await rival.waitForFunction(()=>document.body.innerText.includes('另一个标签页'));
   assert.equal(await rival.evaluate(async data=>(await (await import('/src/studio/runRecovery.ts')).listRecoveryRuns(data.id,data.chat))[0].attempt,created),2);
   await rival.close();
-  await page.reload();await page.waitForSelector('.studio-run-recovery button');
-  await page.click('.studio-run-recovery button');
+  await page.reload();await page.waitForSelector('.studio-run-recovery button[aria-label="继续任务"]');
+  await page.click('.studio-run-recovery button[aria-label="继续任务"]');
   await page.waitForFunction(async data=>(await (await import('/src/studio/runRecovery.ts')).listRecoveryRuns(data.id,data.chat))[0].attempt===3,{timeout:10000},created);
   await page.click('button[aria-label="停止回复"]');
   await page.waitForFunction(()=>!document.querySelector('button[aria-label="停止回复"]'));
@@ -311,7 +403,12 @@ try {
 } catch (error) {
   console.error(logs.slice(-2000)); if(browser)for(const page of await browser.pages())console.error((await page.evaluate(()=>document.body.innerText)).slice(-9000)); throw error;
 } finally {
-  await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {});
+  await browser?.close();
+  if (vite.exitCode === null && vite.signalCode === null) {
+    const exited = once(vite, 'exit');
+    vite.kill('SIGTERM');
+    await exited;
+  }
   await new Promise(resolve => provider.close(resolve));
   await rm(temp, { recursive: true, force: true });
 }

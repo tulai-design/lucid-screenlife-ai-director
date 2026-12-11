@@ -4,7 +4,7 @@ import { STAGE_CAPABILITY_VERSION } from '../director/stageCapabilities.ts';
 import { referencedAssets } from '../director/projectAssets.ts';
 import { artifactRef, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { hashContract } from '../director/productionContract.ts';
-import { stageEvidenceSchema } from '../director/stageEvidence.ts';
+import { candidateBeat, stageEvidenceSchema } from '../director/stageEvidence.ts';
 import type { StageCheckReport } from '../director/stageCheckProtocol.ts';
 import { parseDirectorScript } from '../director/parser.ts';
 import type { CandidateReview } from '../director/candidateReview.ts';
@@ -26,7 +26,7 @@ export async function persistTrial(scope: ArtifactScope, script: string, checkId
     return item.ref;
   });
   const execution = { framing: evidence.framing, engineVersion: evidence.engineVersion, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 };
-  const lineMap = evidence.steps.map(step => ({ beat: { sceneId: /^Scene [0-9]+$/.test(step.sceneId) ? step.sceneId : 'Scene 01', beatId: step.beatId ?? 'Beat 01' }, lines: { start: step.line, end: step.line } }));
+  const lineMap = evidence.steps.map(step => ({ beat: candidateBeat(step), lines: { start: step.line, end: step.line } }));
   if (scope.actor === 'qc_reviewer' && !existingCandidate) throw new Error('审片只能复验既有候选工件');
   const db = await database();
   const task = await result(db.transaction('taskAttempts').objectStore('taskAttempts').get(scope.taskId));

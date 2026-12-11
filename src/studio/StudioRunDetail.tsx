@@ -102,6 +102,7 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
     ?? steps.find(item => item.state === 'failed' && item.kind !== 'reply') ?? steps[0];
   const StepIcon = selected?.kind === 'tool' ? Wrench : selected?.kind === 'thought' || selected?.kind === 'model' ? Brain : Activity;
   const failures = steps.filter(item => item.state === 'failed').length;
+  const toolFailures = steps.filter(item => item.kind === 'tool' && item.state === 'failed').length;
   const state = running ? 'active' : failures ? 'failed' : steps.some(item => item.state === 'stopped') ? 'stopped' : 'done';
   const totals = summarizeRunUsage(replies);
   const tokens = totals.requests ? `${totals.estimated?'≈ ':''}${number.format(totals.input+totals.output)}` : '未知';
@@ -148,7 +149,7 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
           <div className="ui-ard-stat"><dt>用时</dt><dd className="ui-ard-num">{duration(elapsed)}</dd></div>
           <div className="ui-ard-stat"><dt>估算费用</dt><dd className="ui-ard-num">{cost}</dd><small>{totals.unknownCosts?`${totals.unknownCosts} 项未知`:'models.dev · USD'}</small></div>
           <div className="ui-ard-stat"><dt>Token</dt><dd className="ui-ard-num">{tokens}</dd><small>{[totals.requests ? `${number.format(totals.input)} 入 / ${number.format(totals.output)} 出` : '', totals.estimated ? '含估算' : '', totals.missing ? `${totals.missing} 项缺失` : ''].filter(Boolean).join(' · ')}</small></div>
-          <div className="ui-ard-stat" data-failed={failures > 0 || undefined}><dt>步骤</dt><dd className="ui-ard-num">{steps.length}{failures > 0 && ` · ${failures} 失败`}</dd></div>
+          <div className="ui-ard-stat" data-failed={failures > 0 || undefined}><dt>步骤</dt><dd className="ui-ard-num">{steps.length}{failures > 0 && ` · ${failures} 失败`}</dd>{failures > 0 && <small>{toolFailures} 次工具失败</small>}</div>
         </dl>
         <section className="ui-ard-trace" aria-label="步骤时间轴">
           <div className="ui-ard-trace__top"><span className="ui-ard-legend" aria-hidden="true"><span data-kind="llm">模型</span><span data-kind="tool">工具</span><span data-kind="agent">成员</span><span data-kind="error">失败</span></span></div>

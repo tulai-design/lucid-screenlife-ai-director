@@ -43,7 +43,8 @@ import PublishEpisodeDialog from './PublishEpisodeDialog';
 import ResourceLibrary, { type ResourceLocation } from './ResourceLibrary';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useDirectorModels } from './useDirectorModels';
-import { useDirectorRuns } from './useDirectorRuns';
+import { useDirectorRuns, type RunningStageCheck } from './useDirectorRuns';
+import StageCheckPreview from './StageCheckPreview';
 import { useMessageQueues } from './useMessageQueues';
 import { assetsForScript, type ProjectAsset, type ProjectVideoExport, type StageCheckSnapshot, type StudioChatSummary, type StudioEpisode } from './projectStore';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
@@ -152,6 +153,7 @@ export default function StudioPage() {
   const { notices, notify, dismiss, pendingTasks, beginTask } = useStudioNotices();
   const [signingOut, setSigningOut] = useState(false);
   const [checkingScene, setCheckingScene] = useState<number>();
+  const [scenePreview, setScenePreview] = useState<RunningStageCheck>();
   const [sceneResult, setSceneResult] = useState<StageCheckSnapshot & { report: StageCheckReport }>();
   const [checkLineTarget, setCheckLineTarget] = useState<StageCheckLineTarget>();
   const sceneCheck = useRef<AbortController | null>(null);
@@ -555,9 +557,18 @@ export default function StudioPage() {
     setCheckingScene(scene.throughLine);
     setSceneResult(undefined);
     try {
+      const checkId = crypto.randomUUID();
       const report = await checkStagePlayback({
-        checkId: crypto.randomUUID(), script: scriptDoc.script, throughLine: scene.throughLine,
-      }, { baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), ...framing }, controller.signal);
+        checkId, script: scriptDoc.script, throughLine: scene.throughLine, scene: scene.label,
+      }, {
+        baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), ...framing,
+        onSurface(surface) {
+          setScenePreview(surface ? { id: checkId, scene: scene.label, realtime: false, surface, stop() {
+            controller.abort();
+            notify('已停止本次试跑');
+          } } : undefined);
+        },
+      }, controller.signal);
       if (!controller.signal.aborted) {
         setSceneResult({ script: scriptDoc.script, scene: scene.label, report, framing });
         notify(report.status === 'passed' ? `试跑通过 · ${scene.label}` : `试跑需要检查 · ${scene.label}`,
@@ -719,17 +730,20 @@ export default function StudioPage() {
     const name = conversation?.title;
     const runId = `conversation:${id}:${startedAt ?? ''}`;
     if (run.active) {
-      const tool = [...(liveMessages?.values() ?? [])].flatMap(message => message.tools ?? []).filter(tool => tool.state === 'running').at(-1);
+      const tools = [...(liveMessages?.values() ?? [])].flatMap(message => message.tools ?? []).filter(tool => tool.state === 'running');
       activityTasks.push({ id: runId, status: 'running',
-        label: compacting ? '正在整理上下文' : tool?.name === 'generate_image' ? '正在生成图片' : '创作群聊进行中',
+        label: compacting ? '正在整理上下文' : tools.some(tool => tool.name === 'test_scene') ? '正在后台静音试跑'
+          : tools.some(tool => tool.name === 'generate_image') ? '正在生成图片' : '创作群聊进行中',
         detail: name, progress: compacting?.total ? compacting.completed / compacting.total : undefined,
         action: { label: '停止', onClick: () => { if (!conversation) { runs.stop(id); return; } void messageQueues.stop(conversation).catch(failure => notify(failure instanceof Error ? failure.message : '无法停止群聊', 'error')); } },
       });
     } else if (error) activityTasks.push({ id: `${runId}:${error}`, status: 'error', label: error, detail: name });
   }
 
+  const trialPreview = scenePreview ?? (view === 'conversation' ? runs.current?.stageCheck : undefined);
   return (
     <main className="studio">
+      {section === 'create' && trialPreview && <StageCheckPreview key={trialPreview.id} check={trialPreview} />}
       <StudioNavigation section={section} pageTitle={section === 'create' && view !== 'conversation' ? (view === 'script' ? '剧本' : '舞台') : undefined}
         projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
         activeChats={runs.activeChats}

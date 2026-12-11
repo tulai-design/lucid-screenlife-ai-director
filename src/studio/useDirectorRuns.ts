@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectMessage } from './projectStore';
 import type { ContextUsage } from '../director/contextProtocol';
+import type { StageCheckSurface } from './checkStagePlayback';
+
+export interface RunningStageCheck {
+  id: string;
+  scene: string;
+  realtime: boolean;
+  surface: StageCheckSurface;
+  stop(): void;
+}
 import type { StudioRole } from '../director/agentProtocol';
 
 export interface DirectorRunProgress {
@@ -11,6 +20,7 @@ export interface DirectorRunProgress {
   unsent?: { text: string; files: File[] };
   compacting?: { completed: number; total: number };
   contextUsage?: Partial<Record<StudioRole, ContextUsage>>;
+  stageCheck?: RunningStageCheck;
 }
 
 export interface DirectorRunOutcome {

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { streamReply } from './agentModelLoop.ts';
-import { diagnosticSnapshot } from './diagnostics.ts';
+import { diagnosticError, diagnosticSnapshot } from './diagnostics.ts';
+import { ArtifactValidationError } from '../src/director/artifactValidation.ts';
 import { estimateModelCost } from './modelPricing.ts';
 import { submitImageTask, toolUpstreamDiagnostic } from './directorToolServices.ts';
 import { summarizeRunUsage } from '../src/studio/runUsage.ts';
@@ -14,6 +15,14 @@ const provider = {
 };
 const prompt = [{ role: 'user', content: '使用工具检查本集' }];
 const sse = event => `data: ${JSON.stringify(event)}\n\n`;
+
+test('a locked script permission error gives an assignment hint instead of a JSON parser hint', () => {
+  const error = new ArtifactValidationError([{ code: 'PERMISSION_DENIED', path: [], message: '本任务没有锁定 JSONL' }]);
+  const diagnostic = diagnosticError(error);
+  assert.equal(diagnostic.message, '本任务没有锁定 JSONL');
+  assert.match(diagnostic.hint, /派工.*权限/);
+  assert.doesNotMatch(diagnostic.hint, /解析/);
+});
 
 test('stream parser errors retain reported usage, tool fragments, and redacted upstream details', async t => {
   const events = [];

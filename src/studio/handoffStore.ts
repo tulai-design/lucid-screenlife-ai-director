@@ -49,8 +49,6 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     const repair = envelope.targetRole === 'script_engineer' && manuscript ? await reserveRepair(tx, manuscript, scope.taskId, envelope.sceneScope) : undefined;
     const next = handoffRecordSchema.parse({ ...record, ...(repair && { repair }), toolRounds: previous?.toolRounds ?? 0, softReminderIssued: previous?.softReminderIssued ?? false,
       envelope: { ...envelope, inputArtifacts: repair ? [...envelope.inputArtifacts.filter(ref => ![repair.candidate.id, repair.review.id].includes(ref.id)), { ...repair.candidate, summary: '返工基准候选' }, { ...repair.review, summary: '需修复审片报告' }] : envelope.inputArtifacts, attempt: (previous?.envelope.attempt ?? 0) + 1 } });
-    const runs=tx.objectStore('productionRuns'),run=await result(runs.get(scope.runId));
-    if(run)await result(runs.put({...run,stage:envelope.stage,revision:run.revision+1,updatedAt:Date.now()}));
     await result(tx.objectStore('taskAttempts').add(next));
     return { record: next, reused: false };
   });

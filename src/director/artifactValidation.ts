@@ -11,7 +11,10 @@ export const saveAudioCueSchema = z.strictObject({ idempotencyKey: uuidSchema, p
 export const submitQcSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: qcReportBodySchema });
 export const readArtifactSchema = z.strictObject({ ref: artifactRefSchema });
 export class ArtifactValidationError extends Error {
-  constructor(readonly issues: ContractIssue[]) { super(issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('；')); }
+  constructor(readonly issues: ContractIssue[]) {
+    super(issues.map(issue => issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message).join('；'));
+    this.name = 'ArtifactValidationError';
+  }
 }
 export function artifactFailure(code: ContractIssue['code'], message: string, path: ContractIssue['path'] = []): never {
   throw new ArtifactValidationError([{ code, message, path }]);

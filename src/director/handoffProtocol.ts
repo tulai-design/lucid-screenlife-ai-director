@@ -3,20 +3,26 @@ import { z } from 'zod';
 import { artifactRefSchema, type ArtifactRef } from './artifactProtocol.ts';
 import { CREW_TEMPLATES, specialistCrewRoleSchema, type SpecialistCrewRole } from './crewProtocol.ts';
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from './productionProtocol.ts';
-import { contentHashSchema, contractIssueSchema, sceneIdSchema, textSchema } from './productionContract.ts';
+import { contentHashSchema, sceneIdSchema, textSchema } from './productionContract.ts';
 
 export const delegationSchema = z.strictObject({
   member: specialistCrewRoleSchema, objective: textSchema(2000),
   sceneScope: z.array(sceneIdSchema).min(1).max(200).optional(),
   inputIds: z.array(z.string().min(1).max(100)).max(200).optional(),
+  includeEpisodeScript: z.boolean().optional().describe('仅编剧或脚本的全稿任务使用。授权只读本集本轮正式剧本。'),
   constraints: z.array(textSchema(1000)).max(30).default([]),
   template: z.enum(['dialogue', 'suspense', 'multimedia']).optional(),
   purpose: z.enum(['produce', 'consult']).default('produce'),
+}).superRefine((draft, ctx) => {
+  if (draft.includeEpisodeScript && (draft.sceneScope || !['writer', 'script_engineer'].includes(draft.member))) {
+    ctx.addIssue({ code: 'custom', path: ['includeEpisodeScript'], message: '只有编剧或脚本的全稿任务可以附带正式剧本' });
+  }
 });
 export type Delegation = z.infer<typeof delegationSchema>;
-export const memberOutcomeSchema = z.strictObject({
-  status: z.enum(['DONE', 'REVISE', 'BLOCKED_MISSING_CAPABILITY', 'NEED_UPSTREAM_FIX']),
-  summary: textSchema(500), outputArtifacts: z.array(artifactRefSchema).max(30), issues: z.array(contractIssueSchema).max(30),
+export const memberOutcomeSchema = z.object({
+  status: handoffOutcomeSchema.shape.status,
+  summary: z.string().trim().min(1),
+  issues: z.unknown().optional(),
 });
 export type HandoffOutcome = z.infer<typeof handoffOutcomeSchema>;
 export const handoffRecordSchema = z.strictObject({

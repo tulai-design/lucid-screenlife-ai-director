@@ -53,6 +53,15 @@ export interface EvidenceRunInput {
   markers: { sceneId: string; beatId: string | null; line: number; throughLine: number }[];
 }
 
+export function stageStepLocation(capture: Pick<EvidenceRunInput, 'markers' | 'beatByLine'>, line: number) {
+  const marker = capture.markers.find(item => line >= item.line && line <= item.throughLine);
+  return { marker, sceneId: marker?.sceneId ?? 'Scene 01', beatId: capture.beatByLine?.[line] ?? null };
+}
+
+export function candidateBeat({ sceneId, beatId }: Pick<StageStepEvidence, 'sceneId' | 'beatId'>) {
+  return { sceneId: /^Scene [0-9]+$/.test(sceneId) ? sceneId : 'Scene 01', beatId: beatId ?? 'Beat 01' };
+}
+
 /** Timeline durations are declared or estimated, never accelerated wall time. */
 export function declaredStepDuration(step: Record<string, unknown>): { ms: number; timing: StageStepEvidence['timing'] } {
   const op = step.op;

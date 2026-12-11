@@ -1,6 +1,7 @@
 import { quantitativeQc } from '../director/quantitativeQc';
 import { hashContract } from '../director/productionContract';
-import { evidenceLayout } from '../director/stageEvidence';
+import { candidateBeat, evidenceLayout, stageStepLocation } from '../director/stageEvidence';
+import type { ProductionArtifact } from '../director/artifactProtocol';
 import { parseDirectorScript } from '../director/parser';
 import { ASSET_ID, SCRIPT_MEDIA_FIELDS } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
@@ -29,7 +30,16 @@ function unavailable(message: string, code: 'stage' | 'timeout' = 'stage'): Stag
   return { status: 'unavailable', checkedSteps: 0, issues: [{ line: 0, code, message }] };
 }
 
-function runFrame(check: StageCheckRequest, { preset, stageScale }: StageFraming, signal: AbortSignal) {
+export interface StageCheckSurface {
+  dock: HTMLElement;
+  controls: HTMLDivElement;
+  viewport: HTMLDivElement;
+  frame: HTMLIFrameElement;
+  width: number;
+  height: number;
+}
+
+function runFrame(check: StageCheckRequest, { preset, stageScale, onSurface }: CheckContext, signal: AbortSignal) {
   return new Promise<StageCheckReport>((resolve, reject) => {
     if (signal.aborted) { reject(signal.reason); return; }
     const frame = document.createElement('iframe');
@@ -43,12 +53,20 @@ function runFrame(check: StageCheckRequest, { preset, stageScale }: StageFraming
     frame.inert = true;
     frame.setAttribute('aria-hidden', 'true');
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    const dock = document.createElement('aside');
+    dock.className = 'studio-stage-check-dock';
+    const controls = document.createElement('div');
+    const viewport = document.createElement('div');
+    viewport.className = 'studio-stage-check-viewport';
+    viewport.append(frame);
+    dock.append(controls, viewport);
 
     let started = false;
     function cleanup() {
       window.removeEventListener('message', onMessage);
       signal.removeEventListener('abort', onAbort);
-      frame.remove();
+      dock.remove();
+      onSurface?.(null);
     }
     function onAbort() { cleanup(); reject(signal.reason); }
     function onMessage(event: MessageEvent) {
@@ -65,13 +83,16 @@ function runFrame(check: StageCheckRequest, { preset, stageScale }: StageFraming
     signal.addEventListener('abort', onAbort, { once: true });
     window.addEventListener('message', onMessage);
     frame.src = STAGE_CHECK_FRAME;
-    document.body.append(frame);
+    document.body.append(dock);
+    onSurface?.({ dock, controls, viewport, frame, width, height });
   });
 }
 
 interface CheckContext extends StageFraming {
   baseUrl: string | null;
   library: Map<string, ProjectAsset>;
+  manuscript?: Extract<ProductionArtifact, { kind: 'manuscript' }>['body'];
+  onSurface?(surface: StageCheckSurface | null): void;
 }
 
 export async function checkStagePlayback(check: StageCheckRequest, context: CheckContext, signal: AbortSignal): Promise<StageCheckReport> {
@@ -93,6 +114,20 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
 
   if (errors.length) return failed(errors.map(error => ({ ...error, code: 'syntax', message: error.message.slice(0, 500) })));
   if (!steps.length) return failed([{ line: 0, code: 'syntax', message: '没有可试跑的剧本步骤' }]);
+  const layout = evidenceLayout(check.script, parsed.steps);
+  if (context.manuscript) {
+    const known = new Set(context.manuscript.scenes.flatMap(scene => scene.beats.map(beat => `${scene.id} / ${beat.id}`)));
+    const missing = new Set<string>();
+    for (const { line } of steps) {
+      const { sceneId, beatId } = candidateBeat(stageStepLocation(layout, line));
+      const target = `${sceneId} / ${beatId}`;
+      if (known.has(target) || missing.has(target)) continue;
+      missing.add(target);
+      issues.push({ line, code: 'line_map', target, message: `${target} 不在已确认原稿中。请按定稿编号标注候选 JSONL 的 Scene/Beat。` });
+      if (issues.length >= STAGE_CHECK_MAX_ISSUES) break;
+    }
+    if (issues.length) return failed(issues);
+  }
   try {
     const lines = check.script.trimStart().startsWith('[') ? Array.from({ length: steps.length }, () => '') : check.script.split(/\r?\n/);
     for (const { line, step } of steps) {
@@ -140,7 +175,7 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
     const sourceHash = await hashContract(check.script);
     const capture = { sourceHash, framing: { preset: context.preset, stageScale: context.stageScale ?? 'normal' }, totalSteps: parsed.steps.length,
       coverage: (steps.length === parsed.steps.length ? 'full' : 'partial') as 'full' | 'partial',
-      ...evidenceLayout(check.script, parsed.steps),
+      ...layout,
     };
     const report = await runFrame({ ...check, throughLine, capture, script: lines.slice(0, throughLine).join('\n') }, context, lifetime);
     // Blob URLs exist only inside this trial; store durable asset references instead.

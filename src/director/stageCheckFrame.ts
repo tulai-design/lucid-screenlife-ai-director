@@ -3,6 +3,7 @@ import { STAGE_CHECK_MAX_SCRIPT, STAGE_CHECK_MESSAGE, type StageCheckRequest, ty
 import type { DirectorStageApi } from './stageApi';
 
 export function startStageCheckFrame(api: DirectorStageApi) {
+  soundEngine.outputMuted = true;
   let active = false;
   const send = (value: { type: 'ready' } | { type: 'report'; checkId: string; report: StageCheckReport }) => {
     window.parent.postMessage({ channel: STAGE_CHECK_MESSAGE, ...value }, location.origin);

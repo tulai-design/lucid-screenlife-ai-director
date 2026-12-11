@@ -7,7 +7,7 @@ import { announceRun } from './runFence';
 import { prepareProjectBible } from './projectBible';
 import { cancelHandoffs } from './handoffStore';
 import { artifactIssues } from '../director/artifactValidation';
-import { listArtifacts } from './artifactStore';
+import { listArtifacts, readArtifact } from './artifactStore';
 import { artifactCandidates, persistTrial } from './productionArtifacts';
 import type { WorkspaceResult } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
@@ -24,12 +24,13 @@ import type { StageFraming } from '../director/stageApi';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitWorkspaceReceipt, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
+import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
   MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type ManuscriptResource, type ProjectAsset, type ProjectMessage, type ProjectVideoExport,
   type sendQueuedMessage, type StageCheckSnapshot, type StudioChat,
 } from './projectStore';
 import type { QueuedChatMessage } from './messageQueue';
-import type { DirectorRunOutcome, DirectorRunProgress } from './useDirectorRuns';
+import type { DirectorRunOutcome, DirectorRunProgress, RunningStageCheck } from './useDirectorRuns';
 
 const STREAM_PAINT_INTERVAL = 32;
 const STREAM_SAVE_INTERVAL = 550;
@@ -111,6 +112,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   const contextUsage: Partial<Record<StudioRole, ContextUsage>> = {};
   const stageLibrary = new Map(assets.map(asset => [asset.id, asset]));
   const checkScripts = new Map<string, StageCheckSnapshot>();
+  const runningChecks = new Map<string, RunningStageCheck>();
   let paintTimer: number | undefined;
   let saveTimer: number | undefined;
   let checkpointed = false;
@@ -126,7 +128,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   let status: DirectorRunOutcome['status'] = 'completed';
 
   function showRun() {
-    if (!signal.aborted) publish({ roundId, liveMessages: new Map(run), contextUsage: { ...contextUsage } });
+    if (!signal.aborted) publish({ roundId, liveMessages: new Map(run), contextUsage: { ...contextUsage }, stageCheck: [...runningChecks.values()].at(-1) });
   }
 
   function persist() {
@@ -255,21 +257,40 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         const checkedFraming = update.check.framing ?? framing;
         checkScripts.set(checkId, { script, scene, framing: checkedFraming });
         return (async () => {
-          let report: import('../director/stageCheckProtocol').StageCheckReport;
+          let report: StageCheckReport;
           try {
             report = await durableReceipt(update.binding!,update.check,async()=>{
-              const checked=await checkStagePlayback(update.check,{baseUrl:project.baseUrl,library:stageLibrary,...checkedFraming},signal);
-              if(checked.evidence&&current?.member){
-                const manuscript=resources.find(resource=>resource.kind==='manuscript'&&resource.id===episode.selectedManuscriptId);
-                if(manuscript?.kind!=='manuscript')throw Error('候选工件必须锁定本集已确认原稿');
+              const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === episode.selectedManuscriptId);
+              if (manuscript?.kind !== 'manuscript' || !current?.member) throw Error('候选工件必须锁定本集已确认原稿');
+              const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: update.id, actor: current.member, fence };
+              const source = await readArtifact(scope, manuscript.artifact);
+              if (source.kind !== 'manuscript') throw Error('试跑需锁定本集已确认原稿');
+              const trial = new AbortController();
+              const checked = await checkStagePlayback(update.check, {
+                baseUrl: project.baseUrl, library: stageLibrary, ...checkedFraming, manuscript: source.body,
+                onSurface(surface) {
+                  if (surface) runningChecks.set(checkId, {
+                    id: checkId, scene: scene ?? (update.check.throughLine ? `截至第 ${update.check.throughLine} 行` : '全稿'),
+                    realtime: update.check.mode === 'playback', surface,
+                    stop: () => trial.abort(new Error('已停止本次试跑')),
+                  });
+                  else runningChecks.delete(checkId);
+                  showRun();
+                },
+              }, AbortSignal.any([signal, trial.signal])).catch((error): StageCheckReport => {
+                signal.throwIfAborted();
+                if (!trial.signal.aborted) throw error;
+                return { status: 'unavailable' as const, checkedSteps: 0, issues: [{ line: 0, code: 'stage' as const, message: '已停止本次试跑' }] };
+              });
+              if(checked.evidence){
                 const dependencies=(await listArtifacts(project.id)).sort((a,b)=>b.createdAt-a.createdAt).filter(item=>item.status==='current'&&item.ref.episodeId===episode.id&&['storyboard','audio_cue'].includes(item.ref.kind)).map(item=>item.ref);
-                checked.artifacts=await persistTrial({projectId:project.id,episodeId:episode.id,chatId,runId:roundId,taskId:update.id,actor:current.member,fence},script,checkId,checked,manuscript.artifact,dependencies,update.check.candidateArtifact);
+                checked.artifacts=await persistTrial(scope,script,checkId,checked,manuscript.artifact,dependencies,update.check.candidateArtifact);
               }
               return checked;
             });
           } catch(error) {
             signal.throwIfAborted();
-            report={status:'unavailable',checkedSteps:0,issues:[{line:0,code:'stage',message:(error instanceof Error?error.message:'试跑工件保存失败').slice(0,500)}]};
+            report={status:'unavailable',checkedSteps:0,issues:[{line:0,code:'stage',message:artifactIssues(error)[0]?.message ?? '试跑工件保存失败'}]};
           }
           await submitStageCheck(checkId,report,signal,update.binding);
         })();

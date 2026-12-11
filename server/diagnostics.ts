@@ -1,4 +1,5 @@
 import type { DiagnosticSnapshot, UpstreamDiagnostic } from '../src/director/modelDiagnostics.ts';
+import { ArtifactValidationError } from '../src/director/artifactValidation.ts';
 
 const CAP=96_000;
 const privateFields = 'authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-goog-api-key|x-subscription-token|api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|signature|thought_signature|thoughtSignature|encrypted_content|reasoning_content|reasoning_details|thinking';
@@ -35,8 +36,12 @@ export function diagnosticError(error:unknown,signal?:AbortSignal):NonNullable<U
   const message=failure instanceof Error?failure.message:String(failure??'未知错误');
   const category = failure instanceof Error && (failure.name === 'AgentTimeoutError' || failure.name === 'TimeoutError') ? 'timeout'
     : signal?.aborted ? 'cancelled' : failure && typeof failure === 'object' && 'kind' in failure ? String(failure.kind) : 'unexpected';
-  const hint=/工具参数|tool.*argument/.test(message)?'检查工具参数片段是否缺少结尾，以及停止原因和输出长度限制。网关截断或接口协议不匹配也会出现这种错误。'
-    :/JSON/.test(message)?'收到的内容无法解析为 JSON。对照响应正文和 Content-Type 核对上游返回的格式。'
+  const issue = failure instanceof ArtifactValidationError ? failure.issues[0] : undefined;
+  const hint=issue?.code==='PERMISSION_DENIED'?'检查本次派工锁定的输入，以及该成员的工具权限。'
+    :issue?.path[0]==='scene'?'使用剧本工具返回的完整场次标题，或指定要检查到的原始行号。'
+    :issue?'请根据工具返回的字段和问题详情修正输入。'
+    :/工具参数|tool.*argument/.test(message)?'检查工具参数片段是否缺少结尾，以及停止原因和输出长度限制。网关截断或接口协议不匹配也会出现这种错误。'
+    :/\bJSON\b/.test(message)?'收到的内容无法解析为 JSON。对照响应正文和 Content-Type 核对上游返回的格式。'
     :/401|403/.test(message)?'上游拒绝了凭据或模型访问权限，请核对该模型配置。'
     :/429/.test(message)?'上游限流，请检查账户配额和并发限制。'
     :/长度上限|length|MAX_TOKENS/i.test(message)?'模型达到输出长度限制，本次工具调用或回复可能未完成。'

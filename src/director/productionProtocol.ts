@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { artifactRef, artifactRefSchema, artifactSchema, sameArtifact, type ArtifactRef } from './artifactProtocol.ts';
 import { CREW_TEMPLATES, specialistCrewRoleSchema } from './crewProtocol.ts';
 import { executionStampSchema } from './qcProtocol.ts';
-import { PRODUCTION_BUDGET, PRODUCTION_PROTOCOL, canonicalJson, contractIssueSchema, hashContract, revisionSchema, sceneIdSchema, textSchema, timestampSchema, uuidSchema, workspaceIdSchema } from './productionContract.ts';
+import { PRODUCTION_BUDGET, PRODUCTION_PROTOCOL, canonicalJson, contentHashSchema, contractIssueSchema, hashContract, revisionSchema, sceneIdSchema, textSchema, timestampSchema, uuidSchema, workspaceIdSchema } from './productionContract.ts';
 
 export const PRODUCTION_STAGES = ['INIT', 'MANUSCRIPT_SAVED', 'ASSETS_READY', 'STORYBOARD_READY', 'SCRIPT_CHECKED', 'QC_PASSED', 'PROPOSED'] as const;
 export const productionStageSchema = z.enum(PRODUCTION_STAGES);
@@ -15,6 +15,7 @@ export const handoffEnvelopeSchema = z.strictObject({
   targetRole: specialistCrewRoleSchema, stage: productionStageSchema,
   sceneScope: z.array(sceneIdSchema).max(200), objective: textSchema(2000),
   inputArtifacts: z.array(artifactRefSchema.extend({ summary: textSchema(150) })).max(200),
+  episodeScriptHash: contentHashSchema.optional(),
   constraints: z.array(textSchema(1000)).max(50), expectedOutput: z.enum(['artifact_ref', 'qc_report', 'plan_summary']),
   outputSchemaVersion: z.literal(ARTIFACT_SCHEMA_VERSION), idempotencyKey: uuidSchema,
   permissionRevision: revisionSchema, execution: executionStampSchema,
@@ -22,6 +23,7 @@ export const handoffEnvelopeSchema = z.strictObject({
   if (!input.sceneScope.length && input.targetRole !== 'writer') ctx.addIssue({ code: 'custom', path: ['sceneScope'], message: '只有新原稿创作可以尚未分场' });
   if (new Set(input.sceneScope).size !== input.sceneScope.length) ctx.addIssue({ code: 'custom', path: ['sceneScope'], message: '重复场次' });
   if (new Set(input.inputArtifacts.map(ref => ref.id)).size !== input.inputArtifacts.length) ctx.addIssue({ code: 'custom', path: ['inputArtifacts'], message: '派工必须锁定唯一上游版本' });
+  if (input.episodeScriptHash && !['writer', 'script_engineer'].includes(input.targetRole)) ctx.addIssue({ code: 'custom', path: ['episodeScriptHash'], message: '该角色不能读取本集正式剧本' });
   for (const reference of input.inputArtifacts) {
     if (reference.projectId !== input.projectId || reference.episodeId && reference.episodeId !== input.episodeId) {
       ctx.addIssue({ code: 'custom', path: ['inputArtifacts'], message: '派工输入越出当前项目或剧集' });

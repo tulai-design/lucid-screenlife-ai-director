@@ -1,15 +1,18 @@
 import type { ProjectMessage } from './projectStore';
+import { diagnosticSummary } from './diagnosticPresentation';
 
 export function memberWorkStatus(message: ProjectMessage, running: boolean) {
   if (running) return message.assignedBy === 'owner' ? '收到你的点名' : '正在处理派工';
   if (message.replyStatus === 'stopped') return '已停止';
   if (message.replyStatus === 'interrupted' || message.replyStatus === 'streaming') return '回复中断';
-  if (message.failure) return '需要处理';
+  if (message.handoff?.outcome?.status === 'REVISE') return '待返修';
+  if (message.failure || message.handoff?.state === 'blocked') return '需要处理';
   return '已汇报';
 }
 
 export function summarizeMemberWork(message: ProjectMessage) {
-  const source = message.failure || message.text;
+  if (message.failure) return { text: diagnosticSummary(message.failure), excerpt: true };
+  const source = message.text;
   const prose = source.replace(/^[ \t]*```[^\n]*\n[\s\S]*?(?:^[ \t]*```[^\n]*|(?![\s\S]))/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+)/gm, '')

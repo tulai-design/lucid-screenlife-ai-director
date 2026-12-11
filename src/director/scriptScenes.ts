@@ -14,3 +14,14 @@ export function sceneMarkers(script: string, steps: ReadonlyArray<{ line: number
     return cursor > start ? [{ ...marker, count: cursor - start, throughLine: steps[cursor - 1].line }] : [];
   });
 }
+
+export function resolveSceneTitle(title: string, markers: ReturnType<typeof sceneMarkers>) {
+  const key = (value: string) => value.normalize('NFKC').trim().toLowerCase();
+  const query = key(title);
+  const exact = markers.filter(marker => key(marker.label) === query);
+  const matches = exact.length ? exact : markers.filter(marker => {
+    const label = key(marker.label);
+    return label.startsWith(query) && /^[\s\p{P}\p{S}]/u.test(label.slice(query.length));
+  });
+  return { match: matches.length === 1 ? matches[0] : undefined, choices: matches.length > 1 ? matches : markers };
+}

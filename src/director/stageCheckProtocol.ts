@@ -22,7 +22,7 @@ export interface StageCheckRequest {
 }
 
 export interface StageCheckIssue {
-  code: 'syntax' | 'asset' | 'anchor' | 'step' | 'stage' | 'timeout';
+  code: 'syntax' | 'asset' | 'anchor' | 'step' | 'stage' | 'timeout' | 'line_map';
   line: number;
   message: string;
   target?: string;
@@ -48,7 +48,7 @@ export function isStageCheckReport(value: unknown): value is StageCheckReport {
     && (report.throughLine === undefined || lineNumber(report.throughLine))
     && (report.failedAtLine === undefined || lineNumber(report.failedAtLine))
     && Array.isArray(report.issues) && report.issues.length <= STAGE_CHECK_MAX_ISSUES
-    && report.issues.every(issue => issue && ['syntax', 'asset', 'anchor', 'step', 'stage', 'timeout'].includes(issue.code)
+    && report.issues.every(issue => issue && ['syntax', 'asset', 'anchor', 'step', 'stage', 'timeout', 'line_map'].includes(issue.code)
       && lineNumber(issue.line) && typeof issue.message === 'string' && issue.message.length <= 500
       && (issue.target === undefined || typeof issue.target === 'string' && issue.target.length <= 250));
 }

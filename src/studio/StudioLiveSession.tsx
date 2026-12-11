@@ -19,6 +19,7 @@ function toolKind(name: string): ToolKind {
 }
 
 function laneSummary(message: ProjectMessage) {
+  if (message.handoff?.state === 'blocked') return memberWorkStatus(message, false);
   if (message.failure || message.replyStatus === 'interrupted') return '需要处理';
   if (message.replyStatus === 'stopped') return '已停止';
   if (message.proposal?.status === 'pending' || message.manuscriptProposal?.status === 'pending') return '待审阅';

@@ -1,5 +1,5 @@
 import { RuntimeObserver } from './runtimeObserver';
-import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from './stageEvidence';
+import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration, stageStepLocation, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from './stageEvidence';
 import { soundEngine } from '../utils/sound';
 import {
   CameraEasing,
@@ -204,8 +204,8 @@ export class DirectorEngine {
         this.cb.onLog?.(`[L${item.line}] ${item.step.op}`);
         const beforeCamera = this.evidenceCamera();
         const beforeText = this.evidence ? this.visibleText() : [];
-        const markerLocation = capture?.markers.find(marker => item.line >= marker.line && item.line <= marker.throughLine);
-        this.runtimeObserver?.locate({ line: item.line, sceneId: markerLocation?.sceneId ?? 'Scene 01', beatId: capture?.beatByLine?.[item.line] ?? 'Beat 01' }, capture?.eventByLine?.[item.line]);
+        const location = capture && stageStepLocation(capture, item.line);
+        this.runtimeObserver?.locate({ line: item.line, sceneId: location?.sceneId ?? 'Scene 01', beatId: location?.beatId ?? 'Beat 01' }, capture?.eventByLine?.[item.line]);
         const runtimeStart = this.runtimeObserver?.time() ?? 0;
         const started = performance.now();
         const startMs = this.logicalTimeMs;
@@ -214,12 +214,10 @@ export class DirectorEngine {
         if (item.step.op.startsWith('camera.')) this.runtimeObserver?.motion(beforeCamera, this.evidenceCamera(), runtimeStart);
         const duration = declaredStepDuration(item.step as unknown as Record<string, unknown>);
         this.logicalTimeMs += Math.max(0, Math.round(duration.ms));
-        if (this.evidence && capture) {
+        if (this.evidence && capture && location) {
           // Let state mutations reach React before sampling the committed desktop.
           await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-          const marker = capture.markers.find(marker => item.line >= marker.line && item.line <= marker.throughLine);
-          const sceneId = marker?.sceneId ?? 'Scene 01';
-          const beatId = capture.beatByLine?.[item.line] ?? null;
+          const { marker, sceneId, beatId } = location;
           const subtitleRect = document.querySelector('.director-subtitle-box')?.getBoundingClientRect();
           const sample: StageStepEvidence = { line: item.line, op: item.step.op, sceneId, beatId, startMs, endMs: this.logicalTimeMs,
             timing: duration.timing, elapsedWallMs: Math.round(performance.now() - started), beforeCamera, afterCamera: this.evidenceCamera(),

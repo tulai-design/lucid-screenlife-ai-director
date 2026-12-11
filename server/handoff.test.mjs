@@ -5,7 +5,8 @@ import { TaskScheduler, TaskBudget } from './taskScheduler.ts';
 import { executeToolBatch } from './toolExecution.ts';
 import { memberContext, roleReferences, projectBibleContext } from '../src/director/productionContext.ts';
 import { contextHistory, compactionPlan } from '../src/studio/chatContext.ts';
-import { missingPrerequisite, routeHandoff } from '../src/director/handoffProtocol.ts';
+import { delegationSchema, missingPrerequisite, routeHandoff } from '../src/director/handoffProtocol.ts';
+import { resolveSceneTitle } from '../src/director/scriptScenes.ts';
 import { artifactRef } from '../src/director/artifactProtocol.ts';
 import { finalFixture, envelope, makeArtifact, id } from './fixtures/productionContracts.mjs';
 import { readChatCompletion } from './chatCompletion.ts';
@@ -92,6 +93,28 @@ test('missing capabilities and upstream problems route to responsible roles', ()
   assert.equal(routeHandoff({ status: 'NEED_UPSTREAM_FIX', issues: [{ path: ['audio_cue'], message: '缺音源' }] }).role, 'sound_designer');
   assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: [] }).role, 'script_engineer');
   assert.equal(routeHandoff({status:'REVISE',targetRole:'qc_reviewer',issues:[{code:'BUDGET_EXCEEDED',path:['repairRounds'],message:'两轮耗尽'}]}).action,'owner_decision');
+});
+
+test('official script reads can only be attached to whole-episode writing or script assignments', () => {
+  const draft = { objective: '核对现有剧本', includeEpisodeScript: true };
+  assert.equal(delegationSchema.safeParse({ ...draft, member: 'writer' }).success, true);
+  assert.equal(delegationSchema.safeParse({ ...draft, member: 'script_engineer' }).success, true);
+  assert.equal(delegationSchema.safeParse({ ...draft, member: 'qc_reviewer' }).success, false);
+  assert.equal(delegationSchema.safeParse({ ...draft, member: 'writer', sceneScope: ['Scene 01'] }).success, false);
+});
+
+test('scene lookup accepts a unique heading prefix without guessing ambiguous scenes', () => {
+  const markers = [
+    { label: '序幕：黑幕片头 & 场景初始化', line: 9, count: 3, throughLine: 28 },
+    { label: '第一幕：登录', line: 30, count: 3, throughLine: 57 },
+    { label: '第一幕：对话', line: 60, count: 3, throughLine: 98 },
+    { label: 'Scene 10', line: 100, count: 3, throughLine: 125 },
+  ];
+  assert.equal(resolveSceneTitle('序幕：黑幕片头', markers).match?.throughLine, 28);
+  assert.equal(resolveSceneTitle('第一幕：对话', markers).match?.throughLine, 98);
+  assert.equal(resolveSceneTitle('第一幕', markers).match, undefined);
+  assert.equal(resolveSceneTitle('第一幕', markers).choices.length, 2);
+  assert.equal(resolveSceneTitle('Scene 1', markers).match, undefined);
 });
 test('cache accounting uses reported values, including zero; unknown providers are not labelled cache hits', async () => {
   const sse = data => new Response('data: '+JSON.stringify(data)+'\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });

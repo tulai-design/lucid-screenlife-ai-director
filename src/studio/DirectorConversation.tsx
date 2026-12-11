@@ -1,4 +1,6 @@
 import RunRecovery from './RunRecoveryNotice';
+import DiagnosticDetails from './DiagnosticDetails';
+import { diagnosticSummary, stageFailureSummary, toolDiagnosticSections } from './diagnosticPresentation';
 import type { RecoveryRun } from '../director/recoveryProtocol';
 import ArtifactLibrary from './ArtifactLibrary';
 import { artifactCandidates } from './productionArtifacts';
@@ -54,7 +56,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
   list_assets: ['正在查询项目素材', '已查询项目素材'],
   inspect_stage: ['正在查询舞台能力', '已查询舞台能力'],
-  test_scene: ['正在试跑场次', '场次试跑通过'],
+  test_scene: ['正在后台静音试跑', '场次试跑通过'],
   propose_script_edits: ['正在校验改动', '已校验剧本改动'],
   save_manuscript: ['正在保存项目原稿', '已保存项目原稿'],
   propose_manuscript: ['正在评估定稿', '已提出定稿建议'],
@@ -185,9 +187,14 @@ function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOp
   }
   return <>{tools.length > 0 && <AIToolCalls className="studio-tool-trace" calls={tools.map(tool => {
     const [running, done] = TOOL_LABELS[tool.name] ?? [tool.name, tool.name];
-    const finished = tool.state !== 'error' ? done : tool.name === 'generate_image' ? '图片任务未入库' : tool.name === 'test_scene' ? '试跑未通过' : '工具执行失败';
+    const finished = tool.state !== 'error' ? done : tool.name === 'generate_image' ? '图片任务未入库'
+      : tool.name === 'test_scene' ? tool.stageCheck?.status === 'unavailable' ? '试跑未完成' : '试跑未通过' : '工具执行失败';
+    const summary = tool.state === 'error' ? tool.stageCheck && tool.stageCheck.status !== 'passed'
+      ? stageFailureSummary(tool.stageCheck) : diagnosticSummary(tool.detail ?? tool.trace?.error?.message) : undefined;
+    const sections = summary ? toolDiagnosticSections(tool) : [];
     return { id: tool.id, tool: tool.name, running, done: finished,
-      result: tool.detail, error: tool.state === 'error' ? tool.detail : undefined,
+      result: tool.detail, error: summary,
+      action: summary && sections.length > 0 ? <DiagnosticDetails title={`${finished} · ${running.replace(/^正在/, '')}`} summary={summary} sections={sections} label="详情" /> : undefined,
       state: tool.state === 'running' ? 'input-available' : tool.state === 'done' ? 'output-available' : 'output-error' };
   })} />}
     {activeImage && <p className="studio-tool-progress" role="status">{activeImage.detail}</p>}
@@ -634,7 +641,10 @@ export default function DirectorConversation({
             ? { ...message, videoExport: result } : message;
         }) }))} />}
       {item.artifactDeliveries?.map(delivery => <ArtifactLibrary key={delivery.ref.id} projectId={project.id} initial={delivery.ref} label={delivery.summary} />)}
-      {item.failure && <p className="studio-member-error" role="status">{item.failure}</p>}
+      {item.failure && <div className="studio-message-diagnostic">
+        <p className="studio-member-error studio-diagnostic-summary" role="status">{diagnosticSummary(item.failure)}</p>
+        <DiagnosticDetails title="回复失败" summary={diagnosticSummary(item.failure)} sections={[{ title: '错误原因', text: item.failure }]} />
+      </div>}
       {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
       {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
       {finalization && <section className="studio-finalization-card" aria-label="定稿建议">
@@ -738,7 +748,7 @@ export default function DirectorConversation({
         </>;
       }}
       composer={<div className="studio-conversation-footer">
-        <RunRecovery projectId={project.id} chatId={chat.id} active={active} refreshKey={chat.updatedAt} onResume={resumeRun} />
+        <RunRecovery projectId={project.id} chatId={chat.id} active={active} refreshKey={chat.updatedAt} messages={conversation} onResume={resumeRun} />
         {!model?.configured && <div className="studio-connect-banner" role="status">
           <Settings2 size={15} aria-hidden="true" />
           <span>连接导演模型，让剧组开始创作。</span>
