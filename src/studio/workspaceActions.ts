@@ -1,5 +1,6 @@
 import { providerOperationSchema } from '../director/recoveryProtocol';
 import { requestVisualApproval } from './visualApprovalStore';
+import { estimateMediaQuote } from '../director/mediaQuoteTool';
 import { assertRunFence } from './runFence';
 import { write,result } from './workspaceDatabase';
 import { checkRunFence } from './runFence';
@@ -49,6 +50,10 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
     const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor, fence };
+    if (command.name === 'estimate_media_cost') {
+      const quote = estimateMediaQuote(command.data);
+      return { detail: quote.status === 'estimated' ? `约 ${quote.credits} Credits（约 $${quote.approximateUsd}）` : '费用未知，请补齐计价信息', output: { quote } };
+    }
     if (command.name === 'request_visual_approval') {
       const approval = await requestVisualApproval(artifactScope, command.data);
       await projects.commitChat(projectId, chatId, stored => stored);

@@ -15,6 +15,7 @@ export const LOCAL_SKILL_ID = /^local:[a-f0-9-]{36}$/;
 export { BUILTIN_SKILLS } from './crewSkills.ts';
 
 export const DIRECTOR_TOOLS = {
+  estimate_media_cost: { name: '估算媒体费用', description: '按模型、时长、参考素材估算 APIMart 费用。', group: 'project' },
   request_visual_approval: { name: '送审关键图片', description: '将关键道具或封面交给群主确认。', group: 'project' },
   read_artifact: { name: '读取制作工件', description: '按角色和版本读取当前制作工件。', group: 'project' },
   save_storyboard: { name: '保存分镜表', description: '保存首帧布局与逐 Beat 分镜。', group: 'project' },

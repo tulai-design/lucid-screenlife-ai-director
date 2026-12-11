@@ -39,6 +39,7 @@ export const CREW_TOOL_MATRIX = {
   export_mp4:              [E, D, D, D, D, D, D],
   set_publication_artwork: [E, D, O, D, D, D, D],
   request_visual_approval: [E, D, D, D, D, D, D],
+  estimate_media_cost:    [E, D, E, D, E, D, D],
   inspect_workspace:      [E, D, D, D, D, D, D],
   update_workspace_info:  [E, D, D, D, D, D, D],
   delete_workspace_item:  [E, D, D, D, D, D, D],

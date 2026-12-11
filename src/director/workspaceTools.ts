@@ -1,6 +1,7 @@
 import type { ContractIssue } from './productionContract.ts';
 import { z } from 'zod';
 import { visualRequestSchema, type VisualRequest } from './visualApproval.ts';
+import { mediaQuoteToolSchema, type MediaQuoteRequest } from './mediaQuoteTool.ts';
 import type { GeneratedImage } from './agentProtocol.ts';
 import { isArtifactTool, parseArtifactCommand, type ArtifactCommand } from './artifactTools.ts';
 import { DEFAULT_COVER_CROP, isArtworkRef, isCoverCrop, MAX_COVER_ZOOM, type PublicationArtwork } from '../portfolio/publicationArtwork.ts';
@@ -9,6 +10,7 @@ import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_S
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
 export type WorkspaceCommand = ArtifactCommand
+  | { name: 'estimate_media_cost'; data: MediaQuoteRequest }
   | { name: 'request_visual_approval'; data: VisualRequest }
   | { name:'provider_operation'; operation:import('./recoveryProtocol').ProviderOperation }
   | { name: 'begin_handoff'; record: import('./handoffProtocol').HandoffRecord }
@@ -74,6 +76,9 @@ const BASE_WORKSPACE_TOOLS = [
 export const WORKSPACE_TOOLS = [...BASE_WORKSPACE_TOOLS, { type: 'function', function: {
   name: 'request_visual_approval', description: '送审关键图片。target 使用真实素材工件引用，提供用途、构图和 Scene/Beat。封面 beats 可为空。非关键图无需送审。成功后等待群主决定；重做后 replaces 指向被拒绝的审批 ID。',
   parameters: z.toJSONSchema(visualRequestSchema, { target: 'draft-07' }),
+} }, { type: 'function', function: {
+  name: 'estimate_media_cost', description: '估算 APIMart 音乐、声音设计或视频素材费用，不发起生成。使用群主提供的黄金价截图；视频须包含全部参考视频时长和参考图片数量。未知时长必须留空，不可填 0 冒充已知。Seed Audio 时长是计划值而非输出限制。返回 credits、美元参考值、分项和未知原因。',
+  parameters: z.toJSONSchema(mediaQuoteToolSchema, { target: 'draft-07' }),
 } }];
 
 export function isWorkspaceTool(name: string): name is WorkspaceCommand['name'] {
@@ -81,6 +86,7 @@ export function isWorkspaceTool(name: string): name is WorkspaceCommand['name'] 
 }
 
 export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unknown): WorkspaceCommand {
+  if (name === 'estimate_media_cost') return { name, data: mediaQuoteToolSchema.parse(value).request };
   if (name === 'request_visual_approval') return { name, data: visualRequestSchema.parse(value) };
   if (isArtifactTool(name)) return parseArtifactCommand(name, value);
   if (name === 'provider_operation' || name === 'persist_generated_image' || name === 'begin_handoff' || name === 'checkpoint_handoff') throw new Error('内部持久化操作不能由模型直接调用');
