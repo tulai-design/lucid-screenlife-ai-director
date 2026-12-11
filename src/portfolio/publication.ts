@@ -1,6 +1,11 @@
+import type { StageFraming } from '../director/stageApi';
+
 export const PORTFOLIO_API = '/api/works';
 export const PUBLISH_API = '/api/director/publish';
 export const WORK_PATH = '/works';
+export const REPLAY_PATH = '/replay';
+export const REPLAY_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+export const DEFAULT_PUBLICATION_COVER = '/wallpapers/win7-default.webp';
 export const PUBLICATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9:-]{0,119}$/;
 
 export const PUBLISH_LIMITS = { title: 120, description: 2000, genre: 40, coverBytes: 4 * 1024 * 1024 } as const;
@@ -11,8 +16,10 @@ export interface PublishedEpisode {
   title: string;
   description: string;
   coverUrl: string;
+  titleImageUrl?: string;
   videoUrl?: string;
   replayUrl?: string;
+  replayId?: string;
   updatedAt: number;
 }
 
@@ -29,15 +36,27 @@ export interface PublishedWork {
 export interface PublishEpisodeInput {
   projectId: string;
   episodeId: string;
-  exportId: string;
-  revision: number;
+  script: string;
+  baseUrl: string | null;
+  framing: StageFraming;
   projectTitle: string;
   projectDescription: string;
   episodeNumber: number;
   episodeTitle: string;
   episodeDescription: string;
   genre?: string;
-  cover?: { type: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string };
+  cover?: PublicationImage | null;
+  titleImage?: PublicationImage | null;
+}
+
+export interface PublicationImage {
+  type: 'image/jpeg' | 'image/png' | 'image/webp';
+  base64: string;
+}
+
+export interface PublishedReplay {
+  script: string;
+  framing: StageFraming;
 }
 
 export function workHref(id: string, episodeId?: string) {

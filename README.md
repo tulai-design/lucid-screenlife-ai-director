@@ -11,7 +11,7 @@
 
 首页 `/` 展示公开作品，`/simulator` 可以自由体验 Win7 模拟桌面。发布和未来多设备回放见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
 
-在「剧集 → 发布本集」导出或选用本集已导出的 MP4，填写公开的作品信息并确认发布。发布后的成片、封面和剧集清单放在现有 `director-config` 持久卷的 `published/` 下，访问首页即可观看。同一项目可以逐集发布。设置 `DIRECTOR_PUBLISH_DIR` 可以指定另一个持久目录。
+在「剧集 → 发布本集」填写公开的作品信息，可从素材库选择并裁剪封面、设置图片标题，然后发布当前剧本。也可在群聊请导演先设置发布图片。观众打开作品集后，由浏览器运行 Win7 舞台播放本集。公开剧本、引用的项目素材、封面和剧集清单放在 `director-config` 持久卷的 `published/` 下。可用 `DIRECTOR_PUBLISH_DIR` 指定另一个持久目录。旧 MP4 作品仍可播放，逐集重新发布后会替换并清理旧 MP4。
 
 ## 开始创作
 
@@ -52,7 +52,7 @@ GHCR 镜像内置 Chromium、FFmpeg 和中文后备字体。在「舞台」可�
 3. 在 **Domains** 为 `lucid-screenlife-ai-director` 服务设置 `https://lucid.tulai.design` 或本次部署使用的域名，容器端口为 `80`，路径留空。若已经生成测试域名，编辑那一条即可。`DIRECTOR_PUBLIC_ORIGIN` 默认留空。
 4. 在当前 Service 的 **Configuration → Environment Variables** 设置运行时变量 `DIRECTOR_STUDIO_PASSWORD`。编辑变量时将 **Interpolation** 设为 **Literal (keep $ characters as-is)**（旧版面板称为 **Is Literal?**），保存后重新部署。打开部署域名下的 `/studio`，在页面上输入密码原文。
 
-Compose 在 `/healthz` 检查容器状态。升级现有部署时，在原 Coolify Service 内更新 Compose，沿用原 `director-config` 卷，并挂载到 `/home/node/.config/lucid-screenlife-ai-director`。该卷包含已发布成片、模型、工具配置和登录数据。服务标识已改名，在 **Domains** 里将域名绑定到新服务。浏览器按域名保存项目和对话，旧域名下的数据仍归旧域名。会话有效期为七天，改动部署密码后重新部署会使旧会话失效。以后从 GHCR 获取新版时，可以在 Coolify 选择 **Pull latest and restart**。
+Compose 在 `/healthz` 检查容器状态。升级现有部署时，在原 Coolify Service 内更新 Compose，沿用原 `director-config` 卷，并挂载到 `/home/node/.config/lucid-screenlife-ai-director`。该卷包含公开作品、模型、工具配置和登录数据。服务标识已改名，在 **Domains** 里将域名绑定到新服务。浏览器按域名保存项目和对话，旧域名下的数据仍归旧域名。会话有效期为七天，改动部署密码后重新部署会使旧会话失效。以后从 GHCR 获取新版时，可以在 Coolify 选择 **Pull latest and restart**。
 
 如果登录返回 `INVALID_USERNAME_OR_PASSWORD`，先检查该 Service 的启动日志。出现 `The "..." variable is not set. Defaulting to a blank string.` 时，检查密码变量是否启用了插值，确保选择 **Literal (keep $ characters as-is)**。保存变量并重新部署（当前 Service 面板可使用 **Restart current version**）。也可以使用 `openssl rand -hex 24` 生成一条新密码，保存后再部署。保留现有配置卷即可。
 

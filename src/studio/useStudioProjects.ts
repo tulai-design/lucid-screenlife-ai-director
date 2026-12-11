@@ -1,3 +1,4 @@
+import type { PublicationArtwork } from '../portfolio/publicationArtwork';
 import { useEffect, useRef, useState } from 'react';
 import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '../director/storyLoader';
 import {
@@ -331,6 +332,12 @@ export function useStudioProjects(report: (message: string) => void) {
     return save(projectId, () => updateEpisodeInfo(projectId, id, title, summary), showEpisode);
   }
 
+  function updatePublicationArtwork(projectId: string, id: string, patch: PublicationArtwork) {
+    return save(projectId, () => updateEpisode(projectId, id, episode => ({
+      ...episode, publicationArtwork: { ...episode.publicationArtwork, ...patch },
+    })), showEpisode);
+  }
+
   function selectManuscript(projectId: string, episodeId: string, resourceId: string | undefined) {
     return save(projectId, () => selectEpisodeManuscript(projectId, episodeId, resourceId), showEpisode);
   }
@@ -345,7 +352,7 @@ export function useStudioProjects(report: (message: string) => void) {
 
   return {
     project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode, removeChat, removeResource, removeAsset,
-    newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails,
+    newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
     selectManuscript, saveManuscript, saveResearch, decideManuscript,
     updateMessageQueue, readQueuedConversation, beginQueuedMessage, finishQueuedMessage,
   };

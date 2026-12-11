@@ -1,3 +1,4 @@
+import type { PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { isLocalProject, type WorkspaceDeletion } from '../director/workspaceTools.ts';
 import {
   EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, isManuscriptDraft,
@@ -89,6 +90,7 @@ export interface StudioEpisode {
   directScript?: boolean;
   selectedManuscriptId?: string;
   scriptManuscriptId?: string;
+  publicationArtwork?: PublicationArtwork;
   updatedAt: number;
 }
 
@@ -127,10 +129,14 @@ export interface StudioChat {
   messageQueue?: ChatMessageQueue;
 }
 
-export type StudioChatSummary = Omit<StudioChat, 'messages' | 'members' | 'contextSummary' | 'contextUsage' | 'messageQueue'>;
+export type StudioChatSummary = Omit<StudioChat, 'messages' | 'members' | 'contextSummary' | 'contextUsage' | 'messageQueue'> & {
+  videoExports?: ProjectVideoExport[];
+};
 
-export function summarizeChat({ id, projectId, episodeId, title, updatedAt, pinned }: StudioChat): StudioChatSummary {
-  return { id, projectId, episodeId, title, updatedAt, pinned };
+export function summarizeChat({ id, projectId, episodeId, title, updatedAt, pinned, messages }: StudioChat): StudioChatSummary {
+  const videoExports = messages.flatMap(({ videoExport }) => videoExport &&
+    ['approval', 'submitting', 'submitted', 'failed'].includes(videoExport.status) ? [videoExport] : []);
+  return { id, projectId, episodeId, title, updatedAt, pinned, videoExports: videoExports.length ? videoExports : undefined };
 }
 
 type EpisodeScript = Pick<StudioEpisode, 'script' | 'scriptFile' | 'revision'>;

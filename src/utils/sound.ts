@@ -70,6 +70,7 @@ class SoundEngine {
   private customUrlCache = new Map<string, AudioBuffer>();
   private activeCustomTracks = new Map<string, AudioBufferSourceNode>();
   private preloaded = false;
+  private playbackPaused = false;
   private lastKeyIdx = -1;
 
   public volume = 0.78;
@@ -88,7 +89,7 @@ class SoundEngine {
         this.masterGain.connect(this.ctx.destination);
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (!this.playbackPaused && this.ctx?.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     if (this.ctx && !this.preloaded) {
@@ -96,6 +97,15 @@ class SoundEngine {
       this.preloadCore();
     }
     return this.ctx;
+  }
+
+  public enablePlayback() { this.getCtx(); }
+
+  public setPlaybackPaused(paused: boolean) {
+    this.playbackPaused = paused;
+    if (!this.ctx) return;
+    const change = paused ? this.ctx.suspend() : this.ctx.resume();
+    void change.catch(() => {});
   }
 
   private getOut(ctx: AudioContext): AudioNode {

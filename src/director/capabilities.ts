@@ -45,6 +45,7 @@ export const DIRECTOR_TOOLS = {
   propose_manuscript: { name: '建议本集定稿', description: '推荐一份已保存的原稿，由群主在群聊确认。', group: 'project', directorOnly: true },
   inspect_workspace: { name: '查看项目与成员配置', description: '查询当前项目的剧集、成员职责、工具权限和可用技能。', group: 'project', directorOnly: true },
   update_workspace_info: { name: '修改项目或剧集信息', description: '修改当前项目或指定剧集的标题、简介。', group: 'project', directorOnly: true },
+  set_publication_artwork: { name: '设置发布封面和图片标题', description: '为指定剧集选择素材库图片及封面裁剪，保存到发布草稿。', group: 'project', directorOnly: true },
   delete_workspace_item: { name: '提议删除项目或剧集', description: '在群聊提交本地项目或剧集删除提案，由群主确认。', group: 'project', directorOnly: true },
   invite_member: { name: '邀请成员', description: '邀请编剧、视觉或脚本进入群聊。', group: 'team', directorOnly: true },
   delegate_to_member: { name: '成员派工', description: '让指定成员用自己的模型交付草案。', group: 'team', directorOnly: true },
@@ -140,7 +141,7 @@ export function toolsForRole(role: StudioRole) {
 
 const ROLE_DEFAULT_TOOLS: Record<StudioRole, readonly DirectorToolId[]> = {
   director: ['read_script', 'list_assets', 'inspect_stage', 'test_scene', 'export_mp4', 'propose_script_edits', 'save_manuscript', 'propose_manuscript', 'invite_member', 'delegate_to_member',
-    'inspect_workspace', 'update_workspace_info', 'delete_workspace_item', 'configure_member', 'create_skill'],
+    'inspect_workspace', 'update_workspace_info', 'set_publication_artwork', 'delete_workspace_item', 'configure_member', 'create_skill'],
   writer: ['read_script', 'list_assets', 'inspect_stage', 'save_manuscript'],
   visual: ['read_script', 'list_assets', 'inspect_stage'],
   script: ['read_script', 'list_assets', 'inspect_stage', 'test_scene'],

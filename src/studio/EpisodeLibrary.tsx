@@ -82,7 +82,7 @@ interface EpisodeLibraryProps {
   onCreate(title: string, summary: string): Promise<unknown>;
   onUpdate(id: string, title: string, summary: string): Promise<unknown>;
   onChooseManuscript(id: string, resourceId?: string): Promise<unknown>;
-  onNotice(message: string): void;
+  onNotice(message: string, status?: 'done' | 'error'): void;
 }
 
 export default function EpisodeLibrary({
@@ -115,7 +115,7 @@ export default function EpisodeLibrary({
       await onChooseManuscript(id, resourceId);
       setCandidateId('');
       onNotice(resourceId ? '已设为本集定稿' : '已取消本集定稿');
-    } catch (error) { onNotice(error instanceof Error ? error.message : '无法保存定稿'); }
+    } catch (error) { onNotice(error instanceof Error ? error.message : '无法保存定稿', 'error'); }
     finally { setChoosing(false); }
   }
 

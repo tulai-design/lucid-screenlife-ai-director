@@ -13,6 +13,7 @@ test('workspace tools require browser support and director permissions', () => {
   const director = capabilitiesFor('director', supported, { disabled: ['delete_workspace_item'] });
   assert.equal(director.names.has('update_workspace_info'), true);
   assert.equal(director.names.has('delete_workspace_item'), false);
+  assert.equal(director.names.has('set_publication_artwork'), true);
   assert.deepEqual([...capabilitiesFor('visual', supported).names], []);
 });
 
@@ -26,6 +27,17 @@ test('workspace updates can clear a summary and reject ambiguous targets or mode
   assert.throws(() => parseWorkspaceCommand('configure_member', { member: 'director', addTools: ['create_skill'] }));
   assert.throws(() => parseWorkspaceCommand('configure_member', { member: 'writer', addTools: ['delete_workspace_item'] }));
   assert.throws(() => parseWorkspaceCommand('configure_member', { member: 'writer', profileId: 'other' }));
+});
+
+test('the publication draft tool accepts project images and bounded cover crops', () => {
+  const ref = 'asset:7ab3fad3-f39d-4246-881b-04f1cd257c2d';
+  const crop = { x: 0.3, y: 0.8, zoom: 1.4 };
+  assert.deepEqual(parseWorkspaceCommand('set_publication_artwork', { episodeNumber: 2, cover: ref, titleImage: null, crop }),
+    { name: 'set_publication_artwork', target: { scope: 'episode', episodeNumber: 2 }, artwork: { cover: { ref, crop }, titleImage: null } });
+  for (const args of [{}, { cover: 'https://example.com/img.jpg' }, { cover: '../assets/private.png' },
+    { titleImage: './assets/audio.wav' }, { cover: ref, crop: { ...crop, zoom: 4 } }, { titleImage: ref, crop }, { episodeNumber: 0, cover: ref }]) {
+    assert.throws(() => parseWorkspaceCommand('set_publication_artwork', args));
+  }
 });
 
 test('a browser workspace receipt is validated, scoped to one request and released on cancellation', async () => {

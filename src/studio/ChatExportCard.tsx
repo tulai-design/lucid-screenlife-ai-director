@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, Film, Globe, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Film, Trash2, X } from 'lucide-react';
 import AITerminal from '@/components/kokonutui/ai-terminal';
 import AIToolApproval from '@/components/kokonutui/ai-tool-approval';
 import { Button } from '@/components/ui/button';
@@ -8,13 +8,11 @@ import { EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_SCALE_LABELS, exportFrame, ty
 import type { ProjectVideoExport } from './projectStore';
 import { EXPORT_LABELS, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
 
-export default function ChatExportCard({ record, submissionActive, onDecision, onUpdate, canPublish, onPublish }: {
+export default function ChatExportCard({ record, submissionActive, onDecision, onUpdate }: {
   record: ProjectVideoExport;
   submissionActive: boolean;
   onDecision(approved: boolean): Promise<void>;
   onUpdate(result: ProjectVideoExport): Promise<unknown>;
-  canPublish(job: ExportJobState): boolean;
-  onPublish(job: ExportJobState): void;
 }) {
   const [latest, setLatest] = useState<ExportJobState>();
   const [error, setError] = useState('');
@@ -108,7 +106,6 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
     {ready && playbackError && <p role="status" className="studio-chat-export-status">暂时无法播放，可下载 MP4 查看。</p>}
     <div className="studio-chat-export-actions">
       {ready && <Button size="sm" asChild><a href={`${EXPORT_PATH}/${jobId}/file`}><Download size={15} /> 下载 MP4{job.sizeBytes !== undefined && ` · ${exportSize(job.sizeBytes)}`}</a></Button>}
-      {ready && job && canPublish(job) && <Button size="sm" variant="outline" onClick={() => onPublish(job)}><Globe size={14} /> 发布本集</Button>}
       {active && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(async () => {
         const next = await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
         setLatest(next);

@@ -125,7 +125,7 @@ interface Props {
   onSaveResearch(source: SearchSource): Promise<unknown>;
   onDeleteResource(id: string): Promise<unknown>;
   onDeleteAsset(id: string): Promise<unknown>;
-  onNotice(message: string): void;
+  onNotice(message: string, status?: 'done' | 'error'): void;
 }
 
 const textEncoder = new TextEncoder();
@@ -402,7 +402,7 @@ function ResourceDialog({ mode, initialUrl, onSaveResearch, onUpload, onClose, o
   onSaveResearch: Props['onSaveResearch'];
   onUpload: Props['onUpload'];
   onClose(): void;
-  onNotice(message: string): void;
+  onNotice(message: string, status?: 'done' | 'error'): void;
 }) {
   const [url, setUrl] = useState(initialUrl ?? '');
   const [title, setTitle] = useState('');
@@ -745,7 +745,7 @@ export default function ResourceLibrary({
       await navigator.clipboard.writeText(`asset:${asset.id}`);
       onNotice(`已复制 ${asset.name} 的引用`);
     } catch {
-      onNotice('当前浏览器无法写入剪贴板');
+      onNotice('当前浏览器无法写入剪贴板', 'error');
     }
   }
 
@@ -766,7 +766,7 @@ export default function ResourceLibrary({
       await onUpload(files);
       onNotice(`已上传 ${files.length} 个素材到「媒体素材」`);
     } catch (failure) {
-      onNotice(failure instanceof Error ? failure.message : '素材导入失败');
+      onNotice(failure instanceof Error ? failure.message : '素材导入失败', 'error');
     } finally {
       setUploading(false);
     }

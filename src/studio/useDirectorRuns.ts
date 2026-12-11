@@ -78,6 +78,7 @@ export function useDirectorRuns(chatId?: string) {
   const activeChats = useMemo(() => new Set([...runs].filter(([, run]) => run.active).map(([id]) => id)), [runs]);
   return {
     activeChats,
+    records: runs,
     current: chatId ? runs.get(chatId)?.progress : undefined,
     isRunning: (id: string) => controllers.current.has(id),
     start,

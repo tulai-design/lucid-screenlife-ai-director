@@ -44,7 +44,7 @@ export default function MediaPreviewDialog({ items, index, onChangeIndex, onDele
   index: number;
   onChangeIndex(next: number): void;
   onDelete?(asset: ProjectAsset): void;
-  onNotice?(message: string): void;
+  onNotice?(message: string, status?: 'done' | 'error'): void;
   onOpenLibrary?(): void;
   restoreFocus?(): void;
   onClose(): void;
@@ -54,7 +54,7 @@ export default function MediaPreviewDialog({ items, index, onChangeIndex, onDele
   const [imageInfo, setImageInfo] = useState<{ src: string; width: number; height: number }>();
   const [failedSrc, setFailedSrc] = useState<string>();
   useEffect(() => { setNotice(''); }, [item?.key]);
-  function notify(message: string) { setNotice(message); onNotice?.(message); }
+  function notify(message: string, status?: 'done' | 'error') { setNotice(message); onNotice?.(message, status); }
   const blobUrl = useObjectUrl(item?.kind === 'local' ? item.asset.file : undefined);
 
   useEffect(() => {
@@ -82,7 +82,7 @@ export default function MediaPreviewDialog({ items, index, onChangeIndex, onDele
   async function copyRef() {
     if (item.kind !== 'local') return;
     try { await navigator.clipboard.writeText(`asset:${item.asset.id}`); notify(`已复制 ${item.name} 的引用`); }
-    catch { notify('当前浏览器无法写入剪贴板'); }
+    catch { notify('当前浏览器无法写入剪贴板', 'error'); }
   }
 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>

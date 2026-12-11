@@ -169,30 +169,43 @@ const darkening = luma.filter((value, index) => index > 0 && luma[index - 1] - v
 assert.ok(darkening.length > 0, 'The exported video must include the fade');
 
 const publishPath = `${origin}/api/director/publish`;
-const publication = { exportId: classic.id, projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', episodeNumber: 1, revision: 1,
-  projectTitle: '公开剧集验证', projectDescription: '导演台发布的成片', episodeTitle: '第 1 集', episodeDescription: '' };
-const postPublication = (value, authenticated = true) => fetch(publishPath, { method: 'POST',
-  headers: { ...(authenticated ? auth : { Origin: origin }), 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-assert.equal((await postPublication(publication, false)).status, 401);
-assert.equal((await postPublication({ ...publication, episodeId: 'episode:smoke-project:2' })).status, 409);
-assert.equal((await postPublication({ ...publication, revision: 2 })).status, 409);
-const posted = await postPublication(publication);
+const publication = { projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', episodeNumber: 1,
+  projectTitle: '公开剧集验证', projectDescription: '浏览器回放验证', episodeTitle: '第 1 集', episodeDescription: '',
+  baseUrl: null, framing: { preset: '4:3', stageScale: 'large' },
+  script: [{ op: 'scene', phase: 'desktop', wallpaperUrl: `asset:${assetId}` }, { op: 'wait', ms: 1000 }].map(step => JSON.stringify(step)).join('\n'),
+};
+const blocked = await fetch(publishPath, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+  body: JSON.stringify(publication) });
+assert.equal(blocked.status, 401);
+const replayForm = new FormData();
+replayForm.set('request', JSON.stringify(publication));
+replayForm.set(`asset:${assetId}`, new Blob([fixture], { type: 'image/png' }), 'wallpaper.png');
+const posted = await fetch(publishPath, { method: 'POST', headers: auth, body: replayForm });
 const work = await posted.json();
 assert.equal(posted.status, 201, JSON.stringify(work));
-assert.equal(work.episodes[0].id, publication.episodeId);
+const episode = work.episodes[0];
+assert.equal(episode.id, publication.episodeId);
+assert.equal(episode.videoUrl, undefined);
 assert.equal((await (await fetch(`${origin}/api/works`)).json()).find(item => item.id === work.id).title, publication.projectTitle);
-const publishedVideo = new URL(work.episodes[0].videoUrl, origin);
-const range = await fetch(publishedVideo, { headers: { Range: 'bytes=0-511' } });
-assert.equal(range.status, 206);
-assert.equal((await range.arrayBuffer()).byteLength, 512);
-assert.equal((await fetch(new URL(work.coverUrl, origin), { method: 'HEAD' })).headers.get('content-type'), 'image/jpeg');
+assert.equal((await fetch(new URL(episode.replayUrl, origin))).status, 200);
+const replayUrl = new URL(`/api/works/media/${episode.replayId}.json`, origin);
+const replay = await (await fetch(replayUrl)).json();
+assert.deepEqual(replay.framing, publication.framing);
+const wallpaper = new URL(JSON.parse(replay.script.split('\n')[0]).wallpaperUrl, origin);
+assert.deepEqual(Buffer.from(await (await fetch(wallpaper)).arrayBuffer()), fixture);
+assert.equal((await fetch(new URL(work.coverUrl, origin), { method: 'HEAD' })).headers.get('content-type'), 'image/webp');
 
 for (const url of [jobUrl, highUrl, classicUrl]) {
   assert.equal((await fetch(url, { headers: auth, method: 'DELETE' })).status, 200);
   assert.equal((await fetch(`${url}/file`, { headers: auth })).status, 404);
 }
 assert.deepEqual(await readdir(exportRoot), [], 'Completed exports must release disk space immediately when removed');
-assert.equal((await fetch(publishedVideo, { method: 'HEAD' })).status, 200, 'Publishing must keep its own server-side copy');
+assert.equal((await fetch(replayUrl, { method: 'HEAD' })).status, 200, 'Replay is independent of temporary video exports');
+const removed = await fetch(publishPath, { method: 'DELETE', headers: { ...auth, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ projectId: publication.projectId, episodeId: publication.episodeId }) });
+assert.equal(removed.status, 200);
+assert.equal((await fetch(replayUrl)).status, 404);
+assert.equal((await fetch(wallpaper)).status, 404);
 
 let externalRequests = 0;
 const outside = createServer((_request, response) => { externalRequests++; response.end(); });
@@ -209,4 +222,4 @@ try {
   assert.match((await verification.json()).message, /外部媒体/);
   assert.equal(externalRequests, 0, 'The renderer reached an address outside its own stage origin');
 } finally { outside.close(); }
-console.log('Production image verified: H.264/AAC MP4, 1080p landscape, 1440p portrait, 4:3 typing, video publication and seeking, expiry and cleanup.');
+console.log('Production image verified: H.264/AAC MP4, 1080p landscape, 1440p portrait, 4:3 typing, script publication without MP4, expiry and cleanup.');

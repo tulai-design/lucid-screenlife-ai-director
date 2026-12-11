@@ -15,7 +15,6 @@ import AIModelSelector from '@/components/kokonutui/ai-model-selector';
 import AIReasoning from '@/components/kokonutui/ai-reasoning';
 import AISources from '@/components/kokonutui/ai-sources';
 import AIToolCalls from '@/components/kokonutui/ai-tool-calls';
-import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   APIMART_TASK_ID, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole,
@@ -32,7 +31,7 @@ import { attachImage, bundledAgentAssets, invitedMembers, joinedMessage, mergeMe
 import { MAX_CHAT_MESSAGE_LENGTH, hasQueueApproval } from './messageQueue';
 import type { useMessageQueues } from './useMessageQueues';
 import type { useDirectorRuns } from './useDirectorRuns';
-import type { ExportJobState, StageFraming, VideoExportOptions } from '../director/stageApi';
+import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
   isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
@@ -45,7 +44,6 @@ import ChatExportCard from './ChatExportCard';
 import StudioLiveSession from './StudioLiveSession';
 import { memberWorkStatus, summarizeMemberWork } from './memberWork';
 import StudioContextMeter, { type ContextDraft } from './StudioContextMeter';
-import { belongsToEpisode } from './PublishEpisodeDialog';
 
 const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
@@ -58,6 +56,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   invite_member: ['正在邀请成员', '已邀请成员'],
   delegate_to_member: ['成员正在处理任务', '成员已交付'],
   inspect_workspace: ['正在读取工作区', '已读取工作区'],
+  set_publication_artwork: ['正在设置发布图片', '已保存发布图片'],
   update_workspace_info: ['正在保存基本信息', '已保存基本信息'],
   delete_workspace_item: ['正在准备删除提案', '已提交删除提案'],
   configure_member: ['正在配置群聊成员', '已配置群聊成员'],
@@ -88,7 +87,6 @@ interface Props {
   videoExport?: VideoExportOptions;
   isExportSubmitting(requestId: string): boolean;
   onExportDecision(messageId: string, record: ProjectVideoExport, approved: boolean): Promise<void>;
-  onPublishExport(job: ExportJobState): void;
   models: ModelProfile[];
   roles: RoleSettings;
   toolSettings?: ToolSettings;
@@ -102,6 +100,7 @@ interface Props {
   onWorkspace: WorkspaceAction;
   workspaceEpisodes: StudioEpisode[];
   onDeleteWorkspace(proposal: WorkspaceDeletion): Promise<unknown>;
+  onNotice(message: string, status?: 'done' | 'error'): void;
   onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
   onSaveResearch(source: SearchSource): Promise<unknown>;
   onChatList(opener: HTMLButtonElement): void;
@@ -233,9 +232,9 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 
 export default function DirectorConversation({
   runs, messageQueues, project, episode, chat, recentChats, onSelectChat, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
-  isExportSubmitting, onExportDecision, onPublishExport, models, roles, skills, toolSettings,
+  isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onSaveResearch, onChatList, onRename, onDeleteChat,
-  onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
+  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
   const liveMessages = runs.current?.liveMessages;
@@ -249,6 +248,9 @@ export default function DirectorConversation({
   else if (queue?.immediateId) queueStatus = active ? '等待当前轮停止后发送' : '即将发送';
   else if (queue?.items.length && hasQueueApproval(chat, episode)) queueStatus = '等待确认后继续';
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (error) onNotice(error, 'error');
+  }, [error, onNotice]);
   const [contextDraft, setContextDraft] = useState<ContextDraft>(draft ?? { text: '', files: [] });
   const [effortByModel, setEffortByModel] = useState<ReadonlyMap<string, ReasoningEffort | 'default'>>(() => new Map());
   const [applying, setApplying] = useState(false);
@@ -606,7 +608,6 @@ export default function DirectorConversation({
       {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
         submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
         onDecision={approved => onExportDecision(item.id, item.videoExport!, approved)}
-        canPublish={job => belongsToEpisode(job, project, episode)} onPublish={onPublishExport}
         onUpdate={result => onCommit(stored => ({ ...stored, messages: stored.messages.map(message => {
           if (message.id !== item.id || message.videoExport?.requestId !== item.videoExport?.requestId) return message;
           if (result.status === 'approval') return { ...message, videoExport: result };
@@ -737,8 +738,6 @@ export default function DirectorConversation({
           <span>尚未连接导演模型，配置 API Key 后即可开始创作群聊。</span>
           <Button variant="outline" size="xs" onClick={onSettings}><Plug size={13} /> 配置模型</Button>
         </div>}
-        {(error || runs.current?.error) && <Alert variant="destructive" className="studio-agent-error">{error || runs.current?.error}</Alert>}
-        {compacting && active && <div className="studio-context-running" role="status">正在整理较早消息 · {compacting.completed} / {compacting.total} 批</div>}
         {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
           <span className="studio-working-label">正在协作</span>
           {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip" onClick={event => openWork(undefined, event.currentTarget)}>

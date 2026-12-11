@@ -2,8 +2,9 @@ import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings } from '../director/a
 import { DIRECTOR_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
 import { isLocalProject, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
 import { episodeLabel } from './EpisodeLibrary';
+import { publicationImages } from './publicationImages';
 import type { ChatScope } from './messageQueue';
-import { getChat, getProject, listEpisodes, type StudioChat } from './projectStore';
+import { getChat, getProject, listAssets, listEpisodes, type StudioChat } from './projectStore';
 import type { useCapabilities } from './useCapabilities';
 import type { useStudioProjects } from './useStudioProjects';
 
@@ -35,7 +36,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       return { detail: '已读取项目与群聊配置', output: {
         project: { title: project.title, summary: project.description, canDelete: isLocalProject(projectId) },
         currentEpisode: episodes.find(item => item.id === episodeId)?.number,
-        episodes: episodes.map(({ number, title, summary }) => ({ number, title, summary })),
+        episodes: episodes.map(({ number, title, summary, publicationArtwork }) => ({ number, title, summary, publicationArtwork })),
         members: SPECIALIST_ROLES.map(member => ({
           member, name: STUDIO_ROLES[member].name, joined: chat.members.includes(member),
           defaultDuties: STUDIO_ROLES[member].description, duties: effective[member]?.skills, constraints: effective[member]?.constraints,
@@ -89,6 +90,19 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       const label = target ? `${project.title} · ${episodeLabel(target)}` : project.title;
       await proposeDeletion({ id: crypto.randomUUID(), projectId, episodeId: target?.id, label });
       return { detail: `等待群主确认 · ${label}`, output: { status: 'approval-required', target: label } };
+    }
+
+    if (command.name === 'set_publication_artwork') {
+      if (!target) throw new Error('当前项目中找不到指定集号');
+      const images = publicationImages(project, await listAssets(projectId));
+      const { cover, titleImage } = command.artwork;
+      for (const ref of [cover?.ref, titleImage]) {
+        if (ref && !images.some(image => image.ref === ref)) throw new Error(`当前项目没有对应的图片素材 ${ref}`);
+      }
+      signal.throwIfAborted();
+      const saved = await projects.updatePublicationArtwork(projectId, target.id, command.artwork);
+      return { detail: `已保存发布图片 · ${episodeLabel(saved)}`,
+        output: { episodeNumber: saved.number, artwork: saved.publicationArtwork, status: 'draft' } };
     }
 
     if (target) {

@@ -1,12 +1,15 @@
+import StudioActivity from './StudioActivity';
+import { useStudioNotices } from './useStudioNotices';
+import type { IslandTask } from '@/components/kokonutui/status-island';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { createWorkspaceAction } from './workspaceActions';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
-  RiArrowLeftLine, RiCheckboxCircleLine, RiCloseLine, RiCodeBoxLine,
+  RiArrowLeftLine, RiCloseLine, RiCodeBoxLine,
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
   RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Terminal, Trash2, X } from 'lucide-react';
+import { Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Terminal, X } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -22,7 +25,7 @@ import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
   DEFAULT_VIDEO_OPTIONS, EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, INITIAL_STAGE_PROGRESS, STAGE_SCALE_LABELS, STUDIO_PATH,
   exportFrame, isExportQuality, isExportResolution, isFramePreset, isStageScale,
-  type DirectorStageApi, type ExportJobState, type StageFraming, type StageRunOptions, type VideoExportOptions,
+  type DirectorStageApi, type StageFraming, type StageRunOptions, type VideoExportOptions,
 } from '../director/stageApi';
 import type { ParsedDirectorStep } from '../director/types';
 import { STUDIO_SESSION_EXPIRED, studioLoginUrl } from '../director/studioAuth';
@@ -36,15 +39,14 @@ import ModelsPage from './ModelsPage';
 import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
-import PublishEpisodeDialog, { belongsToEpisode } from './PublishEpisodeDialog';
+import PublishEpisodeDialog from './PublishEpisodeDialog';
 import ResourceLibrary, { type ResourceLocation } from './ResourceLibrary';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useDirectorModels } from './useDirectorModels';
 import { useDirectorRuns } from './useDirectorRuns';
 import { useMessageQueues } from './useMessageQueues';
-import { assetsForScript, type ProjectVideoExport, type StageCheckSnapshot, type StudioChatSummary, type StudioEpisode } from './projectStore';
+import { assetsForScript, type ProjectAsset, type ProjectVideoExport, type StageCheckSnapshot, type StudioChatSummary, type StudioEpisode } from './projectStore';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
-import { EXPORT_LABELS, exportSize } from './videoExportClient';
 import { selectedRoleTools } from '../director/capabilities';
 import { PRODUCT_NAME, STUDIO_STORAGE_NAMESPACE } from '../branding';
 import { ChatPicker, EpisodePicker, ProjectPicker } from './StudioChats';
@@ -147,13 +149,13 @@ function NumberField({ label, value, min, step, onChange }: {
 }
 
 export default function StudioPage() {
-  const [notice, setNotice] = useState('');
+  const { notices, notify, dismiss, pendingTasks, beginTask } = useStudioNotices();
   const [signingOut, setSigningOut] = useState(false);
   const [checkingScene, setCheckingScene] = useState<number>();
   const [sceneResult, setSceneResult] = useState<StageCheckSnapshot & { report: StageCheckReport }>();
   const [checkLineTarget, setCheckLineTarget] = useState<StageCheckLineTarget>();
   const sceneCheck = useRef<AbortController | null>(null);
-  const projects = useStudioProjects(setNotice);
+  const projects = useStudioProjects(message => notify(message, 'error'));
   const { project, loading: loadingProject } = projects;
   const [route, setRoute] = useState(readLocation);
   const [chatListOpen, setChatListOpen] = useState(false);
@@ -175,8 +177,8 @@ export default function StudioPage() {
   const [stageOpen, setStageOpen] = useState(() => readSection() === 'create' && readLocation().view === 'stage');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [deletingChat, setDeletingChat] = useState<Pick<StudioChatSummary, 'id' | 'projectId' | 'title'>>();
-  const [publication, setPublication] = useState<{ episodeId: string; source?: ExportJobState }>();
-  const models = useDirectorModels(setNotice);
+  const [publication, setPublication] = useState<string>();
+  const models = useDirectorModels(message => notify(message, 'error'));
   const [capacityModelId, setCapacityModelId] = useState<string>();
   const capacityModel = models.profiles.find(profile => profile.id === capacityModelId);
   const capabilities = useCapabilities();
@@ -201,7 +203,7 @@ export default function StudioPage() {
       if (error) throw new Error(error.message || '无法退出登录。');
       location.replace(studioLoginUrl(location.pathname + location.search + location.hash));
     } catch (failure) {
-      setNotice(failure instanceof Error ? failure.message : '无法退出登录。');
+      notify(failure instanceof Error ? failure.message : '无法退出登录。', 'error');
       setSigningOut(false);
     }
   }
@@ -261,7 +263,7 @@ export default function StudioPage() {
     }
     if (target.episodeId) await projects.removeEpisode(target.projectId, target.episodeId);
     else await projects.removeProject(target.projectId);
-    setNotice(target.episodeId ? '已删除剧集' : '已删除项目');
+    notify(target.episodeId ? '已删除剧集' : '已删除项目');
   }
 
   async function deleteChat(target: Pick<StudioChatSummary, 'id' | 'projectId' | 'title'>) {
@@ -272,17 +274,24 @@ export default function StudioPage() {
       const nextChatId = result.replacement?.id ?? projects.chats.find(item => item.episodeId === episode?.id && item.id !== target.id)?.id;
       if (section === 'create') navigate('create', { episodeId: episode?.id, chatId: nextChatId });
     }
-    setNotice('已删除对话');
+    notify('已删除对话');
   }
 
   async function deleteResource(id: string) {
     await projects.removeResource(project.id, id);
-    setNotice('已删除资源');
+    notify('已删除资源');
   }
 
   async function deleteAsset(id: string) {
     await projects.removeAsset(project.id, id);
-    setNotice('已删除素材');
+    notify('已删除素材');
+  }
+
+  async function uploadProjectFiles(files: File[], source?: ProjectAsset['source']) {
+    if (!files.length) return [];
+    const end = beginTask('正在导入素材');
+    try { return await projects.addFiles(project.id, files, source); }
+    finally { end(); }
   }
 
   const messageQueues = useMessageQueues({ projects, runs, profiles: models.profiles, modelsAvailable: models.available, roles: models.roles,
@@ -344,7 +353,7 @@ export default function StudioPage() {
     if (!startingPreview || stageReady) return;
     const timeout = window.setTimeout(() => {
       resetStage();
-      setNotice('舞台加载超时，请重新播放');
+      notify('舞台加载超时，请重新播放', 'error');
     }, 12000);
     return () => window.clearTimeout(timeout);
   }, [startingPreview, stageReady]);
@@ -420,7 +429,6 @@ export default function StudioPage() {
   }
 
   async function chooseProject(id: string, next: StudioSection = 'create', requestedChat?: string) {
-    setNotice('');
     if (id === project.id) {
       if (requestedChat) chooseChat(requestedChat);
       else if (next !== section || next === 'create' && view !== 'conversation') navigate(next, { resourceTab: next === 'resources' ? undefined : route.resourceTab });
@@ -437,7 +445,6 @@ export default function StudioPage() {
   async function createProject(title: string, description: string) {
     const created = await projects.create(title, description);
     resetEpisodeControls();
-    setNotice('');
     closeStage();
     navigate('create', { projectId: created.id });
   }
@@ -470,7 +477,7 @@ export default function StudioPage() {
 
   async function pinChat(chat: StudioChatSummary) {
     try { await projects.commitChat(chat.projectId, chat.id, stored => ({ ...stored, pinned: !stored.pinned })); }
-    catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法保存置顶状态'); }
+    catch (failure) { notify(failure instanceof Error ? failure.message : '无法保存置顶状态', 'error'); }
   }
 
   async function createConversation() {
@@ -480,7 +487,7 @@ export default function StudioPage() {
     try {
       const created = await projects.newChat(projectId, episode.id);
       if (readLocation().episodeId === episode.id) chooseEpisode(created.episodeId, 'create', created.id);
-    } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法新建对话'); }
+    } catch (failure) { notify(failure instanceof Error ? failure.message : '无法新建对话', 'error'); }
     finally { setCreatingChat(false); }
   }
 
@@ -525,7 +532,6 @@ export default function StudioPage() {
 
   function play(throughLine?: number, proposal?: string) {
     if ((!valid && proposal === undefined) || previewBusy || loadingProject) return;
-    setNotice('');
     const source = proposal ?? scriptDoc.script;
     const nextUrls = new Map<string, string>();
     try {
@@ -538,7 +544,7 @@ export default function StudioPage() {
       setStageOpen(true);
     } catch (failure) {
       for (const url of nextUrls.values()) URL.revokeObjectURL(url);
-      setNotice(failure instanceof Error ? failure.message : '无法准备舞台素材');
+      notify(failure instanceof Error ? failure.message : '无法准备舞台素材', 'error');
     }
   }
 
@@ -548,14 +554,17 @@ export default function StudioPage() {
     sceneCheck.current = controller;
     setCheckingScene(scene.throughLine);
     setSceneResult(undefined);
-    setNotice('');
     try {
       const report = await checkStagePlayback({
         checkId: crypto.randomUUID(), script: scriptDoc.script, throughLine: scene.throughLine,
       }, { baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), ...framing }, controller.signal);
-      if (!controller.signal.aborted) setSceneResult({ script: scriptDoc.script, scene: scene.label, report, framing });
+      if (!controller.signal.aborted) {
+        setSceneResult({ script: scriptDoc.script, scene: scene.label, report, framing });
+        notify(report.status === 'passed' ? `试跑通过 · ${scene.label}` : `试跑需要检查 · ${scene.label}`,
+          report.status === 'passed' ? 'done' : 'error');
+      }
     } catch (error) {
-      if (!controller.signal.aborted) setNotice(error instanceof Error ? error.message : '无法试跑场次');
+      if (!controller.signal.aborted) notify(error instanceof Error ? error.message : '无法试跑场次', 'error');
     } finally {
       if (sceneCheck.current === controller) {
         sceneCheck.current = null;
@@ -577,11 +586,11 @@ export default function StudioPage() {
     void api.run(request.script, request.options).then((result) => {
       if (version !== stageVersionRef.current) return;
       if (result.status === 'failed') {
-        setNotice(result.line ? `第 ${result.line} 行 · ${result.message}` : result.message);
+        notify(result.line ? `第 ${result.line} 行 · ${result.message}` : result.message, 'error');
         setPanel('logs');
       }
     }).catch((failure) => {
-      if (version === stageVersionRef.current) setNotice(failure instanceof Error ? failure.message : '舞台回放失败');
+      if (version === stageVersionRef.current) notify(failure instanceof Error ? failure.message : '舞台回放失败', 'error');
     }).finally(() => {
       if (version === stageVersionRef.current) setStartingPreview(false);
     });
@@ -598,7 +607,7 @@ export default function StudioPage() {
       return await video.start({ ...videoSettings, script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
         episode: { projectId: project.id, episodeId: episode.id, revision: episode.revision },
       }, assetsForScript(scriptDoc.script, projects.assets));
-    } catch (failure) { setNotice(failure instanceof Error ? failure.message : '无法准备导出素材'); }
+    } catch (failure) { notify(failure instanceof Error ? failure.message : '无法准备导出素材', 'error'); }
   }
 
   async function decideChatExport(messageId: string, record: ProjectVideoExport, approved: boolean) {
@@ -648,9 +657,9 @@ export default function StudioPage() {
       projects.editScript(project.id, episode.id, script, true);
       setSelectedLine(1);
       changeView('script');
-      setNotice(`已将 ${file.name} 导入本集`);
+      notify(`已将 ${file.name} 导入本集`);
     } catch {
-      if (request === importId.current) setNotice('无法读取选择的剧本文件');
+      if (request === importId.current) notify('无法读取选择的剧本文件', 'error');
     }
   }
 
@@ -678,11 +687,9 @@ export default function StudioPage() {
   const duration = durationKey && stepFields ? stepFields[durationKey] as number | undefined : undefined;
   const zoom = stepFields?.zoom as number | undefined;
   const exportTitle = `${project.title.split('（')[0]} · ${episodeLabel(scriptDoc)}`;
-  const exportStatus = video.starting ? '正在提交导出' : video.job && EXPORT_LABELS[video.job.status];
   const exportFeedback = video.busy ? 'pending'
     : video.error || video.job?.status === 'failed' ? 'error'
       : video.job?.status === 'completed' ? 'success' : 'idle';
-  const showScriptStatus = section === 'create' && (view !== 'conversation' || projects.saveError);
   const exportBlocker = loadingProject ? '正在读取本集剧本' :
     parsed.errors.length ? '修正 JSONL 错误后才能导出' :
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
@@ -690,6 +697,33 @@ export default function StudioPage() {
     !video.availability.available ? video.availability.message || '当前部署未提供 MP4 渲染服务' :
     video.busy ? '已有导出任务在运行' : video.releasing ? '正在清理服务器成片' : undefined;
   const projectPicker = (next: StudioSection) => <ProjectPicker side={next === 'episodes' ? 'bottom' : 'top'} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
+
+  const activityTasks: IslandTask[] = [...pendingTasks];
+  if (projects.saving && !pendingTasks.length) activityTasks.push({ id: 'saving', status: 'running', label: '正在保存工作区' });
+  if (projects.saveError) activityTasks.push({ id: `save-error:${project.id}`, status: 'error', label: '有改动未能保存', persistent: true });
+  if (section === 'create' && view !== 'conversation' && parsed.errors.length) {
+    activityTasks.push({ id: `script-error:${scriptDoc.id}:${scriptDoc.revision}`, status: 'error', label: `${parsed.errors.length} 处剧本错误`, persistent: true,
+      action: { label: '定位', onClick: () => { changeView('script'); selectLine(parsed.errors[0].line); } } });
+  }
+  if (checkingScene !== undefined) activityTasks.push({ id: 'stage-check', status: 'running', label: '正在试跑场次' });
+  if (previewBusy) activityTasks.push({ id: 'stage-playback', status: 'running',
+    label: startingPreview && progress.status === 'idle' ? '正在准备舞台' : progress.status === 'paused' ? '舞台已暂停' : '正在回放舞台',
+    progress: progress.totalSteps > 0 ? Math.max(0, progress.stepIndex + 1) / progress.totalSteps : undefined,
+    action: { label: '停止', onClick: stopPreview } });
+  for (const [id, run] of runs.records) {
+    const { compacting, error, startedAt, liveMessages } = run.progress;
+    const conversation = projects.chatSummaries.find(item => item.id === id);
+    const name = conversation?.title;
+    const runId = `conversation:${id}:${startedAt ?? ''}`;
+    if (run.active) {
+      const tool = [...(liveMessages?.values() ?? [])].flatMap(message => message.tools ?? []).filter(tool => tool.state === 'running').at(-1);
+      activityTasks.push({ id: runId, status: 'running',
+        label: compacting ? '正在整理上下文' : tool?.name === 'generate_image' ? '正在生成图片' : '创作群聊进行中',
+        detail: name, progress: compacting?.total ? compacting.completed / compacting.total : undefined,
+        action: { label: '停止', onClick: () => { if (!conversation) { runs.stop(id); return; } void messageQueues.stop(conversation).catch(failure => notify(failure instanceof Error ? failure.message : '无法停止群聊', 'error')); } },
+      });
+    } else if (error) activityTasks.push({ id: `${runId}:${error}`, status: 'error', label: error, detail: name });
+  }
 
   return (
     <main className="studio">
@@ -726,24 +760,6 @@ export default function StudioPage() {
           </div>
         </header>}
 
-        {(exportStatus || video.error) && <Alert className="studio-export" role="status">
-          <RiFilmLine size={17} />
-          <strong>{exportStatus || '导出失败'}</strong>
-          {video.job?.title && <span className="studio-export-title" title={video.job.title}>{video.job.title}</span>}
-          {video.job?.status === 'rendering' && video.job.totalSteps > 0 && <span>{video.job.stepIndex + 1} / {video.job.totalSteps} 步</span>}
-          {(video.error || video.job?.message) && <span className="studio-error-text">{video.error || video.job?.message}</span>}
-          {video.downloadUrl && <div className="studio-export-actions">
-            <Button asChild className="studio-button studio-primary"><a href={video.downloadUrl}>
-              <RiDownload2Line size={16} /> 下载 MP4{video.job?.sizeBytes !== undefined && ` · ${exportSize(video.job.sizeBytes)}`}
-            </a></Button>
-            {episode && belongsToEpisode(video.job, project, episode) &&
-              <Button variant="outline" className="studio-button" onClick={() => setPublication({ episodeId: episode.id })}><Globe size={14} /> 发布本集</Button>}
-            <Button variant="ghost" className="studio-button" disabled={video.releasing} onClick={() => void video.release()}><Trash2 size={14} /> 清理服务器成片</Button>
-          </div>}
-          {video.busy && video.job && <Button variant="outline" className="studio-button" onClick={() => void video.cancel()}><X size={14} /> 取消导出</Button>}
-          {!video.busy && <Button variant="ghost" size="icon" className="studio-icon-button" aria-label="关闭导出信息" onClick={video.dismiss}><RiCloseLine size={19} /></Button>}
-        </Alert>}
-
         {section === 'projects' && <ProjectLibrary key={project.id} project={project} library={projects.library} builtIns={projects.builtIns}
           episodeCount={projects.episodes.length} manuscriptCount={manuscripts.length} assetCount={projects.assets.length + project.bundledAssets.length}
           loading={loadingProject}
@@ -754,10 +770,10 @@ export default function StudioPage() {
         {section === 'episodes' && <EpisodeLibrary key={project.id} project={project} episode={episode} episodes={projects.episodes}
           manuscripts={manuscripts} projectPicker={projectPicker('episodes')} loading={loadingProject} onSelect={id => chooseEpisode(id, 'episodes')}
           onOpenChat={() => navigate('create')} onWriteScript={writeEpisodeScript} onOpenScript={() => navigate('create', { view: 'script' })}
-          onPublish={id => setPublication({ episodeId: id })}
+          onPublish={setPublication}
           onDelete={id => deleteWorkspace({ projectId: project.id, episodeId: id })}
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
-          onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={setNotice} />}
+          onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={notify} />}
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} episodes={projects.episodes} resources={projects.resources}
           assets={projects.assets} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab}
           imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onFolderChange={resourceTab => navigate('resources', { resourceTab })}
@@ -766,8 +782,8 @@ export default function StudioPage() {
             const threadId = episodeId === episode?.id ? chat?.id : projects.chats.find(item => item.episodeId === episodeId)?.id;
             navigate('create', { episodeId, chatId: threadId, view: targetView });
           }}
-          onUpload={(files, source) => projects.addFiles(project.id, files, source)} onSaveResearch={source => projects.saveResearch(project.id, source)}
-          onDeleteResource={deleteResource} onDeleteAsset={deleteAsset} onNotice={setNotice} />}
+          onUpload={uploadProjectFiles} onSaveResearch={source => projects.saveResearch(project.id, source)}
+          onDeleteResource={deleteResource} onDeleteAsset={deleteAsset} onNotice={notify} />}
         {section === 'settings' && <ModelsPage models={models} capabilities={capabilities} />}
         {section === 'skills' && <Suspense fallback={<p className="studio-empty">正在打开技能库…</p>}><SkillsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
         {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
@@ -785,8 +801,8 @@ export default function StudioPage() {
               suggestion={composeSuggestion?.chatId === chat.id ? composeSuggestion : undefined}
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
               framing={framing} videoExport={video.availability?.available ? videoSettings : undefined}
+              onNotice={notify}
               isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
-              onPublishExport={job => setPublication({ episodeId: episode.id, source: job })}
               models={models.profiles} roles={models.roles} toolSettings={capabilities.settings}
               skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(project.id, image)}
               onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
@@ -804,7 +820,7 @@ export default function StudioPage() {
               onDeleteChat={() => setDeletingChat(chat)}
               projectPicker={<div className="studio-composer-scope">{projectPicker('create')}
                 <EpisodePicker episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
-              onSettings={() => navigate('settings')} onAddFiles={files => projects.addFiles(project.id, files)}
+              onSettings={() => navigate('settings')} onAddFiles={uploadProjectFiles}
               onConfigureCapacity={profileId => {
                 if (models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);
                 else navigate('settings');
@@ -872,10 +888,13 @@ export default function StudioPage() {
                   </Select>
                   <span className="studio-frame-label">{frame.width} × {frame.height}</span>
                 </div>
-                <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
-                  pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
-                  disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
-                  onClick={() => void exportVideo()}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
+                <div className="studio-detail-actions">
+                  {episode && <Button variant="outline" size="sm" disabled={loadingProject} onClick={() => setPublication(episode.id)}><Globe size={14} /> 发布本集</Button>}
+                  <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
+                    pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
+                    disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
+                    onClick={() => void exportVideo()}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
+                </div>
                 {exportBlocker && <p className="studio-export-blocker" id="studio-export-blocker"><Info size={13} aria-hidden="true" /> {exportBlocker}</p>}
               </div>}
             </div>
@@ -947,19 +966,27 @@ export default function StudioPage() {
           </aside>
         </div>}
 
-        {(showScriptStatus || notice) && <footer className="studio-status">
-          {showScriptStatus && (parsed.errors.length ? <span className="studio-error-text"><RiErrorWarningLine size={15} /> {parsed.errors.length} 个脚本错误</span> : <span><RiCheckboxCircleLine size={15} /> {valid ? 'JSONL 校验通过' : '等待剧本'}</span>)}
-          {notice && <output role="status" title={notice}>{notice}</output>}
-          {showScriptStatus && scriptDoc.id && <span className={projects.saveError ? 'studio-error-text' : ''}>{projects.saveError ? '有未保存改动' : projects.saving ? '正在保存' : '已保存到浏览器'}</span>}
-        </footer>}
+        <StudioActivity tasks={activityTasks} notices={notices} onDismiss={dismiss} video={video} chats={projects.chatSummaries}
+          monitorChatExports={Boolean(video.availability?.available)} isSubmitting={(chatId, requestId) => exportSubmissions.current.has(requestId) || runs.isRunning(chatId)}
+          openChat={chat => void chooseProject(chat.projectId, 'create', chat.id)} notify={notify}
+          updateChatExport={(chat, requestId, patch) => projects.commitChat(chat.projectId, chat.id, stored => ({
+            ...stored, messages: stored.messages.map(message => message.videoExport?.requestId === requestId
+              ? updateChatVideoExport(message, requestId, { ...message.videoExport, ...patch }) : message),
+          }))} />
       </div>
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}
         activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()}
         onDelete={item => { setChatListOpen(false); setDeletingChat(item); }} onClose={() => setChatListOpen(false)} />
       {deletingChat && <WorkspaceDeleteDialog label={deletingChat.title} kind="chat" onDelete={() => deleteChat(deletingChat)} onClose={() => setDeletingChat(undefined)} />}
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
-      {episode && episode.id === publication?.episodeId && <PublishEpisodeDialog key={episode.id} project={project} episode={episode}
-        job={video.job} selectedJob={publication.source} exportBlocker={exportBlocker} startExport={exportVideo} onClose={() => setPublication(undefined)} />}
+      {episode && episode.id === publication && <PublishEpisodeDialog key={episode.id} project={project} episode={episode}
+        assets={projects.assets} framing={framing} onNotice={notify} onStartTask={beginTask}
+        onSaveArtwork={patch => projects.updatePublicationArtwork(project.id, episode.id, patch)}
+        onUploadArtwork={async file => {
+          if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
+          const [asset] = await uploadProjectFiles([file]);
+          return { ref: `asset:${asset.id}`, name: asset.name, file: asset.file };
+        }} onClose={() => setPublication(undefined)} />}
       {capacityModel && <ModelDialog key={capacityModel.id} initial={capacityModel} profiles={models.profiles} available={models.available}
         focusContextWindow onClose={() => setCapacityModelId(undefined)} onChange={models.upsert} />}
       {checkLineTarget && <StageCheckScriptDialog target={checkLineTarget} onClose={() => setCheckLineTarget(undefined)} />}

@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PublishedEpisode, PublishedWork } from './publication';
+import { ReplayPlayer } from './ReplayPlayer';
 import { formatClock, type WatchProgress } from './storage';
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
@@ -371,7 +372,7 @@ export function CinemaPlayer({
         <div className="cinema-theater-right">
           {!isVideo && episode.replayUrl && (
             <>
-              <button
+              {!episode.replayId && <button
                 type="button"
                 className="cinema-glass-pill-btn"
                 onClick={() => {
@@ -381,7 +382,7 @@ export function CinemaPlayer({
               >
                 <RotateCcw size={15} aria-hidden="true" />
                 <span>重新播放</span>
-              </button>
+              </button>}
               <a
                 className="cinema-glass-pill-btn"
                 href={episode.replayUrl}
@@ -527,6 +528,8 @@ export function CinemaPlayer({
               </div>
             )}
           </div>
+        ) : episode.replayId ? (
+          <ReplayPlayer key={episode.replayId} id={episode.replayId} coverUrl={episode.coverUrl} />
         ) : episode.replayUrl ? (
           <div className="cinema-simulator-shell">
             {!iframeLoaded && (

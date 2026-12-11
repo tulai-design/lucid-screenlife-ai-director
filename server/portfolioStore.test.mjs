@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,21 +17,22 @@ test('public video ranges support open-ended and suffix requests and reject inva
   }
 });
 
-test('published episodes stay ordered and playable after removing their temporary sources and reopening the store', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'screenlife-publication-'));
-  const sourcePath = join(directory, 'export.mp4');
-  await writeFile(sourcePath, 'local video fixture');
-  const exportId = 'c3117233-403a-44ad-9410-b573f812c40a';
+test('publish snapshots the script and referenced assets, replaces a legacy MP4, and removes retired files', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'screenlife-publication-'));
   const workId = 'series-a';
-  const root = join(directory, 'public');
+  const oldVideo = 'c3117233-403a-44ad-9410-b573f812c40a.mp4';
+  const legacy = { id: 'first', number: 1, title: '旧第一集', description: '', coverUrl: '/wallpapers/win7-default.webp',
+    videoUrl: `/api/works/media/${oldVideo}`, updatedAt: 1 };
+  await mkdir(join(root, 'media'));
+  await mkdir(join(root, 'works'));
+  await writeFile(join(root, 'media', oldVideo), 'local video fixture');
+  await writeFile(join(root, 'works', workId + '.json'), JSON.stringify({
+    id: workId, title: '剧集测试', description: '', coverUrl: legacy.coverUrl, updatedAt: 1, episodes: [legacy],
+  }));
+
   let store = createPortfolioStore(root);
-  let episodeId = 'second';
   const server = createServer((request, response) => {
-    const operation = request.url === '/publish'
-      ? store.submit(request, response, async (id, use) => {
-        assert.equal(id, exportId);
-        return use({ path: sourcePath, ffmpeg: 'unused', episode: { projectId: workId, episodeId, revision: 1 } });
-      }) : store.read(request, response, request.url.slice('/api/works'.length));
+    const operation = request.url === '/publish' ? store.submit(request, response) : store.read(request, response, request.url.slice('/api/works'.length));
     void operation.catch(error => {
       if (response.headersSent) response.destroy();
       else json(response, error instanceof BodyError ? error.status : 500, { message: error.message });
@@ -39,46 +40,78 @@ test('published episodes stay ordered and playable after removing their temporar
   });
   t.after(async () => {
     await new Promise(resolve => server.close(resolve));
-    await rm(directory, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const cover = { type: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2xoAAAAASUVORK5CYII=' };
-  async function submit(id, number) {
-    return fetch(`${origin}/publish`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      exportId, projectId: workId, episodeId: id, episodeNumber: number, revision: 1, projectTitle: '剧集测试', projectDescription: '', episodeTitle: id,
-      episodeDescription: '', cover,
-    }) });
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2xoAAAAASUVORK5CYII=';
+  const bytes = Buffer.from(png, 'base64');
+  const assetId = '7ab3fad3-f39d-4246-881b-04f1cd257c2d';
+  const unusedId = 'f974702c-3630-4ff6-9c16-e798236ee922';
+  const script = '[{"op":"qq.profile","avatar\\u0055rl":"asset:' + assetId + '"},{"op":"audio.play","src":"./assets/test.mp3"}]';
+  const request = (id, number, body) => ({
+    projectId: workId, episodeId: id, episodeNumber: number, projectTitle: '剧集测试', projectDescription: '',
+    episodeTitle: id, episodeDescription: '', framing: { preset: '4:3', stageScale: 'large' },
+    baseUrl: '/stories/demo-2010-summer/', script: '{"op":"wait","ms":1}', ...body,
+  });
+  async function submit(input, files = []) {
+    if (!files.length) return fetch(origin + '/publish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+    const form = new FormData();
+    form.set('request', JSON.stringify(input));
+    for (const id of files) form.set(`asset:${id}`, new Blob([bytes], { type: 'image/png' }), 'asset.png');
+    return fetch(origin + '/publish', { method: 'POST', body: form });
   }
-  assert.equal((await submit('first', 1)).status, 409);
-  assert.equal((await submit('second', 2)).status, 201);
-  episodeId = 'first';
-  const first = await submit('first', 1);
-  assert.equal(first.status, 201);
-  const before = await first.json();
-  assert.deepEqual(before.episodes.map(item => item.id), ['first', 'second']);
+  const legacyRange = await fetch(origin + legacy.videoUrl, { headers: { Range: 'bytes=0-4' } });
+  assert.equal(legacyRange.status, 206);
+  assert.equal(await legacyRange.text(), 'local');
+  assert.equal((await submit(request('first', 1, { script }))).status, 400, 'a missing asset cannot replace the legacy publication');
+  assert.equal((await fetch(origin + legacy.videoUrl)).status, 200);
+  for (const path of ['https://third-party.example/image.png', '//third-party.example/image.png', '/api/director/config', './assets/../private.png']) {
+    const response = await submit(request('first', 1, { script: JSON.stringify({ op: 'os.wallpaper', url: path }) }));
+    assert.equal(response.status, 400, path);
+    assert.match((await response.json()).message, /^第 1 行/);
+  }
+  assert.equal((await submit(request('another', 1))).status, 409);
+  assert.equal((await submit(request('second', 2))).status, 201);
+  const replaced = await submit(request('first', 1, { script, cover: { type: 'image/png', base64: png }, titleImage: { type: 'image/png', base64: png } }), [assetId, unusedId]);
+  assert.equal(replaced.status, 201);
+  const work = await replaced.json();
+  assert.deepEqual(work.episodes.map(episode => episode.id), ['first', 'second']);
+  const first = work.episodes[0];
+  assert.equal(first.videoUrl, undefined);
+  assert.equal(first.replayAssets, undefined);
+  assert.equal(first.replayUrl, `/replay/${first.replayId}`);
+  assert.equal((await fetch(origin + legacy.videoUrl)).status, 404);
+  assert.equal((await readdir(join(root, 'media'))).length, 5, 'two replay files, cover, image title and one referenced asset');
 
-  const updated = await (await submit('first', 1)).json();
-  assert.notEqual(updated.episodes[0].videoUrl, before.episodes[0].videoUrl);
-  assert.equal(updated.episodes[1].videoUrl, before.episodes[1].videoUrl);
-  assert.equal((await fetch(origin + before.episodes[0].videoUrl)).status, 404);
-  await rm(sourcePath);
   store = createPortfolioStore(root);
   const persisted = await (await fetch(`${origin}/api/works/${workId}`)).json();
-  const media = await fetch(origin + persisted.episodes[0].videoUrl, { headers: { Range: 'bytes=0-4' } });
-  assert.equal(media.status, 206);
-  assert.equal(media.headers.get('content-range'), 'bytes 0-4/19');
-  assert.equal(await media.text(), 'local');
-  assert.equal((await fetch(origin + persisted.coverUrl, { method: 'HEAD' })).headers.get('content-type'), 'image/png');
-  const file = persisted.episodes[0].videoUrl.split('/').at(-1);
-  assert.equal(await readFile(join(root, 'media', file), 'utf8'), 'local video fixture');
+  assert.deepEqual(persisted, work);
+  const replayUrl = `/api/works/media/${first.replayId}.json`;
+  const replay = await (await fetch(origin + replayUrl)).json();
+  assert.deepEqual(replay.framing, { preset: '4:3', stageScale: 'large' });
+  const [profile, audio] = replay.script.split('\n').map(line => JSON.parse(line));
+  assert.equal(audio.src, '/stories/demo-2010-summer/assets/test.mp3');
+  assert.match(profile.avatarUrl, /^\/api\/works\/media\/.+\.png$/);
+  const image = await fetch(origin + profile.avatarUrl);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), bytes);
+
+  const titleImageUrl = first.titleImageUrl;
+  assert.equal((await fetch(origin + titleImageUrl, { method: 'HEAD' })).headers.get('content-type'), 'image/png');
+  const update = await (await submit(request('first', 1, { titleImage: null }))).json();
+  assert.equal(update.episodes[0].coverUrl, first.coverUrl);
+  assert.equal(update.episodes[0].titleImageUrl, undefined);
+  assert.equal((await fetch(origin + titleImageUrl)).status, 404);
+  assert.notEqual(update.episodes[0].replayId, first.replayId);
+  assert.equal((await fetch(origin + replayUrl)).status, 404);
+  assert.equal((await fetch(origin + profile.avatarUrl)).status, 404);
   async function unpublish(id) {
-    return fetch(`${origin}/publish`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+    return fetch(origin + '/publish', { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projectId: workId, episodeId: id }) });
   }
-  const remaining = await (await unpublish('first')).json();
-  assert.deepEqual(remaining.episodes.map(item => item.id), ['second']);
-  assert.equal((await fetch(origin + persisted.episodes[0].videoUrl)).status, 404);
+  assert.deepEqual((await (await unpublish('first')).json()).episodes.map(episode => episode.id), ['second']);
   assert.equal(await (await unpublish('second')).json(), null);
-  assert.deepEqual(await (await fetch(`${origin}/api/works`)).json(), []);
+  assert.deepEqual(await readdir(join(root, 'media')), []);
+  assert.deepEqual(await (await fetch(origin + '/api/works')).json(), []);
 });

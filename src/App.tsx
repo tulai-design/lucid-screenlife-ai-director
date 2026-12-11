@@ -167,7 +167,9 @@ const OUTFITS = [
 
 export const App: React.FC = () => {
   const stageMode = window.location.pathname.replace(/\/$/, '') === STAGE_PATH;
-  const checkMode = stageMode && window.parent !== window && new URLSearchParams(window.location.search).get('mode') === 'check';
+  const stageUse = stageMode ? new URLSearchParams(window.location.search).get('mode') : null;
+  const checkMode = stageUse === 'check' && window.parent !== window;
+  const replayMode = stageUse === 'replay';
   const [phase, setPhase] = useState<SystemPhase>(stageMode ? 'desktop' : 'boot');
   const [wallpaper, setWallpaper] = useState<WallpaperId>('win7-default');
   const [aeroColor, setAeroColor] = useState<AeroColorId>('sky');
@@ -2076,7 +2078,9 @@ export const App: React.FC = () => {
         if (runSteps.length === 0) return { status: 'failed', line: 0, message: '剧本没有可运行的步骤' };
         engine.setStoryBaseUrl(options?.baseUrl ?? null);
         publish({ ...INITIAL_STAGE_PROGRESS, totalSteps: runSteps.length });
-        return engine.play(runSteps, checkMode && options?.validate === true);
+        const result = await engine.play(runSteps, checkMode && options?.validate === true);
+        if (replayMode) soundEngine.stopCustomUrl();
+        return result;
       },
       playJsonl: async (script, baseUrl) => {
         const result = await api.run(script, { baseUrl });
@@ -2088,9 +2092,21 @@ export const App: React.FC = () => {
         if (!project) throw new Error(`Story folder not found: public/stories/${storyId}/`);
         return api.playJsonl(project.script, project.baseUrl);
       },
-      pause: () => engine.pause(),
-      resume: () => engine.resume(),
-      stop: () => engine.stop(),
+      enableAudio: () => soundEngine.enablePlayback(),
+      pause: () => {
+        if (engine.getStatus() !== 'playing') return;
+        engine.pause();
+        if (replayMode) soundEngine.setPlaybackPaused(true);
+      },
+      resume: () => {
+        if (engine.getStatus() !== 'paused') return;
+        if (replayMode) soundEngine.setPlaybackPaused(false);
+        engine.resume();
+      },
+      stop: () => {
+        engine.stop();
+        if (replayMode) soundEngine.setPlaybackPaused(false);
+      },
       getStatus: () => engine.getStatus(),
       subscribe: (listener) => {
         listeners.add(listener);
@@ -2130,7 +2146,7 @@ export const App: React.FC = () => {
       engine.stop();
       if (window.__SIM_DIRECTOR__ === api) delete window.__SIM_DIRECTOR__;
     };
-  }, [stageMode, checkMode]);
+  }, [stageMode, checkMode, replayMode]);
 
   useEffect(() => {
     if (stageMode) return;

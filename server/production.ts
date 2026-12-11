@@ -126,7 +126,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       return;
     }
     if (publishing) {
-      try { await portfolio.submit(request, response, exportService.withCompletedVideo); }
+      try { await portfolio.submit(request, response); }
       catch (error) {
         if (!(error instanceof BodyError)) console.error('Could not publish the episode:', error);
         json(response, error instanceof BodyError ? error.status : 500,

@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState } from 'react';
+import { Pause, Play, RotateCcw } from 'lucide-react';
+import { INITIAL_STAGE_PROGRESS, isStageFraming, STAGE_PATH, STAGE_READY, stageViewport, type DirectorStageApi } from '../director/stageApi';
+import { PORTFOLIO_API, REPLAY_ID, REPLAY_PATH, type PublishedReplay } from './publication';
+import './replay.css';
+
+export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }) {
+  const surface = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const api = useRef<DirectorStageApi | undefined>(undefined);
+  const [replay, setReplay] = useState<PublishedReplay>();
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [finished, setFinished] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [progress, setProgress] = useState(INITIAL_STAGE_PROGRESS);
+  const [loadError, setLoadError] = useState('');
+  const [playError, setPlayError] = useState('');
+  const stageSized = size.width > 0 && size.height > 0;
+  const reloadAndPlay = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      if (!REPLAY_ID.test(id)) throw new Error('回放不存在');
+      const response = await fetch(`${PORTFOLIO_API}/media/${id}.json`, { cache: 'no-store', signal: controller.signal });
+      if (response.status === 404) throw new Error('这个版本已下架或更新，请从作品页重新打开');
+      if (!response.ok) throw new Error('无法加载剧本，请稍后重试');
+      const data: Partial<PublishedReplay> = await response.json();
+      if (typeof data.script !== 'string' || !isStageFraming(data.framing)) throw new Error('回放数据无效');
+      if (!controller.signal.aborted) setReplay({ script: data.script, framing: data.framing });
+    }
+    void load().catch(error => {
+      if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : '无法加载回放');
+    });
+    return () => controller.abort();
+  }, [id, loadAttempt]);
+
+  useEffect(() => {
+    if (!surface.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(surface.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!replay || !stageSized) return;
+    const data = replay;
+    let live = true;
+    let initialized: DirectorStageApi | undefined;
+    let unsubscribe: (() => void) | undefined;
+    const timeout = window.setTimeout(() => setPlayError('舞台加载超时，请重新加载'), 15_000);
+    function attach() {
+      const current = frame.current?.contentWindow?.__SIM_DIRECTOR__;
+      if (!current || current === initialized) return;
+      window.clearTimeout(timeout);
+      initialized = current;
+      unsubscribe?.();
+      api.current = current;
+      unsubscribe = current.subscribe(setProgress);
+      setReady(true);
+      setPlayError('');
+      if (reloadAndPlay.current) {
+        reloadAndPlay.current = false;
+        start(current, data, () => live);
+      }
+    }
+    function onReady(event: MessageEvent) {
+      if (event.origin === location.origin && event.source === frame.current?.contentWindow && event.data === STAGE_READY) attach();
+    }
+    const element = frame.current;
+    window.addEventListener('message', onReady);
+    element?.addEventListener('load', attach);
+    attach();
+    return () => {
+      live = false;
+      window.clearTimeout(timeout);
+      window.removeEventListener('message', onReady);
+      element?.removeEventListener('load', attach);
+      unsubscribe?.();
+      api.current = undefined;
+    };
+  }, [replay, stageSized, attempt]);
+
+  function start(current: DirectorStageApi, data: PublishedReplay, isCurrent = () => current === api.current) {
+    setFinished(false);
+    setStarted(true);
+    current.enableAudio?.();
+    void current.run(data.script).then(result => {
+      if (!isCurrent()) return;
+      if (result.status === 'completed') setFinished(true);
+      else if (result.status === 'failed') {
+        current.stop();
+        setPlayError(result.line ? `第 ${result.line} 行播放失败：${result.message}` : result.message);
+      }
+    }).catch(() => { if (isCurrent()) setPlayError('舞台播放中断，请重播'); });
+  }
+
+  function reset(play: boolean) {
+    reloadAndPlay.current = play;
+    setReady(false);
+    setStarted(false);
+    setFinished(false);
+    setProgress(INITIAL_STAGE_PROGRESS);
+    setPlayError('');
+    setAttempt(value => value + 1);
+  }
+
+  function togglePlayback() {
+    const current = api.current;
+    if (!current || !replay) return;
+    if (finished) reset(true);
+    else if (progress.status === 'playing') current.pause();
+    else if (progress.status === 'paused') current.resume();
+    else start(current, replay);
+  }
+
+  const viewport = replay && stageViewport(replay.framing.preset, replay.framing.stageScale);
+  const scale = viewport ? Math.min(size.width / viewport.width, size.height / viewport.height) : 0;
+  const error = loadError || playError;
+  const playing = progress.status === 'playing';
+  const showCover = !started || !ready;
+  const currentStep = finished ? progress.totalSteps : Math.max(0, progress.stepIndex + 1);
+  return (
+    <section className="published-replay" aria-label="浏览器回放">
+      <div className="published-replay-surface" ref={surface}>
+        {viewport && scale > 0 && <div className="published-replay-frame" style={{ width: viewport.width * scale, height: viewport.height * scale }}>
+          <iframe key={attempt} ref={frame} src={`${STAGE_PATH}?mode=replay`} title="屏幕电影舞台" allow="autoplay"
+            tabIndex={-1} style={{ width: viewport.width, height: viewport.height, transform: `scale(${scale})` }} />
+        </div>}
+        {(showCover || error) && <div className="published-replay-overlay">
+          {coverUrl && showCover && <img src={coverUrl} alt="" />}
+          {error ? <div className="published-replay-problem" role="alert">
+            <p>{error}</p>
+            <button type="button" onClick={() => {
+              if (loadError) { setLoadError(''); setLoadAttempt(value => value + 1); }
+              else reset(started);
+            }}><RotateCcw size={17} />重新加载</button>
+          </div> : ready ? <button type="button" onClick={togglePlayback}><Play size={19} />播放本集</button>
+            : <p role="status">正在准备舞台…</p>}
+        </div>}
+      </div>
+      <footer className="published-replay-toolbar">
+        <button type="button" onClick={togglePlayback} disabled={!ready || Boolean(error)} aria-label={playing ? '暂停' : finished ? '重播' : progress.status === 'paused' ? '继续播放' : '播放'}>
+          {playing ? <Pause size={17} /> : finished ? <RotateCcw size={17} /> : <Play size={17} />}
+        </button>
+        {progress.totalSteps > 0 && <>
+          <progress aria-label="剧本步骤进度" value={currentStep} max={progress.totalSteps} />
+          <span>{currentStep} / {progress.totalSteps} 步</span>
+        </>}
+        {started && !finished && <button type="button" onClick={() => reset(true)} disabled={!ready || Boolean(error)} aria-label="重新播放">
+          <RotateCcw size={16} />
+        </button>}
+      </footer>
+    </section>
+  );
+}
+
+export default function ReplayPage() {
+  const id = location.pathname.slice(REPLAY_PATH.length + 1).replace(/\/$/, '');
+  return <main className="published-replay-page"><ReplayPlayer key={id} id={id} /></main>;
+}

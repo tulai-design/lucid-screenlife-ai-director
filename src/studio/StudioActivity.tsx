@@ -1,0 +1,138 @@
+import { useEffect, useState } from 'react';
+import { StatusIsland, type IslandTask } from '@/components/kokonutui/status-island';
+import type { ExportJobState } from '../director/stageApi';
+import { EXPORT_PATH } from '../director/stageApi';
+import type { ProjectVideoExport, StudioChatSummary } from './projectStore';
+import { EXPORT_LABELS, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
+
+function download(url: string) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = '';
+  anchor.click();
+}
+
+function jobTask(id: string, job: ExportJobState, actions: { cancel(): void; release(): void }): IslandTask {
+  const running = exportActive(job);
+  const ready = job.status === 'completed';
+  return {
+    id, status: running ? 'running' : job.status === 'failed' ? 'error' : 'done',
+    label: EXPORT_LABELS[job.status],
+    detail: job.status === 'failed' ? job.message : ready && job.sizeBytes !== undefined ? exportSize(job.sizeBytes) : job.title,
+    progress: job.status === 'rendering' && job.totalSteps ? Math.max(0, job.stepIndex + 1) / job.totalSteps : undefined,
+    persistent: ready,
+    action: running ? { label: '取消', onClick: actions.cancel }
+      : ready ? { label: '下载 MP4', onClick: () => download(`${EXPORT_PATH}/${job.id}/file`) } : undefined,
+    secondaryAction: ready ? { label: '清理成片', onClick: actions.release } : undefined,
+  };
+}
+
+/** Active chat exports remain visible when their conversation card isn't mounted. */
+function useChatJobs(chats: StudioChatSummary[], enabled: boolean) {
+  const [jobs, setJobs] = useState<Record<string, ExportJobState | null>>({});
+  const ids = new Set<string>();
+  const now = Date.now();
+  for (const chat of chats) for (const record of chat.videoExports ?? []) {
+    if (record.status !== 'submitted' || !record.job) continue;
+    const { job } = record;
+    if (exportActive(job) || job.status === 'completed' && (job.expiresAt ?? Infinity) > now) ids.add(job.id);
+  }
+  const query = enabled ? [...ids].sort().join(',') : '';
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    const requested = query.split(',');
+    let remaining = requested;
+    let timer: number | undefined;
+    async function poll() {
+      const updates = await Promise.all(remaining.map(async id => {
+        try { return [id, await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${id}`, { signal: controller.signal })] as const; }
+        catch (error) { return [id, exportErrorStatus(error) === 404 ? null : undefined] as const; }
+      }));
+      if (controller.signal.aborted) return;
+      setJobs(previous => {
+        const next = { ...previous };
+        for (const [id, job] of updates) if (job !== undefined) next[id] = job;
+        return next;
+      });
+      remaining = updates.filter(([, job]) => job === undefined || job !== null && (exportActive(job) || job.status === 'completed'))
+        .map(([id]) => id);
+      if (remaining.length) {
+        const active = updates.some(([, job]) => job === undefined || job && exportActive(job));
+        const expiry = Math.min(...updates.map(([, job]) => job?.expiresAt ?? Infinity));
+        const delay = active ? 1100 : Math.max(1000, Math.min(20_000, expiry - Date.now()));
+        timer = window.setTimeout(poll, delay);
+      }
+    }
+    void poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [query]);
+  return jobs;
+}
+
+export default function StudioActivity({ tasks, notices, onDismiss, video, chats, monitorChatExports, isSubmitting, openChat, updateChatExport, notify }: {
+  tasks: IslandTask[];
+  notices: IslandTask[];
+  onDismiss(id: string): void;
+  video: { job: ExportJobState | null; starting: boolean; error: string; cancel(): Promise<unknown>; release(): Promise<unknown>; dismiss(): void };
+  chats: StudioChatSummary[];
+  monitorChatExports: boolean;
+  isSubmitting(chatId: string, requestId: string): boolean;
+  openChat(chat: StudioChatSummary): void;
+  updateChatExport(chat: StudioChatSummary, requestId: string, patch: Partial<ProjectVideoExport>): Promise<unknown>;
+  notify(message: string, status?: IslandTask['status']): void;
+}) {
+  const jobs = useChatJobs(chats, monitorChatExports);
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const all = [...tasks];
+  if (video.starting) all.push({ id: 'mp4-submit', label: '正在提交导出', status: 'running' });
+  if (video.job) all.push(jobTask(`mp4:${video.job.id}`, video.job, {
+    cancel: () => { void video.cancel(); },
+    release: () => { void video.release(); },
+  }));
+  if (video.error) all.push({ id: `mp4-error:${video.job?.id ?? ''}:${video.error}`, label: '导出失败', status: 'error', detail: video.error });
+  for (const chat of chats) for (const record of chat.videoExports ?? []) {
+    const submitting = record.status === 'submitting' && isSubmitting(chat.id, record.requestId);
+    if (record.status === 'approval' || record.status === 'submitting' && !submitting) {
+      all.push({ id: `chat-export-approval:${record.requestId}`, status: 'done', persistent: true,
+        label: '导出待确认', detail: chat.title, action: { label: '打开对话', onClick: () => openChat(chat) } });
+    }
+    if (submitting) all.push({ id: `chat-export:${record.requestId}`, status: 'running', label: '正在提交对话导出', detail: chat.title });
+    if (record.status === 'failed') all.push({ id: `chat-export:${record.requestId}`, status: 'error', label: '导出失败', detail: record.error,
+      action: { label: '打开对话', onClick: () => openChat(chat) } });
+    if (record.status !== 'submitted' || !record.job) continue;
+    const latest = jobs[record.job.id];
+    const job = (exportActive(record.job) || record.job.status === 'completed') && latest !== undefined ? latest : record.job;
+    if (!job || (job.expiresAt ?? Infinity) <= Date.now()) continue;
+    const jobId = job.id;
+    const requestId = record.requestId;
+    async function cancel() {
+      try {
+        const result = await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
+        if (!exportActive(result)) await updateChatExport(chat, requestId, { job: result });
+      } catch (error) { notify(error instanceof Error ? error.message : '取消导出失败', 'error'); }
+    }
+    async function release() {
+      try {
+        await exportApiRequest(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
+        await updateChatExport(chat, requestId, { status: 'released' });
+        notify('已清理服务器成片');
+      } catch (error) { notify(error instanceof Error ? error.message : '清理成片失败', 'error'); }
+    }
+    all.push(jobTask(`chat-export:${record.requestId}`, job, { cancel: () => void cancel(), release: () => void release() }));
+  }
+  const ordered = [...all.filter(task => task.status === 'done'), ...all.filter(task => task.status === 'running'),
+    ...all.filter(task => task.status === 'error'), ...notices];
+  const visible = ordered.filter(task => task.status === 'running' || !dismissed.has(task.id));
+  function dismiss(id: string) {
+    if (notices.some(notice => notice.id === id)) onDismiss(id);
+    else {
+      if (id === `mp4:${video.job?.id}` || id.startsWith('mp4-error:') && !video.job) video.dismiss();
+      setDismissed(previous => new Set([...Array.from(previous).slice(-127), id]));
+    }
+  }
+
+  return <div className="studio-activity" data-visible={visible.length > 0}>
+    <StatusIsland className="studio-activity-island" tasks={visible} onDismiss={dismiss} dismissAfter={3800} />
+  </div>;
+}

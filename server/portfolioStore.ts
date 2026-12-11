@@ -1,23 +1,33 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, link, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { promisify } from 'node:util';
-import type { ExportEpisode } from '../src/director/stageApi.ts';
-import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
-import { BodyError, json, readJson } from './localHttp.ts';
+import { isStageFraming } from '../src/director/stageApi.ts';
+import { ASSET_ID, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets.ts';
+import { prepareReplayScript } from '../src/portfolio/replayScript.ts';
+import { DEFAULT_PUBLICATION_COVER, PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, REPLAY_ID, REPLAY_PATH, type PublicationImage, type PublishedEpisode, type PublishedReplay, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
+import { BodyError, json, parseJson, readBody, readJson } from './localHttp.ts';
 import { directorConfigDirectory } from './directorConfigDirectory.ts';
 
-const exec = promisify(execFile);
-const MEDIA_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = MAX_SCRIPT_BYTES + Math.ceil(PUBLISH_LIMITS.coverBytes / 3) * 8 + 24_000;
 const COVER_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
-const MEDIA_TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' } as const;
+const MEDIA_TYPES = {
+  mp4: 'video/mp4', json: 'application/json; charset=utf-8',
+  jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+  mp3: 'audio/mpeg', wav: 'audio/wav', wave: 'audio/x-wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
+} as const;
 type MediaExtension = keyof typeof MEDIA_TYPES;
-type ExportFile = { path: string; ffmpeg: string; episode?: ExportEpisode };
-type WithExport = (id: string, use: (file: ExportFile) => Promise<PublishedWork>) => Promise<PublishedWork>;
+const assetTypes = new Map(Object.entries(MEDIA_TYPES).filter(([, type]) => /^(?:image|audio)\//.test(type))
+  .map(([extension, type]) => [type as string, extension]));
+
+type StoredEpisode = PublishedEpisode & { replayAssets?: string[] };
+type StoredWork = Omit<PublishedWork, 'episodes'> & { episodes: StoredEpisode[] };
+
+function publicWork(work: StoredWork): PublishedWork {
+  return { ...work, episodes: work.episodes.map(({ replayAssets: _assets, ...episode }) => episode) };
+}
 
 function missing(error: unknown) { return (error as NodeJS.ErrnoException)?.code === 'ENOENT'; }
 
@@ -30,26 +40,53 @@ function readSubmission(body: unknown): PublishEpisodeInput {
   const input = body as Partial<PublishEpisodeInput> | null;
   if (!input || typeof input.projectId !== 'string' || !PUBLICATION_ID.test(input.projectId) ||
       typeof input.episodeId !== 'string' || !PUBLICATION_ID.test(input.episodeId) ||
-      typeof input.exportId !== 'string' || !MEDIA_ID.test(input.exportId) || typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 0 ||
+      typeof input.script !== 'string' || Buffer.byteLength(input.script) > MAX_SCRIPT_BYTES ||
+      (input.baseUrl !== null && typeof input.baseUrl !== 'string') || !isStageFraming(input.framing) ||
       typeof input.episodeNumber !== 'number' || !Number.isSafeInteger(input.episodeNumber) || input.episodeNumber < 1 || input.episodeNumber > 10_000) {
-    throw new BodyError('请选择有效的项目、剧集和导出成片');
+    throw new BodyError('请选择有效的项目、剧集、画幅和 2 MiB 以内的剧本');
   }
-  return { projectId: input.projectId, episodeId: input.episodeId, exportId: input.exportId, revision: input.revision, episodeNumber: input.episodeNumber,
+  return { projectId: input.projectId, episodeId: input.episodeId, script: input.script, baseUrl: input.baseUrl, framing: { preset: input.framing.preset, stageScale: input.framing.stageScale }, episodeNumber: input.episodeNumber,
     projectTitle: text(input.projectTitle, PUBLISH_LIMITS.title, true), projectDescription: text(input.projectDescription, PUBLISH_LIMITS.description),
     episodeTitle: text(input.episodeTitle, PUBLISH_LIMITS.title, true), episodeDescription: text(input.episodeDescription, PUBLISH_LIMITS.description),
-    genre: input.genre === undefined ? undefined : text(input.genre, PUBLISH_LIMITS.genre), cover: input.cover };
+    genre: input.genre === undefined ? undefined : text(input.genre, PUBLISH_LIMITS.genre), cover: input.cover, titleImage: input.titleImage };
 }
 
-function coverFile(cover: PublishEpisodeInput['cover']) {
-  if (cover === undefined) return;
+async function readPackage(request: IncomingMessage) {
+  const contentType = request.headers['content-type'] ?? '';
+  const files = new Map<string, Blob>();
+  if (!contentType.startsWith('multipart/form-data;')) {
+    return { input: readSubmission(await readJson(request, MAX_MANIFEST_BYTES)), files };
+  }
+  const bytes = await readBody(request, MAX_MANIFEST_BYTES + MAX_RENDER_ASSET_BYTES + 128 * 1024);
+  let form: FormData;
+  try { form = await new Response(new Uint8Array(bytes), { headers: { 'Content-Type': contentType } }).formData(); }
+  catch { throw new BodyError('无法读取发布素材'); }
+  const manifest = form.get('request');
+  if (typeof manifest !== 'string' || form.getAll('request').length !== 1) throw new BodyError('发布请求缺少有效剧本');
+  const input = readSubmission(parseJson(manifest));
+  let total = 0;
+  for (const [key, file] of form.entries()) {
+    if (key === 'request') continue;
+    const id = key.slice(6);
+    if (!key.startsWith('asset:') || !ASSET_ID.test(id) || typeof file === 'string' || files.has(id) ||
+        !assetTypes.has(file.type) || !file.size || file.size > MAX_PROJECT_ASSET_BYTES) throw new BodyError('发布素材的类型或大小无效');
+    total += file.size;
+    if (total > MAX_RENDER_ASSET_BYTES) throw new BodyError('单集引用的素材不能超过 96 MiB', 413);
+    files.set(id, file);
+  }
+  return { input, files };
+}
+
+function artworkFile(cover?: PublicationImage | null) {
+  if (cover == null) return;
   if (!cover || !Object.prototype.hasOwnProperty.call(COVER_TYPES, cover.type) || typeof cover.base64 !== 'string' ||
-      cover.base64.length > Math.ceil(PUBLISH_LIMITS.coverBytes / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cover.base64)) throw new BodyError('请选择 4 MiB 以内的 JPEG、PNG 或 WebP 封面');
+      cover.base64.length > Math.ceil(PUBLISH_LIMITS.coverBytes / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cover.base64)) throw new BodyError('请选择 4 MiB 以内的 JPEG、PNG 或 WebP 发布图片');
   const bytes = Buffer.from(cover.base64, 'base64');
   const ext = COVER_TYPES[cover.type];
   const valid = ext === 'jpg' ? bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
     : ext === 'png' ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
       : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
-  if (!valid || bytes.length > PUBLISH_LIMITS.coverBytes) throw new BodyError('封面文件内容与类型不符或过大');
+  if (!valid || bytes.length > PUBLISH_LIMITS.coverBytes) throw new BodyError('发布图片内容与类型不符或过大');
   return { bytes, ext };
 }
 
@@ -74,22 +111,22 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     if (!url?.startsWith(`${PORTFOLIO_API}/media/`)) return;
     const value = url.slice(`${PORTFOLIO_API}/media/`.length);
     const [id, ext, suffix] = value.split('.');
-    return suffix === undefined && MEDIA_ID.test(id) && Object.prototype.hasOwnProperty.call(MEDIA_TYPES, ext) ? value : undefined;
+    return suffix === undefined && REPLAY_ID.test(id) && Object.prototype.hasOwnProperty.call(MEDIA_TYPES, ext) ? value : undefined;
   }
 
   async function get(id: string) {
     if (!PUBLICATION_ID.test(id)) return;
-    try { return JSON.parse(await readFile(manifest(id), 'utf8')) as PublishedWork; }
+    try { return JSON.parse(await readFile(manifest(id), 'utf8')) as StoredWork; }
     catch (error) { if (!missing(error)) throw error; }
   }
 
   async function list() {
     const names = await readdir(manifests).catch(error => { if (!missing(error)) throw error; return []; });
     const works = await Promise.all(names.filter(name => name.endsWith('.json')).map(async name => {
-      try { return JSON.parse(await readFile(join(manifests, name), 'utf8')) as PublishedWork; }
+      try { return JSON.parse(await readFile(join(manifests, name), 'utf8')) as StoredWork; }
       catch (error) { if (!missing(error)) throw error; }
     }));
-    return works.filter((work): work is PublishedWork => Boolean(work)).sort((a, b) => b.updatedAt - a.updatedAt);
+    return works.filter((work): work is StoredWork => Boolean(work)).sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   function write<T>(run: () => Promise<T>) {
@@ -98,56 +135,82 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     return operation;
   }
 
-  function publish(input: PublishEpisodeInput, exported: ExportFile) {
+  const mediaUrl = (name: string) => `${PORTFOLIO_API}/media/${name}`;
+  function episodeMedia(episode?: StoredEpisode) {
+    if (!episode) return [];
+    return [episode.coverUrl, episode.titleImageUrl, episode.videoUrl, episode.replayId && mediaUrl(`${episode.replayId}.json`), ...(episode.replayAssets ?? [])];
+  }
+
+  function publish(input: PublishEpisodeInput, files: Map<string, Blob>) {
     return write(async () => {
-      const custom = coverFile(input.cover);
-      await Promise.all([mkdir(media, { recursive: true, mode: 0o700 }), mkdir(manifests, { recursive: true, mode: 0o700 })]);
+      const custom = artworkFile(input.cover);
+      const titleImage = artworkFile(input.titleImage);
       const previous = await get(input.projectId);
       if (previous?.episodes.some(episode => episode.id !== input.episodeId && episode.number === input.episodeNumber)) {
         throw new BodyError('已有同集号的作品，请先修正剧集编号', 409);
       }
-      const version = randomUUID();
-      const videoName = `${version}.mp4`;
-      const coverName = `${version}.${custom?.ext ?? 'jpg'}`;
-      const videoUrl = `${PORTFOLIO_API}/media/${videoName}`;
-      const coverUrl = `${PORTFOLIO_API}/media/${coverName}`;
-      const videoPath = join(media, videoName);
-      const coverPath = join(media, coverName);
+      const oldEpisode = previous?.episodes.find(episode => episode.id === input.episodeId);
+      const replayId = randomUUID();
+      const assets = new Map<string, { name: string; file: Blob }>();
+      let script;
       try {
-        try { await link(exported.path, videoPath); }
-        catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
-          const [file, space] = await Promise.all([stat(exported.path), statfs(media)]);
-          if (space.bavail * space.bsize < file.size + 256 * 1024 * 1024) throw new BodyError('服务器空间不足，无法保存发布成片', 507);
-          await copyFile(exported.path, videoPath, constants.COPYFILE_EXCL);
+        script = prepareReplayScript(input.script, input.baseUrl, id => {
+          const file = files.get(id);
+          if (!file) throw new Error(`找不到剧本引用的本地素材 ${id}`);
+          const asset = assets.get(id) ?? { name: `${randomUUID()}.${assetTypes.get(file.type)}`, file };
+          assets.set(id, asset);
+          return mediaUrl(asset.name);
+        });
+      } catch (error) { throw new BodyError(error instanceof Error ? error.message : '无法发布剧本'); }
+
+      await Promise.all([mkdir(media, { recursive: true, mode: 0o700 }), mkdir(manifests, { recursive: true, mode: 0o700 })]);
+      const written: string[] = [];
+      async function saveMedia(name: string, data: Buffer | string) {
+        const handle = await open(join(media, name), 'wx', 0o600);
+        written.push(name);
+        try { await handle.writeFile(data); await handle.sync(); }
+        finally { await handle.close(); }
+      }
+
+      const coverName = custom && `${replayId}.${custom.ext}`;
+      const titleName = titleImage && `${randomUUID()}.${titleImage.ext}`;
+      const coverUrl = coverName ? mediaUrl(coverName) : input.cover === null
+        ? DEFAULT_PUBLICATION_COVER : oldEpisode?.coverUrl ?? previous?.coverUrl ?? DEFAULT_PUBLICATION_COVER;
+      const titleImageUrl = titleName ? mediaUrl(titleName) : input.titleImage === null ? undefined : oldEpisode?.titleImageUrl;
+      const time = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
+      const episode: StoredEpisode = {
+        id: input.episodeId, number: input.episodeNumber, title: input.episodeTitle, description: input.episodeDescription,
+        coverUrl, titleImageUrl, updatedAt: time, replayId, replayUrl: `${REPLAY_PATH}/${replayId}`,
+        replayAssets: [...assets.values()].map(asset => mediaUrl(asset.name)),
+      };
+      const keepWorkCover = previous && !custom && previous.coverUrl !== oldEpisode?.coverUrl;
+      const work: StoredWork = {
+        id: input.projectId, title: input.projectTitle, description: input.projectDescription, genre: input.genre,
+        coverUrl: keepWorkCover ? previous.coverUrl : coverUrl, updatedAt: time,
+        episodes: [...(previous?.episodes.filter(episode => episode.id !== input.episodeId) ?? []), episode].sort((a, b) => a.number - b.number),
+      };
+      try {
+        for (const { name, file } of assets.values()) {
+          await saveMedia(name, Buffer.from(await file.arrayBuffer()));
         }
-        if (custom) await writeFile(coverPath, custom.bytes, { flag: 'wx', mode: 0o600 });
-        else await exec(exported.ffmpeg, [
-          '-v', 'error', '-nostdin', '-i', videoPath, '-an', '-frames:v', '1', '-vf', 'fps=2,thumbnail=12,scale=960:-2', '-q:v', '3', coverPath,
-        ], { timeout: 30_000 });
-        if (!(await stat(coverPath)).size) throw new BodyError('无法从成片生成封面，请为本集上传一张封面');
-        const time = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
-        const oldEpisode = previous?.episodes.find(episode => episode.id === input.episodeId);
-        const keepWorkCover = previous && !custom && previous.coverUrl !== oldEpisode?.coverUrl;
-        const work: PublishedWork = {
-          id: input.projectId, title: input.projectTitle, description: input.projectDescription, genre: input.genre,
-          coverUrl: keepWorkCover ? previous.coverUrl : coverUrl, updatedAt: time,
-          episodes: [...(previous?.episodes.filter(episode => episode.id !== input.episodeId) ?? []), {
-            id: input.episodeId, number: input.episodeNumber, title: input.episodeTitle, description: input.episodeDescription,
-            coverUrl, videoUrl, updatedAt: time,
-          }].sort((a, b) => a.number - b.number),
-        };
+        if (custom && coverName) {
+          await saveMedia(coverName, custom.bytes);
+        }
+        if (titleImage && titleName) await saveMedia(titleName, titleImage.bytes);
+        const replay: PublishedReplay = { script, framing: input.framing };
+        const replayName = `${replayId}.json`;
+        await saveMedia(replayName, JSON.stringify(replay));
         await saveWork(work);
-        await removeMedia([previous?.coverUrl, oldEpisode?.videoUrl, oldEpisode?.coverUrl], work);
-        return work;
       } catch (error) {
-        await Promise.allSettled([videoPath, coverPath].map(path => rm(path, { force: true })));
+        await Promise.allSettled(written.map(name => rm(join(media, name), { force: true })));
         throw error;
       }
+      await removeMedia([previous?.coverUrl, ...episodeMedia(oldEpisode)], work);
+      return publicWork(work);
     });
   }
 
-  async function saveWork(work: PublishedWork) {
+  async function saveWork(work: StoredWork) {
     const temporary = join(manifests, `${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, JSON.stringify(work), { flag: 'wx', mode: 0o600, flush: true });
@@ -155,8 +218,8 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     } finally { await rm(temporary, { force: true }).catch(() => {}); }
   }
 
-  async function removeMedia(urls: Array<string | undefined>, retained?: PublishedWork) {
-    const keep = new Set([retained?.coverUrl, ...(retained?.episodes.flatMap(episode => [episode.coverUrl, episode.videoUrl]) ?? [])]);
+  async function removeMedia(urls: Array<string | undefined>, retained?: StoredWork) {
+    const keep = new Set([retained?.coverUrl, ...(retained?.episodes.flatMap(episodeMedia) ?? [])]);
     await Promise.all([...new Set(urls)].map(url => {
       const name = !keep.has(url) && mediaName(url);
       if (name) return rm(join(media, name), { force: true }).catch(error => console.error('Could not remove retired public media:', error));
@@ -173,14 +236,14 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
       const updated = coverUrl && episodes.length ? { ...previous, coverUrl, episodes, updatedAt: Math.max(Date.now(), previous.updatedAt + 1) } : undefined;
       if (updated) await saveWork(updated);
       else await rm(manifest(projectId), { force: true });
-      await removeMedia([removed.videoUrl, removed.coverUrl, previous.coverUrl], updated);
-      return updated ?? null;
+      await removeMedia([...episodeMedia(removed), previous.coverUrl], updated);
+      return updated ? publicWork(updated) : null;
     });
   }
 
   async function serveMedia(request: IncomingMessage, response: ServerResponse, name: string) {
     const [id, fileExt, suffix] = name.split('.');
-    if (suffix !== undefined || !MEDIA_ID.test(id) || !Object.prototype.hasOwnProperty.call(MEDIA_TYPES, fileExt)) return false;
+    if (suffix !== undefined || !REPLAY_ID.test(id) || !Object.prototype.hasOwnProperty.call(MEDIA_TYPES, fileExt)) return false;
     const path = join(media, `${id}.${fileExt}`);
     const source = await open(path, 'r').catch(error => { if (!missing(error)) throw error; });
     if (!source) return false;
@@ -188,7 +251,7 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
       const file = await source.stat();
       if (!file.isFile()) return false;
       const range = request.headers.range && mediaRange(request.headers.range, file.size);
-      const headers = { 'Content-Type': MEDIA_TYPES[fileExt as MediaExtension], 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' };
+      const headers = { 'Content-Type': MEDIA_TYPES[fileExt as MediaExtension], 'Accept-Ranges': 'bytes', 'Cache-Control': fileExt === 'json' ? 'no-store' : 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' };
       if (request.headers.range && !range) { response.writeHead(416, { ...headers, 'Content-Range': `bytes */${file.size}` }).end(); return true; }
       response.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': range ? range.end - range.start + 1 : file.size,
         ...(range && { 'Content-Range': `bytes ${range.start}-${range.end}/${file.size}` }),
@@ -202,28 +265,24 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
   async function read(request: IncomingMessage, response: ServerResponse, subpath: string) {
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.setHeader('Allow', 'GET, HEAD'); json(response, 405, { message: '作品集只提供读取' }); return; }
     if (subpath.startsWith('/media/') && await serveMedia(request, response, subpath.slice(7))) return;
-    if (subpath === '' || subpath === '/') { json(response, 200, await list()); return; }
+    if (subpath === '' || subpath === '/') { json(response, 200, (await list()).map(publicWork)); return; }
     let id = '';
     try { id = decodeURIComponent(subpath.slice(1)); } catch { /* A malformed work path has no matching record. */ }
     const work = await get(id);
-    if (work) { json(response, 200, work); return; }
-    json(response, 404, { message: '作品或视频不存在' });
+    if (work) { json(response, 200, publicWork(work)); return; }
+    json(response, 404, { message: '作品或素材不存在' });
   }
 
-  async function submit(request: IncomingMessage, response: ServerResponse, source: WithExport) {
+  async function submit(request: IncomingMessage, response: ServerResponse) {
     if (request.method === 'DELETE') {
       const value = await readJson(request, 2000) as { projectId?: string; episodeId?: string } | null;
       if (typeof value?.projectId !== 'string' || !PUBLICATION_ID.test(value.projectId) ||
           typeof value.episodeId !== 'string' || !PUBLICATION_ID.test(value.episodeId)) throw new BodyError('请选择要下架的剧集');
       return json(response, 200, await unpublish(value.projectId, value.episodeId));
     }
-    if (request.method !== 'POST') { response.setHeader('Allow', 'POST, DELETE'); json(response, 405, { message: '请选择导出成片后发布' }); return; }
-    const input = readSubmission(await readJson(request, Math.ceil(PUBLISH_LIMITS.coverBytes / 3) * 4 + 24_000));
-    return json(response, 201, await source(input.exportId, file => {
-      if (file.episode?.projectId !== input.projectId || file.episode.episodeId !== input.episodeId) throw new BodyError('这部成片属于其他剧集，请重新导出本集', 409);
-      if (file.episode.revision !== input.revision) throw new BodyError('剧本已更新，请重新导出当前版本', 409);
-      return publish(input, file);
-    }));
+    if (request.method !== 'POST') { response.setHeader('Allow', 'POST, DELETE'); json(response, 405, { message: '发布接口只接受发布或下架请求' }); return; }
+    const { input, files } = await readPackage(request);
+    return json(response, 201, await publish(input, files));
   }
 
   return { read, submit };

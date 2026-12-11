@@ -369,19 +369,6 @@ export function createDirectorExportService({ restricted = false, inContainer = 
       request.headers[RENDER_KEY_HEADER] === active.renderKey);
   }
 
-  async function withCompletedVideo<T>(id: string, use: (file: { path: string; ffmpeg: string; episode?: ExportRequest['episode'] }) => Promise<T>): Promise<T> {
-    const job = jobs.get(id);
-    const ffmpeg = getTools().ffmpeg;
-    if (!job?.directory || job.state.status !== 'completed' || (job.state.expiresAt ?? 0) <= Date.now()) {
-      throw new BodyError('成片已过期或尚未完成，请重新导出本集', 404);
-    }
-    if (!ffmpeg) throw new BodyError('发布需要 FFmpeg 生成封面', 503);
-    clearTimeout(job.expiry);
-    job.downloads++;
-    try { return await use({ path: join(job.directory, 'video.mp4'), ffmpeg, episode: job.request.episode }); }
-    finally { job.downloads--; scheduleExpiry(job); }
-  }
-
   function handle(request: IncomingMessage, response: ServerResponse, subpath: string, origin: string) {
     void (async () => {
       const parts = subpath.split('?')[0].split('/').filter(Boolean);
@@ -538,7 +525,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
     }));
   }
 
-  return { handle, canReadRenderAsset, withCompletedVideo, close };
+  return { handle, canReadRenderAsset, close };
 }
 
 export function directorExport(): Plugin {
@@ -561,7 +548,7 @@ export function directorExport(): Plugin {
     });
     server.middlewares.use(PUBLISH_API, (request, response) => {
       if (!localOrigin(request)) { json(response, 403, { message: '开发预览的发布只接受本机请求' }); return; }
-      void portfolio.submit(request, response, service.withCompletedVideo).catch(error => publicationFailure(response, error));
+      void portfolio.submit(request, response).catch(error => publicationFailure(response, error));
     });
   }
   return { name: `${APP_NAME}:export`, configureServer: install, configurePreviewServer: install };

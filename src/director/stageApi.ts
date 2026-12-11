@@ -133,6 +133,7 @@ export interface DirectorStageApi {
   run(script: string, options?: StageRunOptions): Promise<DirectorRunResult>;
   playJsonl(script: string, baseUrl?: string | null): Promise<boolean>;
   playStory(storyId: string): Promise<boolean>;
+  enableAudio?(): void;
   pause(): void;
   resume(): void;
   stop(): void;
