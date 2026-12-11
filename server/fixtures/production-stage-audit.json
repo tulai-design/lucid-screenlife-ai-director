@@ -1,0 +1,129 @@
+{
+  "protocolVersion": "lucid-production/1",
+  "sample": "凌晨两点零七分的撤回",
+  "auditBasis": "source-and-parser",
+  "targetFraming": { "preset": "16:9", "stageScale": "large" },
+  "requirements": [
+    {
+      "id": "clock-wallpaper",
+      "status": "available",
+      "need": "设置 02:07 与深色壁纸",
+      "sources": ["src/director/types.ts", "src/director/DirectorEngine.ts"],
+      "anchors": ["taskbar.clock", "desktop.surface"],
+      "examples": [{ "op": "scene", "phase": "desktop", "wallpaperUrl": "asset:10000000-0000-4000-8000-000000000021" }, { "op": "os.config", "clockTime": "02:07" }],
+      "note": "画幅 16:9 与 stageScale=large 由舞台参数传入；示例素材 ID 只是测试输入，黄金样本须实际落盘。"
+    },
+    {
+      "id": "notepad-story-clue",
+      "status": "available",
+      "need": "记事本标题与正文显示 402 房间和室友出差的伏笔",
+      "sources": ["src/App.tsx", "src/components/apps/Notepad.tsx"],
+      "anchors": ["window:notepad", "notepad.textarea"],
+      "examples": [{ "op": "os.open", "appId": "notepad", "payload": { "title": "402房租明细.txt", "content": "" } }, { "op": "type", "target": "notepad.textarea", "text": "十月水电合计318，周叙出差回来平摊", "cps": 5 }],
+      "note": "标题通过 payload.title，正文通过 payload.content 或 type。"
+    },
+    {
+      "id": "window-initial-layout",
+      "status": "equivalent",
+      "need": "左侧记事本与右侧 QQ 同屏，露出标题栏",
+      "sources": ["src/components/xp/XpWindow.tsx", "src/director/DirectorEngine.ts", "src/types/os.ts"],
+      "anchors": ["window:notepad.titlebar", "window:qq-chat"],
+      "examples": [{ "op": "cursor.drag", "from": "window:notepad.titlebar", "to": { "x": 180, "y": 110 }, "duration": 500 }],
+      "note": "目前通过标题栏拖动等效实现；没有已注册的通用 window.layout 指令，须按画幅用运行态验证坐标及遮挡。"
+    },
+    {
+      "id": "online-notification",
+      "status": "equivalent",
+      "need": "旧号上线声音与右下通知",
+      "sources": ["src/App.tsx", "src/components/xp/Taskbar.tsx", "src/director/stageCapabilities.ts"],
+      "anchors": ["taskbar.tray.qq"],
+      "examples": [{ "op": "qq.online", "friendId": "zhou" }],
+      "note": "qq.online 会自动提示音和弹窗，不应再叠加相同音效；报告 desktop.tray_toast 暂无真实注册锚点。"
+    },
+    {
+      "id": "notification-anchor",
+      "status": "missing",
+      "need": "精准定位刚出现的系统通知",
+      "sources": ["src/components/xp/Taskbar.tsx", "src/director/stageCapabilities.ts"],
+      "anchors": [], "examples": [],
+      "note": "xp-balloon 存在但无对应 data-director-id；需在 G08 新增锚点并纳入能力目录。"
+    },
+    {
+      "id": "qq-arrival",
+      "status": "available",
+      "need": "对方发来关键句并提示音",
+      "sources": ["src/director/types.ts", "src/App.tsx", "src/components/qq/QQChatWindow.tsx"],
+      "anchors": ["qq.chat.lastMsg:zhou", "qq.chat.messages:zhou"],
+      "examples": [{ "op": "qq.incoming", "from": "zhou", "text": "别回头，你门锁没反锁。", "instant": true }],
+      "note": "先创建好友、登录并打开窗口；消息 ID 当前由舞台生成。"
+    },
+    {
+      "id": "qq-recall",
+      "status": "missing",
+      "need": "按消息 ID 撤回并替换为系统提示",
+      "sources": ["src/director/types.ts", "src/types/qq.ts", "src/App.tsx"],
+      "anchors": [], "examples": [],
+      "note": "qq.history 重置历史不能代替真实撤回语义；G08 补充稳定消息 ID、撤回指令、界面与校验。"
+    },
+    {
+      "id": "unsent-draft",
+      "status": "available",
+      "need": "两次输入、犹豫、删除后发送问号",
+      "sources": ["src/director/types.ts", "src/director/DirectorEngine.ts", "src/utils/sound.ts"],
+      "anchors": ["qq.chat.input:zhou", "qq.chat.send"],
+      "examples": [{ "op": "type", "target": "qq.chat.input:zhou", "draft": "你是谁", "text": "周叙？你不是在", "hesitateMs": 1200, "eraseCps": 10, "cps": 4 }, { "op": "type", "target": "qq.chat.input:zhou", "clear": true, "text": "？", "submit": true, "cps": 4 }],
+      "note": "已有 draft/hesitateMs/eraseCps/afterErasePauseMs、键盘与退格音；第二次逐字删除如有特殊节拍需明确编译，不虚构 backspace op。"
+    },
+    {
+      "id": "qq-offline-photo",
+      "status": "equivalent",
+      "need": "好友下线、发送门牌照片并聚焦",
+      "sources": ["src/director/types.ts", "src/components/qq/QQChatWindow.tsx", "src/App.tsx"],
+      "anchors": ["qq.chat.lastMsg:zhou"],
+      "examples": [{ "op": "qq.friends", "mode": "merge", "friends": [{ "id": "zhou", "nickname": "周叙（旧号）", "status": "offline" }] }, { "op": "qq.incoming", "from": "zhou", "text": "", "imageUrl": "asset:10000000-0000-4000-8000-000000000022", "instant": true }, { "op": "camera.focus", "target": "qq.chat.lastMsg:zhou", "zoom": 1.55, "duration": 500 }],
+      "note": "使用真实 lastMsg 锚点，先验证照片接收不会意外重置好友状态；素材需已入库。"
+    },
+    {
+      "id": "focus-and-reset",
+      "status": "available",
+      "need": "输入框特写与全景复位揭晓两处 402",
+      "sources": ["src/director/types.ts", "src/director/DirectorEngine.ts"],
+      "anchors": ["qq.chat.input:zhou", "window:notepad"],
+      "examples": [{ "op": "camera.focus", "target": "qq.chat.input:zhou", "zoom": 1.4, "duration": 500 }, { "op": "camera.reset", "duration": 700 }, { "op": "wait", "ms": 2400 }],
+      "note": "全景复位可用，双窗口能否看清取决于经过验证的初始布局。"
+    },
+    {
+      "id": "audio-loop-and-stop",
+      "status": "available",
+      "need": "低音量环境循环和硬切静默",
+      "sources": ["src/director/types.ts", "src/utils/sound.ts", "src/director/DirectorEngine.ts"],
+      "anchors": [],
+      "examples": [{ "op": "audio.play", "id": "rain", "src": "asset:10000000-0000-4000-8000-000000000023", "volume": 0.25, "loop": true }, { "op": "audio.stop" }],
+      "note": "audio.stop 终止自定义轨道，不证明 UI 提示音与 QQ 音乐全部静默；须采样验证并补齐全声音通道清理。"
+    },
+    {
+      "id": "audio-fade-and-global-silence",
+      "status": "missing",
+      "need": "600ms 内渐弱到 0.10 并使全片所有声音通道静默",
+      "sources": ["src/director/types.ts", "src/utils/sound.ts"],
+      "anchors": [], "examples": [],
+      "note": "需新增逐轨增益渐变、自动提示音去重/控制和可靠的全通道停止；未知 ambience_rain_low 不作为内置音源接受。"
+    },
+    {
+      "id": "scene-state-and-qc-evidence",
+      "status": "missing",
+      "need": "场末状态、原始行号映射、真实阅读/遮挡/音画同步证据",
+      "sources": ["src/director/stageCheckFrame.ts", "src/director/stageCheckProtocol.ts", "src/director/DirectorEngine.ts"],
+      "anchors": [], "examples": [],
+      "note": "G02 输出场末状态和逻辑时间线，G05 进行 QC；验证模式把 wait 压到至多 300ms 并跳过 audio.play，不可拿其墙钟时长作阅读或音画同步证据。"
+    },
+    {
+      "id": "unsupported-stage-effects",
+      "status": "unsupported",
+      "need": "真实 QQ 视频通话、真实磁盘恢复和未实现的 3D 运镜",
+      "sources": ["src/director/stageCapabilities.ts"],
+      "anchors": [], "examples": [],
+      "note": "本轮不伪造这些动作；下游返回 BLOCKED_MISSING_CAPABILITY，由导演改戏或显式批准替代表现。"
+    }
+  ]
+}
