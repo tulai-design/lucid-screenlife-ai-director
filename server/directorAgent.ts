@@ -1,3 +1,4 @@
+import { quantitativeQc } from '../src/director/quantitativeQc.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
 import { fetchArtifact } from './artifactAccess.ts';
 import { MemberTasks } from './memberTasks.ts';
@@ -398,12 +399,12 @@ async function runAgent(
       let readSource = input.script;
       if (access.member === 'qc_reviewer' && (name === 'read_script' || name === 'test_scene')) {
         const value = JSON.parse(args || '{}');
-        const allowed = name === 'read_script' ? ['checkId', 'startLine', 'endLine'] : ['checkId'];
+        const allowed = name === 'read_script' ? ['checkId', 'startLine', 'endLine'] : ['checkId', 'mode'];
         if (!value || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('审片只能读取或复验指定候选，不能修改剧本');
         const assigned = access.candidates.find(candidate => candidate.checkId === value.checkId && candidate.artifacts && tasks.allowed(messageId, candidate.artifacts.candidate));
         if (!assigned) throw new Error('该候选未分配给审片');
         readSource = assigned.script;
-        args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script });
+        args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script, mode: value.mode });
       }
 
       if (isWorkspaceTool(name)) {
@@ -451,7 +452,7 @@ async function runAgent(
             const target = [...candidates.values()].find(candidate => candidate.artifacts?.candidate.id === command.data.body.candidate.id);
             if (!target) throw new Error('报告未对应本轮候选');
             candidates.set(target.checkId, { ...target, qcReview: command.data.body.review, artifacts: { ...target.artifacts!, qc: ref } });
-            tasks.review(messageId, command.data.body.review.verdict, command.data.body.review.explanation);
+            tasks.review(messageId, command.data.body.review.verdict, command.data.body.review.explanation, Boolean((receipt.output.repairStatus as { exhausted?: boolean } | undefined)?.exhausted));
           }
         }
         if (command.name === 'configure_member') {
@@ -494,7 +495,8 @@ async function runAgent(
           : { app, ...STAGE_CAPABILITIES[app] };
         detail = app === undefined ? '已查看舞台应用列表' : STAGE_CAPABILITIES[app].name;
       } else if (name === 'test_scene') {
-        const { edits, candidate, scene, throughLine } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number };
+        const { edits, candidate, scene, throughLine, mode } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number; mode?: 'validation' | 'playback' };
+        if (mode !== undefined && !['validation', 'playback'].includes(mode)) throw new Error('试跑模式无效');
         if ((scene !== undefined && (typeof scene !== 'string' || !scene.trim() || scene.length > 160 || throughLine !== undefined)) ||
             (throughLine !== undefined && (!Number.isInteger(throughLine) || throughLine < 1))) throw new Error('请输入场次标题或有效的停止行号');
         if (candidate !== undefined && (edits !== undefined || typeof candidate !== 'string' || !candidate.trim() || candidate.length > MAX_SCRIPT_LENGTH)) {
@@ -516,9 +518,10 @@ async function runAgent(
           if (scene && !sceneMatch) throw new Error('候选稿没有这个场次标题，可省略 scene 来试跑完整候选稿');
           if (!steps.some(item => item.line <= (end ?? Infinity))) throw new Error('候选范围没有可执行的 JSONL 指令');
           stageCheckId = randomUUID();
-          stageCheck = await checkStage(messageId, { script, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: access.member === 'qc_reviewer' ? access.candidates.find(candidate => candidate.script === script)?.artifacts?.candidate : undefined }, toolSignal, stageCheckId);
+          stageCheck = await checkStage(messageId, { script, mode, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: access.member === 'qc_reviewer' ? access.candidates.find(candidate => candidate.script === script)?.artifacts?.candidate : undefined }, toolSignal, stageCheckId);
         }
         if (stageCheck.evidence && stageCheck.evidence.sourceHash !== await hashContract(script)) throw new Error('试跑回执与候选原文不一致');
+        if (stageCheck.evidence) { stageCheck.audit = quantitativeQc(stageCheck.evidence); stageCheck.auditHash = await hashContract(stageCheck.audit); }
         const complete = completeStageCheck(script, stageCheck);
         if (complete && stageCheck.artifacts) {
           const candidate = { checkId: stageCheckId, script, report: stageCheck, framing: checkFraming, artifacts: stageCheck.artifacts };

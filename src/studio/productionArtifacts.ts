@@ -1,3 +1,5 @@
+import { database, result } from './workspaceDatabase.ts';
+import { quantitativeQc } from '../director/quantitativeQc.ts';
 import { STAGE_CAPABILITY_VERSION } from '../director/stageCapabilities.ts';
 import { referencedAssets } from '../director/projectAssets.ts';
 import { artifactRef, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
@@ -13,6 +15,7 @@ import { saveArtifact, readArtifact, type ArtifactScope } from './artifactStore.
 export async function persistTrial(scope: ArtifactScope, script: string, checkId: string, report: StageCheckReport, manuscript: ArtifactRef, dependencies: ArtifactRef[] = [], existingCandidate?: ArtifactRef) {
   if (!report.evidence) throw new Error('试跑缺少可保存的证据');
   const evidence = stageEvidenceSchema.parse(report.evidence);
+  report.audit = quantitativeQc(evidence); report.auditHash = await hashContract(report.audit);
   const source = await readArtifact(scope, manuscript);
   if (source.kind !== 'manuscript') throw new Error('试跑需锁定原稿');
   if (await hashContract(script) !== evidence.sourceHash) throw new Error('候选原文与试跑不一致');
@@ -25,8 +28,11 @@ export async function persistTrial(scope: ArtifactScope, script: string, checkId
   const execution = { framing: evidence.framing, engineVersion: evidence.engineVersion, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 };
   const lineMap = evidence.steps.map(step => ({ beat: { sceneId: /^Scene [0-9]+$/.test(step.sceneId) ? step.sceneId : 'Scene 01', beatId: step.beatId ?? 'Beat 01' }, lines: { start: step.line, end: step.line } }));
   if (scope.actor === 'qc_reviewer' && !existingCandidate) throw new Error('审片只能复验既有候选工件');
+  const db = await database();
+  const task = await result(db.transaction('taskAttempts').objectStore('taskAttempts').get(scope.taskId));
+  const repair = task?.repair;
   const candidate = existingCandidate ? await readArtifact(scope, existingCandidate) : await saveArtifact(scope, { kind: 'script_candidate', summary: `候选稿 · ${evidence.totalSteps} 步`, idempotencyKey: `${checkId}:candidate`, body: {
-    manuscript, assets, script, execution, lineMap,
+    manuscript, assets, script, execution, lineMap, ...(repair && { repairOf: repair.review, repairScenes: repair.sceneScope }),
     ...(dependencies.find(ref => ref.kind === 'storyboard') && { storyboard: dependencies.find(ref => ref.kind === 'storyboard') }),
     ...(dependencies.find(ref => ref.kind === 'audio_cue') && { audioCue: dependencies.find(ref => ref.kind === 'audio_cue') }),
   } });
@@ -49,7 +55,7 @@ export async function persistReview(scope: ArtifactScope, review: CandidateRevie
   const manuscript = await readArtifact(scope, candidate.body.manuscript);
   if (manuscript.kind !== 'manuscript') throw new Error('缺少锁定原稿');
   await validateCandidateReview(review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
-  return saveArtifact(scope, { kind: 'qc_report', summary: `${review.verdict} · ${review.explanation.slice(0, 100)}`, idempotencyKey: `qc:${review.checkId}`, body: { ...refs, review } });
+  return saveArtifact(scope, { kind: 'qc_report', summary: `${review.verdict} · ${review.explanation.slice(0, 100)}`, idempotencyKey: `qc:${review.checkId}`, body: { candidate: refs.candidate, check: refs.check, review } });
 }
 
 export async function artifactCandidates(projectId: string, episodeId: string) {

@@ -1,3 +1,4 @@
+import { repairAssignmentSchema } from './repairProtocol.ts';
 import { z } from 'zod';
 import { artifactRefSchema, type ArtifactRef } from './artifactProtocol.ts';
 import { CREW_TEMPLATES, specialistCrewRoleSchema, type SpecialistCrewRole } from './crewProtocol.ts';
@@ -20,7 +21,7 @@ export const memberOutcomeSchema = z.strictObject({
 export type HandoffOutcome = z.infer<typeof handoffOutcomeSchema>;
 export const handoffRecordSchema = z.strictObject({
   id: z.uuid(), projectId: z.string(), key: contentHashSchema, permissionHash: contentHashSchema,
-  template: z.enum(['dialogue', 'suspense', 'multimedia']), bible: artifactRefSchema.optional(), envelope: handoffEnvelopeSchema, purpose: z.enum(['produce', 'consult']),
+  repair: repairAssignmentSchema.optional(), template: z.enum(['dialogue', 'suspense', 'multimedia']), bible: artifactRefSchema.optional(), envelope: handoffEnvelopeSchema, purpose: z.enum(['produce', 'consult']),
   state: z.enum(['running', 'completed', 'blocked', 'cancelled']),
   toolRounds: z.number().int().min(0).max(12), softReminderIssued: z.boolean(),
   outputArtifacts: z.array(artifactRefSchema).max(30), outcome: handoffOutcomeSchema.optional(), updatedAt: z.number(),
@@ -55,6 +56,7 @@ export function missingPrerequisite(role: SpecialistCrewRole, refs: readonly Art
 }
 export function routeHandoff(outcome: HandoffOutcome) {
   if (outcome.status === 'DONE') return undefined;
+  if (outcome.issues.some(issue => issue.code === 'BUDGET_EXCEEDED')) return { role: 'director', action: 'owner_decision', issues: outcome.issues };
   if (outcome.status === 'BLOCKED_MISSING_CAPABILITY') return { role: 'director', action: 'resolve_capability', issues: outcome.issues };
   const paths = outcome.issues.map(issue => issue.path.join('.')).join(' ');
   const role = /audio|sound|cue/i.test(paths) ? 'sound_designer' : /asset|image/i.test(paths) ? 'art_director'

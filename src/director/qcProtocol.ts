@@ -59,7 +59,7 @@ export const executionStampSchema = z.strictObject({
 });
 export const evidenceSchema = z.strictObject({
   id: uuidSchema, beat: beatRefSchema, lines: lineRangeSchema, interval: timeRangeSchema,
-  basis: z.enum(['logical_timeline', 'runtime_geometry', 'playback_audio']),
+  basis: z.enum(['logical_timeline', 'playback_timeline', 'runtime_geometry', 'playback_audio']),
   description: textSchema(500),
 });
 export const qcIssueSchema = z.strictObject({
@@ -87,7 +87,7 @@ export const qcAssessmentSchema = z.strictObject({
   if (mentioned.some(id => !evidenceIds.has(id))) ctx.addIssue({ code: 'custom', path: ['evidence'], message: '报告引用了不存在的证据' });
   for (const key of QC_RULE_IDS) {
     const result = report.rules[key];
-    const basis = key === 'audio_sync' ? 'playback_audio' : key === 'occlusion' ? 'runtime_geometry' : 'logical_timeline';
+    const basis = key === 'audio_sync' ? 'playback_audio' : key === 'occlusion' ? 'runtime_geometry' : 'playback_timeline';
     if ('evidenceIds' in result && !report.evidence.some(evidence => result.evidenceIds.includes(evidence.id) && evidence.basis === basis)) {
       ctx.addIssue({ code: 'custom', path: ['rules', key], message: `该规则需要 ${basis} 类型证据` });
     }

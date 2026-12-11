@@ -4,6 +4,7 @@ import type { StageFraming } from './stageApi.ts';
 import { APP_NAME } from '../branding.ts';
 
 export const STAGE_CHECK_TIMEOUT = 55000;
+export const stageCheckTimeout = (mode?: 'validation' | 'playback') => mode === 'playback' ? 15 * 60_000 : STAGE_CHECK_TIMEOUT;
 export const STAGE_CHECK_MAX_ISSUES = 10;
 export const STAGE_CHECK_MAX_SCRIPT = 140000;
 export const STAGE_CHECK_MESSAGE = `${APP_NAME}:stage-check`;
@@ -16,6 +17,7 @@ export interface StageCheckRequest {
   throughLine?: number;
   scene?: string;
   capture?: EvidenceRunInput;
+  mode?: 'validation' | 'playback';
   candidateArtifact?: ArtifactRef;
 }
 
@@ -27,6 +29,8 @@ export interface StageCheckIssue {
 }
 
 export interface StageCheckReport {
+  audit?: import('./qcProtocol').QcAssessment;
+  auditHash?: string;
   status: 'passed' | 'failed' | 'unavailable';
   checkedSteps: number;
   throughLine?: number;

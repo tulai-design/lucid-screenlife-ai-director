@@ -1,3 +1,5 @@
+import { enforceCandidateRepair, recordReview, requireCurrentReview } from './repairStore.ts';
+import { validateCoreDialogue, validateRepairSource } from '../director/repairProtocol.ts';
 import { handoffRecordSchema } from '../director/handoffProtocol.ts';
 import { artifactRunCheckpointSchema, artifactTaskCheckpointSchema, artifactTraceSchema } from '../director/artifactJournal.ts';
 import { artifactRef, artifactSchema, ARTIFACT_PREFIX, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
@@ -8,7 +10,7 @@ import { completeStageCheck } from '../director/scriptDelivery.ts';
 import { MANUSCRIPT_TEXT_LIMIT, type StudioRole } from '../director/agentProtocol.ts';
 import { database, result, write } from './workspaceDatabase.ts';
 
-export const ARTIFACT_STORES = ['projects', 'episodes', 'chats', 'resources', 'assets', 'artifacts', 'artifactHeads', 'artifactWrites', 'productionRuns', 'taskAttempts', 'traceEvents', 'approvals'];
+export const ARTIFACT_STORES = ['projects', 'episodes', 'chats', 'resources', 'assets', 'artifacts', 'artifactHeads', 'artifactWrites', 'productionRuns', 'taskAttempts', 'traceEvents', 'approvals', 'repairCycles'];
 export interface ArtifactScope { projectId: string; episodeId: string; runId: string; taskId: string; chatId: string; actor: StudioRole | 'owner' | 'stage' }
 export interface ArtifactWrite { kind: ProductionArtifact['kind']; body: unknown; summary: string; idempotencyKey: string; previous?: ArtifactRef; media?: { id: string; file: Blob; name: string; type: string; addedAt: number; source?: unknown } }
 export interface ArtifactListing { ref: ArtifactRef; summary: string; authorRole: ProductionArtifact['authorRole']; createdAt: number; status: 'current' | 'stale'; upstreamRefs: ArtifactRef[] }
@@ -37,6 +39,10 @@ export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visi
     const resource = await result(tx.objectStore('resources').get(ref.id));
     if (!resource || resource.projectId !== ref.projectId) artifactFailure('STALE_ARTIFACT', '原稿已删除');
   }
+  if (artifact.kind === 'qc_report' && artifact.body.review.verdict === 'PASS') {
+    const candidate = await result<ProductionArtifact>(tx.objectStore('artifacts').get([artifact.body.candidate.id, artifact.body.candidate.revision]));
+    if (candidate.kind === 'script_candidate') await requireCurrentReview(tx, candidate.body.manuscript, artifact.body.candidate, artifactRef(artifact));
+  }
   if ('manuscript' in artifact.body && artifact.episodeId) {
     const episode = await result(tx.objectStore('episodes').get(artifact.episodeId));
     await requireManuscriptApproval(tx, episode, artifact.body.manuscript);
@@ -53,14 +59,14 @@ export async function readArtifact(scope: Pick<ArtifactScope, 'projectId' | 'epi
   const kinds = readable[scope.actor];
   if (kinds && !kinds.includes(ref.kind)) artifactFailure('PERMISSION_DENIED', '角色不能读取此类工件');
   const db = await database();
-  const tx = db.transaction(['projects', 'episodes', 'artifacts', 'artifactHeads', 'assets', 'resources', 'approvals']);
+  const tx = db.transaction(['projects', 'episodes', 'artifacts', 'artifactHeads', 'assets', 'resources', 'approvals', 'repairCycles']);
   const artifact = await currentArtifact(tx, ref);
   if (await hashContract(artifact.body) !== ref.contentHash) artifactFailure('INVALID_CONTRACT', '工件正文 hash 不一致');
   return artifact;
 }
 export async function listArtifacts(projectId: string): Promise<ArtifactListing[]> {
   const db = await database();
-  const tx = db.transaction(['projects', 'episodes', 'artifactHeads', 'artifacts', 'assets', 'resources', 'approvals']);
+  const tx = db.transaction(['projects', 'episodes', 'artifactHeads', 'artifacts', 'assets', 'resources', 'approvals', 'repairCycles']);
   const heads = await result<ArtifactRef[]>(tx.objectStore('artifactHeads').index('projectId').getAll(projectId));
   return Promise.all(heads.map(async ref => {
     const artifact = await result<ProductionArtifact>(tx.objectStore('artifacts').get([ref.id, ref.revision]));
@@ -106,6 +112,15 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     await validateCandidateReview(payload.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
     if (payload.body.review.verdict === 'PASS' && !completeStageCheck(candidate.body.script, check.body.runtimeReport)) artifactFailure('EVIDENCE_MISSING', 'PASS 需要全稿通过');
   }
+  if (payload.kind === 'script_candidate') { const manuscript = dependencies.find(item => item.kind === 'manuscript'); if (manuscript?.kind === 'manuscript') validateCoreDialogue(payload.body.script, manuscript); }
+  if (payload.kind === 'script_candidate' && payload.body.repairOf) {
+    const review = dependencies.find(item => item.kind === 'qc_report');
+    const manuscript = dependencies.find(item => item.kind === 'manuscript');
+    if (review?.kind !== 'qc_report' || manuscript?.kind !== 'manuscript') artifactFailure('EVIDENCE_MISSING', '缺少返工锁定输入');
+    const source = await readArtifact({ ...scope, actor: 'owner' }, review.body.candidate);
+    if (source.kind !== 'script_candidate') artifactFailure('EVIDENCE_MISSING', '缺少返工原候选');
+    validateRepairSource(source.body.script, payload.body.script, { candidate: review.body.candidate, review: artifactRef(review), sceneScope: payload.body.repairScenes ?? [], findings: review.body.review.findings, preserve: review.body.review.preserve }, manuscript);
+  }
   const requestHash = await hashContract({ ...scope, kind: request.kind, body: payload.body, summary: request.summary, previous: request.previous ?? null });
   const writeKey = `${scope.projectId}:${scope.runId}:${scope.taskId}:${request.idempotencyKey}`;
   const saved = await write(ARTIFACT_STORES, async tx => {
@@ -132,6 +147,8 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     if (request.media) await result(tx.objectStore('assets').put({ ...request.media, projectId: scope.projectId }));
     if (payload.kind === 'manuscript') await result(tx.objectStore('resources').put({ id: payload.id, projectId: scope.projectId, kind: 'manuscript',
       title: payload.body.title, text: manuscriptMarkdown(payload.body), chatId: scope.chatId, messageId: scope.taskId, createdAt: payload.createdAt, artifact: artifactRef(payload) }));
+    if (payload.kind === 'script_candidate') await enforceCandidateRepair(tx, payload);
+    if (payload.kind === 'qc_report') { const candidate = dependencies.find(item => item.kind === 'script_candidate'); if (candidate?.kind === 'script_candidate') await recordReview(tx, payload, candidate); }
     const ref = artifactRef(payload);
     await result(tx.objectStore('artifacts').add(payload));
     await result(tx.objectStore('artifactHeads').put(ref));

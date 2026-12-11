@@ -469,6 +469,7 @@ export type DirectorStep =
     }
   | {
       op: 'audio.sfx';
+      triggerEventId?: string;
       sound:
         | 'startup'
         | 'shutdown'
@@ -484,6 +485,7 @@ export type DirectorStep =
     }
   | {
       op: 'audio.play';
+      triggerEventId?: string;
       src: string; // Supports story-local ./assets/... or /...
       id?: string;
       volume?: number;

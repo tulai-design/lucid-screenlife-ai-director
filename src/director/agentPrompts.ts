@@ -93,6 +93,7 @@ const TOOLS = [
   { type: 'function', function: {
     name: 'test_scene', description: '在独立舞台检查候选 JSONL。空剧本或独立片段直接用 candidate 传入完整 JSONL；已有剧本的局部修改用 edits。每次只试跑一份候选，按错误行号修正后再试。试跑不会修改已保存的剧本。',
     parameters: { type: 'object', additionalProperties: false, properties: {
+      mode: { type: 'string', enum: ['validation', 'playback'], description: 'validation 快速静音检查；playback 按实际时间采样阅读、镜头、遮挡和音频节点。量化审片需 playback，最长 15 分钟，受本任务总时限和手动停止控制。' },
       scene: { type: 'string', description: '可选。按候选稿里的注释标题匹配，例如 // ===== 片段一 =====。省略 scene 和 throughLine 时，检查整个候选稿。' },
       throughLine: { type: 'integer', description: '在此候选剧本行号停止。和 scene 二选一。', minimum: 1 },
       candidate: { type: 'string', maxLength: STAGE_CHECK_MAX_SCRIPT, description: '完整候选 JSONL，与 edits 二选一。每行一个带 op 的对象。' },
@@ -166,7 +167,7 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
         description: name === 'read_script' ? '读取被指派的已检查候选原文，保持原始行号。' : '只读复验指定候选，禁止修改原文。',
         parameters: { type: 'object', additionalProperties: false, required: ['checkId'], properties: {
           checkId: { type: 'string', enum: checkIds },
-          ...(name === 'read_script' ? { startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } } : {}),
+          ...(name === 'read_script' ? { startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } } : { mode: { type: 'string', enum: ['validation', 'playback'] } }),
         } },
       } };
     }
@@ -262,7 +263,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
 }
 
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
-  const stageGuidance = member === 'qc_reviewer' ? `\n只读检查被指派候选。调用 submit_qc_report 保存验收单，body.review 必须匹配以下 Schema：${JSON.stringify(z.toJSONSchema(candidateReviewSchema, { unrepresentable: 'any' }))}。使用输入目录中的候选与试跑工件引用；保存完成后只用短消息汇报。candidateHash 使用试跑 sourceHash，manuscriptHash 使用输入值。未测量写 unavailable，不能通过。`  : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
+  const stageGuidance = member === 'qc_reviewer' ? `\n只读检查被指派候选。调用 submit_qc_report 保存验收单，body.review 必须匹配以下 Schema：${JSON.stringify(z.toJSONSchema(candidateReviewSchema, { unrepresentable: 'any' }))}。使用输入目录中的候选与试跑工件引用；保存完成后只用短消息汇报。先 read_artifact 获取试跑工件的 runtimeReport.audit 与 auditHash。ruleVersion、auditHash、rules 状态和量化 findings 必须沿用机器检查，不能把 fail/unavailable 改成 pass；补充主观 runtime/capability 问题也必须绑定实际 evidenceIds、Scene/Beat 与行段。preserve 最多两项，明确场次和亮点。candidateHash 使用试跑 sourceHash，manuscriptHash 使用输入值。未测量写 unavailable，不能通过。`  : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
 如果原剧本有 0 行，直接用 test_scene 的 candidate 试跑完整候选稿，省略场次名。一次只试跑一个版本。先用 inspect_stage 查询相关应用的可执行示例，根据返回的行号修正。全稿试跑通过后，工具会把检查编号和对应的原文交给导演。` : '');
   return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档，结束时只给出 500 字以内交付摘要或 JSON {status,summary,outputArtifacts,issues}。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX；禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

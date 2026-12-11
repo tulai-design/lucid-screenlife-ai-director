@@ -108,6 +108,7 @@ function stepError(input: unknown): string | null {
       return `${op} 的 ${field} 需要有效的${field === 'cps' ? '正数' : '非负数'}`;
     }
   }
+  if ((op === 'audio.play' || op === 'audio.sfx') && step.triggerEventId !== undefined && (typeof step.triggerEventId !== 'string' || !/^[A-Za-z0-9_:-]{1,100}$/.test(step.triggerEventId))) return `${op} 的 triggerEventId 需使用 Event 注释中的有效编号`;
   if (step.target !== undefined && typeof step.target !== 'string') return `${op} 的 target 需要文本锚点`;
   if (op === 'camera.aspect' && step.ratio !== 'full' && step.ratio !== '16:9' && step.ratio !== '9:16') return 'camera.aspect 的 ratio 需要 full、16:9 或 9:16';
   if (op === 'parallel' && Array.isArray(step.steps)) {

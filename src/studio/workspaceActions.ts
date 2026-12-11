@@ -1,3 +1,4 @@
+import { repairStatus } from './repairStore';
 import { beginHandoff, checkpointHandoff } from './handoffStore';
 import { artifactRef } from '../director/artifactProtocol';
 import { readArtifact, saveArtifact } from './artifactStore';
@@ -72,7 +73,8 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       }
       signal.throwIfAborted();
       const saved = await saveArtifact(artifactScope, { kind, ...command.data }, signal);
-      return { detail: saved.summary, output: { artifact: artifactRef(saved), summary: saved.summary } };
+      const status = saved.kind === 'qc_report' ? await readArtifact(artifactScope, saved.body.candidate).then(candidate => candidate.kind === 'script_candidate' ? repairStatus(candidate.body.manuscript) : undefined) : undefined;
+      return { detail: saved.summary, output: { artifact: artifactRef(saved), summary: saved.summary, ...(status && { repairStatus: status }) } };
     }
 
 

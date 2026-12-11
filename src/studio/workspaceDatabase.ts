@@ -17,7 +17,7 @@ export function database(): Promise<IDBDatabase> {
       db.createObjectStore('projects', { keyPath: 'id' });
       const artifacts = db.createObjectStore('artifacts', { keyPath: ['id', 'revision'] });
       for (const field of ['projectId', 'episodeId', 'runId', 'taskId', 'kind']) artifacts.createIndex(field, field);
-      for (const name of ['artifactHeads', 'artifactWrites', 'productionRuns', 'taskAttempts', 'traceEvents', 'approvals']) {
+      for (const name of ['artifactHeads', 'artifactWrites', 'productionRuns', 'taskAttempts', 'traceEvents', 'approvals', 'repairCycles']) {
         const store = db.createObjectStore(name, { keyPath: 'id' });
         store.createIndex('projectId', 'projectId');
       }

@@ -1,3 +1,4 @@
+import { requireCurrentReview } from './repairStore.ts';
 import { approvalSchema } from '../director/productionProtocol.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import { saveArtifact, readArtifact, ARTIFACT_STORES, currentArtifact, requireManuscriptApproval, mediaArtifact, putMediaArtifact, type ArtifactScope } from './artifactStore.ts';
@@ -388,7 +389,11 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     const applied = status === 'applied';
     if (applied) {
       for (const ref of Object.values(proposal.artifacts ?? {})) await currentArtifact(tx, ref);
-      if (approvedManuscript) await requireManuscriptApproval(tx, episode, approvedManuscript.artifact);
+      if (approvedManuscript) {
+        await requireManuscriptApproval(tx, episode, approvedManuscript.artifact);
+        if (!proposal.artifacts?.qc) throw new Error('缺少审片引用');
+        await requireCurrentReview(tx, approvedManuscript.artifact, proposal.artifacts.candidate, proposal.artifacts.qc);
+      }
       const current = await result<ProjectResource | undefined>(tx.objectStore('resources').get(episode.selectedManuscriptId ?? ''));
       if (!approvedManuscript || current?.kind !== 'manuscript' || current.id !== approvedManuscript.id || current.text !== approvedManuscript.text || current.title !== approvedManuscript.title || JSON.stringify(proposal) !== JSON.stringify(verifiedProposal)) throw new Error('审批期间定稿或提案已变化，请重新审片');
     }

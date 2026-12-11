@@ -1,3 +1,4 @@
+import { quantitativeQc } from '../../src/director/quantitativeQc.ts';
 import { hashContract } from '../../src/director/productionContract.ts';
 import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration } from '../../src/director/stageEvidence.ts';
 import { parseDirectorScript } from '../../src/director/parser.ts';
@@ -19,6 +20,7 @@ export async function fixtureReport(script, framing = { preset: '16:9', stageSca
   } };
 }
 export async function fixtureReview(checkId, script, manuscript = { title: '定稿', text: '已确认正文' }) {
-  return { checkId, candidateHash: await hashContract(script), manuscriptHash: await hashContract(manuscript), verdict: 'PASS', findings: [],
-    rules: { reading: 'not_applicable', motion: 'not_applicable', occlusion: 'not_applicable', audio_sync: 'not_applicable' }, explanation: '最小无声等待夹具', preserve: [] };
+  const audit = quantitativeQc((await fixtureReport(script)).evidence);
+  return { ruleVersion: audit.ruleVersion, auditHash: await hashContract(audit), checkId, candidateHash: await hashContract(script), manuscriptHash: await hashContract(manuscript), verdict: audit.verdict, findings: audit.issues,
+    rules: Object.fromEntries(Object.entries(audit.rules).map(([key, result]) => [key, result.status])), explanation: '固定测试证据', preserve: [] };
 }

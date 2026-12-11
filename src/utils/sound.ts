@@ -63,7 +63,13 @@ const SOUND_URLS: Record<SoundKey, string> = {
   'mouse-up': '/sounds/foley/mouse_up.wav',
 };
 
+export interface PlaybackObservation { source: string; triggerId?: string; triggerAt: number | null; startAt: number | null; running: boolean }
 class SoundEngine {
+  private evidenceTrigger: { id: string; at: number } | null | undefined;
+  public withEvidenceTrigger<T>(at: { id: string; at: number } | null, run: () => T): T { const previous = this.evidenceTrigger; this.evidenceTrigger = at; try { return run(); } finally { this.evidenceTrigger = previous; } }
+  private observers = new Set<(event: PlaybackObservation) => void>();
+  public observePlayback(listener: (event: PlaybackObservation) => void) { this.observers.add(listener); return () => { this.observers.delete(listener); }; }
+  private reportPlayback(event: PlaybackObservation) { for (const listener of this.observers) listener(event); }
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private bufferCache = new Map<SoundKey, AudioBuffer>();
@@ -190,12 +196,14 @@ class SoundEngine {
     key: SoundKey,
     opts?: { gain?: number; rate?: number; delaySec?: number; durationSec?: number }
   ) {
-    if (this.muted || this.volume <= 0) return;
+    const triggerAt = this.evidenceTrigger === undefined ? performance.now() : this.evidenceTrigger?.at ?? null;
+    const triggerId = this.evidenceTrigger?.id;
+    if (this.muted || this.volume <= 0) { this.reportPlayback({ source: key, triggerId, triggerAt, startAt: null, running: false }); return; }
     const ctx = this.getCtx();
-    if (!ctx) return;
+    if (!ctx) { this.reportPlayback({ source: key, triggerId, triggerAt, startAt: null, running: false }); return; }
 
     const trigger = (buf: AudioBuffer | null) => {
-      if (!buf || this.muted || this.volume <= 0) return;
+      if (!buf || this.muted || this.volume <= 0) { this.reportPlayback({ source: key, triggerId, triggerAt, startAt: null, running: false }); return; }
       const src = ctx.createBufferSource();
       src.buffer = buf;
       if (opts?.rate) src.playbackRate.value = opts.rate;
@@ -207,6 +215,7 @@ class SoundEngine {
       gainNode.connect(this.getOut(ctx));
 
       const when = ctx.currentTime + (opts?.delaySec ?? 0);
+      this.reportPlayback({ source: key, triggerId, triggerAt, startAt: ctx.state === 'running' && (opts?.gain ?? .9) > 0 ? performance.now() + (opts?.delaySec ?? 0) * 1000 : null, running: ctx.state === 'running' && (opts?.gain ?? .9) > 0 });
       if (opts?.durationSec) {
         src.start(when, 0, opts.durationSec);
       } else {
@@ -362,24 +371,27 @@ class SoundEngine {
     url: string,
     opts?: { id?: string; volume?: number; loop?: boolean; wait?: boolean; validation?: boolean; logicalTimeMs?: number }
   ): Promise<void> {
+    const triggerAt = this.evidenceTrigger === undefined ? performance.now() : this.evidenceTrigger?.at ?? null;
+    const triggerId = this.evidenceTrigger?.id;
+    const fail = () => this.reportPlayback({ source: url, triggerId, triggerAt, startAt: null, running: false });
     const trackId = opts?.id || url;
     this.stopCustomUrl(trackId);
     const metadata: StageAudioState = { trackId, sourceRef: url, volume: opts?.volume ?? .85, loop: Boolean(opts?.loop), startedAtMs: opts?.logicalTimeMs ?? 0, mode: opts?.validation ? 'validation_silent' : 'audible' };
-    if (!opts?.validation && (this.muted || this.volume <= 0)) return;
+    if (!opts?.validation && (this.muted || this.volume <= 0)) { fail(); return; }
     const ctx = this.getCtx();
-    if (!ctx) { if (opts?.validation) throw new Error('无法初始化音频解码'); return; }
+    if (!ctx) { if (opts?.validation) throw new Error('无法初始化音频解码'); fail(); return; }
 
     let buf = this.customUrlCache.get(url);
     if (!buf) {
       try {
         const res = await fetch(url);
-        if (!res.ok) { if (opts?.validation) throw new Error('音频素材读取失败'); return; }
+        if (!res.ok) { if (opts?.validation) throw new Error('音频素材读取失败'); fail(); return; }
         const ab = await res.arrayBuffer();
         buf = await ctx.decodeAudioData(ab);
         this.customUrlCache.set(url, buf);
       } catch {
         if (opts?.validation) throw new Error('音频素材无法解码');
-        return;
+        fail(); return;
       }
     }
 
@@ -407,6 +419,7 @@ class SoundEngine {
       };
     });
 
+    this.reportPlayback({ source: url, triggerId, triggerAt, startAt: ctx.state === 'running' && (opts?.volume ?? .85) > 0 ? performance.now() : null, running: ctx.state === 'running' && (opts?.volume ?? .85) > 0 });
     src.start();
     if (opts?.wait && !src.loop) {
       await done;

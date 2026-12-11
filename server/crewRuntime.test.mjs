@@ -63,7 +63,7 @@ test('QC tool schema only accepts assigned candidates and never edit payloads', 
   const access = capabilitiesFor('qc_reviewer', base, ready);
   assert.equal(access.names.has('propose_script_edits'), false);
   const testTool = access.tools.find(tool => tool.function.name === 'test_scene').function.parameters;
-  assert.deepEqual(Object.keys(testTool.properties), ['checkId']);
+  assert.deepEqual(Object.keys(testTool.properties), ['checkId', 'mode']);
   assert.deepEqual(testTool.properties.checkId.enum, [candidate.checkId]);
   assert.deepEqual(testTool.required, ['checkId']);
   assert.equal(testTool.additionalProperties, false);

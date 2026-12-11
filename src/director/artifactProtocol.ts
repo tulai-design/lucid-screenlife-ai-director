@@ -71,6 +71,7 @@ export const audioCueBodySchema = z.strictObject({
   silence: z.array(z.strictObject({ beat: beatRefSchema, triggerEventId: textSchema(120), durationMs: msSchema, intent: textSchema(500) })).max(200),
 }).refine(body => body.cues.length + body.silence.length > 0, '必须有声音安排或明确静默');
 export const candidateBodySchema = z.strictObject({
+  repairOf: typedRef('qc_report').optional(), repairScenes: z.array(sceneIdSchema).max(200).optional(),
   assets: z.array(typedRef('asset')).max(200),
   manuscript: typedRef('manuscript'), storyboard: typedRef('storyboard').optional(), audioCue: typedRef('audio_cue').optional(),
   script: z.string().min(1).max(140000).refine(value => Boolean(value.trim()), '候选正文不能为空'), execution: executionStampSchema,

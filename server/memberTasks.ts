@@ -32,10 +32,11 @@ export class MemberTasks {
   readonly records = new Map<string, HandoffRecord>();
   private outputs = new Map<string, ArtifactRef[]>();
   private reviewSummaries = new Map<string, string>();
+  private reviewIssues = new Map<string, ContractIssue[]>();
   private savedReviews = new Map<string, 'PASS' | 'REVISE'>();
   constructor(private env: Environment) {}
   register(id: string, ref: ArtifactRef) { if (this.records.get(id)?.envelope.inputArtifacts.some(item => item.id === ref.id && item.revision === ref.revision && item.contentHash === ref.contentHash)) return; this.outputs.set(id, [...(this.outputs.get(id) ?? []).filter(item => item.id !== ref.id), ref]); }
-  review(id: string, verdict: 'PASS' | 'REVISE', summary: string) { this.savedReviews.set(id, verdict); this.reviewSummaries.set(id, `${verdict} · ${summary}`); }
+  review(id: string, verdict: 'PASS' | 'REVISE', summary: string, exhausted = false) { this.savedReviews.set(id, verdict); this.reviewSummaries.set(id, exhausted ? `两轮返工后仍未通过，请导演列出分歧并等待群主决定。${summary}` : `${verdict} · ${summary}`); if (exhausted) this.reviewIssues.set(id, [{ code: 'BUDGET_EXCEEDED', path: ['repairRounds'], message: '两轮定点返工已耗尽，需群主决定' }]); }
   allowed(id: string, ref: ArtifactRef) {
     const record = this.records.get(id);
     return !record || [...record.envelope.inputArtifacts, ...this.outputs.get(id) ?? []].some(item => item.id === ref.id && item.revision === ref.revision && item.contentHash === ref.contentHash);
@@ -103,11 +104,12 @@ export class MemberTasks {
       const access = capabilitiesFor(member, input, publicTools(config));
       const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`);
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];
+      if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
       if (budget.rounds > 0) conversation.push({ role: 'user', content: `此任务此前已消耗 ${budget.rounds} / 12 轮工具交互，剩余 ${12 - budget.rounds} 轮；新 attempt 不会重置预算。` });
       for (let step = 0; ; step++) {
         taskSignal.throwIfAborted();
         if (budget.rounds >= 12) {
-          if (delivery() && (this.outputs.get(id)?.length ?? 0) > 0) return await finish(makeOutcome(this.savedReviews.get(id) === 'REVISE' ? 'REVISE' : 'DONE', '已保存本次交付', this.savedReviews.get(id) === 'REVISE' ? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
+          if (delivery() && (this.outputs.get(id)?.length ?? 0) > 0) return await finish(makeOutcome(this.savedReviews.get(id) === 'REVISE' ? 'REVISE' : 'DONE', '已保存本次交付', this.savedReviews.get(id) === 'REVISE' ? this.reviewIssues.get(id) ?? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
           return await finish(makeOutcome('NEED_UPSTREAM_FIX', '本次派工已达到 12 轮预算', [{ code: 'BUDGET_EXCEEDED', path: ['toolRounds'], message: '已保留完成的工件，请调整任务或上游输入' }]));
         }
         const reply = await streamReply(model, conversation, taskSignal, { id, member, emit, step, idleSeconds: config.agentTiming.modelIdleSeconds, prefixKey: context.prefixKey, l1Tokens: context.l1Tokens }, text, access.tools);
@@ -118,7 +120,7 @@ export class MemberTasks {
           if (declared && declared.status !== 'DONE') return await finish(makeOutcome(declared.status, declared.summary, declared.issues.length ? declared.issues : [{ code: 'EVIDENCE_MISSING', path: [], message: '成员报告阻塞' }]));
           if (!delivery()) return await finish(makeOutcome(lastIssues.some(issue => issue.code === 'CAPABILITY_MISSING') ? 'BLOCKED_MISSING_CAPABILITY' : 'NEED_UPSTREAM_FIX', '本次任务未形成要求的持久化交付', lastIssues.length ? lastIssues : [{ code: 'EVIDENCE_MISSING', path: ['outputArtifacts'], message: '缺少已保存的交付工件' }]));
           const revise = this.savedReviews.get(id) === 'REVISE';
-          return await finish(makeOutcome(revise ? 'REVISE' : 'DONE', this.reviewSummaries.get(id) ?? declared?.summary ?? (reply.content.trim().slice(0,500) || '已保存交付'), revise ? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
+          return await finish(makeOutcome(revise ? 'REVISE' : 'DONE', this.reviewSummaries.get(id) ?? declared?.summary ?? (reply.content.trim().slice(0,500) || '已保存交付'), revise ? this.reviewIssues.get(id) ?? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
         }
         budget.reserve();
         const remind = budget.reminder();

@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "test": "node --experimental-transform-types --test server/*.test.mjs",
     "test:crew-smoke": "node --experimental-transform-types .github/scripts/smoke-crew.mjs",
+    "test:qc": "node .github/scripts/smoke-qc.mjs",
     "test:artifacts": "node --experimental-transform-types .github/scripts/smoke-artifacts.mjs",
     "test:stage-evidence": "node .github/scripts/smoke-stage-evidence.mjs",
     "test:production-contracts": "node --experimental-transform-types --test server/productionContracts.test.mjs server/productionStageAudit.test.mjs"

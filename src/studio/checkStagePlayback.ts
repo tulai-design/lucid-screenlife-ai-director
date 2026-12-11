@@ -1,3 +1,4 @@
+import { quantitativeQc } from '../director/quantitativeQc';
 import { hashContract } from '../director/productionContract';
 import { evidenceLayout } from '../director/stageEvidence';
 import { parseDirectorScript } from '../director/parser';
@@ -5,7 +6,7 @@ import { ASSET_ID, SCRIPT_MEDIA_FIELDS } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
 import { stageViewport, type StageFraming } from '../director/stageApi';
 import {
-  isStageCheckReport, STAGE_CHECK_FRAME, STAGE_CHECK_MAX_ISSUES, STAGE_CHECK_MESSAGE, STAGE_CHECK_TIMEOUT,
+  stageCheckTimeout, isStageCheckReport, STAGE_CHECK_FRAME, STAGE_CHECK_MAX_ISSUES, STAGE_CHECK_MESSAGE,
   type StageCheckIssue, type StageCheckReport, type StageCheckRequest,
 } from '../director/stageCheckProtocol';
 import type { ProjectAsset } from './projectStore';
@@ -38,6 +39,7 @@ function runFrame(check: StageCheckRequest, { preset, stageScale }: StageFraming
     frame.width = String(width);
     frame.height = String(height);
     frame.tabIndex = -1;
+    frame.allow = 'autoplay';
     frame.inert = true;
     frame.setAttribute('aria-hidden', 'true');
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
@@ -73,7 +75,7 @@ interface CheckContext extends StageFraming {
 }
 
 export async function checkStagePlayback(check: StageCheckRequest, context: CheckContext, signal: AbortSignal): Promise<StageCheckReport> {
-  const lifetime = AbortSignal.any([signal, AbortSignal.timeout(STAGE_CHECK_TIMEOUT)]);
+  const lifetime = AbortSignal.any([signal, AbortSignal.timeout(stageCheckTimeout(check.mode))]);
   const objectUrls = new Map<string, string>();
   const issues: StageCheckIssue[] = [];
   const parsed = parseDirectorScript(check.script);
@@ -148,8 +150,10 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
         scene.world.wallpaperRef = refs.get(scene.world.wallpaperRef) ?? scene.world.wallpaperRef;
         for (const track of scene.audioTracks) track.sourceRef = refs.get(track.sourceRef) ?? track.sourceRef;
       }
+      for (const sound of report.evidence.observation?.sounds ?? []) sound.source = refs.get(sound.source) ?? sound.source;
       for (const step of report.evidence.steps) for (const audio of step.audioEvents) audio.sourceRef = refs.get(audio.sourceRef) ?? audio.sourceRef;
     }
+    if (report.evidence) { report.audit = quantitativeQc(report.evidence); report.auditHash = await hashContract(report.audit); }
     return report;
   } catch (error) {
     signal.throwIfAborted();

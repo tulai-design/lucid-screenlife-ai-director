@@ -1,5 +1,5 @@
 import { artifactRef } from '../director/artifactProtocol.ts';
-import { hashContract } from '../director/productionContract.ts';
+import { ARTIFACT_SCHEMA_VERSION, hashContract } from '../director/productionContract.ts';
 import { projectBibleContext } from '../director/productionContext.ts';
 import { currentArtifact, listArtifacts, inspectArtifact, requireManuscriptApproval, saveArtifact, ARTIFACT_STORES } from './artifactStore.ts';
 import { database, result } from './workspaceDatabase.ts';
@@ -31,7 +31,7 @@ export async function prepareProjectBible(project: StudioProject, episode: Studi
   const hash = await hashContract(body);
   const scope = { projectId: project.id, episodeId: episode.id, chatId, runId, taskId: runId, actor: 'owner' as const };
   if (prior?.kind === 'project_bible' && prior.contentHash === hash && priorEntry?.status === 'current') return { approved: true as const, bible: prior, sceneIds: manuscript.body.scenes.map(scene => scene.id) };
-  projectBibleContext({ schemaVersion: 2, id: `bible:${runId}`, kind: 'project_bible', revision: (prior?.revision ?? 0) + 1, contentHash: hash, projectId: project.id, episodeId: null, runId, taskId: runId, authorRole: 'owner', createdAt: Date.now(), sceneIds: [], upstreamRefs: facts.map(fact => fact.source), summary: project.title, body }, { title: project.title, artifactScope: scope, stageFraming: framing });
+  projectBibleContext({ schemaVersion: ARTIFACT_SCHEMA_VERSION, id: `bible:${runId}`, kind: 'project_bible', revision: (prior?.revision ?? 0) + 1, contentHash: hash, projectId: project.id, episodeId: null, runId, taskId: runId, authorRole: 'owner', createdAt: Date.now(), sceneIds: [], upstreamRefs: facts.map(fact => fact.source), summary: project.title, body }, { title: project.title, artifactScope: scope, stageFraming: framing });
   const bible = await saveArtifact(scope, { kind: 'project_bible', previous: priorEntry?.ref, body, summary: `${project.title} · 已确认设定`, idempotencyKey: `bible:${hash}` });
   projectBibleContext(bible, { title: project.title, artifactScope: scope, stageFraming: framing });
   return { approved: true as const, bible: bible.kind === 'project_bible' ? bible : undefined, sceneIds: manuscript.body.scenes.map(scene => scene.id) };

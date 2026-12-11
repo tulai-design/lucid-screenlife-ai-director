@@ -100,7 +100,9 @@ try {
     const framing = { preset: '16:9', stageScale: 'large' };
     const report = await checkStagePlayback({ checkId, script: candidateScript }, { baseUrl: null, library: new Map(), ...framing }, AbortSignal.timeout(15000));
     if (report.status !== 'passed') throw Error(JSON.stringify(report));
-    const qcReview = { checkId, candidateHash: await hashContract(candidateScript), manuscriptHash: await hashContract({ title: manuscript.title, text: manuscript.text }),
+    const { quantitativeQc } = await import('/src/director/quantitativeQc.ts');
+    const audit = quantitativeQc(report.evidence);
+    const qcReview = { ruleVersion: audit.ruleVersion, auditHash: await hashContract(audit), checkId, candidateHash: await hashContract(candidateScript), manuscriptHash: await hashContract({ title: manuscript.title, text: manuscript.text }),
       verdict: 'PASS', findings: [], rules: { reading: 'not_applicable', motion: 'not_applicable', occlusion: 'not_applicable', audio_sync: 'not_applicable' }, explanation: '仅含静默等待的测试', preserve: [] };
     const { persistTrial, persistReview } = await import('/src/studio/productionArtifacts.ts');
     const { artifactRef } = await import('/src/director/artifactProtocol.ts');

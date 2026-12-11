@@ -1,3 +1,4 @@
+import { RuntimeObserver } from './runtimeObserver';
 import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from './stageEvidence';
 import { soundEngine } from '../utils/sound';
 import {
@@ -73,6 +74,7 @@ export class DirectorEngine {
   private evidenceBytes = 0;
   private evidence: StageEvidence | undefined;
   private currentAudioEvents: StageStepEvidence['audioEvents'] = [];
+  private runtimeObserver: RuntimeObserver | undefined;
   private observedSubtitle: SubtitleState = { ...INITIAL_SUBTITLE_STATE };
 
   private evidenceCamera() { const camera = this.cb.getCamera(); return { scale: camera.scale, x: camera.tx, y: camera.ty }; }
@@ -131,6 +133,7 @@ export class DirectorEngine {
   }
 
   public stop() {
+    this.runtimeObserver?.finish(false); this.runtimeObserver = undefined;
     this.runId += 1;
     this.status = 'idle';
     if (this.pauseResolve) {
@@ -188,6 +191,7 @@ export class DirectorEngine {
     } : undefined;
     this.status = 'playing';
     this.cb.onStatusChange('playing');
+    if (capture && !validate) this.runtimeObserver = new RuntimeObserver(() => this.evidenceCamera());
 
     let line = 0;
     let result: DirectorRunResult = { status: 'completed' };
@@ -200,10 +204,14 @@ export class DirectorEngine {
         this.cb.onLog?.(`[L${item.line}] ${item.step.op}`);
         const beforeCamera = this.evidenceCamera();
         const beforeText = this.evidence ? this.visibleText() : [];
+        const markerLocation = capture?.markers.find(marker => item.line >= marker.line && item.line <= marker.throughLine);
+        this.runtimeObserver?.locate({ line: item.line, sceneId: markerLocation?.sceneId ?? 'Scene 01', beatId: capture?.beatByLine?.[item.line] ?? 'Beat 01' }, capture?.eventByLine?.[item.line]);
+        const runtimeStart = this.runtimeObserver?.time() ?? 0;
         const started = performance.now();
         const startMs = this.logicalTimeMs;
         this.currentAudioEvents = [];
         await this.executeStep(item.step, myRun);
+        if (item.step.op.startsWith('camera.')) this.runtimeObserver?.motion(beforeCamera, this.evidenceCamera(), runtimeStart);
         const duration = declaredStepDuration(item.step as unknown as Record<string, unknown>);
         this.logicalTimeMs += Math.max(0, Math.round(duration.ms));
         if (this.evidence && capture) {
@@ -238,6 +246,9 @@ export class DirectorEngine {
         : { status: 'failed', line, message, ...(err instanceof StageCheckFailure && { diagnostic: err.diagnostic }) };
     }
 
+    if (this.runtimeObserver && this.evidence) { this.evidence.observation = this.runtimeObserver.finish(result.status === 'completed');
+      this.evidence.limitations = this.evidence.limitations.filter(value => value !== 'audio_not_observed');
+      this.evidence.limitations.push('speaker_output_not_measured'); this.runtimeObserver = undefined; }
     if (this.runId === myRun) {
       if (result.status === 'failed') {
         // Stop any sibling operations still running after a parallel step failed.
@@ -1909,6 +1920,7 @@ export class DirectorEngine {
 
       case 'audio.sfx': {
         this.currentAudioEvents.push({ action: 'builtin', sourceRef: step.sound, mode: this.validating ? 'validation_silent' : 'audible' });
+        soundEngine.withEvidenceTrigger(this.runtimeObserver?.trigger(step.triggerEventId) ?? null, () => {
         switch (step.sound) {
           case 'startup': soundEngine.playXpStartup(); break;
           case 'shutdown': soundEngine.playXpShutdown(); break;
@@ -1921,7 +1933,7 @@ export class DirectorEngine {
           case 'qq-login': soundEngine.playQQLogin(); break;
           case 'qq-nudge': soundEngine.playQQNudge(); break;
           case 'qq-sys': soundEngine.playQQSystem(); break;
-        }
+        } });
         return;
       }
 
@@ -1929,13 +1941,13 @@ export class DirectorEngine {
         const url = this.resolveAsset(step.src);
         if (url) {
           this.currentAudioEvents.push({ action: 'play', sourceRef: url, mode: this.validating ? 'validation_silent' : 'audible' });
-          await soundEngine.playCustomUrl(url, {
+          await soundEngine.withEvidenceTrigger(this.runtimeObserver?.trigger(step.triggerEventId) ?? null, () => soundEngine.playCustomUrl(url, {
             validation: this.validating, logicalTimeMs: this.logicalTimeMs,
             id: step.id,
             volume: step.volume,
             loop: step.loop,
             wait: step.wait,
-          });
+          }));
         }
         return;
       }

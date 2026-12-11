@@ -91,6 +91,7 @@ test('missing capabilities and upstream problems route to responsible roles', ()
   assert.equal(routeHandoff({ status: 'BLOCKED_MISSING_CAPABILITY', targetRole: 'script_engineer', issues: [] }).role, 'director');
   assert.equal(routeHandoff({ status: 'NEED_UPSTREAM_FIX', issues: [{ path: ['audio_cue'], message: '缺音源' }] }).role, 'sound_designer');
   assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: [] }).role, 'script_engineer');
+  assert.equal(routeHandoff({status:'REVISE',targetRole:'qc_reviewer',issues:[{code:'BUDGET_EXCEEDED',path:['repairRounds'],message:'两轮耗尽'}]}).action,'owner_decision');
 });
 test('cache accounting uses reported values, including zero; unknown providers are not labelled cache hits', async () => {
   const sse = data => new Response('data: '+JSON.stringify(data)+'\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });

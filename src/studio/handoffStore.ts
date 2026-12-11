@@ -1,3 +1,4 @@
+import { reserveRepair, cancelRepairs } from './repairStore.ts';
 import { artifactRef, sameArtifact, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { artifactFailure } from '../director/artifactValidation.ts';
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from '../director/productionProtocol.ts';
@@ -36,8 +37,9 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     }
     if (previous?.state === 'running') artifactFailure('INVALID_CONTRACT', '同一派工已在运行，请停止原任务后再继续');
     if (previous && previous.toolRounds >= 12) artifactFailure('BUDGET_EXCEEDED', '本任务已达到 12 轮预算，需更新上游或明确新的任务目标');
-    const next = handoffRecordSchema.parse({ ...record, toolRounds: previous?.toolRounds ?? 0, softReminderIssued: previous?.softReminderIssued ?? false,
-      envelope: { ...envelope, attempt: (previous?.envelope.attempt ?? 0) + 1 } });
+    const repair = envelope.targetRole === 'script_engineer' && manuscript ? await reserveRepair(tx, manuscript, scope.taskId, envelope.sceneScope) : undefined;
+    const next = handoffRecordSchema.parse({ ...record, ...(repair && { repair }), toolRounds: previous?.toolRounds ?? 0, softReminderIssued: previous?.softReminderIssued ?? false,
+      envelope: { ...envelope, inputArtifacts: repair ? [...envelope.inputArtifacts.filter(ref => ![repair.candidate.id, repair.review.id].includes(ref.id)), { ...repair.candidate, summary: '返工基准候选' }, { ...repair.review, summary: '需修复审片报告' }] : envelope.inputArtifacts, attempt: (previous?.envelope.attempt ?? 0) + 1 } });
     await result(tx.objectStore('taskAttempts').add(next));
     return { record: next, reused: false };
   });
@@ -79,13 +81,15 @@ export async function checkpointHandoff(scope: ArtifactScope, progress: { toolRo
     }
     const next = handoffRecordSchema.parse({ ...stored, toolRounds: progress.toolRounds, softReminderIssued: progress.softReminderIssued, outcome, state: outcome ? outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running', updatedAt: Date.now() });
     await result(tx.objectStore('taskAttempts').put(next));
+    if (outcome && outcome.status !== 'DONE') await cancelRepairs(tx, scope.projectId, [scope.taskId]);
     if (outcome && progress.archive) await result(tx.objectStore('traceEvents').put({ id: scope.taskId, projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, taskId: scope.taskId, type: 'task-trace', at: Date.now(), archive: progress.archive }));
     return next;
   });
 }
 export async function cancelHandoffs(projectId: string, runId: string) {
-  return write('taskAttempts', async tx => {
+  return write(['taskAttempts', 'repairCycles'], async tx => {
     const rows = await result(tx.objectStore('taskAttempts').index('projectId').getAll(projectId));
+    await cancelRepairs(tx, projectId, rows.filter(row => row.envelope?.runId === runId && row.state === 'running').map(row => row.id));
     for (const row of rows) if (row.envelope?.runId === runId && row.state === 'running') await result(tx.objectStore('taskAttempts').put({ ...row, state: 'cancelled', updatedAt: Date.now() }));
   });
 }

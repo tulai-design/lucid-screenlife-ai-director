@@ -1,9 +1,10 @@
+import { runtimeObservationSchema } from './runtimeObservation.ts';
 import { z } from 'zod';
 import { sceneMarkers } from './scriptScenes.ts';
 import { contentHashSchema, framingSchema, msSchema, rectSchema, textSchema } from './productionContract.ts';
 
-export const STAGE_EVIDENCE_VERSION = 'lucid-stage-evidence/1' as const;
-export const STAGE_ENGINE_VERSION = 'win7-stage/2' as const;
+export const STAGE_EVIDENCE_VERSION = 'lucid-stage-evidence/2' as const;
+export const STAGE_ENGINE_VERSION = 'win7-stage/3' as const;
 const cameraSchema = z.strictObject({ scale: z.number().positive(), x: z.number().finite(), y: z.number().finite() });
 export const worldStateSchema = z.strictObject({
   clock: z.strictObject({ time: z.string().nullable(), date: z.string().nullable() }),
@@ -34,7 +35,8 @@ export const stageEvidenceSchema = z.strictObject({
   steps: z.array(stageStepEvidenceSchema).max(5000),
   sceneStates: z.array(z.strictObject({ sceneId: textSchema(160), beatId: z.string().max(160).nullable(), line: z.number().int().positive(),
     logicalTimeMs: msSchema, candidateHash: contentHashSchema, world: worldStateSchema, camera: cameraSchema, audioTracks: z.array(audioStateSchema).max(100) })).max(300),
-  limitations: z.array(z.enum(['accelerated_timing', 'audio_not_observed', 'partial_coverage', 'timing_estimated', 'sampling_not_continuous'])).max(5),
+  observation: runtimeObservationSchema.optional(),
+  limitations: z.array(z.enum(['accelerated_timing', 'audio_not_observed', 'partial_coverage', 'timing_estimated', 'sampling_not_continuous', 'speaker_output_not_measured'])).max(6),
 }).superRefine((evidence, ctx) => {
   if (new Set(evidence.steps.map(step => step.line)).size !== evidence.steps.length || evidence.steps.some((step, index) => index > 0 && (step.line <= evidence.steps[index - 1].line || step.startMs !== evidence.steps[index - 1].endMs))) ctx.addIssue({ code: 'custom', message: '步骤证据必须按原始行和逻辑时间连续排列' });
   if (evidence.sceneStates.some(scene => !evidence.steps.some(step => step.line === scene.line && step.sceneId === scene.sceneId))) ctx.addIssue({ code: 'custom', message: '场末快照未对应已执行步骤' });
@@ -47,7 +49,7 @@ export type StageStepEvidence = z.infer<typeof stageStepEvidenceSchema>;
 export type StageAudioState = z.infer<typeof audioStateSchema>;
 export interface EvidenceRunInput {
   sourceHash: string; framing: z.infer<typeof framingSchema>; totalSteps: number; coverage: 'full' | 'partial';
-  beatByLine?: Record<number, string>;
+  beatByLine?: Record<number, string>; eventByLine?: Record<number, string>;
   markers: { sceneId: string; beatId: string | null; line: number; throughLine: number }[];
 }
 
@@ -87,5 +89,7 @@ export function evidenceLayout(script: string, steps: readonly { line: number }[
     if (match) beat = `Beat ${match[1]}`;
     if (beat) beatByLine[i + 1] = beat;
   });
-  return { markers, beatByLine };
+  const eventByLine: Record<number, string> = {};
+  lines.forEach((line, i) => { const match = /^\s*\/\/\s*Event\s+([A-Za-z0-9_:-]{1,100})\s*$/.exec(line); if (match) { const next = steps.find(step => step.line > i + 1); if (next) eventByLine[next.line] = match[1]; } });
+  return { markers, beatByLine, eventByLine };
 }

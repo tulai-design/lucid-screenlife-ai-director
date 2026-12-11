@@ -1,3 +1,4 @@
+import { soundEngine } from '../utils/sound';
 import { STAGE_CHECK_MAX_SCRIPT, STAGE_CHECK_MESSAGE, type StageCheckRequest, type StageCheckReport } from './stageCheckProtocol';
 import type { DirectorStageApi } from './stageApi';
 
@@ -19,7 +20,9 @@ export function startStageCheckFrame(api: DirectorStageApi) {
     });
     let report: StageCheckReport;
     try {
-      const result = await api.run(request.script, { throughLine: request.throughLine, validate: true, evidence: request.capture });
+      soundEngine.muted = request.mode !== 'playback';
+      if (request.mode === 'playback') api.enableAudio?.();
+      const result = await api.run(request.script, { throughLine: request.throughLine, validate: request.mode !== 'playback', evidence: request.capture });
       if (result.status === 'failed') {
         report = {
           status: 'failed', checkedSteps, evidence: result.evidence, throughLine: request.throughLine, failedAtLine: result.line,

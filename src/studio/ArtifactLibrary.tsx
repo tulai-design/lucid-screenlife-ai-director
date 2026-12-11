@@ -40,7 +40,7 @@ function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
     const states = { pass: '通过', fail: '需修改', unavailable: '证据不足', not_applicable: '不涉及' };
     return <><h3>{review.verdict === 'PASS' ? '审片通过' : '需要修订'}</h3><p>{review.explanation}</p><dl>
       {Object.entries(review.rules).map(([rule, status]) => <div className="studio-artifact-rule" key={rule}><dt>{rules[rule as keyof typeof rules]}</dt><dd>{states[status]}</dd></div>)}
-    </dl>{review.findings.map((finding, index) => <p key={index}>{finding.severity} · L{finding.line} · {finding.message}</p>)}{review.preserve.map(text => <p key={text}>保留：{text}</p>)}</>;
+    </dl>{review.findings.map((finding, index) => <p key={index}>{finding.severity} · L{finding.lines.start} · {finding.message}</p>)}{review.preserve.map((item, index) => <p key={index}>保留 {item.beat.sceneId} {item.beat.beatId}：{item.description}</p>)}</>;
   }
   if (artifact.kind === 'asset') return <><h3>{artifact.body.name}</h3><p>{artifact.body.purpose}</p><dl><dt>格式</dt><dd>{artifact.body.mime}</dd><dt>大小</dt><dd>{(artifact.body.byteLength / 1024).toFixed(1)} KB</dd><dt>来源</dt><dd>{artifact.body.origin.kind === 'generated' ? artifact.body.origin.provider : artifact.body.origin.kind === 'upload' ? '上传' : artifact.body.origin.kind}</dd></dl></>;
   return <><h3>项目设定</h3>{artifact.body.characters.map(character => <p key={character.id}><strong>{character.name}</strong> · {character.description}</p>)}{[...artifact.body.facts.map(fact => fact.text), ...artifact.body.timeline, ...artifact.body.constraints].map((text, index) => <p key={index}>{text}</p>)}</>;

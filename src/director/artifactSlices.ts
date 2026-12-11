@@ -16,6 +16,7 @@ export function artifactSlice(artifact: ProductionArtifact, scenes: readonly str
   if (artifact.kind === 'script_check') {
     const evidence = artifact.body.runtimeReport.evidence;
     body = { checkId: artifact.body.checkId, candidate: artifact.body.candidate, execution: artifact.body.execution,
+      audit: artifact.body.runtimeReport.audit, auditHash: artifact.body.runtimeReport.auditHash,
       sourceStatus: { status: artifact.body.status, coverage: artifact.body.coverage, checkedSteps: artifact.body.checkedSteps, totalSteps: artifact.body.totalSteps },
       issues: artifact.body.issues, sceneStates: artifact.body.sceneStates.filter(scene => selected.has(scene.sceneId)),
       evidence: evidence && { ...evidence, steps: evidence.steps.filter(step => selected.has(step.sceneId)), sceneStates: evidence.sceneStates.filter(scene => selected.has(scene.sceneId)), viewScope: 'requested_scenes' } };

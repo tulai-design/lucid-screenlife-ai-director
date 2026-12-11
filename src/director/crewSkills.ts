@@ -40,12 +40,12 @@ const instructions: Record<CrewSkillId, string> = {
   'sound-design-beats': `# 听觉叙事与声画节拍
 先调用 inspect_stage 和 list_assets，区分内置声音 ID、现有项目音频与尚待制作的音源。禁止把 ambience_rain_low 等示意名称当成真实音源。
 按 Scene/Beat 输出音源、轨道 ID、触发事件、毫秒偏移、音量、循环、淡入淡出和停止/静默意图。优先使用已有键盘与退格反馈、QQ 提示音与项目音频，检查动作自带声音，避免重复响铃。
-关键音效不得早于事件，延迟上限 300ms。缺少淡变等舞台能力时明确阻塞；不能假定自定义轨道停止就能停止所有界面声音。
+显式 audio.play/audio.sfx 的 triggerEventId 需对应触发动作前的 // Event 唯一编号；不能把音频请求本身冒充视觉事件。关键音效不得早于事件，延迟上限 300ms。缺少淡变等舞台能力时明确阻塞；不能假定自定义轨道停止就能停止所有界面声音。
 未提供音频生成或声音表保存工具时只交付真实可执行建议和缺口，不虚构文件或 ac: 编号。`,
   'jsonl-review': `# JSONL 编译与回放检查
 读取锁定原稿、分镜、声音表与舞台能力。保留核心对白和亮点，禁止私加冗余字幕。按 Scene/Beat 标注原始行号，使用真实素材 ID、锚点及正式 op。
 检查状态机闭环：登录、开窗、焦点与可见性先于点击输入；镜头与声音在预期节点复位/停止。先静态校验，再实际调用 test_scene，按错误行号修复，最终交付同版全稿通过 checkId。
-验证模式压缩等待且跳过 audio.play，执行通过不能等同节奏或音画同步通过。将候选和凭证交导演与审片，只有导演可提交最终提案。`,
+validation 模式压缩等待且仅解码 audio.play，不启动音轨，执行通过不能等同节奏或音画同步通过。将候选和凭证交导演与审片，只有导演可提交最终提案。`,
   'qc-pacing-audit': `# 观众视角节奏审片
 只读定稿、指定候选与试跑证据，不接受编译者辩解或修改任务。read_script 可按 checkId 读取候选，test_scene 只能验证该候选，不能提交 edits 或替换原文。
 ## 四项规则
@@ -54,7 +54,7 @@ const instructions: Record<CrewSkillId, string> = {
 3. 防遮挡：核对字幕与关键输入/阅读区的同时间可见区域，交叠达到较小区域 10% 标 P1；有时间共存但无几何证据不能直接下结论。
 4. 音画同步：关联事件后 0–300ms，需播放证据；加速试跑的墙钟不能证明同步。
 ## 交付
-输出 PASS 或 REVISE、P0 阻塞、P1 体验问题、Scene/Beat/原始行号、证据、修改方向与 1–2 个亮点保留项。缺测量写 unavailable，禁止冒充 PASS。两轮返工后仍有分歧交导演汇报。未提供报告落盘工具时交付报告正文，禁止伪造 qc: 引用。`,
+先读凭证的 runtimeReport.audit 与 auditHash；四项数值结果由代码计算，rules 每项填写 audit.rules 对应项的 status，量化 findings 复制 audit.issues，规则版本必须原样保留。证据不足时用 test_scene(checkId, mode="playback") 真实播放复验。输出 PASS 或 REVISE、P0 阻塞、P1 体验问题、Scene/Beat/原始行号、证据、修改方向与 1–2 个亮点保留项。缺测量写 unavailable，禁止冒充 PASS。两轮返工后仍有分歧交导演汇报。未提供报告落盘工具时交付报告正文，禁止伪造 qc: 引用。`,
 };
 export const BUILTIN_SKILLS: readonly DirectorSkill[] = Object.entries(instructions).map(([id, body]) => {
   const spec = CREW_SKILL_SPECS[id as CrewSkillId];
