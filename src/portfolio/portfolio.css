@@ -1,3 +1,5 @@
+@import '../styles/ui-fonts.css';
+
 /* ==========================================================================
    入戏 · Lucid — 作品集
    ========================================================================== */
@@ -32,14 +34,13 @@ body:has(.cinema-root) {
   --cinema-radius-shell: 26px;
   --cinema-radius-card: 16px;
   --cinema-radius-sm: 10px;
-  --cinema-font-sans: 'PingFang SC', 'SF Pro Display', 'Geist Variable', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --cinema-sidebar-w: 236px;
 
   position: relative;
   min-height: 100dvh;
   padding: clamp(16px, 2.2vw, 32px);
   color: var(--cinema-ink);
-  font-family: var(--cinema-font-sans);
+  font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.5;
   isolation: isolate;
