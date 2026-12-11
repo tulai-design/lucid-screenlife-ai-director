@@ -137,25 +137,27 @@ const highUrl = `${exportPath}/${highSubmission.id}`;
 const highJob = await waitForExport(highUrl);
 await downloadFile(highUrl, join(smokeDir, 'lucid-export-hd-ci.mp4'), highJob, 1440, 2560);
 
-const classicSubmission = await fetch(exportPath, {
-  method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    title: '4:3 高清打字与镜头节奏', preset: '4:3', resolution: '1440p', stageScale: 'large', quality: 'high', baseUrl: null,
-    episode: { projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', revision: 1 },
-    script: [
-      { op: 'os.config', autoStartQQ: false, autoLoginQQ: false },
-      { op: 'scene', phase: 'desktop', clearWindows: true },
-      { op: 'qq.friends', mode: 'replace', friends: [{ id: 'cadence', nickname: '打字测试', qqNumber: '123456', status: 'online' }] },
-      { op: 'qq.login' },
-      { op: 'os.open', appId: 'qq-chat', payload: { targetId: 'cadence' } },
-      { op: 'wait', ms: 650 },
-      { op: 'camera.fade', opacity: 0.75, duration: 1400 },
-      { op: 'camera.fade', opacity: 0, duration: 400 },
-      { op: 'type', target: 'qq.chat.input:cadence', text: '一二三四五六七八九十，入戏中文打字验证。', cps: 15, sound: true },
-      { op: 'wait', ms: 500 },
-    ].map(step => JSON.stringify(step)).join('\n'),
-  }),
-});
+const classicForm = new FormData();
+classicForm.set('request', JSON.stringify({
+  title: '4:3 高清打字与镜头节奏', preset: '4:3', resolution: '1440p', stageScale: 'large', quality: 'high', baseUrl: null,
+  episode: { projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', revision: 1 },
+  script: [
+    { op: 'os.config', autoStartQQ: false, autoLoginQQ: false },
+    { op: 'scene', phase: 'desktop', clearWindows: true, wallpaperUrl: `asset:${assetId}` },
+    { op: 'qq.friends', mode: 'replace', friends: [{ id: 'cadence', nickname: '打字测试', qqNumber: '123456', status: 'online' }] },
+    { op: 'qq.login' },
+    { op: 'os.open', appId: 'qq-chat', payload: { targetId: 'cadence' } },
+    { op: 'wait', ms: 650 },
+    { op: 'camera.fade', opacity: 0.75, duration: 1400 },
+    { op: 'wait', ms: 600 },
+    { op: 'camera.fade', opacity: 0, duration: 400 },
+    { op: 'wait', ms: 500 },
+    { op: 'type', target: 'qq.chat.input:cadence', text: '一二三四五六七八九十，入戏中文打字验证。', cps: 15, sound: true },
+    { op: 'wait', ms: 500 },
+  ].map(step => JSON.stringify(step)).join('\n'),
+}));
+classicForm.set(`asset:${assetId}`, new Blob([fixture], { type: 'image/png' }), 'fade-backdrop.png');
+const classicSubmission = await fetch(exportPath, { method: 'POST', headers: auth, body: classicForm });
 const classic = await classicSubmission.json();
 assert.equal(classicSubmission.status, 202, JSON.stringify(classic));
 const classicUrl = `${exportPath}/${classic.id}`;
@@ -163,12 +165,27 @@ const classicJob = await waitForExport(classicUrl);
 assert.ok(classicJob.logs?.some(log => log.message.includes('视口 960×720') && log.message.includes('采样 1952×1464') && log.message.includes('最高 45 帧/秒')));
 const classicPath = join(smokeDir, 'lucid-export-4-3-ci.mp4');
 await downloadFile(classicUrl, classicPath, classicJob, 1920, 1440);
-const fadeText = execFileSync('ffmpeg', [
-  '-v', 'error', '-i', classicPath, '-an', '-vf', 'crop=160:96:1600:40,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-',
-], { encoding: 'utf8' });
-const luma = [...fadeText.matchAll(/lavfi\.signalstats\.YAVG=([\d.]+)/g)].map(match => Number(match[1]));
-const darkening = luma.filter((value, index) => index > 0 && luma[index - 1] - value > 0.3);
-assert.ok(darkening.length > 0, 'The exported video must include the fade');
+// Sample the red desktop above the chat window. The QQ contact list occupies the right edge.
+const samplePixels = 16 * 10;
+const fadeFrames = execFileSync('ffmpeg', [
+  '-v', 'error', '-i', classicPath, '-an', '-vf', 'crop=160:96:880:40,scale=16:10', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+]);
+const redLevels = [];
+for (let offset = 0; offset < fadeFrames.length; offset += samplePixels * 3) {
+  let red = 0, other = 0;
+  for (let i = offset; i < offset + samplePixels * 3; i += 3) {
+    red += fadeFrames[i];
+    other += Math.max(fadeFrames[i + 1], fadeFrames[i + 2]);
+  }
+  redLevels.push(other / samplePixels < 25 ? red / samplePixels : 0);
+}
+const lit = redLevels.findIndex(value => value >= 220);
+const intermediate = redLevels.findIndex((value, index) => index > lit && value >= 96 && value <= 210);
+const dimmed = redLevels.findIndex((value, index) => index > intermediate && value >= 40 && value <= 88);
+const restored = redLevels.findIndex((value, index) => index > dimmed && value >= 220);
+const fadeEvidence = `${redLevels.length} frames, peak red ${Math.max(0, ...redLevels).toFixed(1)}, lit=${lit}, intermediate=${intermediate}, dimmed=${dimmed}, restored=${restored}`;
+assert.ok(lit >= 0 && intermediate >= 0 && dimmed >= 0 && restored >= 0, `The 4:3 export must show the fade and return to the original brightness (${fadeEvidence})`);
+console.log(`Verified 4:3 fade (${fadeEvidence})`);
 
 const publishPath = `${origin}/api/director/publish`;
 const publication = { projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', episodeNumber: 1,

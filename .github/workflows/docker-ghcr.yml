@@ -55,14 +55,36 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Verify production MP4 export
+        id: mp4-smoke
         env:
           IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           image="${IMAGE_TAGS%%$'\n'*}"
           container=$(docker run -d --init -e DIRECTOR_STUDIO_PASSWORD=export-test-password -e DIRECTOR_RENDER_BROWSER_LOG=1 "$image")
-          trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
+          cleanup() {
+            local smoke_status=$?
+            if [[ "$smoke_status" != 0 ]]; then
+              mkdir -p "$RUNNER_TEMP/mp4-smoke"
+              for file in lucid-export-ci.mp4 lucid-export-hd-ci.mp4 lucid-export-4-3-ci.mp4; do
+                docker cp "$container:/tmp/$file" "$RUNNER_TEMP/mp4-smoke/" 2>/dev/null || true
+              done
+              docker logs "$container"
+            fi
+            docker rm -f "$container" >/dev/null
+          }
+          trap cleanup EXIT
           docker cp .github/scripts/smoke-mp4.mjs "$container:/tmp/smoke-mp4.mjs"
           docker exec "$container" node /tmp/smoke-mp4.mjs
+
+      - name: Upload failed MP4 test samples
+        if: ${{ failure() && steps.mp4-smoke.conclusion == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mp4-smoke-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mp4-smoke/*.mp4
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 7
 
       - name: Push verified image to GHCR
         env:
