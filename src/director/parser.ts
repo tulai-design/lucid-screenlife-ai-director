@@ -1,73 +1,6 @@
 import type { DirectorStep, ParseResult, ParsedDirectorStep } from './types';
 import { BUILTIN_SOUND_IDS } from './soundCatalog.ts';
-
-const VALID_OPS = new Set<string>([
-  'scene',
-  'os.open',
-  'os.focus',
-  'os.layout',
-  'os.network',
-  'os.close',
-  'os.wallpaper',
-  'os.aeroColor',
-  'os.screensaver',
-  'os.balloon',
-  'os.dialog',
-  'os.dialog.close',
-  'os.config',
-  'os.boot',
-  'os.shutdown',
-  'os.bsod',
-  'os.bsod.clear',
-  'os.desktop.addFile',
-  'os.desktop.reset',
-  'qq.profile',
-  'qq.friends',
-  'qq.groups',
-  'qq.history',
-  'qq.resetData',
-  'qq.login',
-  'qq.loginConfig',
-  'qq.logout',
-  'qq.incoming',
-  'qq.recall',
-  'qq.typing',
-  'qq.online',
-  'qq.nudge',
-  'qq.skin',
-  'cursor.show',
-  'cursor.hide',
-  'cursor.move',
-  'cursor.click',
-  'cursor.dblclick',
-  'cursor.hover',
-  'cursor.drag',
-  'cursor.select',
-  'type',
-  'key',
-  'camera.aspect',
-  'camera.focus',
-  'camera.fit',
-  'camera.macro',
-  'camera.cut',
-  'camera.creep',
-  'camera.shake',
-  'camera.spotlight',
-  'camera.drift',
-  'camera.follow',
-  'camera.reset',
-  'camera.vignette',
-  'camera.fade',
-  'subtitle',
-  'wait',
-  'audio.sfx',
-  'audio.play',
-  'audio.stop',
-  'audio.volume',
-  'video.play',
-  'video.stop',
-  'parallel',
-]);
+import { SCRIPT_OPERATIONS } from './scriptReference.ts';
 
 const REQUIRED_STRINGS: Record<string, string[]> = {
   'os.open': ['appId'], 'os.focus': ['appId'], 'os.close': ['target'],
@@ -100,7 +33,7 @@ function stepError(input: unknown): string | null {
   const step = input as Record<string, unknown>;
   const op = step.op;
   if (typeof op !== 'string') return '缺少有效的 "op" 字段';
-  if (!VALID_OPS.has(op)) return `未知指令 op: "${op}"`;
+  if (!Object.prototype.hasOwnProperty.call(SCRIPT_OPERATIONS, op)) return `未知指令 op: "${op}"`;
 
   for (const field of REQUIRED_STRINGS[op] ?? []) {
     if (typeof step[field] !== 'string') return `${op} 的 ${field} 需要文本`;

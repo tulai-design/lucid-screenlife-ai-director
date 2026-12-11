@@ -13,6 +13,8 @@ interface StageCapability {
 
 export const STAGE_CAPABILITY_VERSION = 'win7-capabilities/2';
 
+export const QQ_DRAFT_EXAMPLE = '{"op":"type","target":"qq.chat.input:lin","draft":"我有点怕。","hesitateMs":1800,"eraseCps":13,"afterErasePauseMs":420,"text":"你还在吗？","submit":true}';
+export const QQ_DRAFT_GUIDANCE = 'QQ 先打草稿、犹豫、逐字退格再改写，由同一条 type 完成。先登录并打开好友聊天窗，用 qq.chat.input:<好友ID> 锁定输入框。原稿中 deleted_draft 的对白原样写进 draft，hesitateMs 是删前的阅读停留（毫秒），eraseCps 是每秒退格数，afterErasePauseMs 是删完后停顿（毫秒）。text 是改写后的内容，submit:true 只发送 text。只删草稿时写 text:"" 并省略 submit。clear:true 会先选中清空原输入。单独发送 key Backspace 不会触发浏览器的默认删除。validation 会跳过草稿和退格，须用 playback 验证过程。';
 
 export const STAGE_CAPABILITIES = {
   audio: {
@@ -33,7 +35,7 @@ export const STAGE_CAPABILITIES = {
   },
   qq: {
     name: 'QQ2010', windows: ['qq-login', 'qq-main', 'qq-chat', 'qq-msgmgr'],
-    actions: '可设置好友、头像、在线状态和历史消息。qq.history 的每条消息及 qq.incoming 可指定唯一 id；qq.recall 用 friendId/messageId 撤回该消息，保留原位置并显示撤回提示。先 qq.history 填入指定好友记录，再打开聊天窗口。支持收发消息、对方正在输入和窗口抖动。',
+    actions: `可设置好友、头像、在线状态和历史消息。qq.history 的每条消息及 qq.incoming 可指定唯一 id；qq.recall 用 friendId/messageId 撤回该消息，保留原位置并显示撤回提示。先 qq.history 填入指定好友记录，再打开聊天窗口。支持收发消息、对方正在输入和窗口抖动。${QQ_DRAFT_GUIDANCE}`,
     anchors: ['qq.friend:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.chat.typing', 'qq.chat.history-toggle:<好友ID>', 'qq.chat.history-panel:<好友ID>', 'window:qq-msgmgr'],
     limits: '消息记录侧栏仅在聊天窗口打开且启用消息记录后可定位。独立消息管理器可通过 payload.initialTargetId 选择好友。',
     example: [
@@ -44,7 +46,8 @@ export const STAGE_CAPABILITIES = {
       '{"op":"wait","ms":600}',
       '{"op":"cursor.dblclick","target":"qq.friend:lin"}',
       '{"op":"wait","ms":450}',
-      '{"op":"type","target":"qq.chat.input:lin","text":"在吗？","cps":10,"submit":true}',
+      QQ_DRAFT_EXAMPLE,
+      '{"op":"wait","ms":1400}',
       '{"op":"qq.incoming","from":"lin","text":"怎么了？","instant":true}',
       '{"op":"wait","ms":1000}',
     ].join('\n'),

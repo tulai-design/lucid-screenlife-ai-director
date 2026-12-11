@@ -44,8 +44,9 @@ const instructions: Record<CrewSkillId, string> = {
 未提供音频生成或声音表保存工具时只交付真实可执行建议和缺口，不虚构文件或 ac: 编号。`,
   'jsonl-review': `# JSONL 编译与回放检查
 读取锁定原稿、分镜、声音表与舞台能力。保留核心对白和亮点，禁止私加冗余字幕。按 Scene/Beat 标注原始行号，使用真实素材 ID、锚点及正式 op。
+开始编译前，用 inspect_stage 的 app 核对锚点、示例，用 op 查询所用指令的字段、默认值和运行限制。原稿 dialogue.delivery 为 deleted_draft 时，QQ 用 type.draft 保留未发送的原文并逐字删掉；同一 Beat 有明确要发送的内容时将其填入 text 并设 submit:true。按原稿给草稿留出阅读时间；只删不发则用空 text 并省略 submit。查询 inspect_stage({app:"qq",op:"type"}) 可同时取得可执行示例和字段说明。
 检查状态机闭环：登录、开窗、焦点与可见性先于点击输入；镜头与声音在预期节点复位/停止。先静态校验，再实际调用 test_scene，按错误行号修复，最终交付同版全稿通过 checkId。
-validation 模式压缩等待且仅解码 audio.play，不启动音轨，执行通过不能等同节奏或音画同步通过。将候选和凭证交导演与审片，只有导演可提交最终提案。`,
+validation 模式压缩等待、跳过草稿和逐字退格且仅解码 audio.play，不启动音轨。用 playback 核对关键草稿是否可读、退格是否按节奏出现、正式消息是否正确。将候选和凭证交导演与审片，只有导演可提交最终提案。`,
   'qc-pacing-audit': `# 观众视角节奏审片
 只读定稿、指定候选与试跑证据，不接受编译者辩解或修改任务。read_script 可按 checkId 读取候选，test_scene 只能验证该候选，不能提交 edits 或替换原文。
 ## 四项规则

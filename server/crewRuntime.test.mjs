@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { CREW_ROLES, ROLE_PRESETS, CREW_TOOL_MATRIX, CREW_SKILLS } from '../src/director/crewProtocol.ts';
 import { STUDIO_ROLES, isSpecialistRole } from '../src/director/agentProtocol.ts';
-import { capabilitiesFor, memberSystemPrompt } from '../src/director/agentPrompts.ts';
+import { capabilitiesFor, directorMessages, memberSystemPrompt } from '../src/director/agentPrompts.ts';
 import { BUILTIN_SKILLS, TOOL_IDS, selectedRoleTools, selectedRoleSkills } from '../src/director/capabilities.ts';
+import { parseDirectorScript } from '../src/director/parser.ts';
+import { QQ_DRAFT_EXAMPLE, STAGE_CAPABILITIES } from '../src/director/stageCapabilities.ts';
+import { describeScriptOperation, renderScriptReferenceMarkdown, SCRIPT_OPERATIONS } from '../src/director/scriptReference.ts';
 import { parseRoleSettings } from '../src/studio/roleSettings.ts';
 import { parseWorkspaceCommand } from '../src/director/workspaceTools.ts';
 
@@ -70,6 +74,56 @@ test('QC tool schema only accepts assigned candidates and never edit payloads', 
   assert.equal(capabilitiesFor('qc_reviewer', { ...base, scriptCandidates: [] }, ready).names.has('test_scene'), false);
   assert.match(memberSystemPrompt('qc_reviewer', base, access).content, /只读检查/);
   assert.doesNotMatch(memberSystemPrompt('writer', base, capabilitiesFor('writer', base, ready)).content, /常用指令示例/);
+});
+
+test('director and script engineer receive executable QQ draft and backspace guidance', () => {
+  const director = capabilitiesFor('director', base, ready);
+  const scriptEngineer = capabilitiesFor('script_engineer', base, ready);
+  const prompts = [
+    directorMessages(base, director)[0].content,
+    memberSystemPrompt('script_engineer', base, scriptEngineer).content,
+  ];
+  for (const prompt of prompts) {
+    assert.ok(prompt.includes(QQ_DRAFT_EXAMPLE));
+    assert.match(prompt, /deleted_draft/);
+    assert.match(prompt, /playback 验证过程/);
+  }
+  const parsed = parseDirectorScript(STAGE_CAPABILITIES.qq.example);
+  assert.deepEqual(parsed.errors, []);
+  const draft = parsed.steps.find(({ step }) => step.op === 'type')?.step;
+  assert.deepEqual(draft, JSON.parse(QQ_DRAFT_EXAMPLE));
+  assert.ok(draft.draft && draft.text && draft.submit);
+  assert.match(scriptEngineer.skills.find(skill => skill.id === 'jsonl-review').instructions, /type\.draft/);
+  const inspect = scriptEngineer.tools.find(tool => tool.function.name === 'inspect_stage').function.parameters;
+  assert.deepEqual(inspect.properties.op.enum, Object.keys(SCRIPT_OPERATIONS));
+});
+
+test('every field used by bundled JSONL scripts is in the published reference', () => {
+  const root = new URL('../public/stories/', import.meta.url);
+  for (const name of readdirSync(root)) {
+    let script;
+    try { script = readFileSync(new URL(`${name}/story.jsonl`, root), 'utf8'); }
+    catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue;
+      throw error;
+    }
+    const parsed = parseDirectorScript(script);
+    assert.deepEqual(parsed.errors, [], name);
+    function check(step) {
+      const entry = describeScriptOperation(step.op);
+      assert.ok(entry, `${name}: ${step.op}`);
+      for (const field of Object.keys(step)) {
+        if (field !== 'op') assert.ok(entry.parameters[field], `${name}: ${step.op}.${field}`);
+      }
+      if (step.op === 'os.open' && step.payload) for (const field of Object.keys(step.payload)) {
+        const payload = entry.nestedParameters.payload;
+        assert.ok(payload.common[field] || payload[step.appId]?.[field], `${name}: ${step.appId}.payload.${field}`);
+      }
+      if (step.op === 'parallel') step.steps.forEach(check);
+    }
+    parsed.steps.forEach(({ step }) => check(step));
+  }
+  assert.equal(readFileSync(new URL('jsonl-reference.md', root), 'utf8'), renderScriptReferenceMarkdown());
 });
 
 test('new role settings reject old IDs, old fields and overprivileged browser cache entries', () => {

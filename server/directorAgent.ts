@@ -41,6 +41,7 @@ import {
 import { parseDirectorScript } from '../src/director/parser';
 import { ASSET_ID, bundledAssetType, isSupportedAsset, referencedAssets } from '../src/director/projectAssets';
 import { STAGE_CAPABILITIES } from '../src/director/stageCapabilities';
+import { describeScriptOperation, SCRIPT_FORMAT, SCRIPT_OPERATIONS } from '../src/director/scriptReference';
 import { resolveSceneTitle, sceneMarkers } from '../src/director/scriptScenes';
 import { stageCheckSummary, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from '../src/director/stageCheckProtocol';
 import { DEFAULT_FRAME_PRESET, isStageFraming, isVideoExportOptions, sameStageFraming, type VideoExportOptions } from '../src/director/stageApi';
@@ -565,12 +566,20 @@ async function runAgent(
         output = { assets: page, total: matching.length, nextOffset: offset + page.length < matching.length ? offset + page.length : null, referencedThisTurn: assets.map(asset => asset.ref), catalogProvided: input.assetCatalog !== undefined };
         detail = `素材库 ${matching.length} 项 · 本轮引用或生成 ${assets.length} 项`;
       } else if (name === 'inspect_stage') {
-        const { app } = (JSON.parse(args || '{}') ?? {}) as { app?: keyof typeof STAGE_CAPABILITIES };
-        if (app !== undefined && !Object.hasOwn(STAGE_CAPABILITIES, app)) throw new Error('找不到该舞台应用，请先查询列表');
-        output = app === undefined
-          ? { apps: Object.entries(STAGE_CAPABILITIES).map(([id, capability]) => ({ id, name: capability.name, windows: capability.windows })), coverage: '列出已核对的入口。创作时使用群主确认的应用范围。' }
-          : { app, ...STAGE_CAPABILITIES[app] };
-        detail = app === undefined ? '已查看舞台应用列表' : STAGE_CAPABILITIES[app].name;
+        const { app, op } = (JSON.parse(args || '{}') ?? {}) as { app?: keyof typeof STAGE_CAPABILITIES; op?: string };
+        if (app !== undefined && (typeof app !== 'string' || !Object.hasOwn(STAGE_CAPABILITIES, app))) throw new Error('找不到该舞台应用，请先查询列表');
+        const operation = typeof op === 'string' ? describeScriptOperation(op) : undefined;
+        if (op !== undefined && !operation) throw new Error('找不到该 JSONL 指令，请先查询 op 列表');
+        if (app === undefined && op === undefined) {
+          output = {
+            apps: Object.entries(STAGE_CAPABILITIES).map(([id, capability]) => ({ id, name: capability.name, windows: capability.windows })),
+            ops: Object.keys(SCRIPT_OPERATIONS), scriptFormat: SCRIPT_FORMAT,
+          };
+          detail = '已查看舞台应用与指令目录';
+        } else {
+          output = { ...(app && { app, ...STAGE_CAPABILITIES[app] }), ...(operation && { operation }) };
+          detail = [app && STAGE_CAPABILITIES[app].name, operation?.op].filter(Boolean).join(' · ');
+        }
       } else if (name === 'test_scene') {
         const { edits, candidate, scene, throughLine, mode } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number; mode?: 'validation' | 'playback' };
         if (mode !== undefined && !['validation', 'playback'].includes(mode)) throw new Error('试跑模式无效');

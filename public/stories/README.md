@@ -18,6 +18,8 @@ public/stories/
 
 ## 在 `story.jsonl` 中引用本地资源
 
+指令字段、默认值及嵌套参数见 [JSONL 舞台指令参考](jsonl-reference.md)。导演与脚本成员可用 `inspect_stage({op:"type"})` 查询单条指令，用 `inspect_stage({app:"qq"})` 查窗口、锚点和示例。
+
 导演引擎会自动将相对路径 `./assets/...` 解析到当前剧本文件夹 `/stories/<story-id>/assets/...`：
 
 - **Win7 系统用户头像**：`{"op":"os.config","username":"小宇","userAvatarUrl":"./assets/avatar-os.png"}`
