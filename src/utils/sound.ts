@@ -68,7 +68,9 @@ export interface OfflineSoundSink {
   sample(url: string, gain: number, rate: number, delaySec: number, durationSec?: number): void;
   play(id: string, url: string, gain: number, loop: boolean, wait: boolean): Promise<void>;
   stop(id?: string): void;
-  unsupported(feature: string): void;
+  generate(gain: number, duration: number, schedule: (context: BaseAudioContext, output: AudioNode, at: number, gain: number) => void, key?: string): void;
+  loadMusic(sources: string[], title: string): Promise<AudioBuffer>;
+  setMusic(buffer?: AudioBuffer, offset?: number, gain?: number): void;
 }
 class SoundEngine {
   public offlineSink?: OfflineSoundSink;
@@ -319,13 +321,18 @@ class SoundEngine {
   }
 
   public playQQNudge() {
-    if (this.offlineSink) { this.offlineSink.unsupported('QQ 抖动音效'); return; }
     // Gentle, authentic QQ 2010 subtle vibration/rattle buzz (no harsh cough!)
     if (this.muted || this.volume <= 0) return;
+    if (this.offlineSink) {
+      this.offlineSink.generate(this.volume, .32, this.scheduleQQNudge, 'qq-nudge');
+      return;
+    }
     const ctx = this.getCtx();
     if (!ctx) return;
-    const out = this.getOut(ctx);
-    const now = ctx.currentTime;
+    this.scheduleQQNudge(ctx, this.getOut(ctx), ctx.currentTime, this.volume);
+  }
+
+  private scheduleQQNudge(ctx: BaseAudioContext, out: AudioNode, now: number, volume: number) {
     const pulses = [0, 0.065, 0.13, 0.195, 0.26];
     pulses.forEach((offset, idx) => {
       const osc = ctx.createOscillator();
@@ -334,7 +341,7 @@ class SoundEngine {
       osc.frequency.setValueAtTime(idx % 2 === 0 ? 155 : 132, now + offset);
       osc.frequency.exponentialRampToValueAtTime(92, now + offset + 0.045);
 
-      const peak = 0.14 * this.volume * (1 - idx * 0.12);
+      const peak = 0.14 * volume * (1 - idx * 0.12);
       gain.gain.setValueAtTime(0.0001, now + offset);
       gain.gain.linearRampToValueAtTime(peak, now + offset + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.05);

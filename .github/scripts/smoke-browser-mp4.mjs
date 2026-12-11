@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,7 +38,7 @@ try {
     if (Date.now() > deadline || vite.exitCode !== null) throw new Error(logs);
     await delay(100);
   }
-  browser = await puppeteer.launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
+  browser = await puppeteer.launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true, protocolTimeout: 720_000 });
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 1000 });
   const errors = [];
@@ -96,7 +96,7 @@ try {
   console.log(`Verified ${frames.length} consecutive 30 fps frames, a smooth fade and audible AAC.`);
 
   const cancelled = await page.evaluate(async () => {
-    const { renderBrowserMp4, browserScriptBlocker } = await import('/src/studio/browserMp4.ts');
+    const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
     const parent = await navigator.storage.getDirectory();
     const handle = await parent.getFileHandle('cancel.mp4', { create: true });
     const writer = await handle.createWritable();
@@ -115,15 +115,87 @@ try {
     try {
       await renderBrowserMp4({ title: 'invalid', preset: '4:3', baseUrl: null, script: '// comment\n{"op":"camera.fit","target":"window:missing"}' }, [], handle, AbortSignal.timeout(20_000), () => {});
     } catch (failure) { missingAnchor = failure.message; }
-    return { error, missingAnchor, previous: await (await handle.getFile()).text(), frames: document.querySelectorAll('iframe[title="浏览器 MP4 导出舞台"]').length,
-      blocker: browserScriptBlocker([{ line: 37, step: { op: 'cursor.dblclick', target: 'qqmusic.track:tr-wuding' } }]) };
+    return { error, missingAnchor, previous: await (await handle.getFile()).text(), frames: document.querySelectorAll('iframe[title="浏览器 MP4 导出舞台"]').length };
   });
-  assert.deepEqual(cancelled, { error: 'AbortError', missingAnchor: '第 2 行：未找到可见锚点：window:missing', previous: 'existing contents', frames: 0,
-    blocker: '第 37 行使用了浏览器逐帧导出尚未支持的功能（QQ 音乐在线播放）' });
+  assert.deepEqual(cancelled, { error: 'AbortError', missingAnchor: '第 2 行：未找到可见锚点：window:missing', previous: 'existing contents', frames: 0 });
+
+  // Use the real story anchors and an identifiable online audio fixture, with no dependency on a music provider.
+  const original = await readFile('public/stories/autumn-camera-2010/story.jsonl', 'utf8');
+  const musicExcerpt = original.split('\n').slice(0, 39).join('\n') + '\n{"op":"wait","ms":1800}';
+  const tone = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=659:r=48000:d=8', '-f', 'wav', '-']);
+  let musicReads = 0;
+  const musicFixture = request => {
+    const url = new URL(request.url());
+    if (url.searchParams.get('id') === '5257138' && url.searchParams.get('type') === 'url') {
+      musicReads++;
+      return request.respond({ status: 200, contentType: 'audio/wav', headers: { 'Access-Control-Allow-Origin': '*' }, body: tone });
+    }
+    return request.continue();
+  };
+  await page.setRequestInterception(true);
+  page.on('request', musicFixture);
+  const mediaSample = await page.evaluate(async script => {
+    const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
+    const handle = await (await navigator.storage.getDirectory()).getFileHandle('music.mp4', { create: true });
+    const options = { title: '音乐、开机与系统场次', preset: '4:3', baseUrl: '/stories/autumn-camera-2010/' };
+    const intro = [
+      { op: 'scene', phase: 'welcome' }, { op: 'wait', ms: 400 },
+      { op: 'os.boot', from: 'video', waitFor: 'video' }, { op: 'wait', ms: 3200 },
+      { op: 'scene', phase: 'desktop' }, { op: 'os.bsod' }, { op: 'wait', ms: 150 },
+      { op: 'os.bsod.clear' }, { op: 'os.screensaver', mode: 'bubbles' },
+      { op: 'os.shutdown', to: 'shutdown' }, { op: 'wait', ms: 400 },
+      { op: 'scene', phase: 'off' }, { op: 'wait', ms: 200 },
+      { op: 'scene', phase: 'desktop' }, { op: 'audio.sfx', sound: 'qq-nudge' }, { op: 'wait', ms: 500 },
+    ].map(row => JSON.stringify(row)).join('\n');
+    const outcome = await renderBrowserMp4({ ...options, script: intro + '\n' + script }, [], handle, AbortSignal.timeout(120_000), () => {});
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      handle.getFile().then(file => reader.readAsDataURL(file), reject);
+    });
+    return { ...outcome, data };
+  }, musicExcerpt);
+  assert.equal(musicReads, 1, 'Only the selected track should be fetched once');
+  const musicMp4 = join(temp, 'music.mp4');
+  await writeFile(musicMp4, Buffer.from(mediaSample.data.split(',')[1], 'base64'));
+  const filtered = execFileSync('ffmpeg', ['-v', 'error', '-sseof', '-1', '-i', musicMp4, '-vn', '-af', 'bandpass=f=659:t=h:w=12', '-f', 'f32le', '-ac', '1', '-']);
+  const samples = new Float32Array(filtered.buffer, filtered.byteOffset, filtered.byteLength / 4);
+  assert.ok(samples.reduce((energy, value) => energy + value ** 2, 0) / samples.length > 0.0003, 'Expected the online soundtrack in the final AAC samples');
+  const bootFrames = execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', musicMp4, '-an', '-t', '2', '-vf', 'crop=420:300,scale=64:48', '-f', 'framemd5', '-'], { encoding: 'utf8' });
+  const bootHashes = bootFrames.split('\n').filter(line => /^\d+,/.test(line)).map(line => line.split(',').at(-1).trim());
+  assert.ok(new Set(bootHashes).size > 10, 'The boot video must advance within the exported frames');
+  console.log(`Verified simulated system phases, virtual boot video, and the selected QQ Music soundtrack in ${mediaSample.frames} frames.`);
+  if (process.env.BROWSER_MP4_FULL_STORIES) {
+    for (const story of process.env.BROWSER_MP4_FULL_STORIES.split(',')) {
+      const full = await browser.newPage();
+      await full.setViewport({ width: 1440, height: 1000 });
+      full.on('pageerror', error => errors.push(error.message));
+      await full.goto(`${origin}/studio`);
+      await full.waitForSelector('.studio-chat-welcome');
+      await full.exposeFunction('reportBrowserExportProgress', frames => console.log(`${story}: ${frames} frames`));
+      const outcome = await full.evaluate(async story => {
+        const baseUrl = `/stories/${story}/`;
+        const script = await (await fetch(`${baseUrl}story.jsonl`)).text();
+        const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle(`${story}.mp4`, { create: true });
+        const outcome = await renderBrowserMp4({ title: story, preset: '16:9', stageScale: 'large', baseUrl, script }, [], handle,
+          AbortSignal.timeout(660_000), frames => { if (frames % 1500 === 0) void window.reportBrowserExportProgress(frames); });
+        const { size } = await handle.getFile();
+        return { ...outcome, size };
+      }, story);
+      assert.ok(outcome.frames > 1500 && outcome.size > 100_000, JSON.stringify(outcome));
+      console.log(`Verified full story ${story}: ${outcome.frames} frames, ${outcome.seconds}s, ${outcome.size} bytes.`);
+      await full.close();
+    }
+  }
   assert.deepEqual(serverExports, []);
   assert.deepEqual(errors, []);
   if (process.env.BROWSER_MP4_SAMPLE) await copyFile(mp4, process.env.BROWSER_MP4_SAMPLE);
   console.log(`Verified ${frames.length} consecutive 30 fps frames, fade, AAC and cancel without a server export.`);
+} catch (error) {
+  console.error(logs.slice(-4000));
+  throw error;
 } finally {
   await browser?.close();
   if (vite.exitCode === null && vite.signalCode === null) {

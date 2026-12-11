@@ -153,7 +153,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
         <video
           className="w7-boot-video"
           src="/win7/boot.mp4"
-          autoPlay
+          autoPlay={!window.__LUCID_OFFLINE_STAGE__}
           muted
           playsInline
           onEnded={onEnterWelcome}

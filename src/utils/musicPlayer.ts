@@ -883,6 +883,11 @@ class QQMusicPlayerEngine {
   private activeStreamToken = 0;
   private failedMetingTrackIds = new Set<string>();
   private usingSynthFallback = false;
+  private offlineAudio?: AudioBuffer;
+  private offlineStartedAt = 0;
+  private offlineOffset = 0;
+  private offlinePlayToken = 0;
+  private loopGeneration = 0;
   private cachedSnapshot: MusicPlayerSnapshot | null = null;
 
   public subscribe(fn: () => void): () => void {
@@ -1187,6 +1192,13 @@ class QQMusicPlayerEngine {
 
   private syncAudioGain() {
     const effective = this.muted || soundEngine.muted ? 0 : this.volume * soundEngine.volume;
+    if (soundEngine.offlineSink) {
+      if (this.isPlaying && this.offlineAudio) {
+        this.syncOfflineTime(performance.now());
+        this.startOfflineClip(effective);
+      }
+      return;
+    }
     const directVolume = soundEngine.outputMuted ? 0 : Math.max(0, Math.min(1, effective));
     if (this.activeAudioEl === this.plainAudio && this.plainAudio) {
       this.plainAudio.volume = directVolume;
@@ -1202,12 +1214,21 @@ class QQMusicPlayerEngine {
   /** Synthesize one warm electric-piano + guitar arpeggio + pad step into soundEngine's master bus */
   private triggerSynthStep(track: MusicTrack, stepIdx: number) {
     if (this.muted || soundEngine.muted || this.volume <= 0 || soundEngine.volume <= 0) return;
+    const gainScale = this.volume * soundEngine.volume;
+    const eighthDur = 60 / track.bpm / 2;
+    if (soundEngine.offlineSink) {
+      soundEngine.offlineSink.generate(gainScale, eighthDur * 7.6 + .06,
+        (ctx, out, now, gain) => this.scheduleSynthStep(track, stepIdx, ctx, out, now, gain),
+        JSON.stringify([track.id, stepIdx % (8 * track.chords.length), stepIdx % track.melody.length]));
+      return;
+    }
     const routing = soundEngine.getAudioRouting();
     if (!routing) return;
     const { ctx, out } = routing;
-    const now = ctx.currentTime;
-    const gainScale = this.volume * soundEngine.volume;
+    this.scheduleSynthStep(track, stepIdx, ctx, out, ctx.currentTime, gainScale);
+  }
 
+  private scheduleSynthStep(track: MusicTrack, stepIdx: number, ctx: BaseAudioContext, out: AudioNode, now: number, gainScale: number) {
     const eighthDur = 60 / track.bpm / 2;
     const chordIndex = Math.floor(stepIdx / 8) % track.chords.length;
     const chord = track.chords[chordIndex];
@@ -1304,9 +1325,11 @@ class QQMusicPlayerEngine {
 
   private startLoop() {
     if (this.rafId !== null) return;
+    const generation = this.loopGeneration;
     this.lastTickPerf = performance.now();
 
     const tick = (now: number) => {
+      if (generation !== this.loopGeneration) return;
       if (!this.isPlaying) {
         this.rafId = null;
         return;
@@ -1320,7 +1343,10 @@ class QQMusicPlayerEngine {
         Boolean(this.activeAudioEl) &&
         Boolean(track.audioUrl || (track.meting && !this.failedMetingTrackIds.has(track.id)));
 
-      if (usingRealAudio && this.activeAudioEl) {
+      if (this.offlineAudio) {
+        this.syncOfflineTime(now);
+        if (this.currentTime >= this.offlineAudio.duration) this.handleTrackEnded();
+      } else if (usingRealAudio && this.activeAudioEl) {
         this.syncAudioGain();
         if (!this.activeAudioEl.paused && Number.isFinite(this.activeAudioEl.currentTime)) {
           this.currentTime = this.activeAudioEl.currentTime;
@@ -1342,13 +1368,14 @@ class QQMusicPlayerEngine {
       }
 
       this.emit();
-      this.rafId = requestAnimationFrame(tick);
+      if (this.isPlaying && generation === this.loopGeneration) this.rafId = requestAnimationFrame(tick);
     };
 
     this.rafId = requestAnimationFrame(tick);
   }
 
   private stopLoop() {
+    this.loopGeneration++;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -1363,17 +1390,50 @@ class QQMusicPlayerEngine {
     this.next();
   }
 
+  private syncOfflineTime(now: number) {
+    this.currentTime = this.offlineOffset + Math.max(0, now - this.offlineStartedAt) / 1000;
+  }
+
+  private startOfflineClip(gain = this.muted || soundEngine.muted ? 0 : this.volume * soundEngine.volume) {
+    this.offlineOffset = this.currentTime;
+    this.offlineStartedAt = performance.now();
+    soundEngine.offlineSink!.setMusic(this.offlineAudio, this.currentTime, gain);
+  }
+
   public play() {
-    if (soundEngine.offlineSink) { soundEngine.offlineSink.unsupported('QQ 音乐播放器'); return; }
     const track = this.getCurrentTrack();
     this.isPlaying = true;
     this.lastStepIdx = -1;
+    const sink = soundEngine.offlineSink;
+    if (sink) {
+      const token = ++this.offlinePlayToken;
+      sink.setMusic();
+      this.stopLoop();
+      this.offlineAudio = undefined;
+      const sources = track.audioUrl ? [track.audioUrl] : track.meting
+        ? getMetingAudioCandidates(track.meting.server, track.meting.id, track.meting.directUrl) : [];
+      if (!sources.length) { this.startLoop(); this.emit(); return; }
+      void sink.loadMusic(sources, track.title).then(buffer => {
+        if (token !== this.offlinePlayToken) return;
+        this.offlineAudio = buffer;
+        track.duration = buffer.duration;
+        this.startOfflineClip();
+        this.startLoop();
+        this.emit();
+      }, () => { /* The exporter reports the source error before rendering the next frame. */ });
+      return;
+    }
     this.startRealAudioForTrack(track);
     this.startLoop();
     this.emit();
   }
 
   public pause() {
+    if (soundEngine.offlineSink) {
+      if (this.isPlaying && this.offlineAudio) this.syncOfflineTime(performance.now());
+      ++this.offlinePlayToken;
+      soundEngine.offlineSink.setMusic();
+    }
     this.isPlaying = false;
     this.stopLoop();
     this.stopHtmlAudio();
@@ -1537,6 +1597,7 @@ class QQMusicPlayerEngine {
     const track = this.getCurrentTrack();
     this.currentTime = Math.max(0, Math.min(track.duration, sec));
     this.lastStepIdx = -1;
+    if (this.offlineAudio && this.isPlaying) this.startOfflineClip();
     if (this.activeAudioEl && !this.usingSynthFallback) {
       try {
         this.activeAudioEl.currentTime = this.currentTime;

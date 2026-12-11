@@ -13,7 +13,7 @@ import puppeteer from 'puppeteer-core';
 import type { HTTPRequest } from 'puppeteer-core';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_REQUEST_HEADER, STAGE_PATH, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
-  type ExportJobState, type ExportRequest } from '../src/director/stageApi';
+  type DirectorRunResult, type ExportJobState, type ExportRequest } from '../src/director/stageApi';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets, resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../src/director/projectAssets';
 import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './localHttp';
 import { APP_NAME } from '../src/branding';
@@ -32,6 +32,12 @@ const WORKSPACE = join(tmpdir(), 'lucid-mp4');
 const RENDER_KEY_HEADER = 'x-lucid-render-key';
 const LEGACY_EXPORT_REQUEST_HEADER = 'x-screenlife-export-request';
 const JOB_DIRECTORY = /^job-[A-Za-z0-9]{6}$/;
+const PLAYBACK_POLL_MS = 500;
+
+type RenderWindow = Window & {
+  renderPlaybackResult?: DirectorRunResult;
+  reportDirectorProgress?(progress: Pick<ExportJobState, 'stepIndex' | 'totalSteps' | 'line'>, log?: { line: number; message: string }): Promise<void>;
+};
 
 interface Job {
   state: ExportJobState;
@@ -236,7 +242,10 @@ async function renderVideo(
   const closeBrowser = () => closing ??= browser.close().catch(() => {});
   const abort = () => { void closeBrowser(); };
   signal.addEventListener('abort', abort, { once: true });
+  const captureLifetime = new AbortController();
+  const captureSignal = AbortSignal.any([signal, captureLifetime.signal]);
   let captured: Promise<void> | undefined;
+  let stage = '加载舞台';
   try {
     signal.throwIfAborted();
     const page = await browser.newPage();
@@ -250,6 +259,7 @@ async function renderVideo(
     await page.setViewport(viewport);
     await page.goto(`${origin}${STAGE_PATH}`, { waitUntil: 'load' });
     await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
+    stage = '加载舞台字体';
     await page.evaluate(async () => {
       // Fonts in a later QQ or desktop scene may not be requested by the opening layout.
       const faces = Array.from(document.fonts);
@@ -268,41 +278,61 @@ async function renderVideo(
       Object.assign(job.state, progress);
       if (log) reportExport(job, log.message, log.line);
     });
+    stage = '启动录制';
     const recorder = await page.record({ audio: true, frameRate: captureFrameRate, maxWidth: capture.width, maxHeight: capture.height });
     // Puppeteer uses the DOM typings for the same Web Streams used by Node.
     const captureStream = Writable.toWeb(createWriteStream(capturePath)) as unknown as WritableStream<Uint8Array>;
-    captured = recorder.pipeTo(captureStream, { signal });
-    void captured.catch(() => {});
+    captured = recorder.pipeTo(captureStream, { signal: captureSignal });
+    void captured.catch(error => captureLifetime.abort(error));
     job.state.status = 'rendering';
     reportExport(job, `正在回放剧本并录制画面 · 视口 ${viewport.width}×${viewport.height} · 采样 ${capture.width}×${capture.height} · 最高 ${captureFrameRate} 帧/秒`);
-    const result = await page.evaluate(async ({ script, baseUrl }) => {
+    stage = '回放剧本';
+    // A CDP call starts playback; the render job deadline governs how long the whole episode can run.
+    await page.evaluate(({ script, baseUrl }) => {
       const director = window.__SIM_DIRECTOR__!;
-      const report = (window as Window & {
-        reportDirectorProgress?(progress: Pick<ExportJobState, 'stepIndex' | 'totalSteps' | 'line'>, log?: { line: number; message: string }): Promise<void>;
-      }).reportDirectorProgress;
+      const target = window as RenderWindow;
+      const report = target.reportDirectorProgress;
       let lastIndex = -2;
+      let lastLine = 0;
       let lastLog: object | undefined;
       const unsubscribe = director.subscribe(({ stepIndex, totalSteps, line, logs }) => {
         const log = logs.at(-1);
         if (lastIndex === stepIndex && lastLog === log) return;
         const newLog = log === lastLog ? undefined : log;
         lastIndex = stepIndex;
+        lastLine = line;
         lastLog = log;
         void report?.({ stepIndex, totalSteps, line }, newLog).catch(() => {});
       });
-      try {
-        return await director.run(script, { baseUrl });
-      } finally {
-        unsubscribe();
-      }
+      void director.run(script, { baseUrl }).then(result => {
+        target.renderPlaybackResult = result;
+      }, (error: unknown) => {
+        target.renderPlaybackResult = { status: 'failed', line: lastLine, message: error instanceof Error ? error.message : String(error) };
+      }).finally(unsubscribe);
     }, { script, baseUrl: job.request.baseUrl });
 
-    if (result.status === 'failed') throw new Error(`第 ${result.line} 行：${result.message}`);
+    let result: DirectorRunResult | undefined;
+    do {
+      await delay(PLAYBACK_POLL_MS, undefined, { signal: captureSignal });
+      result = await page.evaluate(() => (window as RenderWindow).renderPlaybackResult);
+    } while (!result);
+    if (result.status === 'failed') throw new Error(result.line > 0 ? `第 ${result.line} 行：${result.message}` : result.message);
     if (result.status === 'stopped') throw new Error('舞台回放中途停止');
-    await delay(350, undefined, { signal });
+    stage = '保存浏览器录制';
+    reportExport(job, '剧本回放完成，正在保存录制文件');
+    await delay(350, undefined, { signal: captureSignal });
     await Promise.all([recorder.stop(), captured]);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (captureLifetime.signal.aborted) throw new Error('写入浏览器录制文件失败，请检查服务端磁盘。', { cause: captureLifetime.signal.reason });
+    if (error instanceof Error && (error.name === 'TimeoutError' || /timed out/i.test(error.message))) {
+      const line = job.state.line > 0 ? `（第 ${job.state.line} 行）` : '';
+      throw new Error(`服务端浏览器在${stage}时未响应${line}。`, { cause: error });
+    }
+    throw error;
   } finally {
     signal.removeEventListener('abort', abort);
+    captureLifetime.abort();
     await closeBrowser();
     await captured?.catch(() => {});
   }

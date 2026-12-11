@@ -2,17 +2,18 @@ import type { OfflineSoundSink } from '../utils/sound';
 
 export const EXPORT_SAMPLE_RATE = 48_000;
 
-type Clip = { start: number; stop: number; buffer: Promise<AudioBuffer>; gain: number; rate: number; loop: boolean; id?: string; finish?: () => void };
+type Clip = { start: number; stop: number; buffer: Promise<AudioBuffer>; gain: number; rate: number; loop: boolean; offset?: number; id?: string; finish?: () => void };
+const MAX_MUSIC_BYTES = 32 * 1024 * 1024;
 
 export class OfflineStageAudio implements OfflineSoundSink {
   private readonly decoder = new OfflineAudioContext(2, 1, EXPORT_SAMPLE_RATE);
   private readonly buffers = new Map<string, Promise<AudioBuffer>>();
   private clips: Clip[] = [];
-  unsupportedFeature?: string;
+  private music?: Clip;
+  private musicKey?: string;
+  private loadingMusic?: Promise<AudioBuffer>;
 
   constructor(private readonly now: () => number, private readonly signal: AbortSignal) {}
-
-  unsupported(feature: string) { this.unsupportedFeature ??= feature; }
 
   preload(url: string) {
     let buffer = this.buffers.get(url);
@@ -32,6 +33,76 @@ export class OfflineStageAudio implements OfflineSoundSink {
   sample(url: string, gain: number, rate: number, delaySec: number, durationSec?: number) {
     const start = this.now() + delaySec;
     this.clips.push({ start, stop: durationSec === undefined ? Infinity : start + durationSec, buffer: this.preload(url), gain, rate, loop: false });
+  }
+
+  generate(gain: number, duration: number, schedule: (context: BaseAudioContext, output: AudioNode, at: number, gain: number) => void, key?: string) {
+    let buffer = key ? this.buffers.get(key) : undefined;
+    if (!buffer) {
+      const ctx = new OfflineAudioContext(1, Math.ceil(duration * EXPORT_SAMPLE_RATE), EXPORT_SAMPLE_RATE);
+      schedule(ctx, ctx.destination, 0, 1);
+      buffer = ctx.startRendering();
+      if (key) this.buffers.set(key, buffer);
+      void buffer.catch(() => {});
+    }
+    this.clips.push({ start: this.now(), stop: Infinity, buffer, gain, rate: 1, loop: false });
+  }
+
+  loadMusic(sources: string[], title: string) {
+    const musicKey = JSON.stringify(sources);
+    if (this.musicKey !== musicKey || !this.loadingMusic) {
+      this.musicKey = musicKey;
+      this.loadingMusic = this.decodeMusic(sources, title);
+    }
+    return this.loadingMusic;
+  }
+
+  settle() {
+    return this.loadingMusic;
+  }
+
+  private async decodeMusic(sources: string[], title: string) {
+    let oversized = false;
+    for (const source of sources) {
+      try {
+        const url = new URL(source, location.origin);
+        if (url.origin !== location.origin && url.protocol !== 'https:') continue;
+        const signal = AbortSignal.any([this.signal, AbortSignal.timeout(15_000)]);
+        const response = await fetch(url, { signal, mode: 'cors', credentials: 'omit' });
+        if (!response.ok || !response.body || Number(response.headers.get('content-length')) > MAX_MUSIC_BYTES) {
+          oversized ||= Number(response.headers.get('content-length')) > MAX_MUSIC_BYTES;
+          await response.body?.cancel();
+          continue;
+        }
+        let size = 0;
+        const stream = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            size += chunk.byteLength;
+            if (size > MAX_MUSIC_BYTES) {
+              oversized = true;
+              throw new Error('歌曲文件超过 32 MB');
+            }
+            controller.enqueue(chunk);
+          },
+        }));
+        const decoded = await this.decoder.decodeAudioData(await new Response(stream).arrayBuffer());
+        this.signal.throwIfAborted();
+        return decoded;
+      } catch {
+        this.signal.throwIfAborted();
+      }
+    }
+    const reason = oversized ? '在线音源超过单曲 32 MB 的解码限制' : '在线音源无法在浏览器读取或解码';
+    throw new Error(`QQ 音乐《${title}》${reason}。请检查音源，或把可用音频加入本集素材并用 audio.play 播放。`);
+  }
+
+  setMusic(buffer?: AudioBuffer, offset = 0, gain = 0) {
+    const start = this.now();
+    if (this.music) this.music.stop = start;
+    this.music = undefined;
+    if (buffer && offset < buffer.duration) {
+      this.music = { start, stop: Infinity, buffer: Promise.resolve(buffer), offset, gain, rate: 1, loop: false };
+      this.clips.push(this.music);
+    }
   }
 
   async play(id: string, url: string, gain: number, loop: boolean, wait: boolean) {
@@ -67,13 +138,14 @@ export class OfflineStageAudio implements OfflineSoundSink {
       const first = Math.round(clip.start * EXPORT_SAMPLE_RATE);
       if (first >= endSample) { next.push(clip); continue; }
       const buffer = await clip.buffer;
-      const end = Math.min(Math.round(clip.stop * EXPORT_SAMPLE_RATE), clip.loop ? Infinity : first + Math.ceil(buffer.length / clip.rate));
+      const offset = Math.round((clip.offset ?? 0) * EXPORT_SAMPLE_RATE);
+      const end = Math.min(Math.round(clip.stop * EXPORT_SAMPLE_RATE), clip.loop ? Infinity : first + Math.ceil((buffer.length - offset) / clip.rate));
       if (end > endSample) next.push(clip);
       for (let channel = 0; channel < 2; channel++) {
         const data = output.getChannelData(channel);
         const source = buffer.getChannelData(Math.min(channel, buffer.numberOfChannels - 1));
         for (let sample = Math.max(first, startSample); sample < Math.min(end, endSample); sample++) {
-          const position = (sample - first) * clip.rate;
+          const position = offset + (sample - first) * clip.rate;
           const index = Math.floor(position) % buffer.length;
           const fraction = position % 1;
           const after = source[index + 1] ?? (clip.loop ? source[0] : 0);

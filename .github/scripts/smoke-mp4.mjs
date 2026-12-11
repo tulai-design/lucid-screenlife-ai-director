@@ -32,9 +32,10 @@ const auth = { Origin: origin, Cookie: cookie };
 const availability = await fetch(exportPath, { headers: auth });
 assert.deepEqual(await availability.json(), { available: true });
 
-async function waitForExport(jobUrl) {
+async function waitForExport(jobUrl, timeout = 72_000) {
   let job;
-  for (let attempt = 0; attempt < 180; attempt++) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
     await delay(400);
     const result = await fetch(jobUrl, { headers: auth });
     assert.equal(result.status, 200);
@@ -219,6 +220,31 @@ for (const url of [jobUrl, highUrl, classicUrl]) {
   assert.equal((await fetch(`${url}/file`, { headers: auth })).status, 404);
 }
 assert.deepEqual(await readdir(exportRoot), [], 'Completed exports must release disk space immediately when removed');
+
+if (process.env.LUCID_SMOKE_LONG_EXPORT === '1') {
+  const longWait = 185_000;
+  const response = await fetch(exportPath, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: '长回放导出验证', preset: '16:9', baseUrl: null, script: [
+      { op: 'scene', phase: 'desktop' }, { op: 'wait', ms: longWait },
+      { op: 'audio.sfx', sound: 'qq-msg' }, { op: 'wait', ms: 800 },
+    ].map(step => JSON.stringify(step)).join('\n') }),
+  });
+  const accepted = await response.json();
+  assert.equal(response.status, 202, JSON.stringify(accepted));
+  const url = `${exportPath}/${accepted.id}`;
+  const completed = await waitForExport(url, 480_000);
+  assert.equal(completed.line, 4);
+  assert.ok(completed.logs.some(log => log.message === '剧本回放完成，正在保存录制文件'));
+  const path = join(smokeDir, 'lucid-export-long-ci.mp4');
+  await downloadFile(url, path, completed, 1920, 1080);
+  const duration = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], { encoding: 'utf8' }).trim());
+  assert.ok(duration >= longWait / 1000, `Expected complete long recording, got ${duration}s`);
+  assert.equal((await fetch(url, { headers: auth, method: 'DELETE' })).status, 200);
+  assert.deepEqual(await readdir(exportRoot), [], 'Long export cleanup must release disk space');
+  console.log(`Verified ${duration.toFixed(1)}s production MP4 past the former CDP timeout.`);
+}
+
 assert.equal((await fetch(replayUrl, { method: 'HEAD' })).status, 200, 'Replay is independent of temporary video exports');
 const removed = await fetch(publishPath, { method: 'DELETE', headers: { ...auth, 'Content-Type': 'application/json' },
   body: JSON.stringify({ projectId: publication.projectId, episodeId: publication.episodeId }) });

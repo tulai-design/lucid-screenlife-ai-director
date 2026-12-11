@@ -34,7 +34,7 @@ import StageCheckResult from './StageCheckResult';
 import StageCheckScriptDialog, { type StageCheckLineTarget } from './StageCheckScriptDialog';
 import StageMonitor from './StageMonitor';
 import { useVideoExport } from './useVideoExport';
-import { browserMp4Supported, browserScriptBlocker, chooseBrowserMp4, renderBrowserMp4 } from './browserMp4';
+import { browserMp4Supported, chooseBrowserMp4, renderBrowserMp4 } from './browserMp4';
 import { useStudioProjects } from './useStudioProjects';
 import ModelsPage from './ModelsPage';
 import ModelDialog from './ModelDialog';
@@ -728,7 +728,7 @@ export default function StudioPage() {
     parsed.errors.length ? '修正 JSONL 错误后才能导出' :
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
     exportBusy ? '已有导出任务在运行' :
-    exportMethod === 'browser' ? canExportLocally ? browserScriptBlocker(parsed.steps) : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge' :
+    exportMethod === 'browser' ? canExportLocally ? undefined : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge' :
     !video.availability ? '正在检查导出服务' :
     !video.availability.available ? video.availability.message || '当前部署未提供 MP4 渲染服务' :
     video.releasing ? '正在清理服务器成片' : undefined;

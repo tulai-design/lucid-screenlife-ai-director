@@ -63,6 +63,7 @@ export function installOfflineStageClock(frameMs: number, signal: AbortSignal) {
 
   return {
     now: () => time,
+    flush,
     paint(canvas: HTMLCanvasElement) {
       return new Promise<void>((resolve, reject) => {
         signal.throwIfAborted();
@@ -79,8 +80,9 @@ export function installOfflineStageClock(frameMs: number, signal: AbortSignal) {
         (canvas as HTMLCanvasElement & { requestPaint(): void }).requestPaint();
       });
     },
-    async advance(to: number) {
+    async advance(to: number, settleMedia: () => Promise<void>) {
       await flush();
+      await settleMedia();
       for (;;) {
         signal.throwIfAborted();
         let next: Timer | undefined;
@@ -94,6 +96,7 @@ export function installOfflineStageClock(frameMs: number, signal: AbortSignal) {
         else timers.delete(id);
         next.callback();
         await flush();
+        await settleMedia();
         seekAnimations();
       }
       time = to;

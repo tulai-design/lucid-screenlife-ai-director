@@ -3,11 +3,9 @@ import { parseDirectorScript } from '../director/parser';
 import { resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
 import { EXPORT_SAMPLE_RATE } from '../director/offlineStageAudio';
-import type { DirectorStep, ParsedDirectorStep } from '../director/types';
+import type { ParsedDirectorStep } from '../director/types';
 import type { ProjectAsset } from './projectStore';
 
-const OFFLINE_APPS = new Set(['qq-chat', 'qq-main', 'notepad', '360-safe', 'meitu-kankan', 'meitu-xiuxiu']);
-const REALTIME_OPERATIONS = new Set(['os.boot', 'os.shutdown', 'os.bsod', 'os.screensaver', 'qq.nudge']);
 const FILE_WRITE_SECONDS = 1;
 
 type FilePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle>;
@@ -17,20 +15,6 @@ export function browserMp4Supported() {
   const canvas = document.createElement('canvas');
   return isSecureContext && Boolean(picker()) && 'requestPaint' in canvas && typeof OffscreenCanvas === 'function'
     && typeof VideoEncoder === 'function' && typeof AudioEncoder === 'function' && 'drawElementImage' in CanvasRenderingContext2D.prototype;
-}
-
-export function browserScriptBlocker(steps: readonly ParsedDirectorStep[]) {
-  function check(step: DirectorStep): string | undefined {
-    if (REALTIME_OPERATIONS.has(step.op) || step.op === 'scene' && step.phase && step.phase !== 'desktop') return step.op;
-    if ((step.op === 'os.open' || step.op === 'os.focus') && !OFFLINE_APPS.has(step.appId)) return step.appId === 'qq-music' ? 'QQ 音乐播放器' : step.appId;
-    if (step.op === 'audio.sfx' && step.sound === 'qq-nudge' || step.op === 'qq.incoming' && step.nudge) return 'QQ 抖动音效';
-    if ('target' in step && typeof step.target === 'string' && /qqmusic|qq-music/i.test(step.target)) return 'QQ 音乐在线播放';
-    if (step.op === 'parallel') for (const child of step.steps) { const first = check(child); if (first) return first; }
-  }
-  for (const { step, line } of steps) {
-    const unsupported = check(step);
-    if (unsupported) return `第 ${line} 行使用了浏览器逐帧导出尚未支持的功能（${unsupported}）`;
-  }
 }
 
 export function chooseBrowserMp4(title: string) {
@@ -99,8 +83,6 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
     const script = resolveProjectAssets(payload.script, id => links.get(id));
     const parsed = parseDirectorScript(script);
     if (parsed.errors.length || !parsed.steps.length) throw new Error('本集需要有效的 JSONL 剧本');
-    const blocker = browserScriptBlocker(parsed.steps);
-    if (blocker) throw new Error(blocker);
     const media = preflightMedia(parsed.steps, payload.baseUrl);
     frame = stageFrame(layout.width, layout.height, signal);
     const deadline = performance.now() + 20_000;
@@ -140,6 +122,8 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
 
       let result: Awaited<ReturnType<typeof director.run>> | undefined;
       let runError: unknown;
+      let activeLine = 0;
+      const unsubscribe = director.subscribe(progress => { activeLine = progress.line; });
       const rows = Array<string>(parsed.steps[parsed.steps.length - 1].line).fill('');
       for (const { line, step } of parsed.steps) rows[line - 1] = JSON.stringify(step);
       void director.run(rows.join('\n'), { baseUrl: payload.baseUrl }).then(value => { result = value; }, error => { runError = error; });
@@ -156,7 +140,12 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
       try {
         do {
           signal.throwIfAborted();
-          await stage.draw(encoded);
+          try { await stage.draw(encoded); }
+          catch (error) {
+            signal.throwIfAborted();
+            if (!activeLine || !(error instanceof Error)) throw error;
+            throw new Error(`第 ${activeLine} 行：${error.message}`);
+          }
           if (runError) throw runError;
           if (result && result.status !== 'completed') throw new Error(result.status === 'failed' ? `第 ${result.line} 行：${result.message}` : '舞台已停止');
           ctx.drawImage(stage.canvas, 0, 0, dimensions.width, dimensions.height);
@@ -174,6 +163,8 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
           } catch { /* The original error still describes why no file was committed. */ }
         }
         throw error;
+      } finally {
+        unsubscribe();
       }
       video.close();
       if (audioCursor < Math.round(encoded * EXPORT_SAMPLE_RATE / EXPORT_FRAME_RATE)) await addAudio();

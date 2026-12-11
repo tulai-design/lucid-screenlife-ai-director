@@ -26,6 +26,53 @@ export function createOfflineStage(root: HTMLElement): OfflineStage {
   document.body.append(canvas);
   canvas.append(root);
   const ctx = canvas.getContext('2d', { alpha: false }) as (CanvasRenderingContext2D & { drawElementImage?(el: Element, x: number, y: number): void }) | null;
+  const videos = new WeakMap<HTMLVideoElement, { start: number; ended: boolean }>();
+
+  function waitForMedia(video: HTMLVideoElement, event: string) {
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]);
+    return new Promise<void>((resolve, reject) => {
+      signal.throwIfAborted();
+      const cleanup = () => {
+        video.removeEventListener(event, ready);
+        video.removeEventListener('error', failed);
+        signal.removeEventListener('abort', failed);
+      };
+      const ready = () => { cleanup(); resolve(); };
+      const failed = () => {
+        cleanup();
+        reject(abort.signal.aborted ? abort.signal.reason : new Error('舞台视频无法读取或定位到当前帧'));
+      };
+      video.addEventListener(event, ready, { once: true });
+      video.addEventListener('error', failed, { once: true });
+      signal.addEventListener('abort', failed, { once: true });
+    });
+  }
+
+  async function updateMedia(draw: boolean) {
+    const pendingMusic = audio.settle();
+    if (pendingMusic) await pendingMusic;
+    await Promise.all(Array.from(root.querySelectorAll('video'), async video => {
+      let playback = videos.get(video);
+      if (!playback) {
+        video.pause();
+        playback = { start: clock.now(), ended: false };
+        videos.set(video, playback);
+        if (video.error) throw new Error('舞台视频无法读取');
+        if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) await waitForMedia(video, 'loadeddata');
+      }
+      const time = Math.max(0, (clock.now() - playback.start) / 1000);
+      if (Number.isFinite(video.duration) && time >= video.duration && !playback.ended) {
+        playback.ended = true;
+        video.dispatchEvent(new Event('ended'));
+        await clock.flush();
+      }
+      if (draw && !playback.ended && Math.abs(video.currentTime - time) > .0001) {
+        const ready = waitForMedia(video, 'seeked');
+        video.currentTime = time;
+        await ready;
+      }
+    }));
+  }
 
   return {
     canvas,
@@ -36,8 +83,8 @@ export function createOfflineStage(root: HTMLElement): OfflineStage {
       await Promise.all([document.fonts.ready, ...audioUrls.map(source => audio.preload(source))]);
     },
     async draw(frame) {
-      await clock.advance(frame * 1000 / EXPORT_FRAME_RATE);
-      if (audio.unsupportedFeature) throw new Error(`该片段使用了浏览器逐帧导出尚未支持的功能（${audio.unsupportedFeature}）`);
+      await clock.advance(frame * 1000 / EXPORT_FRAME_RATE, () => updateMedia(false));
+      await updateMedia(true);
       await clock.paint(canvas);
       ctx!.resetTransform();
       ctx!.setTransform(canvas.width / innerWidth, 0, 0, canvas.height / innerHeight, 0, 0);
