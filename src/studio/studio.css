@@ -1272,6 +1272,7 @@
 .studio-checked-candidate-actions { display: flex; justify-content: flex-end; margin: 3px 0 7px; }
 .studio-stage-check-result [data-test-results-suites] { border: 0; padding-top: 0; }
 .studio-stage-check-result [data-test-results-error] { border-radius: 7px; box-shadow: none; }
+.studio-search-panel { max-width: none; }
 .studio-search-panel [data-sources-list] { border-radius: 10px; box-shadow: var(--studio-shadow-card); }
 .studio-search-panel [data-sources-trigger]:not(:focus-visible) { box-shadow: 0 1px 3px rgb(0 0 0 / 10%); }
 .studio .studio-source-save { color: var(--studio-blue); white-space: nowrap; }
@@ -2174,8 +2175,12 @@
   -webkit-user-select: none;
   animation: studio-finder-pop 240ms var(--finder-ease) calc(min(var(--finder-i, 0), 10) * 18ms) backwards;
 }
-.studio-finder-icon:hover:not([data-on]) .studio-finder-icon-art {
-  background: rgb(0 0 0 / 3%);
+.studio-finder-icon:hover:not([data-on]) .studio-finder-icon-art,
+.studio-finder-icon:focus-visible:not([data-on]) .studio-finder-icon-art {
+  background: var(--studio-blue-wash, rgb(0 0 0 / 6%));
+}
+.studio-finder-icon:hover:not([data-on]) .studio-finder-icon-name {
+  background: rgb(0 0 0 / 5%);
 }
 .studio-finder-icon-art {
   position: relative;

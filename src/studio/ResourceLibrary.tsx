@@ -1034,14 +1034,21 @@ export default function ResourceLibrary({
                 onKeyDown={atProjects ? undefined : handleCanvasKeyDown}
                 onClick={event => { if (event.target === event.currentTarget) setSelectedId(undefined); }}>
 
-                {atProjects ? <div className={viewMode === 'icons' ? 'studio-finder-grid' : 'studio-finder-project-list'} role="list">
-                  {visibleProjects.map(item => <div key={item.id} role="listitem">
-                    <button type="button" onClick={() => { setQuery(''); onOpenProject(item.id); }}
-                      className={viewMode === 'icons' ? 'studio-finder-icon' : 'studio-finder-project-row'}>
-                      <FinderFolderIcon variant="root" size={viewMode === 'icons' ? 64 : 23} />
-                      <span title={item.title}>{item.title}</span>
+                {atProjects ? <div className={viewMode === 'icons' ? 'studio-finder-grid' : 'studio-finder-project-list'} role={viewMode === 'icons' ? undefined : 'list'}>
+                  {visibleProjects.map((item, idx) => viewMode === 'icons'
+                    ? <button key={item.id} type="button" className="studio-finder-icon"
+                      style={{ '--finder-i': idx } as React.CSSProperties}
+                      onClick={() => { setQuery(''); onOpenProject(item.id); }}>
+                      <span className="studio-finder-icon-art"><FinderFolderIcon variant="root" size={64} /></span>
+                      <span className="studio-finder-icon-name"><span title={item.title}>{item.title}</span></span>
                     </button>
-                  </div>)}
+                    : <div key={item.id} role="listitem">
+                      <button type="button" onClick={() => { setQuery(''); onOpenProject(item.id); }}
+                        className="studio-finder-project-row">
+                        <FinderFolderIcon variant="root" size={23} />
+                        <span title={item.title}>{item.title}</span>
+                      </button>
+                    </div>)}
                   {!visibleProjects.length && <p className="studio-live-empty">{trimmedQuery ? '没有匹配的项目' : '暂无项目'}</p>}
                 </div> : viewMode === 'icons' ? (
                   <div className="studio-finder-grid" onClick={event => { if (event.target === event.currentTarget) setSelectedId(undefined); }}>
