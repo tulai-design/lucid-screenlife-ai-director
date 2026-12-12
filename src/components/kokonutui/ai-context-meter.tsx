@@ -466,30 +466,56 @@ export default function AIContextMeter({
   }, [expanded, onExpandedChange]);
   const panelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const [placement, setPlacement] = useState<{ below: boolean; maxHeight: number }>();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<{ below: boolean; style: CSSProperties }>();
 
   // The welcome composer sits near the top of the scrollable chat. A
   // conversation with messages puts the same trigger at the bottom.
   useLayoutEffect(() => {
-    const trigger = triggerRef.current;
-    if (!open || !trigger) return;
-    const chat = trigger.closest("[data-empty][data-state]");
+    const anchor = triggerRef.current?.parentElement;
+    const panel = panelRef.current;
+    if (!open || !anchor || !panel) return;
+    const chat = anchor.closest("[data-empty][data-state]");
+    const viewport = window.visualViewport;
     const place = () => {
-      const rect = trigger.getBoundingClientRect();
+      const rect = anchor.getBoundingClientRect();
       const bounds = chat?.getBoundingClientRect();
-      const above = rect.top - Math.max(0, bounds?.top ?? 0);
-      const below = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight) - rect.bottom;
-      setPlacement({ below: below > above, maxHeight: Math.max(0, Math.max(above, below) - 16) });
+      // The chat clips its children. Keep the entire panel inside the visible
+      // part of the chat, including when the on-screen keyboard is open.
+      const x = viewport?.offsetLeft ?? 0;
+      const y = viewport?.offsetTop ?? 0;
+      const left = Math.max(x, bounds?.left ?? 0) + 8;
+      const right = Math.min(x + (viewport?.width ?? window.innerWidth), bounds?.right ?? Infinity) - 8;
+      const top = Math.max(y, bounds?.top ?? 0) + 8;
+      const bottom = Math.min(y + (viewport?.height ?? window.innerHeight), bounds?.bottom ?? Infinity) - 8;
+      const maxWidth = Math.max(0, right - left);
+      const width = Math.min(panel.offsetWidth, maxWidth);
+      const below = bottom - rect.bottom > rect.top - top;
+      const edge = below ? Math.max(top, rect.bottom + 8) : Math.min(bottom, rect.top - 8);
+      setPlacement({ below, style: {
+        maxWidth,
+        right: rect.right - Math.max(left + width, Math.min(rect.right, right)),
+        maxHeight: Math.max(0, Math.min(620, below ? bottom - edge : edge - top)),
+        ...(below ? { top: edge - rect.top } : { bottom: rect.bottom - edge }),
+      } });
     };
     place();
     const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    observer.observe(anchor);
     if (chat) observer.observe(chat);
     chat?.addEventListener("scroll", place);
+    window.addEventListener("scroll", place);
     window.addEventListener("resize", place);
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
     return () => {
       observer.disconnect();
       chat?.removeEventListener("scroll", place);
+      window.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
     };
   }, [open]);
 
@@ -552,12 +578,13 @@ export default function AIContextMeter({
           <AnimatePresence>
             {open && (
               <motion.div
+                ref={panelRef}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 className={cn(
                   "absolute right-0 z-10 overflow-auto rounded-2xl bg-white shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] ring-1 ring-black/10 dark:bg-zinc-900 dark:ring-white/10",
-                  placement?.below ? "top-full mt-2 origin-top-right" : "bottom-full mb-2 origin-bottom-right"
+                  placement?.below ? "origin-top-right" : "origin-bottom-right"
                 )}
-                style={placement && { maxHeight: Math.min(620, placement.maxHeight) }}
+                style={placement?.style}
                 exit={{
                   opacity: 0,
                   scale: 0.97,

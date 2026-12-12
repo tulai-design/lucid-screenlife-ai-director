@@ -1,15 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import { INITIAL_STAGE_PROGRESS, isStageFraming, STAGE_PATH, STAGE_READY, stageViewport, type DirectorStageApi } from '../director/stageApi';
+import { DEFAULT_VIDEO_OPTIONS, INITIAL_STAGE_PROGRESS, isStageFraming, SIMULATOR_PATH, STAGE_PATH, STAGE_READY, type DirectorStageApi } from '../director/stageApi';
+import { useStageFit } from '../director/useStageFit';
 import { PORTFOLIO_API, REPLAY_ID, REPLAY_PATH, type PublishedReplay } from './publication';
 import './replay.css';
 
+// Bundled stories autoplay inside the simulator and have no published framing.
+export function SimulatorReplay({ src, title, coverUrl }: { src: string; title: string; coverUrl?: string }) {
+  const [loaded, setLoaded] = useState(false);
+  const { surface, orientation, frameStyle, iframeStyle } = useStageFit(DEFAULT_VIDEO_OPTIONS);
+  return (
+    <div className="cinema-simulator-surface" data-stage-orientation={orientation} ref={surface}>
+      <div className="cinema-simulator-shell" style={frameStyle}>
+        {!loaded && coverUrl && (
+          <div className="cinema-simulator-loading">
+            <img src={coverUrl} alt="" className="cinema-simulator-poster" />
+            <div className="cinema-simulator-scrim">
+              <div className="cinema-theater-spinner" aria-hidden="true"><span /></div>
+              <p>正在启动屏幕电影舞台…</p>
+            </div>
+          </div>
+        )}
+        <iframe src={src} title={title} style={iframeStyle} allow="autoplay; fullscreen"
+          className={`cinema-simulator-iframe ${loaded ? 'is-ready' : ''}`} onLoad={() => setLoaded(true)} />
+      </div>
+    </div>
+  );
+}
+
 export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }) {
-  const surface = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const api = useRef<DirectorStageApi | undefined>(undefined);
   const [replay, setReplay] = useState<PublishedReplay>();
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const { surface, orientation, frameStyle, iframeStyle } = useStageFit(replay?.framing ?? DEFAULT_VIDEO_OPTIONS);
   const [ready, setReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -18,7 +41,6 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
   const [progress, setProgress] = useState(INITIAL_STAGE_PROGRESS);
   const [loadError, setLoadError] = useState('');
   const [playError, setPlayError] = useState('');
-  const stageSized = size.width > 0 && size.height > 0;
   const reloadAndPlay = useRef(false);
 
   useEffect(() => {
@@ -39,16 +61,7 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
   }, [id, loadAttempt]);
 
   useEffect(() => {
-    if (!surface.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
-    });
-    observer.observe(surface.current);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!replay || !stageSized) return;
+    if (!replay) return;
     const data = replay;
     let live = true;
     let initialized: DirectorStageApi | undefined;
@@ -84,7 +97,7 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
       unsubscribe?.();
       api.current = undefined;
     };
-  }, [replay, stageSized, attempt]);
+  }, [replay, attempt]);
 
   function start(current: DirectorStageApi, data: PublishedReplay, isCurrent = () => current === api.current) {
     setFinished(false);
@@ -119,18 +132,16 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
     else start(current, replay);
   }
 
-  const viewport = replay && stageViewport(replay.framing.preset, replay.framing.stageScale);
-  const scale = viewport ? Math.min(size.width / viewport.width, size.height / viewport.height) : 0;
   const error = loadError || playError;
   const playing = progress.status === 'playing';
   const showCover = !started || !ready;
   const currentStep = finished ? progress.totalSteps : Math.max(0, progress.stepIndex + 1);
   return (
-    <section className="published-replay" aria-label="浏览器回放">
+    <section className="published-replay" data-stage-orientation={replay && orientation} aria-label="浏览器回放">
       <div className="published-replay-surface" ref={surface}>
-        {viewport && scale > 0 && <div className="published-replay-frame" style={{ width: viewport.width * scale, height: viewport.height * scale }}>
+        {replay && <div className="published-replay-frame" style={frameStyle}>
           <iframe key={attempt} ref={frame} src={`${STAGE_PATH}?mode=replay`} title="屏幕电影舞台" allow="autoplay"
-            tabIndex={-1} style={{ width: viewport.width, height: viewport.height, transform: `scale(${scale})` }} />
+            tabIndex={-1} style={iframeStyle} />
         </div>}
         {(showCover || error) && <div className="published-replay-overlay">
           {coverUrl && showCover && <img src={coverUrl} alt="" />}
@@ -162,5 +173,9 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
 
 export default function ReplayPage() {
   const id = location.pathname.slice(REPLAY_PATH.length + 1).replace(/\/$/, '');
-  return <main className="published-replay-page"><ReplayPlayer key={id} id={id} /></main>;
+  return <main className="published-replay-page"><div className="replay-layout">
+    {location.pathname.replace(/\/$/, '') === SIMULATOR_PATH
+      ? <SimulatorReplay src={`${SIMULATOR_PATH}${location.search}`} title="屏幕电影舞台" />
+      : <ReplayPlayer key={id} id={id} />}
+  </div></main>;
 }

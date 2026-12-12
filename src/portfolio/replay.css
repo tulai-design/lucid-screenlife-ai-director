@@ -1,17 +1,39 @@
 @import '../styles/ui-fonts.css';
 
 body:has(.published-replay-page) { margin: 0; }
-.published-replay-page { height: 100dvh; background: #101216; }
-.published-replay { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) calc(44px + env(safe-area-inset-bottom)); width: 100%; height: 100%; min-height: 0; color: #f5f6f8; background: #101216; font-family: var(--font-ui); }
+.published-replay-page { height: 100dvh; position: relative; overflow: clip; background: #101216; }
+.replay-layout { width: 100%; height: 100%; }
+/* Turn the entire player, including its controls, when the phone and stage
+   disagree. Resizing the iframe itself would reflow the simulated desktop. */
+@media (pointer: coarse) and (orientation: portrait) {
+  .replay-layout:has([data-stage-orientation='landscape']) {
+    width: 100dvh;
+    height: 100dvw;
+    transform-origin: top left;
+    transform: translateX(100dvw) rotate(90deg);
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  .replay-layout:has([data-stage-orientation='portrait']) {
+    width: 100dvh;
+    height: 100dvw;
+    transform-origin: top left;
+    transform: translateY(100dvh) rotate(-90deg);
+  }
+}
+.cinema-simulator-surface { display: grid; place-items: center; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: clip; }
+.cinema-simulator-shell, .published-replay-frame { position: relative; overflow: clip; }
+.cinema-simulator-iframe, .published-replay-frame iframe { position: absolute; inset: 0; display: block; border: 0; transform-origin: top left; }
+.published-replay { position: relative; display: grid; grid-template: minmax(0, 1fr) calc(44px + env(safe-area-inset-bottom)) / minmax(0, 1fr); width: 100%; height: 100%; min-height: 0; min-width: 0; color: #f5f6f8; background: #101216; font-family: var(--font-ui); }
 .published-replay-surface { position: relative; display: grid; place-items: center; min-height: 0; min-width: 0; overflow: hidden; }
-.published-replay-frame { position: relative; overflow: hidden; }
-.published-replay-frame iframe { position: absolute; inset: 0; display: block; border: 0; transform-origin: top left; pointer-events: none; }
+.published-replay-frame iframe { pointer-events: none; }
 .published-replay-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(16 18 22 / 88%); }
 .published-replay-overlay > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .28; }
 .published-replay-overlay > :not(img) { position: relative; }
 .published-replay-problem { display: grid; justify-items: center; gap: 12px; max-width: 36ch; padding: 20px; text-align: center; }
 .published-replay-toolbar { display: flex; justify-content: center; align-items: center; gap: 12px; padding-inline: 14px; padding-bottom: env(safe-area-inset-bottom); background: #181b20; font-size: 12px; font-variant-numeric: tabular-nums; }
-.published-replay-toolbar progress { width: min(45vw, 340px); height: 4px; accent-color: #8dbafa; }
+.published-replay-toolbar progress { width: min(45%, 340px); min-width: 0; height: 4px; accent-color: #8dbafa; }
+.published-replay-toolbar span { white-space: nowrap; }
 .published-replay button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: 5px 9px; border: 0; border-radius: 6px; color: inherit; background: #2b3039; font-family: inherit; cursor: pointer; }
 .published-replay button:hover:not(:disabled) { background: #374151; }
 .published-replay button:disabled { opacity: .45; cursor: default; }

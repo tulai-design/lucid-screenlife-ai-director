@@ -1917,12 +1917,22 @@ body:has(.cinema-root) {
 /* ==========================================================================
    Immersive Fullscreen Theater Player
    ========================================================================== */
-.cinema-theater {
+html:has(.cinema-player) { overflow: hidden; }
+.cinema-player {
   position: fixed;
   inset: 0;
   z-index: 100;
+  overflow: clip;
+  background: #000;
+}
+
+.cinema-theater {
+  position: relative;
+  container: theater / inline-size;
+  width: 100%;
+  height: 100%;
   display: grid;
-  grid-template-rows: 1fr;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: #000000;
   color: var(--cinema-white);
 }
@@ -1992,8 +2002,29 @@ body:has(.cinema-root) {
   display: grid;
   place-items: center;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
+}
+
+/* Interactive playback keeps its header visible, so reserve its space. */
+@media (max-width: 960px), (pointer: coarse) {
+  .cinema-theater.replay-layout { grid-template-rows: auto minmax(0, 1fr); }
+  .cinema-theater.replay-layout .cinema-theater-top {
+    position: relative;
+    padding: max(6px, env(safe-area-inset-top)) 12px 6px;
+    gap: 10px;
+  }
+  .cinema-theater-left { gap: 8px; }
+  .cinema-theater-right { gap: 6px; }
+  .cinema-theater-top .cinema-glass-icon-btn { flex: none; width: 38px; height: 38px; }
+  .cinema-theater-top .cinema-glass-pill-btn { padding-inline: 10px; }
+}
+
+@container theater (max-width: 480px) {
+  .cinema-theater-top .cinema-glass-pill-btn { position: relative; width: 38px; justify-content: center; padding: 0; }
+  .cinema-theater-top .cinema-glass-pill-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 .cinema-video-shell {
@@ -2067,19 +2098,9 @@ body:has(.cinema-root) {
 }
 
 /* Interactive Simulator Stage inside Theater */
-.cinema-simulator-shell {
-  position: relative;
-  width: min(100%, calc(100dvh * 16 / 9));
-  aspect-ratio: 16 / 9;
-  max-height: 100dvh;
-  background: #050608;
-  overflow: hidden;
-}
+.cinema-simulator-shell { background: #050608; }
 
 .cinema-simulator-iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
   opacity: 0;
   transition: opacity 400ms ease;
 }

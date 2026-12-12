@@ -192,7 +192,8 @@ try {
     const [chat] = await store.listChats(id);
     const cover = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
     await store.addProjectFiles(id, [new File([cover], '夜景封面.jpg', { type: 'image/jpeg' })]);
-    await store.updateEpisode(id, episode.id, stored => ({ ...stored, script: '{"op":"scene","phase":"desktop"}\n{"op":"wait","ms":100}', revision: 1 }));
+    await store.updateEpisode(id, episode.id, stored => ({ ...stored, script: '{"op":"scene","phase":"desktop"}\n{"op":"wait","ms":100}',
+      framing: { preset: '9:16', stageScale: 'normal' }, revision: 1 }));
     return { id, chatId: chat.id };
   });
   await page.goto(`${origin}/studio?story=${manual.id}&chat=${manual.chatId}`);
@@ -259,6 +260,60 @@ try {
 
   await page.goto(`${origin}/studio/resources?story=${project.id}&resource=research`);
   await page.waitForFunction(() => document.body.innerText.includes('旧号上线') && document.body.innerText.includes('参考页'));
+
+  const phone = (width, height) => page.setViewport({ width, height, isMobile: true, hasTouch: true });
+  await phone(490, 658);
+  await page.goto(`${origin}/studio?story=${manual.id}&chat=${manual.chatId}`);
+  await page.waitForSelector('[title="上下文详情"]');
+  await page.click('[title="上下文详情"]');
+  for (const [width, height] of [[490, 658], [320, 568]]) {
+    await phone(width, height);
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('[data-context-panel]');
+      if (!panel || getComputedStyle(panel).opacity !== '1') return false;
+      const box = panel.getBoundingClientRect();
+      const chat = document.querySelector('.studio-thread').getBoundingClientRect();
+      return box.left >= chat.left && box.right <= chat.right && box.top >= chat.top && box.bottom <= chat.bottom
+        && panel.scrollWidth <= panel.clientWidth;
+    });
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-context-panel]', { hidden: true });
+
+  // Both the native desktop size and its fitted bounds matter. A small iframe
+  // can have the right aspect ratio while reflowing or cutting off the icons.
+  async function checkFrame(selector, width, height, rotated = false) {
+    await page.waitForFunction((selector, width, height, rotated) => {
+      const frame = document.querySelector(selector);
+      if (frame?.contentWindow?.innerWidth !== width || frame.contentWindow.innerHeight !== height) return false;
+      const box = frame.getBoundingClientRect();
+      const bounds = frame.parentElement.parentElement.getBoundingClientRect();
+      const ratio = rotated ? height / width : width / height;
+      return Math.abs(box.width / box.height - ratio) < 0.005 && box.height > 0
+        && box.left >= Math.max(bounds.left, 0) - 1 && box.right <= Math.min(bounds.right, innerWidth) + 1
+        && box.top >= Math.max(bounds.top, 0) - 1 && box.bottom <= Math.min(bounds.bottom, innerHeight) + 1;
+    }, {}, selector, width, height, rotated);
+  }
+  await page.goto(`${origin}/studio?story=${manual.id}&view=stage`);
+  for (const [width, height] of [[320, 568], [490, 658]]) {
+    await phone(width, height);
+    await checkFrame('.studio-screen iframe', 1080, 1920);
+    assert.ok(await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      return box('.studio-framing-controls').bottom <= box('.studio-monitor').top
+        && box('.studio-monitor').bottom <= box('.studio-transport').top
+        && box('.studio-render-actions').bottom <= box('.studio-outline').top;
+    }), 'Mobile preview must not overlap its controls or scene list');
+  }
+  await page.goto(`${origin}/works/autumn-camera-2010?play=1`);
+  await checkFrame('.cinema-simulator-iframe.is-ready', 1280, 720, true);
+  await phone(844, 390);
+  await checkFrame('.cinema-simulator-iframe.is-ready', 1280, 720);
+  await page.goto(`${origin}/works/${manual.id}?play=1`);
+  await checkFrame('.published-replay-frame iframe', 1080, 1920, true);
+  await phone(390, 844);
+  await checkFrame('.published-replay-frame iframe', 1080, 1920);
+  console.log('PASS: mobile context popover, stage controls and both interactive players fit after rotation.');
   assert.deepEqual(pageErrors, []);
   console.log('PASS: member permissions, approved cross-episode reads, idempotent episode creation, template settings, approval continuity, resources and publication checks.');
 } catch (error) {

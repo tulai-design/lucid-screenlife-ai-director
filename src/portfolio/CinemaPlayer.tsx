@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PublishedEpisode, PublishedWork } from './publication';
-import { ReplayPlayer } from './ReplayPlayer';
+import { ReplayPlayer, SimulatorReplay } from './ReplayPlayer';
 import { formatClock, type WatchProgress } from './storage';
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
@@ -70,7 +70,6 @@ export function CinemaPlayer({
 
   // Interactive simulator iframe state
   const [replayNonce, setReplayNonce] = useState(0);
-  const [iframeLoaded, setIframeLoaded] = useState(false);
 
   const episodeIndex = useMemo(
     () => Math.max(0, work.episodes.findIndex((item) => item.id === episode.id)),
@@ -99,7 +98,6 @@ export function CinemaPlayer({
     setDuration(savedForEpisode?.duration ?? 0);
     setBufferedEnd(0);
     setUpNextCountdown(null);
-    setIframeLoaded(false);
     setReplayNonce(0);
     setControlsVisible(true);
   }, [episode.id, episode.updatedAt, episode.videoUrl]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -336,10 +334,9 @@ export function CinemaPlayer({
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const bufferedPct = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0;
 
-  return (
+  const theater = (
     <div
-      ref={containerRef}
-      className={`cinema-theater ${controlsVisible || !isVideo ? 'is-chrome-visible' : 'is-chrome-hidden'}`}
+      className={`cinema-theater ${isVideo ? '' : 'replay-layout'} ${controlsVisible || !isVideo ? 'is-chrome-visible' : 'is-chrome-hidden'}`}
       role="dialog"
       aria-modal="true"
       aria-label={`正在播放《${work.title}》第 ${episode.number} 集`}
@@ -375,10 +372,7 @@ export function CinemaPlayer({
               {!episode.replayId && <button
                 type="button"
                 className="cinema-glass-pill-btn"
-                onClick={() => {
-                  setIframeLoaded(false);
-                  setReplayNonce((n) => n + 1);
-                }}
+                onClick={() => setReplayNonce((n) => n + 1)}
               >
                 <RotateCcw size={15} aria-hidden="true" />
                 <span>重新播放</span>
@@ -531,27 +525,8 @@ export function CinemaPlayer({
         ) : episode.replayId ? (
           <ReplayPlayer key={episode.replayId} id={episode.replayId} coverUrl={episode.coverUrl} />
         ) : episode.replayUrl ? (
-          <div className="cinema-simulator-shell">
-            {!iframeLoaded && (
-              <div className="cinema-simulator-loading">
-                <img src={episode.coverUrl} alt="" className="cinema-simulator-poster" />
-                <div className="cinema-simulator-scrim">
-                  <div className="cinema-theater-spinner" aria-hidden="true">
-                    <span />
-                  </div>
-                  <p>正在启动屏幕电影舞台…</p>
-                </div>
-              </div>
-            )}
-            <iframe
-              key={`${episode.id}:${replayNonce}`}
-              src={episode.replayUrl}
-              title={`${work.title} 第 ${episode.number} 集`}
-              className={`cinema-simulator-iframe ${iframeLoaded ? 'is-ready' : ''}`}
-              allow="autoplay; fullscreen"
-              onLoad={() => setIframeLoaded(true)}
-            />
-          </div>
+          <SimulatorReplay key={`${episode.id}:${replayNonce}`} src={episode.replayUrl}
+            title={`${work.title} 第 ${episode.number} 集`} coverUrl={episode.coverUrl} />
         ) : (
           <div className="cinema-theater-error">
             <p>本集暂无可播放片源</p>
@@ -798,4 +773,7 @@ export function CinemaPlayer({
       )}
     </div>
   );
+
+  // Fullscreen owns the unrotated viewport even when the player turns inside it.
+  return <div ref={containerRef} className="cinema-player">{theater}</div>;
 }
