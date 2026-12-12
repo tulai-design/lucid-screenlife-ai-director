@@ -37,6 +37,7 @@ export function parseMediaResults(input: MediaGeneration, task: Record<string, u
     name: typeof item.title === 'string' ? item.title : typeof item.description === 'string' ? item.description : undefined,
     trackType: typeof item.type === 'string' ? item.type : undefined,
     lyrics: typeof item.lyrics === 'string' ? item.lyrics : undefined,
+    coverUrl: typeof item.image_url === 'string' ? item.image_url : typeof item.image_large_url === 'string' ? item.image_large_url : undefined,
     durationSeconds: nonnegative(item.duration), billableDurationMs: nonnegative(result.duration_ms),
     cost: nonnegative(task.cost), credits: nonnegative(task.credits_cost),
   }));
@@ -162,10 +163,27 @@ export function mediaTasks(directory = join(directorConfigDirectory(), 'media-op
       const hash = createHash('sha256').update(`apimart:${taskId}:${index}`).digest('hex');
       const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
       const ext = type === 'audio/mpeg' ? 'mp3' : type === 'audio/mp4' ? 'm4a' : type.split('/')[1];
+      let cover: { base64: string; type: string } | undefined;
+      if (item.coverUrl && input.kind === 'music') {
+        // 封面只是展示用的附属信息，下载失败不影响音乐本身入库。
+        try {
+          const coverUrl = new URL(item.coverUrl);
+          if (coverUrl.protocol === 'https:' && !coverUrl.username && !coverUrl.password && allowed.some(host => coverUrl.hostname === host || coverUrl.hostname.endsWith('.' + host))) {
+            const image = await providerRequest(coverUrl, { redirect: 'error', signal: deadline }, '', () => '封面下载失败', async response => {
+              if (!response.ok) throw new Error('封面下载失败（HTTP ' + response.status + '）');
+              return readProviderBytes(response, 5 * 1024 * 1024);
+            });
+            const imageType = image[0] === 0xff && image[1] === 0xd8 ? 'image/jpeg' : image.toString('ascii', 1, 4) === 'PNG' ? 'image/png'
+              : image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : undefined;
+            if (imageType) cover = { base64: image.toString('base64'), type: imageType };
+          }
+        } catch { /* 无封面时界面使用默认封面 */ }
+      }
       files.push({ id, name: (item.name ?? `${input.request.model}-${index + 1}`).slice(0, 180) + '.' + ext,
         type, base64: bytes.toString('base64'), providerTaskId: taskId, model: input.request.model,
         resultIndex: item.index, durationSeconds: item.durationSeconds, lyrics: item.lyrics, cost: item.cost, credits: item.credits,
-        taskType: input.kind === 'sound' ? input.request.task_type : undefined, trackType: item.trackType, billableDurationMs: item.billableDurationMs });
+        taskType: input.kind === 'sound' ? input.request.task_type : undefined, trackType: item.trackType, billableDurationMs: item.billableDurationMs,
+        coverBase64: cover?.base64, coverType: cover?.type });
     }
     operation = { ...operation, state: 'completed', updatedAt: Date.now() };
     await save(key, operation); await onRecord(operation);

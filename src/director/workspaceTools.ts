@@ -16,14 +16,14 @@ const saveAssetSchema = z.strictObject({ source: textSchema(300), purpose: textS
 export type WorkspaceCommand = ArtifactCommand | SeriesCommand
   | { name: 'read_media_reference'; data: import('./mediaReferences').MediaReferenceRead; purpose: 'generate_media' | 'manage_custom_voice' }
   | { name: 'media_operation'; operation: import('./mediaGeneration').MediaOperation }
-  | { name: 'persist_generated_media'; media: import('./mediaGeneration').GeneratedMedia }
+  | { name: 'persist_generated_media'; media: import('./mediaGeneration').GeneratedMedia; toolId?: string }
   | { name: 'estimate_media_cost'; data: MediaQuoteRequest }
   | { name: 'save_asset'; data: z.infer<typeof saveAssetSchema>; sourceArtifact?: ArtifactRef }
   | { name: 'request_visual_approval'; data: VisualRequest }
   | { name:'provider_operation'; operation:import('./recoveryProtocol').ProviderOperation }
   | { name: 'begin_handoff'; record: import('./handoffProtocol').HandoffRecord }
   | { name: 'checkpoint_handoff'; toolRounds: number; outcome?: import('./handoffProtocol').HandoffOutcome; archive?: { text: string; tools: unknown[]; thoughts: unknown[] } }
-  | { name: 'persist_generated_image'; image: GeneratedImage; taskId: string }
+  | { name: 'persist_generated_image'; image: GeneratedImage; taskId: string; toolId?: string }
   | { name: 'inspect_workspace' }
   | { name: 'set_publication_artwork'; target: Extract<WorkspaceTarget, { scope: 'episode' }>; artwork: PublicationArtwork }
   | { name: 'update_workspace_info'; target: WorkspaceTarget; title?: string; summary?: string }

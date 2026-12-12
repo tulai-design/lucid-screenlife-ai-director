@@ -2,7 +2,7 @@ import { useAvatarMotion } from './useAvatarMotion';
 import { ROLE_PRESETS } from '../director/crewProtocol';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Avatar from 'boring-avatars';
-import { Activity, ChevronDown, Pencil, Settings2, Trash2, UserRoundPlus, UsersRound } from 'lucide-react';
+import { Activity, ChevronDown, Pencil, Settings2, Trash2, UserRoundMinus, UserRoundPlus, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -36,6 +36,7 @@ interface Props {
   liveOpen: boolean;
   onToggleLive(): void;
   onInvite(member: SpecialistRole): Promise<void>;
+  onRemoveMember(member: SpecialistRole): Promise<void>;
   onSettings(): void;
   onChatList(opener: HTMLButtonElement): void;
   onRename(title: string): Promise<unknown>;
@@ -44,11 +45,12 @@ interface Props {
   onDetailsOpenChange(open: boolean): void;
 }
 
-export default function StudioTeam({ title, showActions, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onSettings, onChatList, onRename, onDeleteChat, detailsOpen: open, onDetailsOpenChange: setOpen }: Props) {
-  const [inviting, setInviting] = useState<SpecialistRole>();
+export default function StudioTeam({ title, showActions, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onRemoveMember, onSettings, onChatList, onRename, onDeleteChat, detailsOpen: open, onDetailsOpenChange: setOpen }: Props) {
+  const [membershipChange, setMembershipChange] = useState<SpecialistRole>();
   const [error, setError] = useState('');
   const [name, setName] = useState(title);
   const [saving, setSaving] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (open) { setName(title); setError(''); } }, [open, title]);
   const roster: Member[] = ['owner', 'director', ...members];
   const waiting = SPECIALIST_ROLES.filter(member => !members.includes(member));
@@ -58,13 +60,18 @@ export default function StudioTeam({ title, showActions, members, profiles, role
     return member !== 'director' && profileId ? profiles.find(model => model.id === profileId) : director;
   }
 
-  async function invite(member: SpecialistRole) {
-    if (inviting || busy) return;
+  async function changeMembership(member: SpecialistRole, change: (role: SpecialistRole) => Promise<void>) {
+    if (membershipChange || busy) return;
     setError('');
-    setInviting(member);
-    try { await onInvite(member); }
+    setMembershipChange(member);
+    try {
+      await change(member);
+      requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLButtonElement>(
+        change === onRemoveMember ? `[data-invite-member="${member}"]` : `[data-remove-member="${member}"]`,
+      )?.focus({ preventScroll: true }));
+    }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存群成员'); }
-    finally { setInviting(undefined); }
+    finally { setMembershipChange(undefined); }
   }
 
   async function rename(event: FormEvent<HTMLFormElement>) {
@@ -91,8 +98,7 @@ export default function StudioTeam({ title, showActions, members, profiles, role
         {showActions && <div className="studio-team-actions" aria-label="对话成员与动态">
           <DialogTrigger asChild>
             <Button variant="ghost" size="sm" className="studio-roster-trigger" data-can-invite={waiting.length > 0 || undefined}
-              aria-label={waiting.length ? `管理和邀请群成员（当前 ${roster.length} 人）` : `查看群成员（当前 ${roster.length} 人）`}
-              title={waiting.length ? '管理和邀请群成员' : '查看群成员'}>
+              aria-label={`管理群成员（当前 ${roster.length} 人）`} title="管理群成员">
               <span className="studio-roster-list">
                 {roster.slice(0, 5).map(member => {
                   const label = member === 'owner' ? '你' : STUDIO_ROLES[member].name;
@@ -115,7 +121,7 @@ export default function StudioTeam({ title, showActions, members, profiles, role
             {working.size > 0 && <span className="studio-live-dot" aria-hidden="true" />}
           </Button>
         </div>}
-      <DialogContent className="studio-dialog studio-members-dialog">
+      <DialogContent ref={dialogRef} className="studio-dialog studio-members-dialog">
         <DialogHeader>
           <DialogTitle>群聊详情</DialogTitle>
           <DialogDescription>成员和消息随当前对话保存。</DialogDescription>
@@ -133,13 +139,19 @@ export default function StudioTeam({ title, showActions, members, profiles, role
             return <li key={member}><MemberIcon member={member} working={active} /><div><strong>{role?.name ?? '你'}</strong>
               <small>{member === 'owner' ? '群主' : member === 'director' ? '管理员' : role?.description}{profile && ` · ${profile.label}`}</small></div>
               {active && <span className="studio-member-joined" role="status">处理中</span>}
+              {member !== 'owner' && member !== 'director' && <Button variant="ghost" size="sm" className="studio-member-remove"
+                data-remove-member={member} aria-label={`移出${role?.name}`} title={busy ? '本轮结束后可移出成员' : `移出${role?.name}`} disabled={busy || Boolean(membershipChange)}
+                onClick={() => void changeMembership(member, onRemoveMember)}>
+                <UserRoundMinus size={15} aria-hidden="true" /><span>{membershipChange === member ? '移出中' : '移出'}</span>
+              </Button>}
             </li>;
           })}
         </ul>
         {waiting.length > 0 && <section className="studio-invite-list" aria-label="可邀请的成员">
           {waiting.map(member => <Button key={member} variant="outline" size="sm" aria-label={`邀请${STUDIO_ROLES[member].name}`}
-            disabled={busy || Boolean(inviting)} onClick={() => void invite(member)}>
-            <MemberIcon member={member} /> {inviting === member ? '邀请中' : `邀请${STUDIO_ROLES[member].name}`}
+            data-invite-member={member}
+            disabled={busy || Boolean(membershipChange)} onClick={() => void changeMembership(member, onInvite)}>
+            <MemberIcon member={member} /> {membershipChange === member ? '邀请中' : `邀请${STUDIO_ROLES[member].name}`}
           </Button>)}
         </section>}
         {error && <p role="alert" className="studio-dialog-error">{error}</p>}

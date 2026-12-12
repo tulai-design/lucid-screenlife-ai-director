@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,9 @@ import { execFileSync } from 'node:child_process';
 const temp = await mkdtemp(join(tmpdir(), 'lucid-media-generation-'));
 const wave = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=3', '-f', 'wav', '-']);
 const video = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=128x72:r=25:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
+const image = await readFile('public/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg');
+const screenshots = process.env.MEDIA_SCREENSHOT_DIR;
+if (screenshots) await mkdir(screenshots, { recursive: true });
 let mediaPosts = 0, uploadPosts = 0, voicePosts = 0;
 let sourceAssets;
 let voiceDeleted = false;
@@ -23,6 +26,14 @@ const provider = createServer(async (request, response) => {
   response.setHeader('Access-Control-Allow-Origin', '*');
   if (request.url === '/fixture.mp4') { response.writeHead(200, { 'Content-Type': 'video/mp4' }); response.end(video); return; }
   if (request.url === '/fixture.wav') { response.writeHead(200, { 'Content-Type': 'audio/wav' }); response.end(wave); return; }
+  if (request.url === '/fixture.jpg') { response.writeHead(200, { 'Content-Type': 'image/jpeg' }); response.end(image); return; }
+  if (request.url === '/v1/images/generations') {
+    request.resume();
+    response.end(JSON.stringify({ data: [{ task_id: 'task_fixture_image' }] })); return;
+  }
+  if (request.url === '/v1/tasks/task_fixture_image') {
+    response.end(JSON.stringify({ data: { status: 'completed', result: { images: [{ url: 'https://upload.apimart.ai/fixture.jpg' }] } } })); return;
+  }
   if (request.url.startsWith('/v1/uploads/')) {
     const chunks = [];
     for await (const part of request) chunks.push(part);
@@ -79,10 +90,6 @@ const provider = createServer(async (request, response) => {
   }
 
   const body = JSON.parse(raw);
-  if (!body.tools.some(tool => tool.function.name === 'generate_media')) {
-    console.error('Missing media permission', request.url, body.tools.map(tool => tool.function.name));
-    response.writeHead(400); response.end('{}'); return;
-  }
   const lastTool = body.messages.at(-1).role === 'tool' ? JSON.parse(body.messages.at(-1).content) : undefined;
   const prompt = JSON.stringify(body.messages.findLast(message => message.role === 'user'));
   const memberProbe = prompt.includes('MEMBER_INLINE') || prompt.includes('MEMBER_SAVE_ASSET');
@@ -96,6 +103,24 @@ const provider = createServer(async (request, response) => {
     response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: null,
       tool_calls: [{ id: name + '_' + body.messages.length, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
     }, finish_reason: 'tool_calls' }] }));
+  }
+  if (prompt.includes('REMOVE_MEMBER_PROBE')) {
+    const results = body.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content));
+    if (!results.length) return replyWithTool('invite_member', { member: 'sound_designer' });
+    if (results.length === 1) return replyWithTool('delegate_to_member', { member: 'sound_designer', purpose: 'consult', objective: '检查音频' });
+    assert.ok(results.every(result => result.issues[0].code === 'PERMISSION_DENIED' && result.error.includes('移出')));
+    response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '音效已被移出，请由群主重新邀请。' }, finish_reason: 'stop' }] }));
+    return;
+  }
+  if (prompt.includes('IMAGE_PREVIEW_PROBE')) {
+    if (!lastTool) return replyWithTool('generate_image', { prompt: '夜景照片', size: '16:9' });
+    assert.match(lastTool.asset.ref, /^asset:/);
+    response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '图片已保存。' }, finish_reason: 'stop' }] }));
+    return;
+  }
+  if (!body.tools.some(tool => tool.function.name === 'generate_media')) {
+    console.error('Missing media permission', request.url, body.tools.map(tool => tool.function.name));
+    response.writeHead(400); response.end('{}'); return;
   }
   if (prompt.includes('MEMBER_SAVE_ASSET')) {
     const replies = body.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content));
@@ -165,6 +190,7 @@ await writeFile(preload, `const original = globalThis.fetch; globalThis.fetch = 
   const url = String(input);
   if (url.startsWith('https://api.apimart.ai/')) return original(url.replace('https://api.apimart.ai', 'http://127.0.0.1:${provider.address().port}'), init);
   if (url.startsWith('https://cdn1.suno.ai/')) return original(url.replace('https://cdn1.suno.ai', 'http://127.0.0.1:${provider.address().port}'), init);
+  if (url.startsWith('https://upload.apimart.ai/')) return original(url.replace('https://upload.apimart.ai', 'http://127.0.0.1:${provider.address().port}'), init);
   return original(input, init);
 };`);
 const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
@@ -198,7 +224,7 @@ try {
     const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
     const { ROLE_PRESETS } = await import('/src/director/crewProtocol.ts');
     localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({
-      director: { toolIds: [...ROLE_PRESETS.director.defaultTools.filter(id => id !== 'read_skill'), 'generate_media', 'manage_custom_voice'] },
+      director: { toolIds: [...ROLE_PRESETS.director.defaultTools.filter(id => id !== 'read_skill'), 'generate_media', 'manage_custom_voice', 'generate_image'] },
       sound_designer: { toolIds: ['generate_media', 'inspect_media_generation'] }, art_director: { toolIds: ['generate_media', 'save_asset'] },
     }));
     const projectId = 'local-media-generation';
@@ -274,7 +300,11 @@ try {
     await page.type('.studio-composer textarea', `@${role} ${prompt}`);
     await page.click('button[aria-label="发送消息"]');
     const message = `.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看${role}的工作详情"])`;
+    const loading = `${message} [data-generation-kind="${kind}"]`;
+    await page.waitForSelector(loading, { visible: true });
+    if (screenshots) await (await page.$(loading)).screenshot({ path: join(screenshots, `loading-${kind}.png`) });
     await page.waitForSelector(`${message} .studio-chat-media ${kind}`);
+    await page.waitForSelector(loading, { hidden: true });
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
     assert.equal(await page.$('.studio-work-details'), null);
     await page.click(`${message} .studio-chat-media [aria-label="播放媒体"]`);
@@ -340,6 +370,36 @@ try {
   assert.deepEqual(dispatched, { by: 'director', status: 'DONE', audio: 1, directorGenerated: false });
   assert.equal(mediaPosts, 14);
 
+  await page.type('.studio-composer textarea', 'IMAGE_PREVIEW_PROBE 生成一张夜景图片');
+  await page.click('button[aria-label="发送消息"]');
+  const imageLoading = '[data-generation-kind="image"]';
+  await page.waitForSelector(imageLoading, { visible: true });
+  const webgl = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));
+  if (webgl) await page.waitForSelector('.studio-chat-image-fx .image-gen-shader');
+  if (screenshots) await (await page.$('.studio-chat-image-frame:has([data-generation-kind="image"])')).screenshot({ path: join(screenshots, 'loading-image.png') });
+  await page.waitForSelector('.studio-chat-image-open[aria-label^="放大查看 生图-"] img');
+  await page.waitForSelector('.studio-chat-image-fx', { hidden: true });
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+
+  await page.click('.studio-roster-trigger');
+  await page.waitForSelector('[data-remove-member="sound_designer"]');
+  assert.equal(await page.$('[data-remove-member="director"]'), null);
+  await page.click('[data-remove-member="sound_designer"]');
+  await page.waitForSelector('[data-invite-member="sound_designer"]');
+  assert.equal(await page.$('[data-remove-member="sound_designer"]'), null);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'member-removed.png') });
+  await page.reload();
+  await page.waitForSelector('.studio-roster-trigger');
+  assert.equal(await page.$('.studio-roster-list [data-member="sound_designer"]'), null);
+  assert.ok(await page.$('.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看音效的工作详情"]) audio'));
+  await page.type('.studio-composer textarea', 'REMOVE_MEMBER_PROBE 请核对音效成员');
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(() => document.querySelector('.studio-thread')?.textContent.includes('音效已被移出，请由群主重新邀请。'));
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  await page.click('.studio-roster-trigger');
+  await page.click('[data-invite-member="sound_designer"]');
+  await page.waitForSelector('[data-remove-member="sound_designer"]');
+
   await page.goto(origin + '/studio/tools?story=' + fixture.projectId);
   await page.waitForSelector('[aria-label="生成音频与视频"]');
   await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('声音管理')).click());
@@ -351,7 +411,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.studio-voice-manager')?.textContent.includes('暂无自定义声音'));
   assert.equal(voiceDeleted, true);
   assert.deepEqual(errors, []);
-  console.log('Verified Seed Audio capability discovery, director-to-sound-designer routing, media playback and source-backed asset delivery');
+  console.log('Verified image, audio and video loading states, media playback, source-backed assets, member removal and re-invitation');
 
 } catch (error) {
   console.error(logs.slice(-4000));

@@ -253,7 +253,7 @@ type Access = ReturnType<typeof capabilitiesFor>;
 function mediaGuidance(access: Access) {
   const inspect = access.names.has('inspect_media_generation') ? '\n生成能力与舞台的播放目录独立。需要确认模型、参数或当前连接时，调用 inspect_media_generation。' : '';
   const generate = access.names.has('generate_media') && access.member !== 'art_director'
-    ? '\n群主要求制作新音效、环境声或对白时，可用 generate_media 的 sound 分支，request.model 为 seed-audio-1.5，task_type 为 generate。以实际入库回执的 asset:UUID 作为后续 audio.play 的 src。' : '';
+    ? '\n群主要求制作新音效、环境声或对白时，可用 generate_media 的 sound 分支，request.model 为 seed-audio-1.5，task_type 为 generate。以实际入库回执的 asset:UUID 作为后续 audio.play 的 src。\n回复用户时只写素材名称、时长和费用；asset:UUID 等内部 ID 不写进正文，界面会自动展示播放卡片与制作工件入口，也不要重复列出同一素材。' : '';
   const save = access.names.has('save_asset') ? '\n需要把现有素材作为本次派工交付时，可用 save_asset 登记真实源文件和用途，交接时使用返回的 artifact。' : '';
   return inspect + generate + save;
 }
@@ -286,6 +286,8 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
     userPrompt([
       ...projectPromptParts(input),
       promptPart('project', `群成员：${[STUDIO_ROLES.director.name, ...[...members].map(member => STUDIO_ROLES[member].name)].join('、')}`),
+      promptPart('project', Boolean(input.team?.removedMembers?.length) &&
+        `已被群主移出的成员：${input.team?.removedMembers?.map(member => STUDIO_ROLES[member].name).join('、')}。只能由群主从成员面板重新邀请。`),
       promptPart('project', access.names.has('propose_manuscript') && manuscripts.length > 0 &&
         `可用于提出定稿建议的已保存原稿（优先参考本集）：${JSON.stringify(manuscripts)}`),
       assetPromptPart(input, access.names.has('list_assets'), assets, catalogSize),

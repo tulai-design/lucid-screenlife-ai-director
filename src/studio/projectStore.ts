@@ -59,6 +59,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   modelLabel?: string;
   task?: string;
   assignedBy?: 'director' | 'owner';
+  membershipEvent?: 'joined' | 'removed';
   receives?: AgentDelivery[];
   roundId?: string;
   runFence?: RunFence;
@@ -153,6 +154,7 @@ export interface StudioChat {
   title: string;
   messages: ProjectMessage[];
   members: SpecialistRole[];
+  removedMembers?: SpecialistRole[];
   memberSettings?: Partial<Record<SpecialistRole, Omit<RoleConfig, 'profileId'>>>;
   updatedAt: number;
   pinned?: boolean;
@@ -196,7 +198,9 @@ export interface ProjectAsset {
   type: string;
   file: Blob;
   addedAt: number;
-  source?: { kind: 'generated' } | { kind: 'web'; url: string };
+  source?: { kind: 'generated'; music?: boolean } | { kind: 'web'; url: string };
+  /** 音乐封面（仅 Suno 生成的音乐有）。 */
+  cover?: Blob;
 }
 
 export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'description' | 'updatedAt'>;
@@ -802,7 +806,10 @@ export async function saveGeneratedMedia(projectId: string, media: import('../di
   }
   const bytes = Uint8Array.from(atob(media.base64), char => char.charCodeAt(0));
   if (!bytes.length || bytes.length > maximum) throw new Error('生成媒体超出素材容量');
-  const asset: ProjectAsset = { id: media.id, projectId, name: media.name, type: media.type, file: new Blob([bytes], { type: media.type }), addedAt: Date.now(), source: { kind: 'generated' } };
+  const asset: ProjectAsset = { id: media.id, projectId, name: media.name, type: media.type, file: new Blob([bytes], { type: media.type }), addedAt: Date.now(), source: media.model === 'suno' ? { kind: 'generated', music: true } : { kind: 'generated' } };
+  if (media.coverBase64 && /^image\/(jpeg|png|webp)$/.test(media.coverType ?? '') && media.coverBase64.length < 7_000_000) {
+    asset.cover = new Blob([Uint8Array.from(atob(media.coverBase64), char => char.charCodeAt(0))], { type: media.coverType });
+  }
   const artifact = await mediaArtifact(asset);
   if (!artifact || artifact.kind !== 'asset') throw new Error('无法创建媒体工件');
   const origin = JSON.parse(JSON.stringify({ kind: 'generated', provider: 'APIMart', taskId: media.providerTaskId, model: media.model,

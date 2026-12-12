@@ -58,12 +58,16 @@ type DirectorRunContext = Parameters<typeof prepareContextInput>[0] & {
 };
 
 export function joinedMessage(id: string, member: SpecialistRole, invitedBy: 'owner' | 'director'): ProjectMessage {
-  return { id, role: 'system', member, text: `${invitedBy === 'owner' ? '你' : '导演'}邀请了${STUDIO_ROLES[member].name}加入群聊` };
+  return { id, role: 'system', member, membershipEvent: 'joined', text: `${invitedBy === 'owner' ? '你' : '导演'}邀请了${STUDIO_ROLES[member].name}加入群聊` };
 }
 
 export function invitedMembers(messages: Iterable<ProjectMessage>) {
-  const members: SpecialistRole[] = [];
-  for (const message of messages) if (message.role === 'system' && isSpecialistRole(message.member)) members.push(message.member);
+  const members = new Set<SpecialistRole>();
+  for (const message of messages) {
+    if (message.role !== 'system' || !isSpecialistRole(message.member)) continue;
+    if (message.membershipEvent === 'removed') members.delete(message.member);
+    else members.add(message.member);
+  }
   return members;
 }
 
@@ -141,7 +145,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       return ({
       ...stored,
       messages: mergeMessages(stored.messages, snapshot),
-      members: [...new Set([...stored.members, ...invitedMembers(snapshot.values())])],
+      members: [...new Set([...stored.members, ...invitedMembers(snapshot.values())])].filter(member => !stored.removedMembers?.includes(member)),
       contextUsage: { ...stored.contextUsage, ...usageSnapshot },
     }); });
   }
@@ -251,10 +255,12 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
               showRun();
             }
             if (update.command.name === 'persist_generated_image') {
+              const { toolId } = update.command;
               const asset = await onGeneratedImage(update.command.image);
               stageLibrary.set(asset.id, asset);
               const reply = run.get(update.id);
-              if (reply) run.set(update.id, attachImage(reply, asset));
+              if (reply) run.set(update.id, { ...attachImage(reply, asset), tools: reply.tools?.map(tool => tool.id === toolId
+                ? { ...tool, image: { ...tool.image, assetRef: `asset:${asset.id}` } } : tool) });
               showRun();
             }
             if (!('error' in receipt) && (update.command.name === 'persist_generated_media' || update.command.name === 'save_asset')) {
@@ -264,7 +270,13 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
               if (asset) {
                 stageLibrary.set(asset.id, asset);
                 const reply = run.get(update.id);
-                if (reply) run.set(update.id, attachImage(reply, asset));
+                if (reply) {
+                  const toolId = update.command.name === 'persist_generated_media' ? update.command.toolId : undefined;
+                  const tools = toolId ? reply.tools?.map(tool => tool.id === toolId && tool.media ? {
+                    ...tool, media: { ...tool.media, assetRefs: [...new Set([...tool.media.assetRefs ?? [], `asset:${asset.id}`])] },
+                  } : tool) : reply.tools;
+                  run.set(update.id, { ...attachImage(reply, asset), tools });
+                }
                 showRun();
               }
             }

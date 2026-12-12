@@ -1,19 +1,75 @@
-import { Loader2 } from 'lucide-react';
+import { AudioLines, Film } from 'lucide-react';
 import type { ProjectAsset, ProjectMessage } from './projectStore';
 import { useObjectUrl } from './MediaPreviewDialog';
-import StudioMediaPlayer from './StudioMediaPlayer';
+import StudioMediaPlayer, { MusicPlayer, VoicePlayer } from './StudioMediaPlayer';
+import MediaGenerationState, { generationRatio } from './MediaGenerationState';
+import ArtifactLibrary from './ArtifactLibrary';
+import type { ArtifactRef } from '../director/artifactProtocol';
 
-function Media({ asset }: { asset: ProjectAsset }) {
-  const src = useObjectUrl(asset.file);
-  return <figure className="studio-chat-media"><figcaption>{asset.name}</figcaption>{src && <StudioMediaPlayer key={asset.id} src={src} name={asset.name} video={asset.type.startsWith('video/')} />}</figure>;
-}
-export default function ChatMedia({ message, assets, streaming }: { message: ProjectMessage; assets: ProjectAsset[]; streaming: boolean }) {
+export function chatMediaFiles(message: ProjectMessage, assets: ProjectAsset[]) {
   const refs = new Set(message.attachments?.flatMap(item => typeof item === 'string' ? [item] : [item.ref]) ?? []);
-  const files = assets.filter(asset => refs.has('asset:' + asset.id) && /^(audio|video)\//.test(asset.type));
-  const generating = streaming && message.tools?.find(tool => tool.name === 'generate_media' && tool.state === 'running');
-  if (!files.length && !generating) return null;
+  return assets.filter(asset => refs.has('asset:' + asset.id) && /^(audio|video)\//.test(asset.type));
+}
+
+function Media({ asset, title, delivery, projectId, music: musicTask }: {
+  asset: ProjectAsset; music: boolean; title: string; delivery?: { ref: ArtifactRef; summary: string }; projectId: string;
+}) {
+  const src = useObjectUrl(asset.file);
+  const cover = useObjectUrl(asset.cover);
+  const video = asset.type.startsWith('video/');
+  const music = !video && (asset.source?.kind === 'generated' && asset.source.music === true || musicTask);
+  const format = asset.name.split('.').pop()?.toUpperCase();
+  const artifact = delivery && <ArtifactLibrary projectId={projectId} initial={delivery.ref} label={`查看「${title}」的制作工件`} iconOnly />;
+  if (!src) return null;
+  if (music) return <figure className="studio-media-card" data-kind="music">
+    <MusicPlayer src={src} name={asset.name} title={title} cover={cover} kicker="AI 音乐" subtitle={`Suno${format ? ` · ${format}` : ''}`} />
+    {artifact}
+  </figure>;
+  if (!video) return <figure className="studio-media-card" data-kind="audio">
+    <div className="studio-voice-row"><VoicePlayer src={src} name={asset.name} seed={asset.id} />{artifact}</div>
+    <figcaption title={asset.name}>{title}</figcaption>
+  </figure>;
+  return <figure className="studio-chat-media" data-kind="video">
+    <figcaption>
+      <Film size={15} aria-hidden="true" />
+      <strong title={asset.name}>{title}</strong>
+      {format && <span>{format}</span>}
+      {artifact}
+    </figcaption>
+    <StudioMediaPlayer key={asset.id} src={src} name={asset.name} video />
+  </figure>;
+}
+
+export default function ChatMedia({ message, assets, streaming, projectId }: {
+  message: ProjectMessage; assets: ProjectAsset[]; streaming: boolean; projectId: string;
+}) {
+  const files = chatMediaFiles(message, assets);
+  const deliveries = message.artifactDeliveries?.filter(item => item.ref.kind === 'asset') ?? [];
+  const tasks = message.tools?.filter(tool => tool.name === 'generate_media' && tool.state !== 'done') ?? [];
+  if (!files.length && !tasks.length) return null;
+  const isMusic = message.tools?.some(tool => tool.name === 'generate_media' && tool.media?.kind === 'music') ?? false;
+  const total = new Map<string, number>();
+  for (const file of files) total.set(file.name, (total.get(file.name) ?? 0) + 1);
+  const seen = new Map<string, number>();
   return <div className="studio-chat-media-list">
-    {files.map(asset => <Media key={asset.id} asset={asset} />)}
-    {generating && <div className="studio-media-generating" role="status"><Loader2 size={18} className="animate-spin" /><span>{generating.detail ?? '正在准备媒体'}</span></div>}
+    {files.map(asset => {
+      const base = asset.name.replace(/\.[^.]+$/, '');
+      const nth = (seen.get(asset.name) ?? 0) + 1;
+      seen.set(asset.name, nth);
+      const title = (total.get(asset.name) ?? 0) > 1 ? `${base} · 版本 ${nth}` : base;
+      return <Media key={asset.id} asset={asset} title={title} projectId={projectId} music={isMusic}
+        delivery={deliveries.find(row => row.ref.id === 'asset:' + asset.id)} />;
+    })}
+    {tasks.map(tool => {
+      const kind = tool.media?.kind ?? 'media';
+      if (streaming && tool.state === 'running') return <MediaGenerationState key={tool.id} kind={kind} detail={tool.detail}
+        aspectRatio={kind === 'video' ? generationRatio(tool.media?.aspectRatio, 16 / 9) : undefined} />;
+      const Icon = kind === 'audio' ? AudioLines : Film;
+      const label = kind === 'audio' ? '音频' : kind === 'video' ? '视频' : '媒体';
+      return <p key={tool.id} className="studio-chat-media-status"><Icon size={15} aria-hidden="true" />
+        {message.replyStatus === 'stopped' ? `已停止等待${label}` : `${label}生成未完成`}
+        {tool.state === 'error' && tool.detail && <span>· {tool.detail}</span>}
+      </p>;
+    })}
   </div>;
 }

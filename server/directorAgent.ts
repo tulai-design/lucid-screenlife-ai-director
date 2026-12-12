@@ -99,6 +99,7 @@ function parseTeam(value: AgentInput['team']): AgentInput['team'] {
   if (value === undefined) return;
   if (!value || !Array.isArray(value.members) || value.members.length > SPECIALIST_ROLES.length || !value.members.every(isSpecialistRole) ||
       !Array.isArray(value.mentions) || value.mentions.length > SPECIALIST_ROLES.length || !value.mentions.every(isSpecialistRole) ||
+      (value.removedMembers !== undefined && (!Array.isArray(value.removedMembers) || value.removedMembers.length > SPECIALIST_ROLES.length || !value.removedMembers.every(isSpecialistRole))) ||
       !value.roles || typeof value.roles !== 'object' || Array.isArray(value.roles)) throw new BodyError('群成员配置无效');
   if (Object.keys(value.roles).some(role => !CREW_ROLES.includes(role as StudioRole))) throw new BodyError('包含不支持的角色 ID');
   const roles: RoleSettings = {};
@@ -118,7 +119,9 @@ function parseTeam(value: AgentInput['team']): AgentInput['team'] {
       skillIds: role.skillIds, toolIds: role.toolIds,
     };
   }
-  return { members: [...new Set(value.members)], mentions: [...new Set(value.mentions)], roles };
+  const removed = new Set(value.removedMembers);
+  return { members: [...new Set(value.members)].filter(member => !removed.has(member)),
+    mentions: [...new Set(value.mentions)].filter(member => !removed.has(member)), removedMembers: [...removed], roles };
 }
 
 function validAssetMetadata(asset: Omit<AgentInput['assets'][number], 'image'>) {
@@ -329,6 +332,7 @@ async function runAgent(
   const manuscriptCatalog = new Map((input.manuscriptCatalog ?? []).map(item => [item.id, item]));
   let finalizationProposed = false;
   const members = new Set(input.team?.members);
+  const removedMembers = new Set(input.team?.removedMembers);
   const recentDeliveries = new Map<SpecialistRole, string>();
   const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
   const exportIntent = videoDefaults && requestedExport(ownerRequest, videoDefaults);
@@ -393,14 +397,19 @@ async function runAgent(
     return;
   }
 
+  function assertMemberAvailable(member: SpecialistRole) {
+    if (removedMembers.has(member)) artifactFailure('PERMISSION_DENIED', `${STUDIO_ROLES[member].name}已被移出本群，请由群主重新邀请`, ['member']);
+  }
+
   function invite(member: SpecialistRole, invitedBy: 'owner' | 'director') {
+    assertMemberAvailable(member);
     if (members.has(member)) return;
     members.add(member);
     emit({ type: 'member-joined', id: randomUUID(), member, invitedBy });
   }
 
   const tasks = new MemberTasks({
-    input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], mentions: [] } }),
+    input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], removedMembers: [...removedMembers], mentions: [] } }),
     provider, providers, config, signal, emit, invite, request: requestWorkspace, execute: executeTool,
     recoverTools:async(role,id,access,taskSignal)=>{
       const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor===role&&operation.taskId===id);
@@ -412,6 +421,7 @@ async function runAgent(
     },
   });
   async function delegate(draft: Delegation, by: 'owner' | 'director') {
+    assertMemberAvailable(draft.member);
     const outcome = await tasks.run(draft, by);
     recentDeliveries.set(draft.member, outcome.taskId);
     const route = routeHandoff(outcome);
@@ -426,8 +436,9 @@ async function runAgent(
     const inputDiagnostic=diagnosticSnapshot(args);
     const tool = { id: `${step}:${call.id}`, name, trace: { input: inputDiagnostic.text,inputTokens:estimateTokens(args),truncated:inputDiagnostic.truncated } };
     let imageResult: AgentToolCall['image'];
-    const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult } });
-    running();
+    let mediaResult: AgentToolCall['media'];
+    const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult, media: mediaResult } });
+    if (name !== 'generate_image' && name !== 'generate_media') running();
     let detail: string;
     let sources: SearchSource[] | undefined;
     let stageCheck: StageCheckReport | undefined;
@@ -534,7 +545,7 @@ async function runAgent(
         if (command.name === 'inspect_workspace' && Array.isArray(receipt.output.members)) {
           output = { ...receipt.output, members: receipt.output.members.map(row => {
             const member = row?.member;
-            return isSpecialistRole(member) ? { ...row, activeToolIds: [...capability(member).names], modelReady: memberModelReady(member) } : row;
+            return isSpecialistRole(member) ? { ...row, activeToolIds: removedMembers.has(member) ? [] : [...capability(member).names], modelReady: memberModelReady(member) } : row;
           }) };
         }
         if (command.name === 'request_visual_approval') visualApprovalRequested = true;
@@ -572,7 +583,7 @@ async function runAgent(
           input.skills = [...new Map([...(input.skills ?? []), ...updatedSkills].map(skill => [skill.id, skill])).values()];
           roles[member] = { ...roles[member], responsibilities, constraints, skillIds, toolIds };
           input.team ??= { members: [], mentions: [], roles };
-          output = { ...receipt.output, activeToolIds: [...capability(member).names], modelReady: memberModelReady(member) };
+          output = { ...receipt.output, activeToolIds: removedMembers.has(member) ? [] : [...capability(member).names], modelReady: memberModelReady(member) };
         }
       } else if (name === 'read_script') {
         const task = tasks.records.get(messageId);
@@ -807,6 +818,8 @@ async function runAgent(
         detail = enabled ? '已读取媒体生成参数' : '已核对媒体生成不可用原因';
       } else if (name === 'generate_media') {
         const generation = mediaGenerationSchema.parse(JSON.parse(args).generation);
+        mediaResult = generation.kind === 'video' ? { kind: 'video', aspectRatio: generation.request.aspect_ratio }
+          : { kind: generation.kind === 'music' ? 'music' : 'audio' };
         if (!['director', 'art_director', 'sound_designer'].includes(access.member)) throw new Error('该角色不能生成媒体');
         if (access.member === 'art_director' && generation.kind !== 'video' || access.member === 'sound_designer' && generation.kind === 'video') {
           artifactFailure('PERMISSION_DENIED', '音频和音乐交给音效成员，视频生成交给美术成员', ['generation', 'kind']);
@@ -823,14 +836,16 @@ async function runAgent(
           if ('error' in receipt) throw new Error(receipt.error);
           return receipt.output;
         } });
+        running('正在保存到素材库');
         const savedAssets = [];
         for (const media of files) {
-          const receipt = await requestWorkspace(messageId, { name: 'persist_generated_media', media }, toolSignal);
+          const receipt = await requestWorkspace(messageId, { name: 'persist_generated_media', media, toolId: tool.id }, toolSignal);
           if ('error' in receipt) throw new Error(receipt.error);
           const ref = artifactRefSchema.parse(receipt.output.artifact);
           tasks.register(messageId, ref);
           input.artifacts.push({ ref, summary: media.name, authorRole: access.member });
           const asset = { ref: 'asset:' + media.id, name: media.name, type: media.type };
+          (mediaResult.assetRefs ??= []).push(asset.ref);
           assets.push(asset); catalog.set(asset.ref, asset);
           emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: media.name });
           savedAssets.push({ ...asset, providerTaskId: media.providerTaskId, resultIndex: media.resultIndex, durationSeconds: media.durationSeconds });
@@ -842,8 +857,9 @@ async function runAgent(
         imageResult = { size: typeof imageArgs?.size === 'string' && /^\d{1,2}:\d{1,2}$/.test(imageArgs.size) ? imageArgs.size : undefined };
         running();
         const { image, taskId } = await imageTasks.generate(config,imageArgs,{...input.artifactScope,taskId:messageId,actor:access.member==='art_director'?'art_director':'director'},toolSignal,running,async operation=>{const receipt=await requestWorkspace(messageId,{name:'provider_operation',operation},toolSignal);if('error'in receipt)throw Error(receipt.error);},Boolean(input.recovery));
+        running('正在保存图片到素材库');
         const asset = { ref: `asset:${image.id}`, name: image.name, type: image.type };
-        const saved = await requestWorkspace(messageId, { name: 'persist_generated_image', image, taskId }, toolSignal);
+        const saved = await requestWorkspace(messageId, { name: 'persist_generated_image', image, taskId, toolId: tool.id }, toolSignal);
         if ('error' in saved) throw new Error(saved.error);
         const ref = artifactRefSchema.parse(saved.output.artifact);
         if (ref.id !== asset.ref || ref.projectId !== input.artifactScope.projectId) throw new Error('生成图片回执不一致');
@@ -862,7 +878,7 @@ async function runAgent(
         const reason = toolSignal.reason;
         if (!signal.aborted && reason instanceof AgentTimeoutError) {
           const diagnostic = toolUpstreamDiagnostic(error);
-          emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'error', detail: reason.message, image: imageResult,
+          emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'error', detail: reason.message, image: imageResult, media: mediaResult,
             trace: { ...tool.trace, error: diagnosticError(reason), upstream: diagnostic } } });
         }
         toolSignal.throwIfAborted();
@@ -877,7 +893,7 @@ async function runAgent(
     }
     const content = JSON.stringify(output);
     const outputDiagnostic = diagnosticSnapshot(output);
-    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult,
+    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult, media: mediaResult,
       trace: { ...tool.trace, output: outputDiagnostic.text, outputTokens: estimateTokens(content ?? ''),
         truncated: tool.trace.truncated || outputDiagnostic.truncated, error: toolError, upstream } } });
     if (sources?.length || name === 'delegate_to_member' && !failure) emitSources(messageId);
@@ -906,7 +922,7 @@ async function runAgent(
     const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor==='director');
     if(operations.length){const id=startDirectorMessage();for(const operation of operations){const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,director,signal);if(output.error)throw Error(output.error);}emit({type:'message-end',id,text:'已核对原供应商任务，保存结果以工具回执为准。'});}
   }
-  const soundGenerationAvailable = capability('sound_designer').names.has('generate_media') && memberModelReady('sound_designer');
+  const soundGenerationAvailable = !removedMembers.has('sound_designer') && capability('sound_designer').names.has('generate_media') && memberModelReady('sound_designer');
   const requestsSoundMember = /^(?:(?:请|帮我|给我|现在|直接)\s*)*让\s*音效/.test(ownerRequest.trim());
   if (!input.recovery && !input.team?.mentions.length && (!director.names.has('generate_media') || requestsSoundMember) && director.names.has('delegate_to_member') &&
       soundGenerationAvailable && wantsStandaloneAudio(ownerRequest)) {
@@ -927,7 +943,10 @@ async function runAgent(
     }
     return;
   }
-  const recovered = input.recovery ? await executeToolBatch(input.recovery.tasks.map(task=>({id:task.id,type:'function' as const,function:{name:'delegate_to_member',arguments:JSON.stringify({member:task.envelope.targetRole})}})),call=>tasks.resume(input.recovery!.tasks.find(task=>task.id===call.id)!)) : [];
+  const recoverableTasks = input.recovery?.tasks.filter(task => !removedMembers.has(task.envelope.targetRole)) ?? [];
+  const recovered = await executeToolBatch(recoverableTasks.map(task => ({ id: task.id, type: 'function' as const,
+    function: { name: 'delegate_to_member', arguments: JSON.stringify({ member: task.envelope.targetRole }) } })),
+  call => tasks.resume(recoverableTasks.find(task => task.id === call.id)!));
   const directMentions = input.recovery ? recovered.map(handoff=>({handoff,route:routeHandoff(handoff)})) : await Promise.all((input.team?.mentions ?? []).map(async member => {
     try { return await delegate({ member, objective: ownerRequest.slice(0,2000) || '回应群主本次要求', constraints: [], purpose: member === 'writer' && saveRequested || member === 'script_engineer' && scriptRequested ? 'produce' : 'consult' }, 'owner'); }
     catch (error) {

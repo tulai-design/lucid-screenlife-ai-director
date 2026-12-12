@@ -1,35 +1,50 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { Image as ImageIcon, Maximize2 } from 'lucide-react';
+import { useReducedMotion } from 'motion/react';
 import { Button } from '@/components/ui/button';
 import MediaPreviewDialog, { useObjectUrl, type MediaEntry } from './MediaPreviewDialog';
+import MediaGenerationState, { generationRatio } from './MediaGenerationState';
 import type { ProjectAsset, ProjectMessage } from './projectStore';
+import ArtifactLibrary from './ArtifactLibrary';
+import type { ArtifactRef } from '../director/artifactProtocol';
 
-function imageRatio(value?: string) {
-  const [width, height] = (value ?? '').split(':').map(Number);
-  return width > 0 && height > 0 ? width / height : 16 / 9;
-}
+const ChatImageGenerationEffect = lazy(() => import('./ChatImageGenerationEffect'));
 
-function ImagePreview({ asset, ratio, onOpen }: { asset: ProjectAsset; ratio?: string; onOpen(button: HTMLButtonElement): void }) {
-  const src = useObjectUrl(asset.file);
+function ImagePreview({ asset, ratio, detail, onOpen, projectId, delivery }: {
+  asset?: ProjectAsset; projectId?: string; delivery?: { ref: ArtifactRef; summary: string };
+  ratio?: string;
+  detail?: string;
+  onOpen?(button: HTMLButtonElement): void;
+}) {
+  const src = useObjectUrl(asset?.file);
+  const reducedMotion = useReducedMotion();
+  const hadPendingState = useRef(!asset);
   const [dimensions, setDimensions] = useState<{ file: Blob; width: number; height: number }>();
   const [failedSrc, setFailedSrc] = useState<string>();
-  const known = dimensions?.file === asset.file ? dimensions : undefined;
-  const aspectRatio = known ? known.width / known.height : imageRatio(ratio);
+  const [revealed, setRevealed] = useState(false);
+  const finishReveal = useCallback(() => setRevealed(true), []);
+  const known = dimensions?.file === asset?.file ? dimensions : undefined;
+  const useEffectOverlay = hadPendingState.current && !reducedMotion && !revealed && !failedSrc;
+  const aspectRatio = useEffectOverlay || !known ? generationRatio(ratio, hadPendingState.current ? 1 : 16 / 9) : known.width / known.height;
   const width = Math.min(440, aspectRatio * 340, known?.width ?? Infinity);
 
-  return <figure className="studio-chat-image">
-    <Button variant="ghost" className="studio-chat-image-open" aria-label={`放大查看 ${asset.name}`} title={asset.name}
-      style={{ aspectRatio, width: `min(100%, ${width}px)` }} onClick={event => onOpen(event.currentTarget)}>
-      {src && failedSrc !== src ? <img src={src} alt={asset.name} loading="lazy"
-        onLoad={event => setDimensions({ file: asset.file, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-        onError={() => setFailedSrc(src)} /> : <span className="studio-chat-image-fallback"><ImageIcon size={22} />{failedSrc ? '图片无法显示' : '正在读取图片'}</span>}
-      <span className="studio-chat-image-expand" aria-hidden="true"><Maximize2 size={15} /></span>
-    </Button>
+  return <figure className="studio-chat-image" style={{ width: `min(100%, ${width}px)` }}>
+    <div className="studio-chat-image-frame" style={{ aspectRatio }}>
+      {asset ? <Button variant="ghost" className="studio-chat-image-open" aria-label={`放大查看 ${asset.name}`} title={asset.name}
+        onClick={event => onOpen?.(event.currentTarget)}>
+        {src && failedSrc !== src ? <img src={src} alt={asset.name} loading={hadPendingState.current ? 'eager' : 'lazy'}
+          onLoad={event => setDimensions({ file: asset.file, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+          onError={() => setFailedSrc(src)} /> : <span className="studio-chat-image-fallback"><ImageIcon size={22} />{failedSrc ? '图片无法显示' : '正在读取图片'}</span>}
+        <span className="studio-chat-image-expand" aria-hidden="true"><Maximize2 size={15} /></span>
+      </Button> : <MediaGenerationState kind="image" detail={detail} />}
+      {asset && delivery && projectId && <span className="studio-chat-image-artifact"><ArtifactLibrary projectId={projectId} initial={delivery.ref} label={`查看「${asset.name}」的制作工件`} iconOnly /></span>}
+      {useEffectOverlay && <Suspense fallback={null}><ChatImageGenerationEffect src={known ? src : undefined} onRevealed={finishReveal} /></Suspense>}
+    </div>
   </figure>;
 }
 
-export default function ChatImages({ message, assets, streaming, onAssets }: {
-  message: ProjectMessage; assets: ProjectAsset[]; streaming: boolean; onAssets(): void;
+export default function ChatImages({ message, assets, streaming, onAssets, projectId }: {
+  message: ProjectMessage; assets: ProjectAsset[]; streaming: boolean; onAssets(): void; projectId: string;
 }) {
   const [previewId, setPreviewId] = useState<string>();
   const opener = useRef<HTMLButtonElement>(null);
@@ -40,6 +55,7 @@ export default function ChatImages({ message, assets, streaming, onAssets }: {
     .map(asset => [`asset:${asset.id}`, asset]));
   const refs = [...new Set([...tools.flatMap(tool => tool.image?.assetRef ?? []), ...referenced])];
   const outputs = new Map(refs.flatMap(ref => { const asset = available.get(ref); return asset ? [[ref, asset] as const] : []; }));
+  const deliveryOf = (asset: ProjectAsset) => message.artifactDeliveries?.find(row => row.ref.id === `asset:${asset.id}`);
   const rendered = new Set<string>();
   const items: MediaEntry[] = [...outputs.values()].map(asset => ({
     key: asset.id, kind: 'local', asset, name: asset.name, type: asset.type, isImage: true, isAudio: false,
@@ -52,18 +68,12 @@ export default function ChatImages({ message, assets, streaming, onAssets }: {
     if (asset) {
       outputs.delete(ref);
       rendered.add(ref);
-      return [<ImagePreview key={tool.id} asset={asset} ratio={tool.image?.size} onOpen={button => openImage(asset, button)} />];
+      return [<ImagePreview key={tool.id} asset={asset} ratio={tool.image?.size} projectId={projectId} delivery={deliveryOf(asset)} onOpen={button => openImage(asset, button)} />];
     }
 
-    if (streaming && (tool.state === 'running' || tool.state === 'done' && ref)) {
-      const [width, height] = (tool.image?.size ?? '1:1').split(':').map(Number);
-      const aspectRatio = width > 0 && height > 0 ? width / height : 1;
-      return [<figure key={tool.id} className="studio-chat-image" role="status">
-        <figcaption className="sr-only"> {tool.state === 'done' ? '正在保存图片' : '正在生成图片'}</figcaption>
-        <div className="studio-chat-image-loading" aria-hidden="true"
-          style={{ aspectRatio, width: `min(100%, ${Math.min(440, aspectRatio * 340)}px)` }} />
-      </figure>];
-    }
+    if (streaming && (tool.state === 'running' || tool.state === 'done' && ref)) return [
+      <ImagePreview key={tool.id} ratio={tool.image?.size} detail={tool.state === 'done' ? '正在保存图片' : tool.detail} />,
+    ];
     if (tool.state === 'error' || tool.state === 'running' || ref) {
       const stopped = message.replyStatus === 'stopped';
       return [<p key={tool.id} className="studio-chat-media-status"><ImageIcon size={15} />
@@ -73,10 +83,10 @@ export default function ChatImages({ message, assets, streaming, onAssets }: {
     }
     return [];
   });
-  for (const [ref, asset] of outputs) cards.push(<ImagePreview key={ref} asset={asset} onOpen={button => openImage(asset, button)} />);
+  for (const [ref, asset] of outputs) cards.push(<ImagePreview key={ref} asset={asset} projectId={projectId} delivery={deliveryOf(asset)} onOpen={button => openImage(asset, button)} />);
   const previewIndex = items.findIndex(item => item.key === previewId);
   return cards.length ? <>
-    <div className="studio-chat-media">{cards}</div>
+    <div className="studio-chat-media-list">{cards}</div>
     {previewIndex >= 0 && <MediaPreviewDialog items={items} index={previewIndex}
       onChangeIndex={next => setPreviewId(items[next]?.key)} onClose={() => setPreviewId(undefined)}
       onOpenLibrary={onAssets} restoreFocus={() => opener.current?.focus()} />}

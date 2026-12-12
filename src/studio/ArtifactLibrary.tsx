@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Layers, ArrowUpRight } from 'lucide-react';
+import { Layers, ArrowUpRight, Search, TriangleAlert, CircleCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -46,17 +46,30 @@ function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
   return <><h3>项目设定</h3>{artifact.body.characters.map(character => <p key={character.id}><strong>{character.name}</strong> · {character.description}</p>)}{[...artifact.body.facts.map(fact => fact.text), ...artifact.body.timeline, ...artifact.body.constraints].map((text, index) => <p key={index}>{text}</p>)}</>;
 }
 
-export default function ArtifactLibrary({ projectId, initial, label = '制作工件' }: { projectId: string; initial?: ArtifactRef; label?: string }) {
-  const [open, setOpen] = useState(false);
+const KIND_ORDER = Object.keys(ARTIFACT_LABELS) as ProductionArtifact['kind'][];
+function ago(time: number) {
+  const minutes = Math.max(0, Math.round((Date.now() - time) / 60000));
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours} 小时前` : new Date(time).toLocaleDateString();
+}
+
+/** 工件浏览器：左侧按类型筛选、搜索并浏览；右侧看正文、版本和上游依赖。 */
+function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
+  projectId: string; initial?: ArtifactRef; open: boolean; onOpenChange(open: boolean): void;
+}) {
   const [items, setItems] = useState<ArtifactListing[]>([]);
   const [selected, setSelected] = useState<ArtifactRef | undefined>(initial);
   const [artifact, setArtifact] = useState<ProductionArtifact>();
   const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<ProductionArtifact['kind'] | 'all'>('all');
   const [error, setError] = useState('');
+  useEffect(() => { if (open) { setSelected(initial); setQuery(''); setKind('all'); } }, [open, initial]);
   useEffect(() => {
     if (!open) return;
     let live = true;
-    const update = () => { void listArtifacts(projectId).then(items => { if (live) setItems(items.sort((a,b) => b.createdAt-a.createdAt)); }, error => { if (live) setError(String(error)); }); };
+    const update = () => { void listArtifacts(projectId).then(rows => { if (live) setItems(rows.sort((a, b) => b.createdAt - a.createdAt)); }, reason => { if (live) setError(String(reason)); }); };
     update(); window.addEventListener(ARTIFACTS_CHANGED, update);
     return () => { live = false; window.removeEventListener(ARTIFACTS_CHANGED, update); };
   }, [projectId, open]);
@@ -64,32 +77,78 @@ export default function ArtifactLibrary({ projectId, initial, label = '制作工
     setArtifact(undefined); setError('');
     if (!open || !selected) return;
     let live = true;
-    void inspectArtifact(projectId, selected).then(value => { if (live) setArtifact(value); }, error => { if (live) setError(String(error)); });
+    void inspectArtifact(projectId, selected).then(value => { if (live) setArtifact(value); }, reason => { if (live) setError(String(reason)); });
     return () => { live = false; };
   }, [projectId, selected, open]);
   const current = selected && items.find(item => item.ref.id === selected.id);
   const stale = current?.status === 'stale' || current && current.ref.revision !== selected?.revision;
+  const kinds = KIND_ORDER.filter(value => items.some(item => item.ref.kind === value));
+  const needle = query.trim();
+  const shown = items.filter(item => (kind === 'all' || item.ref.kind === kind) && (!needle || `${item.summary}${ARTIFACT_LABELS[item.ref.kind]}`.includes(needle)));
+  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="studio-dialog studio-artifact-dialog">
+    <DialogHeader><DialogTitle>制作工件</DialogTitle><DialogDescription>{items.length ? `本项目共 ${items.length} 份工件，查看版本、依赖与完整交付` : '版本、依赖与完整交付'}</DialogDescription></DialogHeader>
+    <div className="studio-artifact-browser">
+      <aside>
+        <div className="studio-artifact-search"><Search size={14} aria-hidden="true" /><Input aria-label="搜索制作工件" value={query} placeholder="搜索工件" onChange={event => setQuery(event.target.value)} /></div>
+        {kinds.length > 1 && <div className="studio-artifact-filters" role="group" aria-label="按类型筛选">
+          {(['all', ...kinds] as const).map(value => <Button key={value} variant="ghost" size="xs" aria-pressed={kind === value} onClick={() => setKind(value)}>
+            {value === 'all' ? '全部' : ARTIFACT_LABELS[value]}</Button>)}
+        </div>}
+        <div className="studio-artifact-list">
+          {shown.map(item => <Button key={item.ref.id} variant="ghost" className="studio-artifact-row" aria-pressed={selected?.id === item.ref.id} onClick={() => setSelected(item.ref)}>
+            <strong>{item.summary}</strong>
+            <span><em data-kind={item.ref.kind}>{ARTIFACT_LABELS[item.ref.kind]}</em>v{item.ref.revision} · {ago(item.createdAt)}{item.status === 'stale' && <b><TriangleAlert size={11} aria-hidden="true" />依赖已变更</b>}</span>
+          </Button>)}
+          {!shown.length && <p className="studio-artifact-empty">{items.length ? '没有匹配的工件' : '暂无制作工件'}</p>}
+        </div>
+      </aside>
+      <section className="studio-artifact-content">
+        {error ? <p role="alert">{error}</p> : artifact ? <>
+          <header>
+            <span className="studio-artifact-badges"><em data-kind={artifact.kind}>{ARTIFACT_LABELS[artifact.kind]}</em>
+              <b data-stale={stale ? '' : undefined}>{stale ? <><TriangleAlert size={12} aria-hidden="true" />已失效，需要重新制作</> : <><CircleCheck size={12} aria-hidden="true" />当前版本</>}</b>
+              <span>v{artifact.revision}</span></span>
+            <h2>{artifact.summary}</h2>
+            {artifact.upstreamRefs.length > 0 && <div className="studio-artifact-dependencies"><span>上游依赖</span>
+              {artifact.upstreamRefs.map(ref => <Button key={ref.id} variant="outline" size="xs" onClick={() => setSelected(ref)}>{ARTIFACT_LABELS[ref.kind]} v{ref.revision}<ArrowUpRight size={12} /></Button>)}
+            </div>}
+          </header>
+          <Tabs key={`${artifact.id}:${artifact.revision}`} defaultValue="content" className="studio-artifact-tabs">
+            <TabsList><TabsTrigger value="content">内容</TabsTrigger><TabsTrigger value="json">JSON</TabsTrigger></TabsList>
+            <TabsContent value="content" className="studio-artifact-document"><ArtifactDocument artifact={artifact} /></TabsContent>
+            <TabsContent value="json"><pre>{JSON.stringify(artifact.body, null, 2)}</pre></TabsContent>
+          </Tabs>
+        </> : <div className="studio-artifact-placeholder"><Layers size={28} aria-hidden="true" /><p>{selected ? '正在读取工件…' : '从左侧选择一份工件，查看正文和上游版本'}</p></div>}
+      </section>
+    </div>
+  </DialogContent></Dialog>;
+}
+
+/** 单个工件入口：iconOnly 时只显示图标，用于贴在对应的媒体上。 */
+export default function ArtifactLibrary({ projectId, initial, label = '制作工件', iconOnly = false }: { projectId: string; initial?: ArtifactRef; label?: string; iconOnly?: boolean }) {
+  const [open, setOpen] = useState(false);
   return <>
-    <Button type="button" aria-label="打开制作工件" title={label} className="studio-artifact-trigger" variant="ghost" size="sm" onClick={() => { setSelected(initial); setOpen(true); }}><Layers size={14} /><span>{label}</span>{initial && <ArrowUpRight size={13} />}</Button>
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="studio-dialog studio-artifact-dialog">
-      <DialogHeader><DialogTitle>制作工件</DialogTitle><DialogDescription>版本、依赖与完整交付</DialogDescription></DialogHeader>
-      <div className="studio-artifact-browser">
-        <aside><Input aria-label="搜索制作工件" value={query} placeholder="搜索工件" onChange={event => setQuery(event.target.value)} />
-          <div className="studio-artifact-list">{items.filter(item => `${item.summary}${ARTIFACT_LABELS[item.ref.kind]}`.includes(query)).map(item => <Button key={item.ref.id}
-            variant="ghost" className="studio-artifact-row" aria-pressed={selected?.id === item.ref.id} onClick={() => setSelected(item.ref)}>
-            <strong>{item.summary}</strong><span>{ARTIFACT_LABELS[item.ref.kind]} · v{item.ref.revision}{item.status === 'stale' ? ' · 依赖已变更' : ''}</span>
-          </Button>)}{!items.length && <p>暂无制作工件</p>}</div></aside>
-        <section className="studio-artifact-content">
-          {error ? <p role="alert">{error}</p> : artifact ? <>
-            <header><strong>{artifact.summary}</strong><span>v{artifact.revision}{stale ? ' · 已失效，需要重新制作' : ' · 当前版本'}</span></header>
-            <div className="studio-artifact-dependencies">{artifact.upstreamRefs.map(ref => <Button key={ref.id} variant="ghost" size="xs" onClick={() => setSelected(ref)}>{ARTIFACT_LABELS[ref.kind]} v{ref.revision}<ArrowUpRight size={12} /></Button>)}</div>
-            <Tabs key={`${artifact.id}:${artifact.revision}`} defaultValue="content"><TabsList><TabsTrigger value="content">内容</TabsTrigger><TabsTrigger value="json">JSON</TabsTrigger></TabsList>
-              <TabsContent value="content" className="studio-artifact-document"><ArtifactDocument artifact={artifact} /></TabsContent>
-              <TabsContent value="json"><pre>{JSON.stringify(artifact.body, null, 2)}</pre></TabsContent>
-            </Tabs>
-          </> : <p>选择一份工件查看正文和上游版本。</p>}
-        </section>
-      </div>
-    </DialogContent></Dialog>
+    <Button type="button" aria-label={iconOnly ? label : '打开制作工件'} title={label} className="studio-artifact-trigger" data-icon-only={iconOnly ? '' : undefined} variant="ghost" size={iconOnly ? 'icon-sm' : 'sm'} onClick={() => setOpen(true)}>
+      <Layers size={14} />{!iconOnly && <span>{label}</span>}{initial && !iconOnly && <ArrowUpRight size={13} />}
+    </Button>
+    <ArtifactBrowserDialog projectId={projectId} initial={initial} open={open} onOpenChange={setOpen} />
   </>;
+}
+
+/** 一条回复产出的所有工件：收成一行紧凑标签，最多显示 3 个，其余折进「更多」。 */
+export function ArtifactDeliveries({ projectId, deliveries }: { projectId: string; deliveries: { ref: ArtifactRef; summary: string }[] }) {
+  const [open, setOpen] = useState(false);
+  const [initial, setInitial] = useState<ArtifactRef>();
+  if (!deliveries.length) return null;
+  const shown = deliveries.slice(0, 3);
+  const hidden = deliveries.length - shown.length;
+  const launch = (ref?: ArtifactRef) => { setInitial(ref); setOpen(true); };
+  return <div className="studio-artifact-strip" role="group" aria-label={`本次产出 ${deliveries.length} 份工件`}>
+    <span className="studio-artifact-strip-label"><Layers size={12} aria-hidden="true" />产出</span>
+    {shown.map(({ ref, summary }) => <Button key={ref.id} variant="ghost" size="xs" className="studio-artifact-chip" title={summary} onClick={() => launch(ref)}>
+      <em data-kind={ref.kind}>{ARTIFACT_LABELS[ref.kind]}</em><span>{summary}</span>
+    </Button>)}
+    {hidden > 0 && <Button variant="ghost" size="xs" className="studio-artifact-chip" onClick={() => launch(deliveries[3].ref)}>另外 {hidden} 份</Button>}
+    <ArtifactBrowserDialog projectId={projectId} initial={initial} open={open} onOpenChange={setOpen} />
+  </div>;
 }

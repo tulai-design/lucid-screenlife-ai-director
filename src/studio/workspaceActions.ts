@@ -15,7 +15,7 @@ import { artifactRef } from '../director/artifactProtocol';
 import { readArtifact, saveArtifact } from './artifactStore';
 import { validateCandidateReview } from '../director/candidateReview';
 import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation';
-import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings, type StudioRole } from '../director/agentProtocol';
+import { SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleSettings, type StudioRole } from '../director/agentProtocol';
 import { DIRECTOR_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
 import { isLocalProject, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
 import { episodeLabel } from './EpisodeLibrary';
@@ -47,6 +47,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     signal.throwIfAborted();
     if(fence)await checkRunFence(fence);
     if (!project || chat.episodeId !== episodeId || !episodes.some(item => item.id === episodeId)) throw new Error('当前群聊所属的项目或剧集已不存在');
+    if (isSpecialistRole(actor) && chat.removedMembers?.includes(actor)) artifactFailure('PERMISSION_DENIED', '该成员已被移出群聊');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
     const permission: import('../director/capabilities').DirectorToolId = (command.name === 'read_media_reference' ? command.purpose : command.name === 'media_operation' || command.name === 'persist_generated_media' ? 'generate_media' : command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
@@ -177,7 +178,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
           number, title, summary, publicationArtwork, hasSavedScript: Boolean(script.trim()), hasSelectedManuscript: Boolean(selectedManuscriptId),
         })),
         members: SPECIALIST_ROLES.map(member => ({
-          member, name: STUDIO_ROLES[member].name, joined: chat.members.includes(member),
+          member, name: STUDIO_ROLES[member].name, joined: chat.members.includes(member), removed: Boolean(chat.removedMembers?.includes(member)),
           defaultDuties: STUDIO_ROLES[member].description, duties: effective[member]?.responsibilities, constraints: effective[member]?.constraints,
           toolIds: selectedRoleTools(member, effective[member]?.toolIds),
           availableToolIds: toolsForRole(member).filter(id => !capabilities.settings?.disabled.includes(id)),

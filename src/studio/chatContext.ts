@@ -165,7 +165,7 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
     },
     research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
     assetCatalog, stageCheck: true, stageFraming: context.framing, manuscriptStorage: true, manuscriptCatalog, videoExport,
-    team: { members: chat.members, mentions: mentions.filter(isSpecialistRole), roles: activeRoles },
+    team: { members: chat.members, removedMembers: chat.removedMembers, mentions: mentions.filter(isSpecialistRole), roles: activeRoles },
     skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
   };
 }

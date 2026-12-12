@@ -1,9 +1,9 @@
-import ChatMedia from './ChatMedia';
+import ChatMedia, { chatMediaFiles } from './ChatMedia';
 import RunRecovery from './RunRecoveryNotice';
 import DiagnosticDetails from './DiagnosticDetails';
 import { diagnosticSummary, stageFailureSummary, toolDiagnosticSections } from './diagnosticPresentation';
 import type { RecoveryRun } from '../director/recoveryProtocol';
-import ArtifactLibrary from './ArtifactLibrary';
+import { ArtifactDeliveries } from './ArtifactLibrary';
 import { artifactCandidates } from './productionArtifacts';
 import { StudioModelIcon } from './StudioModelIcon';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
@@ -39,6 +39,7 @@ import { recoverImage, requestCompaction } from './agentClient';
 import { compactChat, contextHistory, historyTooLarge } from './chatContext';
 import { validateDeliveredScript, type ScriptCandidate } from '../director/scriptDelivery';
 import { attachImage, bundledAgentAssets, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation } from './directorRun';
+import { withProductionLock } from './runFence';
 import { MAX_CHAT_MESSAGE_LENGTH, hasQueueApproval } from './messageQueue';
 import type { useMessageQueues } from './useMessageQueues';
 import type { useDirectorRuns } from './useDirectorRuns';
@@ -317,7 +318,8 @@ export default function DirectorConversation({
 
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
-  const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(conversation)])], [chat.members, conversation]);
+  const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(liveMessages?.values() ?? [])])]
+    .filter(member => !chat.removedMembers?.includes(member)), [chat.members, chat.removedMembers, liveMessages]);
 
   const sources = useMemo<ComposerSource[]>(() => {
     const crew: ComposerSource[] = members.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, detail: STUDIO_ROLES[member].description, kind: 'chat' }));
@@ -392,8 +394,20 @@ export default function DirectorConversation({
     await onCommit(stored => stored.members.includes(member) ? stored : {
       ...stored,
       members: [...stored.members, member],
+      removedMembers: stored.removedMembers?.filter(role => role !== member),
       messages: [...stored.messages, joinedMessage(crypto.randomUUID(), member, 'owner')],
     });
+  }
+
+  async function removeMember(member: SpecialistRole) {
+    if (active) throw new Error('请在本轮结束后移出成员');
+    await withProductionLock(project.id, episode.id, new AbortController().signal, () => onCommit(stored => stored.members.includes(member) ? {
+      ...stored,
+      members: stored.members.filter(role => role !== member),
+      removedMembers: [...new Set([...stored.removedMembers ?? [], member])],
+      messages: [...stored.messages, { id: crypto.randomUUID(), role: 'system', member, membershipEvent: 'removed', text: `你将${STUDIO_ROLES[member].name}移出了群聊` }],
+    } : stored));
+    onNotice(`已将${STUDIO_ROLES[member].name}移出群聊`);
   }
 
   function resumeRun(record:RecoveryRun) {
@@ -614,9 +628,17 @@ export default function DirectorConversation({
   function renderMedia(item: ProjectMessage) {
     const streaming = isStreaming(item);
     return <>
-      <ChatImages message={item} assets={assets} streaming={streaming} onAssets={onAssets} />
-      <ChatMedia message={item} assets={assets} streaming={streaming} />
+      <ChatImages message={item} assets={assets} streaming={streaming} onAssets={onAssets} projectId={project.id} />
+      <ChatMedia message={item} assets={assets} streaming={streaming} projectId={project.id} />
     </>;
+  }
+
+  /** 与媒体（图片、音频、视频）一一对应的工件入口贴在媒体上，其余的收进回复末尾的一行标签。 */
+  function inlineDeliveries(item: ProjectMessage) {
+    const attached = new Set(item.attachments?.flatMap(attachment => typeof attachment === 'string' ? [attachment] : [attachment.ref]));
+    const mediaRefs = new Set(assets.filter(asset => attached.has(`asset:${asset.id}`) && /^(image|audio|video)\//.test(asset.type)).map(asset => `asset:${asset.id}`));
+    const all = item.artifactDeliveries ?? [];
+    return { rest: all.filter(delivery => !mediaRefs.has(delivery.ref.id)) };
   }
 
   function renderDetails(item: ProjectMessage, inThread = false) {
@@ -640,7 +662,7 @@ export default function DirectorConversation({
         if (src) return <a key={`${ref}-${index}`} href={src} target="_blank" rel="noreferrer" title={ref}><Icon size={13} /> {name}</a>;
         const asset = ref?.startsWith('asset:') ? assets.find(asset => ref === `asset:${asset.id}`) : undefined;
         if (asset) {
-          if (item.role === 'assistant' && asset.type.startsWith('image/')) return null;
+          if (item.role === 'assistant' && /^(image|audio|video)\//.test(asset.type)) return null;
           return <Button key={`${ref}-${index}`} variant="ghost" size="xs" aria-label={`在资源库查看 ${name}`} title={ref} onClick={onAssets}><Icon size={13} /> {name}</Button>;
         }
         const resource = ref?.startsWith('research:') && resources.find(item => item.id === ref);
@@ -687,7 +709,7 @@ export default function DirectorConversation({
           return status === 'submitted' || status === 'expired' && result.status === 'released'
             ? { ...message, videoExport: result } : message;
         }) }))} />}
-      {item.artifactDeliveries?.map(delivery => <ArtifactLibrary key={delivery.ref.id} projectId={project.id} initial={delivery.ref} label={delivery.summary} />)}
+      {inlineDeliveries(item).rest.length > 0 && <ArtifactDeliveries projectId={project.id} deliveries={inlineDeliveries(item).rest} />}
       {item.failure && <div className="studio-message-diagnostic">
         <p className="studio-member-error studio-diagnostic-summary" role="status">{diagnosticSummary(item.failure)}</p>
         <DiagnosticDetails title="回复失败" summary={diagnosticSummary(item.failure)} sections={[{ title: '错误原因', text: item.failure }]} />
@@ -760,7 +782,7 @@ export default function DirectorConversation({
     <StudioTeam showActions={!isEmpty} title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
       detailsOpen={teamOpen} onDetailsOpenChange={setTeamOpen}
-      onInvite={invite} onSettings={onSettings} onChatList={onChatList} onRename={onRename} onDeleteChat={onDeleteChat} />
+      onInvite={invite} onRemoveMember={removeMember} onSettings={onSettings} onChatList={onChatList} onRename={onRename} onDeleteChat={onDeleteChat} />
     <AIChat
       messages={transcript}
       status={compacting ? 'ready' : status}
@@ -776,6 +798,7 @@ export default function DirectorConversation({
       renderSystem={message => {
         const item = messages.get(message.id);
         if (!isSpecialistRole(item?.member)) return <p className="studio-group-event">{message.text}</p>;
+        if (item.membershipEvent === 'removed') return <p className="studio-group-event">{item.text}</p>;
         const name = STUDIO_ROLES[item.member].name;
         const inviter = item.text.startsWith('你邀请了') ? '你' : item.text.startsWith('导演邀请了') ? '导演' : undefined;
         return <HandoffJoinedNotice className="studio-group-join" avatar={<MemberIcon member={item.member} />}>
