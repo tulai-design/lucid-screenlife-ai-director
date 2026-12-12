@@ -303,7 +303,8 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       case 'manuscript-proposal':
         if (current?.member === 'director') {
           run.set(update.id, { ...current, manuscriptProposal: {
-            ...update.proposal, episodeId: base.id, previousId: base.selectedManuscriptId ?? null, status: 'pending',
+            ...update.proposal, model: message.model, reasoningEffort: context.reasoningEffort,
+            episodeId: base.id, previousId: base.selectedManuscriptId ?? null, status: 'pending',
           } });
         }
         break;
@@ -458,6 +459,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     let preparedAssets = references;
     const user: ProjectMessage = {
       id: roundId, roundId, startedAt: Date.now(), role: 'user', text: message.text.trim() || '请查看我引用的资源。',
+      manuscriptDecision: queued?.entry.manuscriptDecision,
     };
     const firstLine = user.text.trim().split(/\r?\n/, 1)[0];
     const title = [...firstLine].slice(0, MAX_CHAT_TITLE_LENGTH).join('');
@@ -482,14 +484,18 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     signal.throwIfAborted();
     showRun();
     recoveryRecord=context.resumeId?(await listRecoveryRuns(project.id,context.chatId)).find(record=>record.id===context.resumeId):undefined;
-    if(context.resumeId&&!recoveryRecord?.snapshot)throw new Error('恢复快照不存在');
-    const history = context.resumeId ? [{role:'user' as const,text:recoveryRecord!.snapshot!.messages.at(-1)!.text}] : contextHistory(saved);
+    const snapshot = recoveryRecord?.snapshot;
+    if (context.resumeId && !snapshot) throw new Error('恢复快照不存在');
+    // The card answer references constraints in the preceding conversation.
+    const history = snapshot ? snapshot.manuscriptDecision ? snapshot.messages : snapshot.messages.slice(-1) : contextHistory(saved);
     // Current attachments already travel in the dedicated assets/research fields.
     if(!context.resumeId)history[history.length - 1] = { role: 'user', text: user.text };
     const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions.filter(member => saved.members.includes(member)), await artifactCandidates(project.id, episode.id));
+    if (snapshot?.manuscriptDecision) input.contextSummary = snapshot.contextSummary;
+    input.manuscriptDecision = snapshot?.manuscriptDecision ?? user.manuscriptDecision;
     const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing);
     const prepared={ ...input, projectBible: confirmed?.bible, episode: input.episode && { ...input.episode, manuscript: confirmed?.approved ? input.episode.manuscript : undefined, sceneIds: confirmed?.sceneIds }, artifactScope: { projectId: project.id, episodeId: episode.id, runId: roundId }, artifacts: (await listArtifacts(project.id)).filter(item => item.status === 'current' && (!item.ref.episodeId || item.ref.episodeId === episode.id)).map(({ ref, summary, authorRole }) => ({ ref, summary, authorRole })), workspaceTools: true };
-    if(context.resumeId){prepared.assets=recoveryRecord!.snapshot!.assets;prepared.team={...prepared.team!,mentions:[]};}
+    if(snapshot){prepared.assets=snapshot.assets;prepared.team={...prepared.team!,mentions:[]};}
     const claimed=await claimRun(prepared,chatId,ownedWebLock,context.resumeId);
     fence=fenceFor(claimed);releaseLease=maintainRunLease(fence,error=>browserTools.abort(error));
     await onCommit(stored=>stored);

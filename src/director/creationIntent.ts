@@ -1,4 +1,11 @@
-import type { AgentMessage } from './agentProtocol.ts';
+import type { AgentInput, AgentMessage } from './agentProtocol.ts';
+
+/** An acknowledgement after approval cannot authorize a new manuscript revision. */
+export function keepsApprovedManuscript(input: AgentInput) {
+  if (!input.episode?.manuscript) return false;
+  const request = input.messages.at(-1)?.text.trim() ?? '';
+  return Boolean(input.manuscriptDecision) || /^(?:嗯[，, ]*)?(?:可以的?|好的?|行|没问题|确认了?|定稿了?|已(?:经)?定稿了?|确认定稿了?|就这版|继续(?:制作|编排|推进|往下)?)\s*[。！!.]*$/i.test(request);
+}
 
 const SCRIPT = /JSONL|剧本|脚本(?!\s*(?:成员|同事|角色|Agent|试跑))/i;
 const STORY = /原稿|故事(?:稿|大纲|定稿|原文)|小说稿|分场大纲/;

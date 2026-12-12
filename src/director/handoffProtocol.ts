@@ -1,24 +1,38 @@
 import { repairAssignmentSchema } from './repairProtocol.ts';
 import { z } from 'zod';
 import { artifactRefSchema, type ArtifactRef } from './artifactProtocol.ts';
+import { artifactFailure } from './artifactValidation.ts';
 import { CREW_TEMPLATES, specialistCrewRoleSchema, type SpecialistCrewRole } from './crewProtocol.ts';
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from './productionProtocol.ts';
 import { contentHashSchema, sceneIdSchema, textSchema } from './productionContract.ts';
 
 export const delegationSchema = z.strictObject({
   member: specialistCrewRoleSchema, objective: textSchema(2000),
-  sceneScope: z.array(sceneIdSchema).min(1).max(200).optional(),
+  sceneScope: z.array(sceneIdSchema).min(1).max(200).optional().describe('全稿任务省略，系统自动使用本集全部场次。局部任务只列所需场次。'),
   inputIds: z.array(z.string().min(1).max(100)).max(200).optional(),
-  includeEpisodeScript: z.boolean().optional().describe('仅编剧或脚本的全稿任务使用。授权只读本集本轮正式剧本。'),
+  includeEpisodeScript: z.boolean().optional().describe('仅编剧或脚本的全稿任务使用。设为 true 时省略 sceneScope，授权只读本集本轮正式剧本。'),
   constraints: z.array(textSchema(1000)).max(30).default([]),
   template: z.enum(['dialogue', 'suspense', 'multimedia']).optional(),
   purpose: z.enum(['produce', 'consult']).default('produce'),
 }).superRefine((draft, ctx) => {
-  if (draft.includeEpisodeScript && (draft.sceneScope || !['writer', 'script_engineer'].includes(draft.member))) {
-    ctx.addIssue({ code: 'custom', path: ['includeEpisodeScript'], message: '只有编剧或脚本的全稿任务可以附带正式剧本' });
+  if (draft.includeEpisodeScript && !['writer', 'script_engineer'].includes(draft.member)) {
+    ctx.addIssue({ code: 'custom', path: ['includeEpisodeScript'], message: '只有编剧或脚本可以附带正式剧本，其他角色请移除 includeEpisodeScript' });
   }
 });
 export type Delegation = z.infer<typeof delegationSchema>;
+
+export function delegationSceneScope(draft: Delegation, episodeScenes?: string[]) {
+  const requested = draft.sceneScope;
+  if (draft.includeEpisodeScript && requested) {
+    const scenes = new Set(requested);
+    if (!episodeScenes?.length || scenes.size !== requested.length || new Set(episodeScenes).size !== episodeScenes.length || scenes.size !== episodeScenes.length ||
+        !episodeScenes.every(scene => scenes.has(scene))) {
+      artifactFailure('INVALID_CONTRACT', '未覆盖本集全部场次。全稿任务请省略 sceneScope，局部任务请移除 includeEpisodeScript 并使用已锁定候选。', ['sceneScope']);
+    }
+    return episodeScenes;
+  }
+  return requested ?? episodeScenes ?? (draft.member === 'writer' ? [] : ['Scene 01']);
+}
 export const memberOutcomeSchema = z.object({
   status: handoffOutcomeSchema.shape.status,
   summary: z.string().trim().min(1),
@@ -61,6 +75,7 @@ export function missingPrerequisite(role: SpecialistCrewRole, refs: readonly Art
 }
 export function routeHandoff(outcome: HandoffOutcome) {
   if (outcome.status === 'DONE') return undefined;
+  if (outcome.issues.some(issue => issue.path[0] === 'model')) return { role: 'director', action: 'check_model_response', issues: outcome.issues };
   if (outcome.issues.some(issue => issue.code === 'BUDGET_EXCEEDED')) return { role: 'director', action: 'owner_decision', issues: outcome.issues };
   if (outcome.status === 'BLOCKED_MISSING_CAPABILITY') return { role: 'director', action: 'resolve_capability', issues: outcome.issues };
   if (outcome.issues.some(issue => issue.code === 'EVIDENCE_MISSING' && issue.path[0] === 'playback')) {

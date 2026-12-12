@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { tokenWeight } from '../src/director/contextProtocol.ts';
-import { ChatCompletionError, type ModelMetadata, type ModelUsage, type ToolCall } from './chatCompletion.ts';
+import { ChatCompletionError, validateToolCallIds, type ModelMetadata, type ModelUsage, type ToolCall } from './chatCompletion.ts';
 
 type NativeProtocol = 'openai-responses' | 'anthropic-messages' | 'gemini-native';
 type JsonObject = Record<string, unknown>;
@@ -16,7 +16,7 @@ function object(value: unknown): JsonObject {
 const list = (value: unknown) => Array.isArray(value) ? value.map(object) : [];
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 const tokens = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-const indexOf = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 1024 ? value : undefined;
+const indexOf = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const badFormat = (detail: string) => new ChatCompletionError('format', detail);
 
 export async function readNativeCompletion(response: Response, protocol: NativeProtocol, onDelta: ModelDelta, onProgress?: ModelProgress, onMetadata?: ModelMetadata) {
@@ -235,7 +235,7 @@ export async function readNativeCompletion(response: Response, protocol: NativeP
     if (typeof id !== 'string' || !id || typeof name !== 'string' || !name || typeof args !== 'string') throw badFormat('模型返回了不完整的工具请求');
     return [{ id, type: 'function', function: { name, arguments: args } }];
   });
-  if (toolCalls.length > 8 || new Set(toolCalls.map(call => call.id)).size !== toolCalls.length) throw badFormat('模型返回了过多或重复的工具请求');
+  validateToolCallIds(toolCalls);
   if (['max_tokens', 'MAX_TOKENS', 'model_context_window_exceeded'].includes(finishReason ?? '')) finishReason = 'length';
   if (['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'refusal'].includes(finishReason ?? '')) finishReason = 'content_filter';
   return { content, finishReason, toolCalls, continuation: { nativeItems }, usage, model, estimatedOutputTokens: Math.ceil(output) };

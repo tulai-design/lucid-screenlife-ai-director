@@ -14,6 +14,21 @@ const report = await fixtureReport(script);
 const candidate = { checkId: randomUUID(), script, report };
 const review = await fixtureReview(candidate.checkId, script);
 
+test('approval and short acknowledgements preserve the confirmed manuscript, explicit revisions stay available', () => {
+  const approved = { episode: { manuscript: { artifact: { revision: 5 } } }, manuscriptStorage: true, manuscriptCatalog: [], stageCheck: true };
+  for (const text of ['可以的。', '定稿了', '确认定稿', '继续', '已确认第 5 版原稿，继续编排本集剧本。']) {
+    const input = { ...approved, messages: [{ role: 'user', text }], manuscriptDecision: text.startsWith('已确认') ? { artifact: approved.episode.manuscript.artifact } : undefined };
+    const director = capabilitiesFor('director', input);
+    assert.equal(director.names.has('save_manuscript'), false);
+    assert.equal(director.names.has('propose_manuscript'), false);
+    assert.equal(capabilitiesFor('writer', input).names.has('save_manuscript'), false);
+    assert.equal(director.names.has('propose_script_edits'), true);
+  }
+  const revise = { ...approved, messages: [{ role: 'user', text: '可以的。请编剧重新扩写原稿。' }] };
+  assert.ok(capabilitiesFor('writer', revise).names.has('save_manuscript'));
+  assert.ok(capabilitiesFor('director', revise).names.has('propose_manuscript'));
+});
+
 test('an episode without a manuscript can deliver a playable script while respecting tool permissions', () => {
   const direct = '确认第 1 集无需原稿，直接制作 QQ 运镜测试剧本。';
   const messages = [{ role: 'user', text: direct }];

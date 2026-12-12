@@ -5,7 +5,7 @@ import { TaskScheduler } from './taskScheduler.ts';
 import { executeToolBatch } from './toolExecution.ts';
 import { assignedQcCandidates, memberContext, roleReferences, projectBibleContext } from '../src/director/productionContext.ts';
 import { contextHistory, compactionPlan } from '../src/studio/chatContext.ts';
-import { delegationSchema, missingPrerequisite, routeHandoff } from '../src/director/handoffProtocol.ts';
+import { delegationSchema, delegationSceneScope, missingPrerequisite, routeHandoff } from '../src/director/handoffProtocol.ts';
 import { resolveSceneTitle } from '../src/director/scriptScenes.ts';
 import { artifactRef } from '../src/director/artifactProtocol.ts';
 import { finalFixture, envelope, makeArtifact, id } from './fixtures/productionContracts.mjs';
@@ -107,7 +107,18 @@ test('official script reads can only be attached to whole-episode writing or scr
   assert.equal(delegationSchema.safeParse({ ...draft, member: 'writer' }).success, true);
   assert.equal(delegationSchema.safeParse({ ...draft, member: 'script_engineer' }).success, true);
   assert.equal(delegationSchema.safeParse({ ...draft, member: 'qc_reviewer' }).success, false);
-  assert.equal(delegationSchema.safeParse({ ...draft, member: 'writer', sceneScope: ['Scene 01'] }).success, false);
+  const all = Array.from({ length: 6 }, (_, index) => `Scene 00${index + 1}`);
+  for (const member of ['writer', 'script_engineer']) {
+    const scope = (sceneScope, scenes = all) => delegationSceneScope(delegationSchema.parse({ ...draft, member, sceneScope }), scenes);
+    assert.deepEqual(scope(undefined), all);
+    assert.deepEqual(scope([...all].reverse()), all);
+    assert.deepEqual(scope(['Scene 001'], ['Scene 001']), ['Scene 001']);
+    for (const partial of [all.slice(1), [...all, all[0]], [...all.slice(1), 'Scene 099']]) {
+      assert.throws(() => scope(partial), error => error.issues[0].path[0] === 'sceneScope' && error.message.includes('省略 sceneScope'));
+    }
+    assert.throws(() => scope(all, []), /移除 includeEpisodeScript/);
+    assert.deepEqual(delegationSceneScope({ member, sceneScope: all.slice(1) }, all), all.slice(1));
+  }
 });
 
 test('scene lookup accepts a unique heading prefix without guessing ambiguous scenes', () => {

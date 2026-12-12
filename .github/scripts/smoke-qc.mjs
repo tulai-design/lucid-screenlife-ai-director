@@ -157,8 +157,9 @@ try {
   assert.ok(await page.evaluate(()=>document.body.innerText.includes('量化审片需修复或补充证据')));
   const fitsWorkbench = () => page.$eval('.studio-work-details', panel => {
     const { left, right } = panel.getBoundingClientRect();
-    const rows = Array.from(panel.querySelectorAll('.studio-artifact-trigger, [data-test-results-header], [data-test-results-error]'));
-    return panel.scrollWidth <= panel.clientWidth + 1 && rows.length >= 3 && rows.every(row => {
+    const rows = ['.studio-artifact-chip', '[data-test-results-header]', '[data-test-results-error]'].map(selector => panel.querySelector(selector));
+    return panel.scrollWidth <= panel.clientWidth + 1 && rows.every(row => {
+      if (!row) return false;
       const bounds = row.getBoundingClientRect();
       return bounds.left >= left - 1 && bounds.right <= right + 1 && row.scrollWidth <= row.clientWidth + 1;
     });
@@ -168,7 +169,7 @@ try {
   await page.setViewport({ width: 390, height: 844 });
   await page.waitForSelector('.studio-live-drawer .studio-work-details');
   assert.equal(await fitsWorkbench(), true, 'Long QC artifacts and evidence should fit the mobile workbench');
-  await page.click('.studio-work-details [aria-label="打开制作工件"]');
+  await page.click('.studio-work-details .studio-artifact-chip');
   await page.waitForSelector('.studio-artifact-document');
 
   assert.deepEqual(errors,[]);

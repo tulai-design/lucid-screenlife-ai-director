@@ -66,7 +66,7 @@ import {
 import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CHARS, MAX_COMPACTION_BATCH_CHARS,
   compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
 import { isReasoningEffort, supportedEffort } from '../src/director/modelReasoning';
-import { wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
+import { keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
@@ -188,6 +188,13 @@ function parseInput(value: unknown): AgentInput {
     throw new BodyError('项目简介无效');
   }
   if (episode !== undefined && !validEpisode(episode)) throw new BodyError('剧集或定稿数据无效');
+  const decision = input.manuscriptDecision;
+  if (decision !== undefined && (!decision || !uuidSchema.safeParse(decision.approvalId).success ||
+      !artifactRefSchema.safeParse(decision.artifact).success || decision.artifact.kind !== 'manuscript' ||
+      !episode?.manuscript || !sameArtifact(decision.artifact, episode.manuscript.artifact) ||
+      decision.artifact.projectId !== input.artifactScope?.projectId || decision.artifact.episodeId !== input.artifactScope?.episodeId)) {
+    throw new BodyError('确认结果与本集定稿版本不一致');
+  }
   if (research !== undefined && (!Array.isArray(research) || research.length > 6 || !research.every(validResearch))) {
     throw new BodyError('引用的项目资料无效');
   }
@@ -206,6 +213,7 @@ function parseInput(value: unknown): AgentInput {
   if(recovery?.tasks.some(task=>task.envelope.runId!==runFence.runId||task.projectId!==runFence.projectId||task.envelope.episodeId!==runFence.episodeId))throw new BodyError('恢复任务越出当前运行');
   return {
     protocolVersion: PRODUCTION_PROTOCOL, runFence,recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
+    manuscriptDecision: decision && { approvalId: decision.approvalId, artifact: decision.artifact },
     episode: episode && {
       number: episode.number, title: episode.title, summary: episode.summary, sceneIds: episode.sceneIds,
       directScript: episode.directScript,
@@ -339,7 +347,7 @@ async function runAgent(
   const requestedVideo = requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
   const replayRequest = /发布|上线/.test(ownerRequest) && !requestedVideo;
   const directPublication = replayRequest ? directReplayPublication(ownerRequest) : undefined;
-  const scriptRequested = wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest);
+  const scriptRequested = Boolean(input.manuscriptDecision) || wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest);
   const checkBeforeExport = requiresPassedStageCheck(ownerRequest);
   const stageFraming = exportIntent ?? input.stageFraming ?? input.videoExport ?? { preset: DEFAULT_FRAME_PRESET };
   const checkFraming = { preset: stageFraming.preset, stageScale: stageFraming.stageScale };
@@ -361,7 +369,7 @@ async function runAgent(
   if(input.recovery){const restored=input.recovery.outputs.filter(ref=>ref.kind==='manuscript').map(ref=>manuscriptCatalog.get(ref.id)?.title??'已保存原稿');if(restored.length)savedManuscripts.set(input.artifactScope.runId,restored);}
   const saveRequested = wantsManuscript(ownerRequest);
   const directRequested = !input.episode?.manuscript && Boolean((input.episode?.directScript ?? wantsDirectScript(input.messages)) || scriptRequested);
-  const finalizingStory = wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested;
+  const finalizingStory = !keepsApprovedManuscript(input) && (wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested);
   const canProposeScript = director.names.has('propose_script_edits');
   const deliverScript = canProposeScript && !finalizingStory && scriptRequested;
   const deliverFinalization = canProposeFinalization && finalizingStory;
@@ -422,6 +430,9 @@ async function runAgent(
   });
   async function delegate(draft: Delegation, by: 'owner' | 'director') {
     assertMemberAvailable(draft.member);
+    if (draft.member === 'writer' && draft.purpose === 'produce' && keepsApprovedManuscript(input)) {
+      artifactFailure('INVALID_CONTRACT', '群主已定稿，请沿用确认版本继续制作。核对原稿可用 consult，编译请派 script_engineer。', ['purpose']);
+    }
     const outcome = await tasks.run(draft, by);
     recentDeliveries.set(draft.member, outcome.taskId);
     const route = routeHandoff(outcome);
@@ -775,7 +786,7 @@ async function runAgent(
           throw new Error('请选择项目里已保存的原稿，并填写简短的推荐理由');
         }
         finalizationProposed = true;
-        emit({ type: 'manuscript-proposal', id: messageId, proposal: { resourceId: original.id, artifact: original.artifact, reason: argsValue.reason.trim(), continueScript: finalizingStory } });
+        emit({ type: 'manuscript-proposal', id: messageId, proposal: { resourceId: original.id, artifact: original.artifact, reason: argsValue.reason.trim() } });
         output = { title: original.title, status: 'awaiting_owner_confirmation' };
         detail = `等待群主确认 · ${original.title}`;
       } else if (name === 'read_skill') {

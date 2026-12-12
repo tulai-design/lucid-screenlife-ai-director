@@ -78,7 +78,10 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   modelUsage?: ContextUsage[];
   modelRequests?: import('../director/modelDiagnostics').RequestDiagnostic[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
-  manuscriptProposal?: ManuscriptProposal & { episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected' };
+  manuscriptProposal?: ManuscriptProposal & Pick<QueuedChatMessage, 'model' | 'reasoningEffort'> & {
+    episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected';
+  };
+  manuscriptDecision?: QueuedChatMessage['manuscriptDecision'];
   proposal?: ScriptProposal & {
     baseRevision: number;
     before: string;
@@ -421,12 +424,18 @@ export async function sendQueuedMessage(projectId: string, id: string, entry: Qu
   const assets = projectFiles(projectId, entry.files);
   const artifacts = await Promise.all(assets.map(mediaArtifact));
   // Remove the pending entry, append its user message, and register any attachments in one transaction.
-  return write(['chats', 'episodes', 'assets', 'artifacts', 'artifactHeads'], async tx => {
+  return write(['chats', 'episodes', 'assets', 'artifacts', 'artifactHeads', 'approvals', 'projects', 'resources'], async tx => {
     const chat = await ownedChat(tx, projectId, id);
     const episode = await ownedEpisode(tx, projectId, chat.episodeId);
     const queue = beginQueuedMessage(chat, episode, entry);
     if (!queue || episode.id !== preparedEpisode.id || episode.revision !== preparedEpisode.revision ||
       episode.script !== preparedEpisode.script || episode.selectedManuscriptId !== preparedEpisode.selectedManuscriptId) return;
+    if (entry.manuscriptDecision) {
+      const { approvalId, artifact } = entry.manuscriptDecision;
+      if (episode.manuscriptApprovalId !== approvalId) throw new Error('本集定稿已变更，无法继续上次确认的任务');
+      await requireManuscriptApproval(tx, episode, artifact);
+      await currentArtifact(tx, artifact);
+    }
     signal.throwIfAborted();
     const next = { ...prepare(chat, assets), messageQueue: queue, updatedAt: Date.now() };
     await Promise.all([result(tx.objectStore('chats').put(next)), ...assets.map((asset, i) => Promise.all([result(tx.objectStore('assets').add(asset)), putMediaArtifact(tx, artifacts[i])]))]);
@@ -509,18 +518,25 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
     const proposal = message?.manuscriptProposal;
     if (!message || proposal?.status !== 'pending') return { episode, chat };
     let nextEpisode = episode;
+    let messageQueue = chat.messageQueue;
     if (status === 'applied') {
       if (proposal.episodeId !== episode.id || ((episode.selectedManuscriptId ?? null) !== proposal.previousId &&
         episode.selectedManuscriptId !== proposal.resourceId)) throw new Error('本集定稿已有变化，请让导演重新建议');
       const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(proposal.resourceId));
       if (resource?.kind !== 'manuscript' || resource.projectId !== projectId || resource.artifact.episodeId !== episode.id || !sameArtifact(resource.artifact, proposal.artifact)) throw new Error('找不到本集的这份原稿');
-      await currentArtifact(tx, resource.artifact);
       const manuscriptApprovalId = await approveManuscript(tx, episode, resource.artifact);
       nextEpisode = { ...episode, selectedManuscriptId: resource.id, manuscriptApprovalId, directScript: false, updatedAt: Date.now() };
       await result(tx.objectStore('episodes').put(nextEpisode));
+      // Commit the answer and the next step together. A repeated click sees an applied proposal.
+      const continuation: QueuedChatMessage = {
+        id: crypto.randomUUID(), version: 0, model: proposal.model, reasoningEffort: proposal.reasoningEffort,
+        text: `已确认第 ${resource.artifact.revision} 版原稿，继续编排本集剧本。`, sources: [], files: [],
+        manuscriptDecision: { approvalId: manuscriptApprovalId, artifact: resource.artifact },
+      };
+      messageQueue = { ...messageQueue, items: [continuation, ...messageQueue?.items ?? []], paused: undefined };
     }
     const nextChat = {
-      ...chat, updatedAt: Date.now(),
+      ...chat, messageQueue, updatedAt: Date.now(),
       messages: chat.messages.map(item => item === message ? { ...item, manuscriptProposal: { ...proposal, status } } : item),
     };
     await result(chats.put(nextChat));

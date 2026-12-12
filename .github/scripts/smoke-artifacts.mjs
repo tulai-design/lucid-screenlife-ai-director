@@ -25,7 +25,7 @@ try {
   const saved = await page.evaluate(async ({ manuscriptBody, execution }) => {
     const db = await import('/src/studio/projectStore.ts');
     const store = await import('/src/studio/artifactStore.ts');
-    const { artifactRef } = await import('/src/director/artifactProtocol.ts');
+    const { artifactRef, sameArtifact } = await import('/src/director/artifactProtocol.ts');
     const { database, result, write } = await import('/src/studio/workspaceDatabase.ts');
     const { artifactIssues } = await import('/src/director/artifactValidation.ts');
     const assert = (value, message) => { if (!value) throw new Error(message); };
@@ -141,14 +141,37 @@ try {
     const completed = await checkpointHandoff(revisionScope, { toolRounds: 1, softReminderIssued: false, outcome });
     assert(completed.state === 'completed', 'An intentional revision invalidated its own task receipt');
     const pendingBible = await prepareProjectBible(project, currentEpisode, chat.id, crypto.randomUUID(), execution.framing);
-    assert(!pendingBible.approved, 'Unconfirmed revision entered L1');
+    assert(!pendingBible.approved && !pendingBible.bible.body.facts.some(fact => fact.source.episodeId === episode.id), 'Unconfirmed or outdated revision entered L1');
     await db.selectEpisodeManuscript(projectId, episode.id, revisedManuscript.id);
     const refreshed = await prepareProjectBible(project, await db.getEpisodeForExport(projectId, episode.id), chat.id, crypto.randomUUID(), execution.framing);
-    assert(refreshed.bible.revision === bible.bible.revision + 1, 'Confirmed revision did not update Bible');
+    // Removing obsolete facts while approval is pending is itself a revision.
+    assert(refreshed.approved && refreshed.bible.revision === pendingBible.bible.revision + 1 &&
+      refreshed.bible.body.facts.some(fact => sameArtifact(fact.source, revisedManuscript)), 'Confirmed revision did not update Bible');
     const second = await db.createEpisode(projectId, '第二集', '');
     const secondScope = { ...scope, episodeId: second.episode.id, chatId: second.chat.id, runId: crypto.randomUUID(), taskId: crypto.randomUUID() };
     const secondMs = await store.saveArtifact(secondScope, { ...manuscriptWrite, idempotencyKey: crypto.randomUUID() });
-    await db.selectEpisodeManuscript(projectId, second.episode.id, secondMs.id);
+    const propose = async () => {
+      const id = crypto.randomUUID();
+      const manuscriptProposal = { resourceId: secondMs.id, artifact: artifactRef(secondMs), reason: '确认后继续',
+        episodeId: second.episode.id, status: 'pending', previousId: null, model: 'environment', reasoningEffort: 'default' };
+      await db.updateChat(projectId, second.chat.id, chat => ({ ...chat, messages: [...chat.messages,
+        { id, member: 'director', role: 'assistant', text: '', manuscriptProposal }] }));
+      return status => db.decideManuscriptProposal(projectId, second.chat.id, id, status);
+    };
+    const rejected = await (await propose())('rejected');
+    assert(!rejected.episode.manuscriptApprovalId && !rejected.chat.messageQueue?.items.length, 'Rejected proposal started production');
+    const decide = await propose();
+    const [approved, duplicate] = await Promise.all([decide('applied'), decide('applied')]);
+    const queue = (await db.getChat(projectId, second.chat.id)).messageQueue;
+    const answer = queue.items[0];
+    assert(queue.items.length === 1 && approved.episode.manuscriptApprovalId === duplicate.episode.manuscriptApprovalId &&
+      answer.manuscriptDecision.approvalId === approved.episode.manuscriptApprovalId && sameArtifact(answer.manuscriptDecision.artifact, secondMs) &&
+      answer.model === 'environment' && answer.reasoningEffort === 'default', 'Concurrent approvals lost or duplicated the answer');
+    const reapproved = await db.selectEpisodeManuscript(projectId, second.episode.id, secondMs.id);
+    const stale = await rejects(() => db.sendQueuedMessage(projectId, second.chat.id, answer, reapproved,
+      () => { throw Error('Stale decision reached the model'); }, new AbortController().signal), 'INVALID_CONTRACT');
+    assert(stale[0].message.includes('定稿已变更'), 'An outdated answer must not run under a different approval');
+    await db.updateChat(projectId, second.chat.id, chat => ({ ...chat, messageQueue: undefined }));
     const sharedBible = await prepareProjectBible(project, await db.getEpisodeForExport(projectId, second.episode.id), second.chat.id, crypto.randomUUID(), execution.framing);
     assert(new Set(sharedBible.bible.body.facts.map(fact => fact.source.episodeId)).size === 2, 'Confirmed cross-episode facts were lost');
     return { projectId, episodeId: episode.id, chatId: chat.id, current: artifactRef(current), count: entries.length };

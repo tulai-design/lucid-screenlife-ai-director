@@ -4603,8 +4603,8 @@
 /* 聊天内工件入口 */
 .studio-artifact-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; margin-top: 6px; }
 .studio-artifact-strip-label { display: inline-flex; align-items: center; gap: 4px; padding-right: 2px; color: var(--studio-muted); font-size: 11px; }
-.studio .studio-artifact-chip { max-width: 240px; height: 24px; gap: 6px; border-radius: 999px; background: var(--studio-inset); color: var(--studio-muted); font-size: 11.5px; }
-.studio .studio-artifact-chip:hover { background: var(--studio-blue-wash); color: var(--studio-blue); }
+:is(.studio, .studio-live-drawer) .studio-artifact-chip { min-width: 0; max-width: min(240px, 100%); height: 24px; gap: 6px; border-radius: 999px; background: var(--studio-inset); color: var(--studio-muted); font-size: 11.5px; }
+:is(.studio, .studio-live-drawer) .studio-artifact-chip:hover { background: var(--studio-blue-wash); color: var(--studio-blue); }
 .studio-artifact-chip em { flex: none; padding: 0; background: none; color: var(--studio-blue); font-size: 10.5px; font-style: normal; font-weight: 600; }
 .studio-artifact-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-chat-image-artifact { position: absolute; z-index: 2; top: 8px; right: 8px; }

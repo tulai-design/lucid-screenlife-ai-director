@@ -26,6 +26,8 @@ const proof = fixture.check.body.runtimeReport;
 const proofReview = fixture.qc.body.review;
 const proofCandidate = { checkId: proofId, script: proofScript, report: proof, framing: proof.evidence.framing, artifacts: { candidate: artifactRef(fixture.candidate), check: artifactRef(fixture.check) } };
 let replayCheck;
+let approvalCheck;
+const approvalOps = ['camera.fit', 'camera.cut', 'camera.creep', 'camera.follow', 'os.desktop.addFile', 'qq.friends', 'qq.login', 'os.config', 'camera.fade'];
 const temp = await mkdtemp(join(tmpdir(), 'lucid-crew-smoke-'));
 const screenshots = process.env.CREW_SCREENSHOT_DIR;
 const revisionSummary = '已保存原稿，尚需与正式剧本核对。' + '这段摘要超过五百字。'.repeat(55);
@@ -63,6 +65,54 @@ const provider = createServer(async (req, res) => {
   }
   if (!call && role === 'qc_reviewer' && last.role === 'tool' && last.tool_call_id === 'skill') call = { id: 'submit-review', type: 'function', function: { name: 'submit_qc_report', arguments: JSON.stringify({ explanation: '静默片段通过' }) } };
   const serialized = JSON.stringify(body.messages);
+  if (serialized.includes('DUPLICATE_TOOL_PROBE') && last.role !== 'tool') {
+    if (role === 'director') {
+      call = { id: 'assign-bad-response', type: 'function', function: { name: 'delegate_to_member', arguments: JSON.stringify({
+        member: 'script_engineer', objective: 'DUPLICATE_TOOL_PROBE 全稿编译', template: 'dialogue',
+      }) } };
+    } else if (role === 'script_engineer') {
+      const tool_calls = ['camera.cut', 'camera.fade'].map((op, index) => ({ id: 'duplicate', index, type: 'function',
+        function: { name: 'inspect_stage', arguments: JSON.stringify({ op }) } }));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { tool_calls }, finish_reason: 'tool_calls' }] }));
+      return;
+    }
+  }
+  const approvalFixture = serialized.includes('APPROVAL_PROBE');
+  if (approvalFixture) {
+    const tool = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+    const previous = last.tool_call_id;
+    call = undefined;
+    if (role === 'director' && last.role === 'user' && last.content.includes('群主刚在定稿卡上确认')) {
+      assert.ok(!tools.some(item => ['save_manuscript', 'propose_manuscript'].includes(item.function.name)));
+      call = tool('write-again', 'delegate_to_member', { member: 'writer', objective: '不应执行的重复扩写', purpose: 'produce' });
+    } else if (role === 'director' && last.role === 'user' && last.content.includes('APPROVAL_PROBE')) {
+      const draft = structuredClone(manuscriptBody);
+      draft.scenes[0].beats[0].dialogue = [];
+      call = tool('save-original', 'save_manuscript', { ...draft, idempotencyKey: '10000000-0000-4000-8000-000000000097' });
+    } else if (previous === 'save-original') {
+      call = tool('propose-original', 'propose_manuscript', { resourceId: JSON.parse(last.content).id, reason: '请确认原稿以继续制作' });
+    } else if (previous === 'write-again') {
+      assert.match(last.content, /群主已定稿/);
+      call = tool('compile', 'delegate_to_member', { member: 'script_engineer', template: 'dialogue', sceneScope: ['Scene 01'],
+        includeEpisodeScript: true, objective: 'APPROVAL_PROBE 全稿编译' });
+    } else if (role === 'script_engineer' && last.role === 'user') {
+      assert.ok(tools.some(item => item.function.name === 'read_script'));
+      call = tool('inspect', 'inspect_stage', {});
+    } else if (previous === 'inspect-8') {
+      assert.deepEqual(body.messages.filter(item => item.role === 'tool').map(item => JSON.parse(item.content).operation.op), approvalOps);
+      call = tool('trial', 'test_scene', { mode: 'validation', candidate: proofScript });
+    } else if (previous === 'trial') {
+      approvalCheck = JSON.parse(last.content).checkId;
+    } else if (previous === 'compile' && JSON.parse(last.content).handoff?.status === 'DONE') {
+      call = tool('review', 'delegate_to_member', { member: 'qc_reviewer', objective: 'APPROVAL_PROBE 盲审同一候选' });
+    } else if (previous === 'review') {
+      call = tool('submit', 'propose_script_edits', { checkId: approvalCheck, summary: '本集已试跑并审片' });
+    }
+  }
+  if (role === 'qc_reviewer' && approvalCheck && serialized.includes(approvalCheck) && last.role === 'user') {
+    call = { id: 'review-result', type: 'function', function: { name: 'submit_qc_report', arguments: '{"explanation":"静默片段通过"}' } };
+  }
   if (serialized.includes('LOCKED_SOURCE_PROBE') && last.role !== 'tool') {
     if (role === 'director') {
       call = { id: 'lock-source', type: 'function', function: { name: 'delegate_to_member', arguments: JSON.stringify({
@@ -99,7 +149,8 @@ const provider = createServer(async (req, res) => {
   if (!call) completed.add(role);
   let content = role === 'qc_reviewer' ? JSON.stringify(proofReview) : `${role} 已完成本次职责核对。`;
   if (revision) content = JSON.stringify({ status: 'REVISE', summary: revisionSummary, outputArtifacts: [artifactRef(fixture.manuscript).id], issues: ['没有读取正式剧本，需逐行核对。'] });
-  const delta = call ? { tool_calls: longTask ? [0,1,2].map(index => ({ ...call, index, id: call.id + '-' + index })) : [{ index: 0, ...call }] } : { content };
+  const delta = call?.id === 'inspect' ? { tool_calls: approvalOps.map((op, index) => ({ ...call, index, id: `inspect-${index}`, function: { name: 'inspect_stage', arguments: JSON.stringify({ op }) } })) }
+    : call ? { tool_calls: longTask ? [0,1,2].map(index => ({ ...call, index, id: call.id + '-' + index })) : [{ index: 0, ...call }] } : { content };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
 });
@@ -174,6 +225,7 @@ try {
     return events;
   }
   assert.equal((await request({ ...base, protocolVersion: 'old' })).status, 409);
+  assert.equal((await request({ ...base, manuscriptDecision: { approvalId: fixture.manuscriptApproval.id, artifact: { ...lockedManuscript.artifact, revision: 99 } } })).status, 400);
   assert.equal((await request({ ...base, team: { ...base.team, roles: { visual: {} } } })).status, 400);
   assert.equal((await request({ ...base, team: { ...base.team, roles: { writer: { toolIds: ['generate_image'] } } } })).status, 400);
   const response = await request(base); assert.equal(response.status, 200);
@@ -200,7 +252,7 @@ try {
   assert.equal(JSON.parse(replayRoute.tool.trace.output).route.action, 'retest_playback');
   assert.deepEqual(JSON.parse(replayRoute.tool.trace.output).route.inputIds, [proofCandidate.artifacts.candidate.id]);
   console.log('PASS: QC replays the same candidate, binds the new receipt and routes missing samples back to playback.');
-  const sourceEvents = await collect(await request({ ...base, script: proofScript,
+  const sourceEvents = await collect(await request({ ...base, script: proofScript, manuscriptStorage: true,
     messages: [{ role: 'user', text: 'LOCKED_SOURCE_PROBE 让编剧核对当前剧本。' }],
     team: { members: ['writer'], mentions: [], roles: {} },
   }));
@@ -209,7 +261,24 @@ try {
   assert.equal(sourceHandoff?.outcome.status, 'DONE');
   const lockedRead = sourceEvents.find(event => event.type === 'tool' && event.tool.name === 'read_script' && event.tool.state === 'done');
   assert.equal(JSON.parse(lockedRead?.tool.trace.output).lines, `2: ${proofScript.split('\n')[1]}`);
+  const resumed = await collect(await request({ ...base, script: proofScript, manuscriptStorage: true,
+    messages: [{ role: 'user', text: '定稿了' }], team: { members: ['writer'], mentions: [], roles: {} },
+    recovery: { tasks: [sourceHandoff], outputs: [] },
+  }));
+  assert.ok(resumed.some(event => event.type === 'handoff' && event.record.id === sourceHandoff.id && event.record.outcome?.status === 'DONE'));
   console.log('PASS: writer can read the explicitly locked episode script by original line number.');
+
+  const duplicateEvents = await collect(await request({ ...base, messages: [{ role: 'user', text: 'DUPLICATE_TOOL_PROBE' }],
+    team: { members: ['script_engineer'], mentions: [], roles: {} },
+  }));
+  const failedCall = duplicateEvents.find(event => event.type === 'tool' && event.tool.name === 'delegate_to_member' && event.tool.state === 'done');
+  const { route, handoff } = JSON.parse(failedCall.tool.trace.output);
+  assert.equal(route.action, 'check_model_response');
+  assert.equal(route.role, 'director');
+  assert.deepEqual(handoff.issues[0].path, ['model', 'format']);
+  assert.match(handoff.summary, /重复的调用 ID/);
+  assert.ok(!duplicateEvents.some(event => event.type === 'tool' && event.tool.name === 'inspect_stage'));
+  console.log('PASS: duplicate IDs stop before execution and surface a model error without requesting an upstream rewrite.');
 
   const readonly = await request({ ...base, messages: [{ role: 'user', text: 'CHECK_READ_ONLY_BOUNDARY' }],
     team: { members: ['qc_reviewer'], mentions: ['qc_reviewer'], roles: { qc_reviewer: { responsibilities: 'CHECK_READ_ONLY_BOUNDARY' } } },
@@ -448,6 +517,63 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-seven-crew-mobile.png') });
   assert.deepEqual(errors, []);
+  for (const reload of [false, true]) {
+    const approval = await page.evaluate(async id => {
+      const store = await import('/src/studio/projectStore.ts');
+      await store.createProject({ id, title: '原稿确认测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '{"op":"wait","ms":100}' });
+      const [chat] = await store.listChats(id);
+      return { id, chat: chat.id, episode: chat.episodeId };
+    }, `local-manuscript-approval-${reload ? 'reload' : 'direct'}`);
+    await page.goto(`${origin}/studio?story=${approval.id}&chat=${approval.chat}`);
+    await page.waitForSelector('.studio-composer textarea');
+    await send('APPROVAL_PROBE 帮我扩写本集。');
+    const confirm = '.studio-finalization-card .studio-proposal-actions button';
+    await page.waitForSelector(confirm);
+    assert.match(await page.$eval(confirm, element => element.innerText), /确认定稿并继续制作/);
+    // Hold the queue until navigation releases the lock. The answer must survive page teardown.
+    if (reload) await page.evaluate(async data => {
+      const { STUDIO_STORAGE_NAMESPACE } = await import('/src/branding.ts');
+      await new Promise((resolve, reject) => {
+        navigator.locks.request(`${STUDIO_STORAGE_NAMESPACE}:message-queue:${data.chat}`, () => {
+          resolve();
+          return new Promise(() => {});
+        }).catch(reject);
+      });
+    }, approval);
+    await page.click(confirm);
+    if (reload) {
+      await page.waitForFunction(async data => {
+        const { getChat } = await import('/src/studio/projectStore.ts');
+        return Boolean((await getChat(data.id, data.chat)).messageQueue?.items[0]?.manuscriptDecision);
+      }, {}, approval);
+      await page.reload();
+    }
+    await page.waitForFunction(async data => {
+      const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
+      const run = (await listRecoveryRuns(data.id, data.chat)).find(item => item.snapshot?.manuscriptDecision);
+      return run && run.status !== 'running';
+    }, { timeout: 25000 }, approval);
+    const confirmed = await page.evaluate(async data => {
+      const store = await import('/src/studio/projectStore.ts');
+      const chat = await store.getChat(data.id, data.chat);
+      const original = chat.messages.find(item => item.manuscriptProposal);
+      const replay = await store.decideManuscriptProposal(data.id, data.chat, original.id, 'applied');
+      return { responses: chat.messages.filter(item => item.manuscriptDecision).map(item => item.manuscriptDecision),
+        pending: replay.chat.messageQueue?.items.length, approved: original.manuscriptProposal.artifact,
+        approvalId: replay.episode.manuscriptApprovalId, script: replay.episode.script,
+        roles: chat.messages.filter(item => item.task).map(item => item.member),
+        errors: chat.messages.flatMap(item => [item.failure, ...item.tools?.filter(tool => tool.state === 'error').map(tool => tool.detail) ?? []].filter(Boolean)),
+        proposal: chat.messages.find(item => item.proposal)?.proposal };
+    }, approval);
+    assert.deepEqual(confirmed.responses, [{ approvalId: confirmed.approvalId, artifact: confirmed.approved }]);
+    assert.equal(confirmed.pending, 0);
+    assert.deepEqual(confirmed.roles, ['script_engineer', 'qc_reviewer'], JSON.stringify(confirmed.errors));
+    assert.equal(confirmed.proposal?.status, 'pending', JSON.stringify(confirmed.errors));
+    assert.equal(confirmed.proposal?.script, proofScript);
+    assert.equal(confirmed.script, '{"op":"wait","ms":100}');
+    assert.deepEqual(errors, []);
+    console.log(`PASS: one approval ${reload ? 'after a page reload' : 'in the same view'} continued to nine stage queries, compilation, QC and a pending proposal, preserving both originals.`);
+  }
   console.log('PASS: seven server role loops, read_skill, permission rejection, UI invites, manuscript and Bible delivery, durable tool round tracking, cancellation and mobile roster.');
 } catch (error) {
   console.error(logs.slice(-2000)); if(browser)for(const page of await browser.pages())console.error((await page.evaluate(()=>document.body.innerText)).slice(-9000)); throw error;

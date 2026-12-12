@@ -1,0 +1,81 @@
+operation,autumn-camera-2010,seven-day-warranty-2010,secondhand-laptop-2010,demo-test,full-lifecycle-2010,summer-2010-qq,win7-aero-showcase,sum_public,sum_7,stories_7
+scene,1,2,2,1,0,1,1,6,8,6
+os.open,1,1,0,0,0,0,1,2,3,3
+os.focus,1,2,0,0,0,0,0,3,3,2
+os.layout,0,0,0,0,0,0,0,0,0,0
+os.network,1,3,0,0,0,0,0,4,4,2
+os.close,3,1,1,0,0,0,0,5,5,3
+os.wallpaper,0,0,0,0,0,0,0,0,0,0
+os.aeroColor,0,0,0,0,0,0,0,0,0,0
+os.screensaver,0,0,0,0,0,0,1,0,1,1
+os.balloon,0,0,0,0,0,0,0,0,0,0
+os.dialog,0,0,0,0,1,0,0,0,1,1
+os.dialog.close,0,0,0,0,0,0,0,0,0,0
+os.config,8,9,8,1,1,0,0,26,27,5
+os.boot,0,1,0,0,1,0,0,1,2,2
+os.shutdown,0,0,0,0,0,0,0,0,0,0
+os.bsod,0,0,0,0,1,0,0,0,1,1
+os.bsod.clear,0,0,0,0,1,0,0,0,1,1
+os.desktop.addFile,1,1,1,0,0,0,0,3,3,3
+os.desktop.reset,1,2,2,0,0,0,0,5,5,3
+qq.profile,1,3,2,1,1,0,0,7,8,5
+qq.friends,1,4,2,1,1,0,0,8,9,5
+qq.groups,0,0,0,0,0,0,0,0,0,0
+qq.history,2,3,4,1,1,0,0,10,11,5
+qq.resetData,1,0,0,0,0,0,0,1,1,1
+qq.login,0,0,0,0,0,0,0,0,0,0
+qq.loginConfig,1,1,1,0,0,0,0,3,3,3
+qq.logout,0,0,0,0,0,0,0,0,0,0
+qq.incoming,16,17,16,1,1,2,0,50,53,6
+qq.recall,0,0,0,0,0,0,0,0,0,0
+qq.typing,6,4,2,0,0,0,0,12,12,3
+qq.online,1,1,1,0,0,1,0,3,4,4
+qq.nudge,0,3,1,0,0,0,0,4,4,2
+qq.skin,0,0,0,0,0,0,0,0,0,0
+cursor.show,1,1,1,1,1,1,1,4,7,7
+cursor.hide,0,1,1,1,1,1,1,3,6,6
+cursor.move,2,1,3,0,1,1,0,6,8,5
+cursor.click,10,10,14,1,3,2,5,35,45,7
+cursor.dblclick,7,5,7,2,2,2,0,21,25,6
+cursor.hover,0,0,0,0,0,1,0,0,1,1
+cursor.drag,0,0,0,0,0,0,0,0,0,0
+cursor.select,1,4,0,0,0,0,0,5,5,2
+type,8,8,11,1,2,1,0,28,31,6
+key,0,0,0,0,0,0,1,0,1,1
+camera.aspect,0,0,0,0,0,0,0,0,0,0
+camera.focus,0,0,14,3,6,4,3,17,30,5
+camera.fit,17,31,0,0,0,0,0,48,48,2
+camera.macro,3,3,0,0,0,0,0,6,6,2
+camera.cut,2,5,0,0,0,0,0,7,7,2
+camera.creep,3,8,0,0,0,0,0,11,11,2
+camera.shake,0,6,0,0,0,0,0,6,6,1
+camera.spotlight,0,4,0,0,0,0,0,4,4,1
+camera.drift,4,4,0,0,0,0,0,8,8,2
+camera.follow,4,1,0,0,0,0,0,5,5,2
+camera.reset,7,9,9,2,3,2,1,27,33,7
+camera.vignette,3,6,6,0,2,2,2,15,21,6
+camera.fade,3,8,9,0,2,4,4,20,30,6
+subtitle,3,10,8,1,2,5,3,22,32,7
+wait,55,56,49,5,11,12,10,165,198,7
+audio.sfx,0,0,0,0,0,0,0,0,0,0
+audio.play,0,0,0,0,0,0,0,0,0,0
+audio.silence,0,0,0,0,0,0,0,0,0,0
+audio.stop,0,0,0,0,0,0,0,0,0,0
+audio.volume,0,0,0,0,0,0,0,0,0,0
+video.play,0,0,0,0,0,0,0,0,0,0
+video.stop,0,0,0,0,0,0,0,0,0,0
+parallel,1,1,3,0,1,2,0,5,8,5
+camera.follow on,2,1,0,0,0,0,0,3,3,2
+camera.follow off,2,0,0,0,0,0,0,2,2,1
+camera.drift on,2,2,0,0,0,0,0,4,4,2
+camera.spotlight on,0,2,0,0,0,0,0,2,2,1
+camera.macro track,3,3,0,0,0,0,0,6,6,2
+cursor.select track,1,4,0,0,0,0,0,5,5,2
+type draft,3,1,0,0,0,0,0,4,4,2
+cursor.move arc,0,0,0,0,0,0,0,0,0,0
+click tab,1,0,0,0,0,0,0,1,1,1
+click zoom,2,0,0,0,0,0,0,2,2,1
+click history,0,0,0,0,0,0,0,0,0,0
+open ie6,0,0,0,0,0,0,0,0,0,0
+scene reset,1,2,2,1,0,1,1,6,8,6
+parallel camera+cursor,1,1,3,0,1,2,0,5,8,5

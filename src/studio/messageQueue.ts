@@ -1,4 +1,5 @@
 import type { ComposerMessage } from '../components/kokonutui/ai-composer';
+import type { ManuscriptDecision } from '../director/agentProtocol';
 import type { ReasoningEffort } from '../director/modelReasoning';
 import type { ProjectMessage, StudioChat, StudioEpisode } from './projectStore';
 
@@ -9,6 +10,7 @@ export interface QueuedChatMessage extends ComposerMessage {
   id: string;
   version: number;
   reasoningEffort?: QueuedReasoning;
+  manuscriptDecision?: ManuscriptDecision;
 }
 
 export interface ChatMessageQueue {

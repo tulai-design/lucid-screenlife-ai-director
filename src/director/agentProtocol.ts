@@ -149,7 +149,11 @@ export interface ManuscriptProposal {
   resourceId: string;
   artifact: ArtifactRef;
   reason: string;
-  continueScript?: boolean;
+}
+
+export interface ManuscriptDecision {
+  approvalId: string;
+  artifact: ArtifactRef;
 }
 
 export type ManuscriptSaveResult =
@@ -190,6 +194,7 @@ export interface AgentAsset {
 
 export interface AgentInput {
   runFence?: RunFence;
+  manuscriptDecision?: ManuscriptDecision;
   recovery?: { tasks: import('./handoffProtocol').HandoffRecord[]; outputs: ArtifactRef[] };
 
   protocolVersion: typeof PRODUCTION_PROTOCOL;

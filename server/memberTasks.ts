@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { capabilitiesFor, memberSystemPrompt } from '../src/director/agentPrompts.ts';
+import { capabilitiesFor, memberSystemPrompt, roleCapabilities } from '../src/director/agentPrompts.ts';
 import type { AgentEvent, AgentInput, SpecialistRole } from '../src/director/agentProtocol.ts';
 import { artifactFailure, artifactIssues, ArtifactValidationError } from '../src/director/artifactValidation.ts';
 import { artifactRef, sameArtifact, type ArtifactRef } from '../src/director/artifactProtocol.ts';
 import { ARTIFACT_SCHEMA_VERSION, contractIssueSchema, hashContract, PRODUCTION_PROTOCOL, type ContractIssue } from '../src/director/productionContract.ts';
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from '../src/director/productionProtocol.ts';
-import { handoffRecordSchema, memberOutcomeSchema, missingPrerequisite, ROLE_STAGE, templateFor, type Delegation, type HandoffOutcome, type HandoffRecord } from '../src/director/handoffProtocol.ts';
+import { delegationSceneScope, handoffRecordSchema, memberOutcomeSchema, missingPrerequisite, ROLE_STAGE, templateFor, type Delegation, type HandoffOutcome, type HandoffRecord } from '../src/director/handoffProtocol.ts';
 import { memberContext, roleReferences } from '../src/director/productionContext.ts';
 import { STAGE_CAPABILITY_VERSION } from '../src/director/stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from '../src/director/stageEvidence.ts';
@@ -19,7 +19,7 @@ import { providerReady, type Provider } from './directorModels.ts';
 import { publicTools, type ToolConfig } from './directorToolSettings.ts';
 import type { RequestWorkspace } from './workspaceRequests.ts';
 import type { ProviderMessage } from './modelRequest.ts';
-import type { ToolCall } from './chatCompletion.ts';
+import { ChatCompletionError, type ToolCall } from './chatCompletion.ts';
 
 type Access = ReturnType<typeof capabilitiesFor>;
 interface Environment {
@@ -94,22 +94,28 @@ export class MemberTasks {
     const record = this.records.get(id);
     return !record || [...record.envelope.inputArtifacts, ...this.outputs.get(id) ?? []].some(item => sameArtifact(item, ref));
   }
+  private permissionHash(member: SpecialistRole, input: AgentInput) {
+    // Restoring a read-only turn must still check the underlying role grants and skills.
+    const { tools, skills } = roleCapabilities(member, input, publicTools(this.env.config));
+    return hashContract({ tools: tools.map(tool => tool.function.name).sort(),
+      skills: skills.map(({ id, instructions }) => ({ id, instructions })),
+      role: JSON.parse(JSON.stringify(input.team?.roles[member] ?? {})) });
+  }
   async run(draft: Delegation, by: 'director' | 'owner') {
     const input = this.env.input();
-    const access = capabilitiesFor(draft.member, input, publicTools(this.env.config));
-    const permissionHash = await hashContract({ tools: [...access.names].sort(), skills: access.skills.map(({ id, instructions }) => ({ id, instructions })), role: input.team?.roles[draft.member] ? JSON.parse(JSON.stringify(input.team.roles[draft.member])) : {} });
+    const permissionHash = await this.permissionHash(draft.member, input);
+    const readOnly = draft.member === 'writer' && !capabilitiesFor(draft.member, input, publicTools(this.env.config)).names.has('save_manuscript');
     const refs = roleReferences(draft.member, input, draft.inputIds);
     if (draft.includeEpisodeScript && !input.script.trim()) artifactFailure('EVIDENCE_MISSING', '本集没有可附带的正式剧本', ['includeEpisodeScript']);
     const episodeScriptHash = draft.includeEpisodeScript ? await hashContract(input.script) : undefined;
-    const sceneScope = draft.sceneScope ?? input.episode?.sceneIds ?? (draft.member === 'writer' ? [] : ['Scene 01']);
+    const sceneScope = delegationSceneScope(draft, input.episode?.sceneIds);
     const key = await hashContract({ bible: input.projectBible ? artifactRef(input.projectBible) : null, projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId, role: draft.member,
-      sceneScope, refs, permissionHash, ...(episodeScriptHash && { episodeScriptHash }), framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
+      sceneScope, refs, permissionHash, ...(readOnly && { readOnly }), ...(episodeScriptHash && { episodeScriptHash }), framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
       objective: draft.objective.replace(/\s+/g, ' ').trim(), constraints: draft.constraints, purpose: draft.purpose, template: draft.template ?? templateFor(input.team?.members ?? []) });
-    return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute(draft, by, key, permissionHash, episodeScriptHash));
+    return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute({ ...draft, sceneScope }, by, key, permissionHash, episodeScriptHash));
   }
   async resume(record:HandoffRecord) {
-    const input=this.env.input(),access=capabilitiesFor(record.envelope.targetRole,input,publicTools(this.env.config));
-    const current=await hashContract({tools:[...access.names].sort(),skills:access.skills.map(({id,instructions})=>({id,instructions})),role:input.team?.roles[record.envelope.targetRole]?JSON.parse(JSON.stringify(input.team.roles[record.envelope.targetRole])):{}});
+    const current = await this.permissionHash(record.envelope.targetRole, this.env.input());
     if(current!==record.permissionHash)throw Error('恢复任务的角色授权或技能已变化，请明确重新派工');
     const draft:Delegation={member:record.envelope.targetRole,objective:record.envelope.objective,sceneScope:record.envelope.sceneScope.length?record.envelope.sceneScope:undefined,inputIds:record.envelope.inputArtifacts.map(ref=>ref.id),constraints:record.envelope.constraints,template:record.template,purpose:record.purpose};
     return this.scheduler.schedule(draft.member,record.key,this.env.signal,()=>this.execute(draft,'director',record.key,record.permissionHash,record.envelope.episodeScriptHash,record));
@@ -121,7 +127,7 @@ export class MemberTasks {
     const refs = roleReferences(member, input, draft.inputIds);
     const template = draft.template ?? templateFor(input.team?.members ?? []);
     const envelope = handoffEnvelopeSchema.parse({ protocolVersion: PRODUCTION_PROTOCOL, ...input.artifactScope, taskId: id, attempt: 1, targetRole: member,
-      stage: ROLE_STAGE[member], sceneScope: draft.sceneScope ?? input.episode?.sceneIds ?? (draft.member === 'writer' ? [] : ['Scene 01']), objective: draft.objective,
+      stage: ROLE_STAGE[member], sceneScope: draft.sceneScope ?? [], objective: draft.objective,
       inputArtifacts: refs.map(ref => ({ ...ref, summary: input.artifacts.find(item => item.ref.id === ref.id)?.summary.slice(0,150) || ref.kind })), episodeScriptHash, constraints: draft.constraints,
       expectedOutput: member === 'qc_reviewer' ? 'qc_report' : draft.purpose === 'consult' ? 'plan_summary' : 'artifact_ref', outputSchemaVersion: ARTIFACT_SCHEMA_VERSION,
       idempotencyKey: id, permissionRevision: 1, execution: { framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' }, engineVersion: STAGE_ENGINE_VERSION, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 } });
@@ -213,7 +219,9 @@ export class MemberTasks {
       }
     } catch (error) {
       signal.throwIfAborted();
-      const issues = artifactIssues(error);
+      const issues: ContractIssue[] = error instanceof ChatCompletionError
+        ? [{ code: 'INVALID_CONTRACT', path: ['model', error.kind], message: error.message.slice(0, 500) }]
+        : artifactIssues(error);
       const outcome = makeOutcome(issues.some(issue => issue.code === 'CAPABILITY_MISSING') ? 'BLOCKED_MISSING_CAPABILITY' : 'NEED_UPSTREAM_FIX', issues[0]?.message ?? '派工失败', issues);
       if (started) { try { await checkpoint(outcome, AbortSignal.any([signal, AbortSignal.timeout(5000)])); } catch { /* A failed receipt cannot be promoted to success. */ } }
       emit({ type: 'message-end', id, failure: outcome.summary });

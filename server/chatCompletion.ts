@@ -39,6 +39,16 @@ export class ChatCompletionError extends Error {
   }
 }
 
+// A tool result is paired by call ID, even when a model queries the same tool many times.
+export function validateToolCallIds(calls: readonly ToolCall[]) {
+  const ids = new Set<string>();
+  for (const call of calls) {
+    if (typeof call.id !== 'string' || !call.id.trim()) throw new ChatCompletionError('format', '模型返回的工具请求缺少有效 ID');
+    if (ids.has(call.id)) throw new ChatCompletionError('format', '模型在同一批工具请求中返回了重复的调用 ID');
+    ids.add(call.id);
+  }
+}
+
 export interface ModelUsage {
   inputTokens?: number;
   outputTokens?: number;
@@ -162,8 +172,9 @@ export async function readChatCompletion(
     for (const [position, part] of (parts ?? []).entries()) {
       if (!part || typeof part !== 'object') throw new ChatCompletionError('format', '模型返回了无效的工具请求');
       const index = part.index ?? position;
-      if (!Number.isInteger(index) || index < 0 || index >= 8 || (part.type && part.type !== 'function')) throw new ChatCompletionError('format', '模型返回了无效的工具请求');
+      if (!Number.isSafeInteger(index) || index < 0 || (part.type && part.type !== 'function')) throw new ChatCompletionError('format', '模型返回了无效的工具请求');
       const call = calls.get(index) ?? { id: '', type: 'function', function: { name: '', arguments: '' } };
+      if (part.id && call.id && part.id !== call.id) throw new ChatCompletionError('format', '同一工具请求索引对应了不同的调用 ID');
       if ((part.id && part.id !== call.id) || part.function?.name || part.function?.arguments) progressed = true;
       call.id = part.id ?? call.id;
       call.function.name += part.function?.name ?? '';
@@ -213,6 +224,7 @@ export async function readChatCompletion(
   if (!received) throw new ChatCompletionError('format', '模型返回格式与 Chat Completions 不兼容');
   const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
   if (toolCalls.some(call => !call.id || !call.function.name)) throw new ChatCompletionError('format', '模型返回了不完整的工具请求');
+  validateToolCallIds(toolCalls);
   const continuation: ProviderReasoning = {};
   if (reasoningContent) continuation.reasoning_content = reasoningContent;
   if (objectDetails) continuation.reasoning_details = objectDetails;

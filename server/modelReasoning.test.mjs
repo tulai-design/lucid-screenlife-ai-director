@@ -13,6 +13,36 @@ const stream = frames => new Response(frames.map(frame => 'data: ' + JSON.string
   headers: { 'Content-Type': 'text/event-stream' },
 });
 
+test('nine distinct stage queries survive a single reply and retain their ordered tool results', async () => {
+  const ops = ['camera.fit', 'camera.cut', 'camera.creep', 'camera.follow', 'os.desktop.addFile', 'qq.friends', 'qq.login', 'os.config', 'camera.fade'];
+  const calls = ops.map((op, index) => ({ id: `call_${index}`, type: 'function', function: { name: 'inspect_stage', arguments: JSON.stringify({ op }) } }));
+  const claude = await readNativeCompletion(stream([
+    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: 'fixture' } },
+    { type: 'content_block_stop', index: 0 },
+    ...calls.flatMap(({ id, function: fn }, i) => [
+      { type: 'content_block_start', index: i + 1, content_block: { type: 'tool_use', id, name: fn.name, input: {} } },
+      { type: 'content_block_delta', index: i + 1, delta: { type: 'input_json_delta', partial_json: fn.arguments } },
+      { type: 'content_block_stop', index: i + 1 },
+    ]),
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' } }, { type: 'message_stop' },
+  ]), 'anthropic-messages', () => {});
+  assert.deepEqual(claude.toolCalls, calls);
+  const next = buildModelRequest(profile('https://api.anthropic.com/v1', 'claude', 'medium', 'anthropic-messages'), [...history,
+    { role: 'assistant', content: null, tool_calls: claude.toolCalls, ...claude.continuation },
+    ...calls.map(call => ({ role: 'tool', tool_call_id: call.id, content: '{}' })),
+  ]);
+  assert.deepEqual(next.body.messages.at(-1).content.map(block => block.tool_use_id), calls.map(call => call.id));
+  const chat = await readChatCompletion(stream(calls.map((call, index) => ({ choices: [{ delta: { tool_calls: [{ ...call, index }] }, finish_reason: index === 8 ? 'tool_calls' : null }] }))), () => {});
+  assert.deepEqual(chat.toolCalls, calls);
+});
+
+test('duplicate call IDs still reject the whole reply before tool execution', async () => {
+  const content = ['camera.cut', 'camera.fade'].map(op => ({ type: 'tool_use', name: 'inspect_stage', id: 'same', input: { op } }));
+  await assert.rejects(readNativeCompletion(stream([{ type: 'message', content }]), 'anthropic-messages', () => {}), /重复的调用 ID/);
+  const tool_calls = content.map(({ name, id, input }, index) => ({ id, index, function: { name, arguments: JSON.stringify(input) } }));
+  await assert.rejects(readChatCompletion(stream([{ choices: [{ delta: { tool_calls }, finish_reason: 'tool_calls' }] }]), () => {}), /重复的调用 ID/);
+});
+
 test('only documented reasoning values are exposed, including GPT models that require Responses for tools', () => {
   const gpt = profile('https://api.openai.com/v1', 'gpt-6.2-sol', 'high');
   assert.equal(modelReasoning(gpt).efforts.includes('none'), false);

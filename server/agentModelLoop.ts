@@ -140,7 +140,9 @@ export async function streamReply(
         }
         const reason = failure instanceof ChatCompletionError || (failure instanceof Error && failure.message === '模型回复超过大小上限')
           ? failure.message : '模型响应格式解析失败';
-        throw new Error(`${reason}${requestId ? ` · 请求 ID ${requestId}` : ''}`);
+        // Preserve the failure category for handoff routing after retries are exhausted.
+        throw new ChatCompletionError(failure instanceof ChatCompletionError ? failure.kind : 'format',
+          `${reason}${requestId ? ` · 请求 ID ${requestId}` : ''}`, false, { cause: failure });
       } finally {
         finishThought();
         diagnostic.endedAt = Date.now();

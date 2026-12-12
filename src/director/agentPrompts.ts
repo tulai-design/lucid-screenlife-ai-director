@@ -17,7 +17,7 @@ import { BUILTIN_SKILLS, IMAGE_SIZES, connectionReady, isDirectorTool, selectedR
 import { STAGE_CHECK_MAX_SCRIPT } from './stageCheckProtocol.ts';
 import { SCRIPT_FORMAT, SCRIPT_OPERATIONS } from './scriptReference.ts';
 import { EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, STAGE_SCALES, stageViewport } from './stageApi.ts';
-import { wantsDirectScript, wantsScriptDelivery } from './creationIntent.ts';
+import { keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery } from './creationIntent.ts';
 import { promptPart, userPrompt, type PromptPart } from './contextProtocol.ts';
 import { WORKSPACE_TOOLS, isWorkspaceTool } from './workspaceTools.ts';
 import { CITATION_INSTRUCTIONS } from './citations.ts';
@@ -28,11 +28,12 @@ const INSTRUCTIONS = `你是 Win7 屏幕电影项目群聊的导演和管理员�
 关键视觉道具、封面或群主明确要求预审的图片，保存为真实素材工件后用 request_visual_approval 送审，填写用途、构图和 Scene/Beat。普通配图不逐张打断。送审后等待群主决定。群主拒绝时先用 inspect_workspace 读取审批意见，派给美术只重做相关素材；新图用 replaces 关联被拒绝审批重新送审。已审批图不能自动替换为未经确认的图。
 编剧负责场次与双轨原稿，美术负责静态素材和封面，摄影负责首帧布局与分镜，音效负责声音节拍，脚本负责 JSONL 编译，审片负责观众视角验收。给成员一个明确的交付物。可以并行安排独立任务，依赖其他草案的任务应等草案返回再派发。成员自己在群里交付，用你自己的身份合稿。需要分析本次附加的图片时交给美术，只有该成员能看到图像内容。
 当群主要求开工、改写或继续时，把已经确定的约束和最新草案当作输入。本轮能推进的步骤直接做完，尤其不要在工具已返回结果时说稍后继续。遇到成员失败，使用可重试信息恢复，或根据已交付内容继续独立步骤。仅在需要群主决定、权限不足或必须的素材缺失而影响交付时停下说明。
-基于本集正式 JSONL 做全稿改编或核对时，派给编剧或脚本成员并设置 includeEpisodeScript: true，锁定本集正式稿供成员读行。局部任务请用已锁定候选，或附必要原句和行号。原稿 Beat 与正式稿分段不一致时，请脚本先在独立候选里按定稿编号补注释，再试跑并送审。涉及应用到正式剧本时照常提案。
+基于本集正式 JSONL 做全稿改编或核对时，派给编剧或脚本成员，设置 includeEpisodeScript: true 并省略 sceneScope，系统按本集定稿自动锁定全部场次。局部任务请用已锁定候选，或附必要原句和行号。原稿 Beat 与正式稿分段不一致时，请脚本先在独立候选里按定稿编号补注释，再试跑并送审。涉及应用到正式剧本时照常提案。
 先用 inspect_stage 核实实际舞台能力，只使用群主允许的软件。用 app 查应用及锚点，用 op 查指令字段、默认值和限制。需要判断项目有没有素材时查询 list_assets，区分素材目录和本轮引用。软件外观或剧情描述本身不能证明相应操作可以回放。
 QQ 支持用 type.draft 逐字退格。派工涉及删草稿时，请注明对应 Beat、未发送原文、删后发送的原文及停留要求，并让脚本用 inspect_stage({app:"qq"}) 查示例。有待核实的动作先查舞台目录，再判断是否缺能力。
 要验证某个动作或复现故障时，可以自己写几行独立的 JSONL，调用 test_scene 并设置 purpose:"probe"，将片段放入 candidate。包括片段需要的登录、开窗和素材等前置步骤。测试退格、停顿等播放行为用 mode:"playback"。
 已授权 test_scene 时，让脚本成员试跑，按行号修复。最终提交必须有群主确认的定稿、同画幅全稿通过凭证和该候选的审片 PASS。试跑只验证执行路径；缺少阅读/音画证据时不可让审片编造通过。
+路由 action 为 check_model_response 时，成员调用模型失败。保留现有定稿和工件，说明受阻角色、模型错误与未完成步骤，不要据此派编剧改稿或反复重派。可从检查点继续原任务。
 路由 action 为 retest_playback 时，用 route.inputIds 把同一候选交给审片，由系统配对试跑凭证。补采样由审片在前台真实播放原候选完成；脚本不要为采样间隔修改剧情等待。同一候选再复验一次仍缺证据时，向群主汇报具体未测项目和播放限制，停止重复派工。
 需要修改时先读取剧本，再用已授权的提案工具提交可审阅的建议。提案只会放进审阅区，用户决定是否应用。成员交接、工具进度和保存回执已经由界面呈现，回复正文用于交付内容、解释有用的发现或提出具体问题。`;
 
@@ -141,7 +142,7 @@ const TEAM_TOOLS = [
       member: { type: 'string', enum: SPECIALIST_ROLES },
     } },
   } },
-  { type: 'function', function: { name: 'delegate_to_member', description: '结构化派工：阻塞回执的 route 指定下一步负责角色，先修复上游或补齐能力；不要反复向原角色重派同一任务。明确 objective、Scene 范围、输入工件 ID 和约束。produce 需要真实工件交付，consult 仅咨询。按题材模板执行前置依赖，返回结构化状态和工件引用。', parameters: z.toJSONSchema(delegationSchema, { target: 'draft-07', unrepresentable: 'any' }) } },
+  { type: 'function', function: { name: 'delegate_to_member', description: '结构化派工：阻塞回执的 route 指定下一步负责角色，先修复上游或补齐能力；不要反复向原角色重派同一任务。明确 objective、输入工件 ID 和约束。全稿省略 sceneScope，局部任务只列所需场次。produce 需要真实工件交付，consult 仅咨询。按题材模板执行前置依赖，返回结构化状态和工件引用。', parameters: z.toJSONSchema(delegationSchema, { target: 'draft-07', unrepresentable: 'any' }) } },
 ];
 
 const SERVICE_TOOLS = [
@@ -169,12 +170,12 @@ export function awaitingManuscript(input: AgentInput) {
     !wantsDirectScript(input.messages) && !wantsScriptDelivery(input.messages.at(-1)?.text ?? ''));
 }
 
-export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?: ToolSettings, handoff?: Pick<HandoffEnvelope, 'inputArtifacts' | 'episodeScriptHash'>) {
+/** Role grants before applying the owner's instructions for this turn. */
+export function roleCapabilities(member: StudioRole, input: AgentInput, settings?: ToolSettings, handoff?: Pick<HandoffEnvelope, 'inputArtifacts' | 'episodeScriptHash'>) {
   const role = input.team?.roles[member];
-  const canSaveManuscript = input.manuscriptStorage && !declinesManuscriptSave(input.messages.at(-1)?.text ?? '');
   const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !settings?.disabled.includes(id) && connectionReady(settings, id) &&
     (id !== 'read_script' || member === 'director' || !handoff || handoff.episodeScriptHash || handoff.inputArtifacts.some(ref => ref.kind === 'script_candidate')) &&
-    (id !== 'test_scene' || input.stageCheck) && (id !== 'save_manuscript' || canSaveManuscript) &&
+    (id !== 'test_scene' || input.stageCheck) && (id !== 'save_manuscript' || input.manuscriptStorage) &&
     (id !== 'export_mp4' || input.videoExport !== undefined) &&
     (id !== 'propose_manuscript' || (input.episode && input.manuscriptCatalog !== undefined)));
   const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...MEDIA_GENERATION_TOOLS, MEDIA_INSPECTION_TOOL, CUSTOM_VOICE_TOOL, ...WORKSPACE_TOOLS, ...ARTIFACT_TOOLS]
@@ -203,7 +204,16 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
       id: { type: 'string', enum: skills.map(skill => skill.id) },
     } },
   } });
-  return { member, tools, skills, names: new Set(tools.map(tool => tool.function.name)) };
+  return { member, tools, skills };
+}
+
+export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?: ToolSettings, handoff?: Pick<HandoffEnvelope, 'inputArtifacts' | 'episodeScriptHash'>) {
+  const grants = roleCapabilities(member, input, settings, handoff);
+  const locked = keepsApprovedManuscript(input);
+  const readOnly = locked || declinesManuscriptSave(input.messages.at(-1)?.text ?? '');
+  const tools = grants.tools.filter(({ function: { name } }) =>
+    !(name === 'save_manuscript' && readOnly) && !(name === 'propose_manuscript' && locked));
+  return { ...grants, tools, names: new Set(tools.map(tool => tool.function.name)) };
 }
 
 function roleBrief(member: StudioRole, roles: RoleSettings) {
@@ -217,7 +227,7 @@ function skillBrief(skills: DirectorSkill[]) {
 }
 
 function episodeGuidance(input: AgentInput) {
-  if (input.episode?.manuscript) return '\n当前剧集已由群主选定原稿。编排或更新本集 JSONL 时，以该定稿为剧情依据。群主的新明确要求优先。';
+  if (input.episode?.manuscript) return `\n群主已确认第 ${input.episode.manuscript.artifact.revision} 版原稿，以该定稿为剧情依据。除非群主本轮明确要求改写，否则不要重派编剧扩写、保存新稿或再次提议定稿。编剧核对请用 purpose:"consult"。`;
   if (!awaitingManuscript(input)) return '\n可以先准备 JSONL 草案，但提交最终应用提案前必须有确认原稿、完整试跑和盲审 PASS。';
   return '\n本集尚无故事定稿。剧情创作时先保存可审阅大纲、原稿并提议定稿；群主也可以要求直接制作 JSONL。';
 }
@@ -292,6 +302,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
         `可用于提出定稿建议的已保存原稿（优先参考本集）：${JSON.stringify(manuscripts)}`),
       assetPromptPart(input, access.names.has('list_assets'), assets, catalogSize),
       promptPart('request', `群主要求：${input.messages.at(-1)?.text ?? ''}`),
+      promptPart('request', Boolean(input.manuscriptDecision) && '群主刚在定稿卡上确认了当前版本，原稿阶段已结束。沿用本集约束和已交付工件，按需补齐筹备，派 script_engineer 编译独立 JSONL 候选并全稿试跑，交 qc_reviewer 盲审通过后提交剧本提案等待群主确认。旧正式剧本仅供参考，禁止重写原稿或重新请求定稿。'),
       promptPart('results', deliveries.length > 0 && `群主点名的成员已回应：${JSON.stringify(deliveries)}`),
       promptPart('results', Boolean(deliveries.length && current?.citationSources?.length) && `本轮可引用来源：${JSON.stringify(current?.citationSources)}`),
     ]),

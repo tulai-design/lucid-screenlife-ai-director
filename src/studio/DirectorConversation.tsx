@@ -5,6 +5,7 @@ import { diagnosticSummary, stageFailureSummary, toolDiagnosticSections } from '
 import type { RecoveryRun } from '../director/recoveryProtocol';
 import { ArtifactDeliveries } from './ArtifactLibrary';
 import { artifactCandidates } from './productionArtifacts';
+import { sameArtifact } from '../director/artifactProtocol';
 import { StudioModelIcon } from './StudioModelIcon';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
@@ -526,17 +527,12 @@ export default function DirectorConversation({
     finally { setApplying(false); }
   }
 
-  async function decideManuscript(message: ProjectMessage, status: 'applied' | 'rejected', continueScript = false) {
+  async function decideManuscript(message: ProjectMessage, status: 'applied' | 'rejected') {
     if (message.manuscriptProposal?.status !== 'pending' || applying || active) return;
     setApplying(true);
     setError('');
     try {
-      const decided = await onManuscriptDecision(message.id, status);
-      if (status === 'applied' && continueScript && model?.configured && decided.episode.selectedManuscriptId === message.manuscriptProposal.resourceId) {
-        runs.start(chat.id, (signal, publish) => runDirectorConversation({
-          text: '已确认本集故事定稿。请依据这份定稿继续编排本集可回放 JSONL，完整试跑后提交剧本提案供我确认。', model: model.id, sources: [], files: [],
-        }, { ...context, episode: decided.episode, reasoningEffort: effortFor(model), onAddFiles, onGeneratedImage, onSaveManuscript, onWorkspace, onCommit }, signal, publish));
-      }
+      await onManuscriptDecision(message.id, status);
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
     finally { setApplying(false); }
@@ -545,8 +541,11 @@ export default function DirectorConversation({
   const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
   const isEmpty = !conversation.some(message => message.role !== 'system');
-  const transcript = useMemo(() => (isEmpty ? [] : conversation).map(message => message.role === 'assistant' && isSpecialistRole(message.member)
-    ? { id: message.id, role: 'assistant' as const, text: '' } : message), [conversation, isEmpty]);
+  const transcript = useMemo(() => (isEmpty ? [] : conversation).map(message => {
+    if (message.manuscriptDecision) return { id: message.id, role: 'system' as const, text: message.text };
+    if (message.role === 'assistant' && isSpecialistRole(message.member)) return { id: message.id, role: 'assistant' as const, text: '' };
+    return message;
+  }), [conversation, isEmpty]);
 
   function openWork(id?: string, opener?: HTMLElement) {
     if (!liveOpen) panelOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -651,7 +650,7 @@ export default function DirectorConversation({
   function renderDetails(item: ProjectMessage, inThread = false) {
     const proposal = item.proposal;
     const finalization = item.manuscriptProposal;
-    const draftResource = finalization && resources.find(resource => resource.id === finalization.resourceId && resource.kind === 'manuscript');
+    const draftResource = finalization && resources.find(resource => resource.kind === 'manuscript' && sameArtifact(resource.artifact, finalization.artifact));
     const staleFinalization = finalization && ((episode.selectedManuscriptId ?? null) !== finalization.previousId &&
       episode.selectedManuscriptId !== finalization.resourceId || episode.id !== finalization.episodeId);
     const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
@@ -726,7 +725,7 @@ export default function DirectorConversation({
       {finalization && <section className="studio-finalization-card" aria-label="定稿建议">
         <div className="studio-proposal-head">
           <span className="studio-proposal-icon"><FileText size={16} /></span>
-          <div><p className="studio-episode-kicker">定稿建议 · {episode.title}</p><h3>{draftResource?.title ?? '原稿无法读取'}</h3></div>
+          <div><p className="studio-episode-kicker">定稿建议 · {episode.title} · 第 {finalization.artifact.revision} 版</p><h3>{draftResource?.title ?? (finalization.status === 'pending' ? '这份原稿已变更或移除' : '历史原稿')}</h3></div>
           <span className="studio-profile-state" data-connected={finalization.status === 'applied'}>
             {finalization.status === 'applied' ? '已定稿' : finalization.status === 'rejected' ? '未采用' : '待确认'}
           </span>
@@ -737,11 +736,8 @@ export default function DirectorConversation({
           <div className="studio-resource-text"><MessageMarkdown text={draftResource.text} /></div>
         </details>}
         {finalization.status === 'pending' ? <div className="studio-proposal-actions">
-          {finalization.continueScript && model?.configured && <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-            onClick={() => void decideManuscript(item, 'applied', true)}><Check size={14} /> 确认定稿并编排剧本</Button>}
-          <Button size="sm" variant={finalization.continueScript && model?.configured ? 'outline' : 'default'}
-            disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-            onClick={() => void decideManuscript(item, 'applied')}><Check size={14} /> 确认定稿</Button>
+          <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
+            onClick={() => void decideManuscript(item, 'applied')}><Check size={14} /> 确认定稿并继续制作</Button>
           <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}><X size={14} /> 暂不采用</Button>
           {staleFinalization && <p>本集定稿已有变化，请让导演重新建议。</p>}
         </div> : <p className="studio-review-state">{finalization.status === 'applied' ? '已确认定稿' : '未采用这份建议'}</p>}
@@ -798,6 +794,7 @@ export default function DirectorConversation({
       isMessageStreaming={message => isStreaming(messages.get(message.id))}
       beforeMessage={message => {
         const item = messages.get(message.id);
+        if (item?.manuscriptDecision) return null;
         if (item?.role === 'user') return <p className="studio-owner-name">你 <span>群主</span><MemberIcon member="owner" /></p>;
         if (item?.role !== 'assistant') return null;
         return isSpecialistRole(item.member) ? renderMemberMessage(item, item.member) : renderIdentity(item);

@@ -1,6 +1,7 @@
 import { recoveryRunSchema, type RecoveryRun, type RunFence } from '../director/recoveryProtocol.ts';
 import { PRODUCTION_PROTOCOL, hashContract } from '../director/productionContract.ts';
 import { templateFor } from '../director/handoffProtocol.ts';
+import { sameArtifact } from '../director/artifactProtocol.ts';
 import type { AgentInput } from '../director/agentProtocol.ts';
 import type { StudioChat, StudioEpisode } from './projectStore.ts';
 import { ARTIFACT_STORES, currentArtifact, requireManuscriptApproval } from './artifactStore.ts';
@@ -28,6 +29,14 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     if(!episode||episode.projectId!==projectId||chat?.episodeId!==episodeId)throw Error('恢复目标项目或剧集已不存在');
     if(resumeId&&(hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending')||message.proposal?.status==='applied'&&message.roundId===resumeId||message.videoExport&&['submitting','submitted'].includes(message.videoExport.status)&&message.roundId===resumeId)))throw Error('当前仍有待确认操作，请先处理原确认卡；恢复不会重放审批');
     if(episode.script!==input.script)throw Error('正式剧本在启动期间已变化');
+    if (input.manuscriptDecision) {
+      const { approvalId, artifact } = input.manuscriptDecision;
+      if (episode.manuscriptApprovalId !== approvalId || !input.episode?.manuscript || !sameArtifact(input.episode.manuscript.artifact, artifact)) {
+        throw Error('定稿已变化，无法使用原确认结果继续制作');
+      }
+      await requireManuscriptApproval(tx, episode, artifact);
+      await currentArtifact(tx, artifact);
+    }
     const leaseStore=tx.objectStore('runLeases'),leaseId=runLeaseId(projectId,episodeId);
     const lease=await result(leaseStore.get(leaseId));
     if(lease&&lease.expiresAt>Date.now()&&!ownedWebLock)throw Error('本集执行锁尚未释放；当前环境不支持 Web Locks，请稍后重试');
