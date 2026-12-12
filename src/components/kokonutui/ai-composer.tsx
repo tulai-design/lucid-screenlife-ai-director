@@ -827,6 +827,7 @@ function SendKey({
 
   return (
     <button
+      data-composer-send=""
       aria-keyshortcuts={face === "stop" ? "Escape" : "Enter"}
       aria-label={face === "stop" ? "停止回复" : face === "queue" ? "排到下一轮" : "发送消息"}
       title={face === "queue" ? "排到下一轮（Enter）" : undefined}
@@ -1849,10 +1850,11 @@ export default function AIComposer({
             </label>
             {/* The backdrop and the textarea share one grid cell. The
                 backdrop sets the height, so the box grows with the text. */}
-            <div className="max-h-60 overflow-y-auto">
+            <div data-composer-input="" className="max-h-60 overflow-y-auto">
               <div className="grid text-[15px] leading-relaxed [@media(pointer:coarse)]:text-base">
                 <div
                   aria-hidden="true"
+                  data-composer-backdrop=""
                   className="pointer-events-none col-start-1 row-start-1 min-h-[64px] whitespace-pre-wrap break-words px-4 pt-3.5 pb-1 text-black dark:text-white"
                 >
                   <MessageBackdrop
@@ -1909,7 +1911,7 @@ export default function AIComposer({
               </div>
             </div>
 
-            <div className="flex items-center gap-0.5 px-2 pt-1 pb-2">
+            <div data-composer-toolbar="" className="flex items-center gap-0.5 px-2 pt-1 pb-2">
               <label
                 className={cn(
                   ghostIcon,

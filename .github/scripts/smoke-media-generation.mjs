@@ -83,6 +83,11 @@ const provider = createServer(async (request, response) => {
   }
   const done = body.messages.at(-1).role === 'tool';
   const prompt = JSON.stringify(body.messages.findLast(message => message.role === 'user'));
+  if (prompt.includes('MEMBER_INLINE') && body.tools.some(tool => tool.function.name === 'delegate_to_member')) {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '成员已汇报。' }, finish_reason: 'stop' }] }));
+    return;
+  }
   const model = ['happywan', 'MiniMax-H3', 'seedance-2.5'].find(value => prompt.includes('VIDEO_' + value));
   const generation = model ? { kind: 'video', request: { model, prompt: '蓝色场景', duration: 5, resolution: model === 'MiniMax-H3' ? '768P' : '720P', aspect_ratio: '16:9' } }
     : prompt.includes('SEED_SOUND') ? { kind: 'sound', plannedSeconds: 5, request: { model: 'seed-audio-1.5', task_type: 'generate', prompt: '雨声和问候', output_format: 'wav' } }
@@ -159,10 +164,14 @@ try {
     const db = await import('/src/studio/projectStore.ts');
     const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
     const { ROLE_PRESETS } = await import('/src/director/crewProtocol.ts');
-    localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({ director: { toolIds: [...ROLE_PRESETS.director.defaultTools.filter(id => id !== 'read_skill'), 'generate_media', 'manage_custom_voice'] } }));
+    localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({
+      director: { toolIds: [...ROLE_PRESETS.director.defaultTools.filter(id => id !== 'read_skill'), 'generate_media', 'manage_custom_voice'] },
+      sound_designer: { toolIds: ['generate_media'] }, art_director: { toolIds: ['generate_media'] },
+    }));
     const projectId = 'local-media-generation';
     await db.createProject({ id: projectId, title: '媒体生成测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await db.listChats(projectId);
+    await db.updateChat(projectId, chat.id, row => ({ ...row, members: ['sound_designer', 'art_director'] }));
     const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
     const audio = await (await fetch(providerOrigin + '/fixture.wav')).blob();
     const video = await (await fetch(providerOrigin + '/fixture.mp4')).blob();
@@ -225,6 +234,25 @@ try {
   assert.deepEqual(saved.origins.filter(item => item.model === 'suno').map(item => item.resultIndex).sort(), [1, 2, 3]);
   assert.equal(saved.origins.find(item => item.model === 'suno').credits, .68);
   assert.equal(mediaPosts, 11);
+
+  for (const [role, prompt, kind] of [
+    ['音效', 'MEMBER_INLINE SEED_SOUND 生成音频', 'audio'], ['美术', 'MEMBER_INLINE VIDEO_happywan 生成视频', 'video'],
+  ]) {
+    await page.type('.studio-composer textarea', `@${role} ${prompt}`);
+    await page.click('button[aria-label="发送消息"]');
+    const message = `.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看${role}的工作详情"])`;
+    await page.waitForSelector(`${message} .studio-chat-media ${kind}`);
+    await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+    assert.equal(await page.$('.studio-work-details'), null);
+    await page.click(`${message} .studio-chat-media [aria-label="播放媒体"]`);
+    await page.waitForSelector(`${message} .studio-chat-media [aria-label="暂停媒体"]`);
+    await page.click(`${message} .studio-chat-media [aria-label="暂停媒体"]`);
+  }
+  assert.equal(mediaPosts, 13);
+  await page.reload();
+  await page.waitForSelector('.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看音效的工作详情"]) audio');
+  await page.waitForSelector('.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看美术的工作详情"]) video');
+
   await page.goto(origin + '/studio/tools?story=' + fixture.projectId);
   await page.waitForSelector('[aria-label="生成音频与视频"]');
   await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('声音管理')).click());

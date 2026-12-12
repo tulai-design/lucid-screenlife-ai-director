@@ -37,6 +37,7 @@ interface Props {
   loading: boolean;
   canCreateChat: boolean;
   signingOut: boolean;
+  activityAnchor(element: HTMLDivElement | null): void;
   href(section: StudioSection): string;
   onNavigate(section: StudioSection): void;
   onOpenProject(projectId: string, chatId?: string): void;
@@ -48,7 +49,7 @@ interface Props {
 }
 
 export default function StudioNavigation({
-  section, pageTitle, projectId, chatId, projects, chats, activeChats, episodes, loading, canCreateChat, signingOut,
+  section, pageTitle, projectId, chatId, projects, chats, activeChats, episodes, loading, canCreateChat, signingOut, activityAnchor,
   href, onNavigate, onOpenProject, onPin, onDeleteChat, onNewChat, onNewProject, onSignOut,
 }: Props) {
   const [mobile, setMobile] = useState(() => matchMedia(MOBILE_NAVIGATION).matches);
@@ -141,6 +142,7 @@ export default function StudioNavigation({
         <Button variant="ghost" size="icon-lg" className="studio-mobile-menu" aria-label="打开工作区菜单"><RiMenuLine size={21} aria-hidden="true" /></Button>
       </DialogTrigger>
       <span className="studio-mobile-title">{title}</span>
+      <div ref={activityAnchor} className="studio-mobile-activity" />
     </header>
     <DialogContent className="studio-sidebar studio-navigation-drawer" overlayClassName="studio-navigation-overlay" showCloseButton={false} aria-describedby={undefined}
       onCloseAutoFocus={() => {

@@ -153,7 +153,7 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
         </dl>
         <section className="ui-ard-trace" aria-label="步骤时间轴">
           <div className="ui-ard-trace__top"><span className="ui-ard-legend" aria-hidden="true"><span data-kind="llm">模型</span><span data-kind="tool">工具</span><span data-kind="agent">成员</span><span data-kind="error">失败</span></span></div>
-          <div className="ui-ard-grid">
+          <div key={round.roundId} className="ui-ard-grid" role="region" aria-label="运行步骤" tabIndex={0}>
             <div className="ui-ard-axis" aria-hidden="true"><span /><span className="ui-ard-axis__track">
               {ticks.map((tick, index) => <span key={tick} className="ui-ard-axis__tick ui-ard-num"
                 data-first={tick === 0 || undefined} data-last={tick === 100 || undefined} data-odd={index % 2 === 1 || undefined}
@@ -186,8 +186,8 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
                 </li>;
               })}
             </ul>
+            {!selected && <p className="ui-ard-waiting">{running ? '等待第一个步骤。' : '本轮暂无步骤记录。'}</p>}
           </div>
-          {!selected && <p className="ui-ard-waiting">{running ? '等待第一个步骤。' : '本轮暂无步骤记录。'}</p>}
         </section>
       </div>
     </div>

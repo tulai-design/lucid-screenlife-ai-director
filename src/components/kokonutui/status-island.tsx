@@ -26,6 +26,9 @@ import {
   useState,
 } from "react";
 import { cn } from "@/lib/utils";
+import { Bell, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 export type IslandTaskStatus = "running" | "done" | "error";
 
@@ -52,6 +55,7 @@ export interface StatusIslandProps {
   onDismiss?: (id: string) => void;
   /** Milliseconds a done task stays. Errors stay twice as long. Paused while open. */
   dismissAfter?: number;
+  compact?: boolean;
   className?: string;
 }
 
@@ -170,7 +174,7 @@ function TaskIcon({ task }: { task: IslandTask }) {
   );
 }
 
-function TaskTrailing({ task, secondary }: { task: IslandTask; secondary?: boolean }) {
+function TaskTrailing({ task, secondary, onAction }: { task: IslandTask; secondary?: boolean; onAction?: () => void }) {
   const action = secondary ? task.secondaryAction : task.action;
   if (action) {
     const { label, onClick } = action;
@@ -179,6 +183,7 @@ function TaskTrailing({ task, secondary }: { task: IslandTask; secondary?: boole
         className="-my-1 shrink-0 rounded-full bg-white/12 px-2.5 py-1 font-medium text-white text-xs transition-colors duration-150 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white/60"
         onClick={(event) => {
           event.stopPropagation();
+          onAction?.();
           onClick();
         }}
         type="button"
@@ -198,7 +203,7 @@ function TaskTrailing({ task, secondary }: { task: IslandTask; secondary?: boole
   return null;
 }
 
-function TaskRow({ task, onDismiss }: { task: IslandTask; onDismiss?: (id: string) => void }) {
+function TaskRow({ task, onDismiss, onAction }: { task: IslandTask; onDismiss?: (id: string) => void; onAction?: () => void }) {
   return (
     <div className="flex min-w-0 items-start gap-2.5">
       <TaskIcon task={task} />
@@ -208,8 +213,8 @@ function TaskRow({ task, onDismiss }: { task: IslandTask; onDismiss?: (id: strin
           {task.detail ? <span className="text-white/50"> · {task.detail}</span> : null}
         </span>
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          <TaskTrailing task={task} />
-          {task.secondaryAction && <TaskTrailing task={task} secondary />}
+          <TaskTrailing task={task} onAction={onAction} />
+          {task.secondaryAction && <TaskTrailing task={task} secondary onAction={onAction} />}
         </div>
       </div>
       {onDismiss && task.status !== "running" && <button type="button" className="shrink-0 px-1 text-sm text-white/60 hover:text-white"
@@ -233,6 +238,7 @@ export function StatusIsland({
   tasks,
   onDismiss,
   dismissAfter = 4000,
+  compact = false,
   className,
 }: StatusIslandProps) {
   const [open, setOpen] = useState(false);
@@ -268,7 +274,7 @@ export function StatusIsland({
 
   // A tap anywhere else closes the list on touch screens.
   useEffect(() => {
-    if (!expanded) {
+    if (!expanded || compact) {
       return;
     }
     const close = (event: globalThis.PointerEvent) => {
@@ -278,7 +284,7 @@ export function StatusIsland({
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
-  }, [expanded]);
+  }, [compact, expanded]);
 
   // Announce new tasks and status changes, not every progress tick.
   useEffect(() => {
@@ -367,12 +373,36 @@ export function StatusIsland({
     }
   }, []);
 
+  const announcementOutput = <output aria-live="polite" className="sr-only">{announcement}</output>;
+  if (compact) {
+    const hasError = tasks.some(task => task.status === "error");
+    return <MotionConfig reducedMotion="user">
+      {announcementOutput}
+      {current && <Dialog open={expanded} onOpenChange={setOpen}>
+        <DialogTrigger asChild>
+          <Button variant="ghost" className="studio-activity-mobile-trigger" data-error={hasError}
+            aria-label={`通知与任务，${tasks.length} 项${hasError ? "，有失败任务" : ""}`}>
+            <Bell size={17} aria-hidden="true" />
+            <span aria-hidden="true">{tasks.length}</span>
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="studio-activity-dialog" aria-describedby={undefined} showCloseButton={false}>
+          <header>
+            <DialogTitle>通知与任务</DialogTitle>
+            <DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="关闭通知与任务"><X size={16} /></Button></DialogClose>
+          </header>
+          <ul aria-label="通知与任务" className="studio-activity-task-list">
+            {tasks.map(task => <li key={task.id}><TaskRow task={task} onDismiss={onDismiss} onAction={() => setOpen(false)} /></li>)}
+          </ul>
+        </DialogContent>
+      </Dialog>}
+    </MotionConfig>;
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div className={cn("relative flex flex-col items-center", className)}>
-        <output aria-live="polite" className="sr-only">
-          {announcement}
-        </output>
+        {announcementOutput}
         <AnimatePresence>
           {current ? (
             <motion.div

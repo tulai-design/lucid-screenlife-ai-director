@@ -76,7 +76,8 @@ function useChatJobs(chats: StudioChatSummary[], enabled: boolean) {
   return jobs;
 }
 
-export default function StudioActivity({ tasks, notices, onDismiss, video, chats, currentChatId, monitorChatExports, isSubmitting, openChat, updateChatExport, notify }: {
+export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss, video, chats, currentChatId, monitorChatExports, isSubmitting, openChat, updateChatExport, notify }: {
+  mobileAnchor: HTMLDivElement | null;
   tasks: IslandTask[];
   notices: IslandTask[];
   onDismiss(id: string): void;
@@ -153,6 +154,8 @@ export default function StudioActivity({ tasks, notices, onDismiss, video, chats
       setDismissed(previous => new Set([...Array.from(previous).slice(-127), id]));
     }
   }
+
+  if (mobileAnchor) return createPortal(<StatusIsland compact tasks={visible} onDismiss={dismiss} dismissAfter={6500} />, mobileAnchor);
 
   return createPortal(<div className="studio-activity" data-visible={visible.length > 0} data-collapsed={collapsed}>
     <div hidden={collapsed} className="studio-activity-expanded">

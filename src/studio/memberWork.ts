@@ -1,5 +1,6 @@
 import type { ProjectMessage } from './projectStore';
 import { diagnosticSummary } from './diagnosticPresentation';
+import { isSpecialistRole, type SpecialistRole } from '../director/agentProtocol';
 
 export function memberWorkStatus(message: ProjectMessage, running: boolean) {
   if (running) return message.assignedBy === 'owner' ? '收到你的点名' : '正在处理派工';
@@ -8,6 +9,34 @@ export function memberWorkStatus(message: ProjectMessage, running: boolean) {
   if (message.handoff?.outcome?.status === 'REVISE') return '待返修';
   if (message.failure || message.handoff?.state === 'blocked') return '需要处理';
   return '已汇报';
+}
+
+export function memberTaskStatus(message: ProjectMessage, runningRound: boolean) {
+  const running = runningRound && message.replyStatus === 'streaming';
+  const label = memberWorkStatus(message, running);
+  const state = running ? 'active' : label === '已汇报' || label === '已停止' ? 'finished' : 'attention';
+  return { label, state } as const;
+}
+
+export interface MemberTask {
+  id: string;
+  attempts: ProjectMessage[];
+}
+
+export function groupMemberTasks(messages: ProjectMessage[]) {
+  const byRole = new Map<SpecialistRole, Map<string, ProjectMessage[]>>();
+  for (const message of messages) {
+    if (message.role !== 'assistant' || !isSpecialistRole(message.member)) continue;
+    const id = message.handoff?.envelope.taskId ?? message.id;
+    const byTask = byRole.get(message.member) ?? new Map<string, ProjectMessage[]>();
+    const attempts = byTask.get(id) ?? [];
+    attempts.push(message);
+    byTask.set(id, attempts);
+    byRole.set(message.member, byTask);
+  }
+  return new Map([...byRole].map(([role, tasks]) => [role, [...tasks].map(([id, attempts]): MemberTask => ({
+    id, attempts: attempts.reverse().sort((a, b) => (b.handoff?.envelope.attempt ?? 0) - (a.handoff?.envelope.attempt ?? 0)),
+  }))]));
 }
 
 export function summarizeMemberWork(message: ProjectMessage) {

@@ -5,11 +5,12 @@ import {
 import AIAgentLanes, { type AgentLane, type AgentStep, type ToolKind } from '@/components/kokonutui/ai-agent-lanes';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { isSpecialistRole, STUDIO_ROLES, type StudioRole } from '../director/agentProtocol';
+import { isSpecialistRole, SPECIALIST_ROLES, STUDIO_ROLES, type StudioRole } from '../director/agentProtocol';
 import { connectionReady, DIRECTOR_TOOLS, isDirectorTool, type DirectorSkill, type ToolSettings } from '../director/capabilities';
-import { memberWorkStatus } from './memberWork';
+import { groupMemberTasks, memberTaskStatus, memberWorkStatus } from './memberWork';
 import type { ProjectAsset, ProjectMessage, ProjectResource, StudioEpisode } from './projectStore';
 import StudioRunDetail from './StudioRunDetail';
+import StudioLaneTasks from './StudioLaneTasks';
 import { MemberIcon } from './StudioTeam';
 
 function toolKind(name: string): ToolKind {
@@ -61,6 +62,7 @@ export default function StudioLiveSession({
   renderWork(message: ProjectMessage): ReactNode;
 }) {
   const [view, setView] = useState<'overview' | 'run'>('overview');
+  const [selectedLane, setSelectedLane] = useState('director');
   const [now, setNow] = useState(Date.now);
   const details = useRef<HTMLElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
@@ -76,6 +78,10 @@ export default function StudioLiveSession({
   }, [messages, active, roundId, selectedRound]);
 
   const runningRound = Boolean(active && roundId && roundId === round?.roundId);
+  const work = useMemo(() => {
+    const visible = round ? replies : messages;
+    return groupMemberTasks(selected && !visible.includes(selected) ? [...visible, selected] : visible);
+  }, [round, replies, messages, selected]);
   const startedAt = round?.startedAt ?? now;
   const relative = (timestamp: number) => Math.max(0, (timestamp - startedAt) / 1000);
 
@@ -87,10 +93,14 @@ export default function StudioLiveSession({
 
   useEffect(() => {
     if (selectedId) setView('overview');
-    if (!selectedId) { if (scrollArea.current) scrollArea.current.scrollTop = 0; return; }
+    else if (scrollArea.current) scrollArea.current.scrollTop = 0;
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedId || view !== 'overview') return;
     details.current?.focus({ preventScroll: true });
     details.current?.scrollIntoView({ block: 'nearest' });
-  }, [selectedId, compact]);
+  }, [selectedId, compact, view]);
 
   const outputs = useMemo<SessionOutput[]>(() => {
     const items: SessionOutput[] = [];
@@ -152,6 +162,18 @@ export default function StudioLiveSession({
 
   const lanes = new Map<StudioRole, AgentLane>();
   lanes.set('director', { id: 'director', name: STUDIO_ROLES.director.name, avatar: <MemberIcon member="director" />, steps: [] });
+  for (const member of SPECIALIST_ROLES) {
+    const tasks = work.get(member);
+    if (!tasks?.length) continue;
+    const statuses = tasks.map(task => memberTaskStatus(task.attempts[0], runningRound).state);
+    const activeCount = statuses.filter(status => status === 'active').length;
+    const attentionCount = statuses.filter(status => status === 'attention').length;
+    lanes.set(member, {
+      id: member, name: STUDIO_ROLES[member].name, taskCount: tasks.length, steps: [],
+      avatar: <MemberIcon member={member} working={activeCount > 0} />,
+      taskStatus: [activeCount ? `${activeCount} 进行中` : '', attentionCount ? `${attentionCount} 待处理` : ''].filter(Boolean).join(' · '),
+    });
+  }
   for (const message of replies) {
     const member = message.member ?? 'director';
     const lane: AgentLane = lanes.get(member) ?? { id: member, name: STUDIO_ROLES[member].name, avatar: <MemberIcon member={member} />, steps: [] };
@@ -179,9 +201,6 @@ export default function StudioLiveSession({
   const failed = replies.at(-1)?.failure || replies.at(-1)?.replyStatus === 'interrupted';
   const stopped = replies.some(message => message.replyStatus === 'stopped');
   const status = runningRound ? `运行中 · ${elapsed.toFixed(1)} 秒` : blocked ? '等待群主确认' : stopped ? '本轮已停止' : failed ? '本轮需要处理' : '本轮已结束';
-  const work = (round ? replies : messages).filter(message => message.role === 'assistant' && isSpecialistRole(message.member));
-  if (selected && !work.some(message => message.id === selected.id)) work.unshift(selected);
-
   const selectedManuscript = resources.find(item => item.kind === 'manuscript' && item.id === episode.selectedManuscriptId);
   const researchCount = resources.filter(item => item.kind === 'research').length;
   const enabledSkills = skills.filter(item => !disabledSkills.includes(item.id));
@@ -196,30 +215,35 @@ export default function StudioLiveSession({
     <Button variant="ghost" size="icon-sm" aria-label="关闭会话工作台" onClick={() => { onClose(); if (!compact) restoreFocus(); }}><X size={16} /></Button>
   </header>;
 
-  const body = <div className="studio-live-scroll" ref={scrollArea}>
+  const body = <div className="studio-live-scroll" data-view={view} ref={scrollArea}>
     <div className="studio-run-switch" role="group" aria-label="会话工作台视图">
       <Button size="xs" variant="ghost" aria-pressed={view === 'overview'} onClick={() => setView('overview')}><Layers size={13} />概览</Button>
-      <Button size="xs" variant="ghost" aria-pressed={view === 'run'} onClick={() => setView('run')}><Activity size={13} />运行详情</Button>
+      <Button size="xs" variant="ghost" aria-pressed={view === 'run'} onClick={() => { if (selectedId) onSelect(); setView('run'); }}><Activity size={13} />运行详情</Button>
     </div>
     {view === 'run' ? <StudioRunDetail messages={messages} activeRoundId={roundId} active={active} now={now} onStop={onStop} /> : <>
     <details className="studio-inspector-group" open>
       <summary><ChevronDown size={14} /><span>协作进度</span>{runningRound && <small className="studio-inspector-live-tag">进行中</small>}</summary>
       <div className="studio-inspector-body">
-        {selected && <Button variant="ghost" size="sm" className="studio-work-back" onClick={() => onSelect()}><ArrowLeft size={14} /> 返回本轮泳道</Button>}
-        {work.length > 0 && <div className="studio-work-pills" role="group" aria-label="成员记录">
-          {work.map(message => {
-            const member = message.member;
-            if (!isSpecialistRole(member)) return null;
-            const running = runningRound && message.replyStatus === 'streaming';
-            const label = `${STUDIO_ROLES[member].name}${message.task ? ` · ${message.task}` : ''}`;
-            return <Button key={message.id} size="xs" variant="outline" className="studio-work-pill" title={`${label}（${memberWorkStatus(message, running)}）`}
-              aria-pressed={message.id === selectedId} onClick={() => onSelect(message.id === selectedId ? undefined : message.id)}>
-              <MemberIcon member={member} working={running} /><span>{STUDIO_ROLES[member].name}</span>
-            </Button>;
-          })}
-        </div>}
-        {selected ? <article className="studio-work-details" aria-label="成员工作详情" tabIndex={-1} ref={details}>{renderWork(selected)}</article> :
-          lanes.size > 1 || lanes.get('director')?.steps.length ? <AIAgentLanes className="studio-live-lanes" lanes={[...lanes.values()]} elapsed={elapsed} liveLabel={status} /> :
+        {lanes.size > 1 || lanes.get('director')?.steps.length ? <AIAgentLanes className="studio-live-lanes"
+          lanes={[...lanes.values()]} elapsed={elapsed} liveLabel={status} selectedLaneId={selected?.member ?? selectedLane}
+          onLaneSelect={id => { setSelectedLane(id); if (selectedId) onSelect(); }}
+          renderLaneContent={lane => {
+            if (!isSpecialistRole(lane.id)) return undefined;
+            const tasks = work.get(lane.id);
+            return <>
+              {tasks?.length ? <div hidden={Boolean(selected)}>
+                <StudioLaneTasks key={`${round?.roundId ?? ''}:${lane.id}`} name={lane.name} tasks={tasks} running={runningRound} onSelect={onSelect} />
+              </div> : null}
+              {selected && <div className="studio-lane-work">
+                <Button variant="ghost" size="sm" className="studio-work-back" onClick={() => {
+                  setSelectedLane(lane.id);
+                  onSelect();
+                  scrollArea.current?.querySelector<HTMLButtonElement>(`[data-agent-lane="${lane.id}"]`)?.focus({ preventScroll: true });
+                }}><ArrowLeft size={14} /> 返回{lane.name}的派工记录</Button>
+                <article className="studio-work-details" aria-label="成员工作详情" tabIndex={-1} ref={details}>{renderWork(selected)}</article>
+              </div>}
+            </>;
+          }} /> :
             <p className="studio-live-empty" role="status">{active ? '正在连接导演…' : '群聊派工或工具调用后，会在这里展示实时进度。'}</p>}
       </div>
     </details>

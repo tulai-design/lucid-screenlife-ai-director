@@ -211,7 +211,76 @@ try {
   assert.deepEqual(errors, []);
   console.log('Verified run diagnostics, compact errors on desktop and mobile, and copyable original diagnostics');
 
-  await page.setViewport({ width: 1440, height: 900 });
+  await page.evaluate(async ({ projectId, chatId }) => {
+    const { updateChat } = await import('/src/studio/projectStore.ts');
+    await updateChat(projectId, chatId, chat => {
+      const round = chat.messages.findLast(message => message.role === 'user' && message.roundId);
+      const roundId = round.roundId;
+      const task = (member, title, index) => ({
+        id: crypto.randomUUID(), role: 'assistant', member, roundId, task: title, text: title,
+        startedAt: round.startedAt + index, endedAt: round.startedAt + index + 500,
+      });
+      const tasks = Array.from({ length: 24 }, (_, index) => task(
+        index < 16 ? 'art_director' : index < 20 ? 'cinematographer' : 'sound_designer', `协作任务 ${index + 1}`, index * 100,
+      ));
+      tasks[0].failure = '检查未完成的配图';
+      const taskId = crypto.randomUUID();
+      const attempts = [1, 2].map(attempt => ({ ...task('art_director', '重试配图', 2500 + attempt),
+        handoff: { envelope: { taskId, attempt, objective: '重试配图' } },
+        text: `配图尝试记录 ${attempt}`,
+      }));
+      return { ...chat, messages: [...chat.messages, ...tasks, ...attempts, {
+        id: crypto.randomUUID(), role: 'assistant', member: 'director', roundId, text: '步骤记录',
+        tools: Array.from({ length: 80 }, (_, index) => ({
+          id: `scroll-test-${index}`, name: 'inspect_stage', state: 'done', trace: { output: `验收步骤 ${index + 1}` },
+        })),
+      }] };
+    });
+  }, { projectId, chatId });
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    await page.setViewport(viewport);
+    await page.reload();
+    await page.waitForSelector('button[aria-label="成员工作"]');
+    await page.click('button[aria-label="成员工作"]');
+    await page.waitForSelector('.studio-live-lanes [data-agent-lane="art_director"]');
+    assert.equal(await page.$$eval('.studio-live-lanes [data-agent-lane]', elements => elements.length), 4);
+    await page.click('[data-agent-lane="art_director"]');
+    const taskList = await page.waitForSelector('.studio-lane-tasks', { visible: true });
+    assert.equal(await taskList.$$eval(':scope > ul > li', elements => elements.length), 17);
+    assert.match(await read('.studio-lane-tasks > ul > li:first-child'), /协作任务 1.*需要处理/s);
+    assert.ok(await taskList.evaluate(element => element.scrollHeight > element.clientHeight && element.clientHeight <= 250));
+    await page.click('.studio-lane-attempt-toggle');
+    await page.waitForSelector('.studio-lane-attempts button', { visible: true });
+    if (process.env.RUN_DETAIL_SCREENSHOTS) {
+      await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, `role-lanes-${viewport.width}.png`) });
+    }
+    await page.click('.studio-lane-attempts > li:last-child button');
+    await page.waitForSelector('.studio-work-details', { visible: true });
+    assert.match(await read('.studio-work-details'), /配图尝试记录 1/);
+    await page.click('.studio-work-back');
+    await page.waitForSelector('.studio-lane-tasks', { visible: true });
+    assert.equal(await page.$eval('[data-agent-lane="art_director"]', element => element.getAttribute('aria-pressed')), 'true');
+    await page.click('.studio-run-switch button:nth-child(2)');
+    const timeline = await page.waitForSelector('[aria-label="运行步骤"]', { visible: true });
+    const axisTop = await timeline.evaluate(element => element.querySelector('.ui-ard-axis').getBoundingClientRect().top);
+    assert.ok(await timeline.evaluate(element => element.clientHeight > 100 && element.scrollHeight > element.clientHeight * 2));
+    await timeline.focus();
+    await page.keyboard.press('End');
+    await page.waitForFunction(() => document.querySelector('.ui-ard-grid').scrollTop > 1000);
+    const scrolledAxisTop = await timeline.evaluate(element => element.querySelector('.ui-ard-axis').getBoundingClientRect().top);
+    assert.ok(Math.abs(scrolledAxisTop - axisTop) < 1, 'The time scale should stay visible while the steps scroll');
+    assert.equal(await page.$eval('.studio-live-scroll', element => element.scrollTop), 0);
+    await page.click('.ui-ard-row--step:last-child button');
+    assert.match(await read('.ui-ard-panel'), /验收步骤 80/);
+    assert.ok(await page.$eval('.ui-ard-panel', element => element.getBoundingClientRect().bottom <= innerHeight));
+    if (process.env.RUN_DETAIL_SCREENSHOTS) {
+      await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, `scrolling-run-${viewport.width}.png`) });
+    }
+  }
+  console.log('Verified one-screen run details with independent timeline scrolling and a sticky axis on desktop and mobile');
+
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   const probeUrl = await page.evaluate(async () => {
     const db = await import('/src/studio/projectStore.ts');
     const id = 'local-standalone-probe-test';
@@ -221,8 +290,11 @@ try {
   });
   await page.goto(`${origin}/studio?story=${probeUrl.projectId}&chat=${probeUrl.chatId}`);
   await page.waitForSelector('.studio-composer textarea');
+  assert.ok(await page.$eval('.studio-composer-scope .studio-project-picker:not(.studio-episode-picker)', element => !element.getClientRects().length));
+  const footerHeights = await page.$eval('.studio-composer-footer-actions', element => [element.clientHeight, element.querySelector('.studio-episode-picker').clientHeight]);
+  assert.ok(footerHeights[0] <= footerHeights[1] + 2, 'Episode and utilities should share one mobile row');
   await page.type('.studio-composer textarea', 'PROBE_WITHOUT_MANUSCRIPT 试一下临时的字幕片段');
-  await page.click('button[aria-label="发送消息"]');
+  await page.tap('button[aria-label="发送消息"]');
   await page.waitForSelector('.studio-stage-check-dock[data-preview]');
   assert.match(await page.$eval('.studio-stage-check-dock', element => element.textContent), /临时试跑/);
   await page.waitForFunction(async ({ projectId, chatId }) => {

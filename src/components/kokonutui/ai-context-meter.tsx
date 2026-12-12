@@ -532,7 +532,8 @@ export default function AIContextMeter({
           <button
             aria-controls={panelId}
             aria-expanded={open}
-            aria-label={capacityUnknown ? `上下文用量 ${used} Token，容量未知` : `上下文用量 ${Math.round(share * 100)}%，查看明细`}
+            aria-label={capacityUnknown ? `上下文用量 ${used} Token，容量未知，查看明细` : `上下文用量 ${Math.round(share * 100)}%，查看明细`}
+            title="上下文详情"
             className={cn(
               "flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs outline-hidden transition-colors duration-150 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-zinc-400/50 dark:hover:bg-white/10",
               open && "bg-black/5 dark:bg-white/10",

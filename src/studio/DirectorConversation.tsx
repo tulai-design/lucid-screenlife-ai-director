@@ -607,6 +607,14 @@ export default function DirectorConversation({
       sources={item.citationSources ?? item.tools?.flatMap(tool => tool.sources ?? []) ?? []} />;
   }
 
+  function renderMedia(item: ProjectMessage) {
+    const streaming = isStreaming(item);
+    return <>
+      <ChatImages message={item} assets={assets} streaming={streaming} onAssets={onAssets} />
+      <ChatMedia message={item} assets={assets} streaming={streaming} />
+    </>;
+  }
+
   function renderDetails(item: ProjectMessage, inThread = false) {
     const proposal = item.proposal;
     const finalization = item.manuscriptProposal;
@@ -641,7 +649,6 @@ export default function DirectorConversation({
         savedUrls={savedUrls} onSave={onSaveResearch}
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
         reviewedCandidates={storedCandidates} onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
-      <ChatMedia message={item} assets={assets} />
       {item.createdEpisodes?.filter(link => workspaceEpisodes.some(row => row.id === link.episodeId)).map(link =>
         <Button key={link.episodeId} variant="outline" size="sm" title={link.title} onClick={() => onOpenCreatedEpisode(link.episodeId, link.chatId)}>
           <Clapperboard size={15} /> 打开第 {link.number} 集 <ArrowUpRight size={13} />
@@ -775,7 +782,7 @@ export default function DirectorConversation({
       afterMessage={message => {
         const item = messages.get(message.id);
         return item && <>
-          <ChatImages message={item} assets={assets} streaming={isStreaming(item)} onAssets={onAssets} />
+          {renderMedia(item)}
           {!isSpecialistRole(item.member) && renderDetails(item, true)}
         </>;
       }}
@@ -847,6 +854,6 @@ export default function DirectorConversation({
       onJumpToMessage={jumpToMessage} onViewScript={onViewScript} onOpenResources={onOpenResources}
       onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }}
       restoreFocus={() => panelOpener.current?.focus()}
-      renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}<ChatImages message={item} assets={assets} streaming={isStreaming(item)} onAssets={onAssets} />{renderDetails(item)}</>} />}
+      renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}{renderMedia(item)}{renderDetails(item)}</>} />}
   </section>;
 }

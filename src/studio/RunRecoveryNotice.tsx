@@ -35,7 +35,7 @@ export default function RunRecovery({projectId,chatId,active,refreshKey,messages
     ]),
   ] : [];
   const Icon = waiting ? CheckCircle2 : failed ? CircleAlert : PauseCircle;
-  return <div className="studio-run-recovery" data-run-status={record.status}>
+  return <div className="studio-run-recovery" data-run-status={record.status} data-run-active={active}>
     <Icon size={15} aria-hidden="true" />
     <span className="studio-run-recovery-body" role="status"><strong>{title}</strong><small className="studio-diagnostic-summary">{summary}</small></span>
     {record.lastCompletedStage !== 'INIT' && (failed || record.lastCompletedStage !== record.stage) && <span className="studio-run-last-stage">已完成：{RUN_STAGE_LABELS[record.lastCompletedStage]}</span>}

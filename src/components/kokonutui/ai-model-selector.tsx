@@ -425,7 +425,7 @@ export default function AIModelSelector({
             <span className="truncate font-medium">{model.name}</span>
             {model.efforts.length > 1 && <span className="flex shrink-0 items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
               <EffortGlyph filled={effort ? EFFORT_BARS[effort.id] ?? 0 : 0} />
-              {effort?.label}
+              <span data-model-effort-label="">{effort?.label}</span>
             </span>}
             <ChevronDown
               aria-hidden="true"

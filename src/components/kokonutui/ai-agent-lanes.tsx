@@ -43,6 +43,8 @@ export interface AgentLane {
   /** One line the sub-agent hands back to the lead. */
   summary?: string;
   avatar?: ReactNode;
+  taskCount?: number;
+  taskStatus?: string;
 }
 
 export interface AIAgentLanesProps {
@@ -61,6 +63,9 @@ export interface AIAgentLanesProps {
   elapsed?: number;
   className?: string;
   liveLabel?: string;
+  selectedLaneId?: string;
+  onLaneSelect?(id: string): void;
+  renderLaneContent?(lane: AgentLane): ReactNode;
 }
 
 /** A step with its end filled in: an open step ends just after `now`. */
@@ -262,6 +267,9 @@ export default function AIAgentLanes({
   elapsed,
   className,
   liveLabel,
+  selectedLaneId,
+  onLaneSelect,
+  renderLaneContent,
 }: AIAgentLanesProps) {
   const reduceMotion = useReducedMotion();
   const live = elapsed !== undefined;
@@ -346,6 +354,11 @@ export default function AIAgentLanes({
   const done = now >= total && lanes.every((l) => now >= laneEnd(l));
   const lead = lanes[0];
   if (!lead) return null;
+  const selectedLane = lanes.find(lane => lane.id === (selectedLaneId ?? selected)) ?? lead;
+  function selectLane(id: string) {
+    setSelected(id);
+    onLaneSelect?.(id);
+  }
   const subs = lanes.slice(1);
   const running = subs.filter(
     (l) => now >= (l.steps[0]?.start ?? 0) && now < laneEnd(l)
@@ -393,15 +406,15 @@ export default function AIAgentLanes({
 
       <div className="px-4 pt-4">
         <div className="flex">
-          <ul className="w-[84px] shrink-0 sm:w-28">
+          <ul data-lane-labels="" className="w-[84px] shrink-0 sm:w-28">
             {lanes.map((lane, i) => (
               <li key={lane.id} style={{ height: LANE_H }}>
                 <LaneLabel
-                  active={selected === lane.id}
+                  active={selectedLane.id === lane.id}
                   finished={i > 0 && now >= laneEnd(lane)}
                   lane={lane}
                   lead={i === 0}
-                  onSelect={() => setSelected(lane.id)}
+                  onSelect={() => selectLane(lane.id)}
                   started={now >= (lane.steps[0]?.start ?? 0)}
                 />
               </li>
@@ -425,7 +438,7 @@ export default function AIAgentLanes({
                     onHover={(on) =>
                       setHover(on ? { lane: li, step: si } : null)
                     }
-                    onSelect={() => setSelected(lane.id)}
+                    onSelect={() => selectLane(lane.id)}
                     step={step}
                     width={x(step.end - step.start)}
                   />
@@ -471,13 +484,13 @@ export default function AIAgentLanes({
         </div>
       </div>
 
-      <Transcript
+      {renderLaneContent?.(selectedLane) ?? <Transcript
         answer={answer}
-        lane={lanes.find((l) => l.id === selected) ?? lead}
-        lead={selected === lead.id}
+        lane={selectedLane}
+        lead={selectedLane.id === lead.id}
         live={live}
         now={now}
-      />
+      />}
     </div>
   );
 }
@@ -539,7 +552,9 @@ function LaneLabel({
 }) {
   return (
     <button
+      data-agent-lane={lane.id}
       aria-pressed={active}
+      title={lane.taskCount === undefined ? undefined : `${lane.name} · ${lane.taskCount} 条任务${lane.taskStatus ? ` · ${lane.taskStatus}` : ''}`}
       className={cn(
         "-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[12px] transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-900/30 dark:focus-visible:ring-white/30",
         active
@@ -576,7 +591,12 @@ function LaneLabel({
           )}
         </AnimatePresence>
       </span>}
-      <span className="truncate">{lane.name}</span>
+      <span className="min-w-0">
+        <span className="flex items-center gap-1"><span className="truncate">{lane.name}</span>
+          {lane.taskCount !== undefined && <span className="shrink-0 tabular-nums text-zinc-500">{lane.taskCount}<span className="sr-only"> 条任务</span></span>}
+        </span>
+        {lane.taskStatus && <small className="block truncate text-[10px] leading-tight">{lane.taskStatus}</small>}
+      </span>
     </button>
   );
 }

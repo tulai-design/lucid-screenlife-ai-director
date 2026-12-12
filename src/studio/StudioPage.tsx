@@ -153,6 +153,7 @@ function NumberField({ label, value, min, step, onChange }: {
 export default function StudioPage() {
   const { notices, notify, dismiss, pendingTasks, beginTask } = useStudioNotices();
   const [signingOut, setSigningOut] = useState(false);
+  const [mobileActivityAnchor, setMobileActivityAnchor] = useState<HTMLDivElement | null>(null);
   const [canExportLocally] = useState(browserMp4Supported);
   const [exportMethod, setExportMethod] = useState<'browser' | 'server'>('browser');
   const [localExport, setLocalExport] = useState<{ frames: number; controller: AbortController }>();
@@ -780,7 +781,7 @@ export default function StudioPage() {
       {section === 'create' && trialPreview && <StageCheckPreview key={trialPreview.id} check={trialPreview} />}
       <StudioNavigation section={section} pageTitle={section === 'create' && view !== 'conversation' ? (view === 'script' ? '剧本' : '舞台') : undefined}
         projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
-        activeChats={runs.activeChats}
+        activeChats={runs.activeChats} activityAnchor={setMobileActivityAnchor}
         loading={loadingProject} canCreateChat={!loadingProject && Boolean(episode) && !creatingChat} signingOut={signingOut}
         href={item => sectionUrl(item, navigationTarget(item))} onNavigate={navigate}
         onOpenProject={(id, threadId) => void chooseProject(id, 'create', threadId)} onPin={item => void pinChat(item)}
@@ -864,8 +865,8 @@ export default function StudioPage() {
               onSaveManuscript={(messageId, saveId, draft) => projects.saveManuscript(project.id, chat.id, messageId, saveId, draft)}
               onSaveResearch={source => projects.saveResearch(project.id, source)}
               authoring={<div className="studio-composer-tools" role="group" aria-label="本集工作区">
-                <Button variant="ghost" size="sm" disabled={loadingProject} onClick={() => changeView('script')}><RiCodeBoxLine size={16} /> 剧本</Button>
-                <Button variant="ghost" size="sm" disabled={loadingProject} onClick={() => changeView('stage')}><RiSidebarUnfoldLine size={16} /> 舞台</Button>
+                <Button variant="ghost" size="sm" aria-label="剧本" title="剧本" disabled={loadingProject} onClick={() => changeView('script')}><RiCodeBoxLine size={16} /><span>剧本</span></Button>
+                <Button variant="ghost" size="sm" aria-label="舞台" title="舞台" disabled={loadingProject} onClick={() => changeView('stage')}><RiSidebarUnfoldLine size={16} /><span>舞台</span></Button>
               </div>}
               onChatList={button => { chatListOpener.current = button; setChatListOpen(true); }}
               draft={drafts.current.get(chat.id)} onDraftChange={draft => { drafts.current.set(chat.id, draft); }}
@@ -1028,7 +1029,7 @@ export default function StudioPage() {
           </aside>
         </div>}
 
-        <StudioActivity currentChatId={currentChatId} tasks={activityTasks} notices={notices} onDismiss={dismiss} video={video} chats={projects.chatSummaries}
+        <StudioActivity mobileAnchor={mobileActivityAnchor} currentChatId={currentChatId} tasks={activityTasks} notices={notices} onDismiss={dismiss} video={video} chats={projects.chatSummaries}
           monitorChatExports={Boolean(video.availability?.available)} isSubmitting={(chatId, requestId) => exportSubmissions.current.has(requestId) || runs.isRunning(chatId)}
           openChat={chat => void chooseProject(chat.projectId, 'create', chat.id)} notify={notify}
           updateChatExport={(chat, requestId, patch) => projects.commitChat(chat.projectId, chat.id, stored => ({
