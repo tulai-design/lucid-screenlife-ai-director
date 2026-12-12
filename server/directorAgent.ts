@@ -58,7 +58,7 @@ import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../s
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
 import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
-import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, requestedExport, requiresPassedStageCheck } from './exportIntent';
+import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, directReplayPublication, requestedExport, requiresPassedStageCheck } from './exportIntent';
 import {
   awaitingManuscript, capabilitiesFor, declinesManuscriptSave, directorMessages,
   type AgentTool,
@@ -333,6 +333,8 @@ async function runAgent(
   const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
   const exportIntent = videoDefaults && requestedExport(ownerRequest, videoDefaults);
   const requestedVideo = requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
+  const replayRequest = /发布|上线/.test(ownerRequest) && !requestedVideo;
+  const directPublication = replayRequest ? directReplayPublication(ownerRequest) : undefined;
   const scriptRequested = wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest);
   const checkBeforeExport = requiresPassedStageCheck(ownerRequest);
   const stageFraming = exportIntent ?? input.stageFraming ?? input.videoExport ?? { preset: DEFAULT_FRAME_PRESET };
@@ -697,6 +699,7 @@ async function runAgent(
         output = citations.size ? { ...delivery, citationSources: [...citations.values()] } : delivery;
         detail = `${STUDIO_ROLES[draft.member].name} · ${delivery.handoff.status}`;
       } else if (name === 'export_mp4') {
+        if (replayRequest) throw new Error('公开 JSONL 回放请调用 prepare_episode_publication。导出 MP4 需要群主明确要求。');
         if (!videoDefaults) throw new Error('本轮没有可用的导出服务');
         if (waitingOnTools) throw new Error('请等本步的成员、素材和试跑交付后再提交导出');
         if (reviseBeforeExport || proposal || finalizationProposed) throw new Error('请先提交改稿提案，应用到本集后再导出新版');
@@ -879,6 +882,18 @@ async function runAgent(
         truncated: tool.trace.truncated || outputDiagnostic.truncated, error: toolError, upstream } } });
     if (sources?.length || name === 'delegate_to_member' && !failure) emitSources(messageId);
     return { message: { role: 'tool' as const, tool_call_id: call.id, content }, error: failure, issues };
+  }
+
+  if (!input.recovery && directPublication && director.names.has('prepare_episode_publication')) {
+    const id = startDirectorMessage();
+    const result = await executeTool({ id: 'publication', type: 'function', function: {
+      name: 'prepare_episode_publication', arguments: JSON.stringify(directPublication),
+    } }, id, 0, director, signal);
+    emit({ type: 'message-end', id, ...(result.error ? { failure: result.error } : {
+      text: '已用保存的剧本准备浏览器回放。打开发布设置，可预览标题与封面并确认公开发布。',
+    }) });
+    emit({ type: 'done' });
+    return;
   }
 
   if(input.recovery) {

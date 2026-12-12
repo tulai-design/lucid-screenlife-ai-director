@@ -91,11 +91,11 @@ function buildRouteUrl(workId?: string, episodeId?: string, play?: boolean): str
   return base.includes('?') ? `${base}&play=1` : `${base}?play=1`;
 }
 
-function ArtworkTitle({ text, imageUrl }: { text: string; imageUrl?: string }) {
+function ArtworkTitle({ text, imageUrl, font }: { text: string; imageUrl?: string; font?: import('./publicationArtwork').PublicationTitleFont }) {
   const [failedUrl, setFailedUrl] = useState<string>();
   return imageUrl && failedUrl !== imageUrl
     ? <img className="cinema-title-artwork" src={imageUrl} alt={text} onError={() => setFailedUrl(imageUrl)} />
-    : text;
+    : font ? <span className="publication-title-text" data-title-font={font}>{text}</span> : text;
 }
 
 function HorizontalRail({
@@ -437,7 +437,7 @@ function HeroSpotlight({
 
             <h1 className="cinema-hero-title">
               <button type="button" onClick={() => onOpenDetail(heroWork, resumeEpisode)}>
-                <ArtworkTitle imageUrl={resumeEpisode?.titleImageUrl} text={resumeEpisode?.titleImageUrl ? resumeEpisode.title : heroWork.title} />
+                <ArtworkTitle imageUrl={resumeEpisode?.titleImageUrl} font={resumeEpisode?.titleFont} text={resumeEpisode?.titleImageUrl ? resumeEpisode.title : heroWork.title} />
               </button>
             </h1>
 
@@ -662,7 +662,7 @@ function WorkDetailView({
             </span>
           </div>
 
-          <h1 id="cinema-detail-title"><ArtworkTitle imageUrl={activeEpisode?.titleImageUrl} text={activeEpisode?.titleImageUrl ? activeEpisode.title : work.title} /></h1>
+          <h1 id="cinema-detail-title"><ArtworkTitle imageUrl={activeEpisode?.titleImageUrl} font={activeEpisode?.titleFont} text={activeEpisode?.titleImageUrl ? activeEpisode.title : work.title} /></h1>
 
           <div className="cinema-detail-meta">
             <span>{formatReleaseYear(work.updatedAt)}</span>
@@ -793,7 +793,7 @@ function WorkDetailView({
                     <span>第 {ep.number} 集</span>
                     {isSelected && <span className="cinema-selected-dot">当前选中</span>}
                   </div>
-                  <h3><ArtworkTitle text={ep.title} imageUrl={ep.titleImageUrl} /></h3>
+                  <h3><ArtworkTitle text={ep.title} imageUrl={ep.titleImageUrl} font={ep.titleFont} /></h3>
                   {ep.description && <p>{ep.description}</p>}
                 </div>
               </button>

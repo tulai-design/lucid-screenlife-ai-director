@@ -29,12 +29,11 @@ export const handoffRecordSchema = z.strictObject({
   id: z.uuid(), projectId: z.string(), key: contentHashSchema, permissionHash: contentHashSchema,
   repair: repairAssignmentSchema.optional(), template: z.enum(['dialogue', 'suspense', 'multimedia']), bible: artifactRefSchema.optional(), envelope: handoffEnvelopeSchema, purpose: z.enum(['produce', 'consult']),
   state: z.enum(['running', 'completed', 'blocked', 'cancelled']),
-  toolRounds: z.number().int().min(0).max(12), softReminderIssued: z.boolean(),
+  toolRounds: z.number().int().nonnegative(), softReminderIssued: z.boolean(),
   outputArtifacts: z.array(artifactRefSchema).max(30), outcome: handoffOutcomeSchema.optional(), updatedAt: z.number(),
 }).superRefine((record, ctx) => {
   if (record.bible && record.bible.projectId !== record.projectId) ctx.addIssue({ code: 'custom', path: ['bible'], message: 'L1 不属于当前项目' });
   if (record.id !== record.envelope.taskId || record.projectId !== record.envelope.projectId) ctx.addIssue({ code: 'custom', path: ['envelope'], message: '任务记录与派工不一致' });
-  if (record.toolRounds >= 8 && !record.softReminderIssued) ctx.addIssue({ code: 'custom', path: ['softReminderIssued'], message: '缺少第 8 轮预算提醒' });
   if (record.state === 'completed' && record.outcome?.status !== 'DONE') ctx.addIssue({ code: 'custom', path: ['outcome'], message: '完成必须有 DONE 回执' });
 });
 export type HandoffRecord = z.infer<typeof handoffRecordSchema>;

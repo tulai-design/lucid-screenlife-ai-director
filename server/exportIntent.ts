@@ -6,6 +6,16 @@ export const DENIED_EXPORT = /(?:不要|不用|无需|别|暂不|不必|先不|d
 export const OTHER_EXPORT_FORMAT = /\b(?:720p|2160p|4k|8k|webm|gif|mov)\b/i;
 const DISCUSSION = /^(?:如何|怎么|请问|能否|能不能|什么是|how\b|what\b)|[?？]$|(?:如何|怎么|说明|介绍|解释|评估|讨论).{0,16}(?:导出|渲染)|(?:导出|渲染).{0,16}(?:的方案|的流程|有什么区别|的原理)/i;
 
+export function directReplayPublication(text: string): { episodeNumber?: number } | undefined {
+  const request = text.trim().replace(/[，,；;]\s*(?:(?:不用|不要|无需|别)\s*(?:导出|渲染)(?:\s*MP4)?)[。！!\s]*$/i, '').trim();
+  if (/[?？]/.test(request)) return;
+  const match = /^(?:(?:请|帮我|麻烦|现在|就)\s*)*(?:把\s*(?:本集|当前(?:这一)?集|这一集)(?:的(?:剧本|\s*JSONL))?\s*|用\s*(?:已保存的?|现有的?|当前的?)\s*(?:剧本|JSONL)\s*)?(?:直接\s*)?(?:公开\s*)?发布\s*(?:(?:本集|这一集|当前(?:这一)?集)|第\s*(\d{1,5})\s*集)?(?:\s*到\s*(?:服务器(?:上)?|作品集))?[。！!\s]*$/i.exec(request);
+  if (!match) return;
+  if (!match[1]) return {};
+  const episodeNumber = Number(match[1]);
+  if (episodeNumber > 0) return { episodeNumber };
+}
+
 export function requiresPassedStageCheck(text: string) {
   return /(?:试跑|校验|检查)[^。；\n]{0,22}(?:通过|成功)[^。；\n]{0,32}(?:导出|渲染|出片)/.test(text);
 }

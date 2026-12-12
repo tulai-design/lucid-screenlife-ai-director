@@ -38,6 +38,7 @@ export const CREW_TOOL_MATRIX = {
   propose_manuscript:      [E, D, D, D, D, D, D],
   propose_script_edits:    [E, D, D, D, D, D, D],
   export_mp4:              [E, D, D, D, D, D, D],
+  prepare_episode_publication: [E, D, D, D, D, D, D],
   set_publication_artwork: [E, D, O, D, D, D, D],
   request_visual_approval: [E, D, D, D, D, D, D],
   estimate_media_cost:    [E, D, E, D, E, D, D],

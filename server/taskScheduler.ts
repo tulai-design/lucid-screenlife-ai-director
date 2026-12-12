@@ -13,8 +13,3 @@ export class TaskScheduler<T> {
     return pending;
   }
 }
-export class TaskBudget {
-  constructor(public rounds = 0, public reminded = false) {}
-  reserve() { if (this.rounds >= 12) return false; this.rounds++; return true; }
-  reminder() { if (this.rounds < 8 || this.reminded) return false; this.reminded = true; return true; }
-}

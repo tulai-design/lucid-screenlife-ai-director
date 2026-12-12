@@ -4,11 +4,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import type { StageFraming } from '../director/stageApi';
 import PublicationArtworkFields from './PublicationArtworkFields';
 import { encodePublicationImage, publicationImages, type ArtworkSource } from './publicationImages';
-import type { PublicationArtwork } from '../portfolio/publicationArtwork';
+import { isPublicationTitleFont, PUBLICATION_TITLE_FONTS, type PublicationArtwork } from '../portfolio/publicationArtwork';
 import { publicationReplay } from './publicationReplay';
 import { STUDIO_SESSION_EXPIRED, STUDIO_SESSION_REQUIRED } from '../director/studioAuth';
 import { PORTFOLIO_API, PUBLISH_API, PUBLISH_LIMITS, workHref, type PublishedWork, type PublishEpisodeInput } from '../portfolio/publication';
@@ -54,6 +55,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   const [saved, setSaved] = useState<PublishedWork>();
   const replay = useMemo(() => publicationReplay(episode.script, project.baseUrl, assets), [assets, episode.script, project.baseUrl]);
   const published = work?.episodes.find(item => item.id === episode.id);
+  const titleFont = artwork.titleFont ?? published?.titleFont ?? 'sans';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -102,7 +104,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
       const input: PublishEpisodeInput = {
         projectId: project.id, episodeId: episode.id, script: episode.script, baseUrl: project.baseUrl, framing, projectTitle: title, projectDescription: description,
         genre, episodeNumber: episode.number, episodeTitle: episode.title.slice(0, PUBLISH_LIMITS.title),
-        episodeDescription: episode.summary.slice(0, PUBLISH_LIMITS.description), cover, titleImage,
+        episodeDescription: episode.summary.slice(0, PUBLISH_LIMITS.description), cover, titleImage, titleFont,
       };
       const manifest = JSON.stringify(input);
       const form = new FormData();
@@ -164,8 +166,18 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
               <Textarea id="publish-description" disabled={pending || loading} value={description} onChange={event => changeDetails({ description: event.target.value })} rows={4} maxLength={PUBLISH_LIMITS.description} />
               <Label htmlFor="publish-genre">类型（选填）</Label>
               <Input id="publish-genre" disabled={pending || loading} value={genre} onChange={event => changeDetails({ genre: event.target.value })} placeholder="例如悬疑、青春" maxLength={PUBLISH_LIMITS.genre} />
+              <Label htmlFor="publish-title-font">文字标题字体</Label>
+              <Select value={titleFont} disabled={pending || loading} onValueChange={value => {
+                if (isPublicationTitleFont(value)) { setArtworkPatch(previous => ({ ...previous, titleFont: value })); setDraftSaved(false); }
+              }}>
+                <SelectTrigger id="publish-title-font"><SelectValue /></SelectTrigger>
+                <SelectContent>{Object.entries(PUBLICATION_TITLE_FONTS).map(([key, label]) =>
+                  <SelectItem key={key} value={key}><span className="publication-title-text" data-title-font={key}>{label}</span></SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
             <PublicationArtworkFields artwork={artwork} images={availableImages} publishedCover={published?.coverUrl} publishedTitle={published?.titleImageUrl}
+              title={title.trim() || project.title} titleFont={titleFont}
               disabled={pending || loading} onChange={patch => { setArtworkPatch(previous => ({ ...previous, ...patch })); setDraftSaved(false); }}
               onUpload={async file => {
                 setImageUploading(true);

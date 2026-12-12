@@ -2,11 +2,20 @@ import { fixtureReport } from './fixtures/stageEvidence.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { agentVideoExports } from './agentVideoExports.ts';
-import { requestedExport, requestsScriptRevision, requiresPassedStageCheck } from './exportIntent.ts';
+import { directReplayPublication, requestedExport, requestsScriptRevision, requiresPassedStageCheck } from './exportIntent.ts';
 import { exportFrame, exportGeometry, FRAME_RATIOS, isVideoExportOptions, stageViewport } from '../src/director/stageApi.ts';
 import { passedCandidates } from '../src/studio/projectStore.ts';
 
 const defaults = { preset: '16:9', resolution: '1080p' };
+
+test('direct publication uses the saved episode and does not request a video export', () => {
+  for (const text of ['发布', '把这一集的剧本直接发布到服务器上', '请用现有 JSONL 直接发布本集，不用导出 MP4。']) {
+    assert.deepEqual(directReplayPublication(text), {}, text);
+    assert.equal(requestedExport(text, defaults), undefined);
+  }
+  assert.deepEqual(directReplayPublication('请帮我发布第 2 集到作品集。'), { episodeNumber: 2 });
+  for (const text of ['能否发布本集？', '不要发布', '发布会导出视频吗？', '先换封面再发布', '请导出 MP4']) assert.equal(directReplayPublication(text), undefined, text);
+});
 
 test('an explicit export uses the owner’s requested format and asks about ambiguous choices', () => {
   assert.deepEqual(requestedExport('试跑通过后把这一集导出成 1440p 竖屏 MP4。', defaults), { preset: '9:16', resolution: '1440p' });

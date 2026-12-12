@@ -5,7 +5,7 @@ export const PRODUCTION_PROTOCOL = 'lucid-production/4' as const;
 export const ARTIFACT_SCHEMA_VERSION = 4 as const;
 export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v4', version: 1 } as const;
 export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:4:';
-export const PRODUCTION_BUDGET = { memberSoftRounds: 8, memberHardRounds: 12, maxSceneRepairs: 2, bibleTokens: 1500 } as const;
+export const PRODUCTION_BUDGET = { maxSceneRepairs: 2, bibleTokens: 1500 } as const;
 
 export const uuidSchema = z.uuid();
 export const contentHashSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);

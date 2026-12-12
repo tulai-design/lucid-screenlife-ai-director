@@ -3,7 +3,7 @@ import { ChevronDown, Image as ImageIcon, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { DEFAULT_COVER_CROP, type CoverCrop, type PublicationArtwork } from '../portfolio/publicationArtwork';
+import { DEFAULT_COVER_CROP, type CoverCrop, type PublicationArtwork, type PublicationTitleFont } from '../portfolio/publicationArtwork';
 import CoverCropEditor from './CoverCropEditor';
 import { DEFAULT_PUBLICATION_COVER } from '../portfolio/publication';
 import { useObjectUrl } from './MediaPreviewDialog';
@@ -42,11 +42,13 @@ function CoverPreview({ source, crop, disabled, onCrop }: {
     : <div className="studio-publication-cover-retained" role="status">{url && failed === url ? '图片无法预览' : '正在读取图片…'}</div>;
 }
 
-export default function PublicationArtworkFields({ artwork, images, publishedCover, publishedTitle, disabled, onChange, onUpload }: {
+export default function PublicationArtworkFields({ artwork, images, publishedCover, publishedTitle, title, titleFont, disabled, onChange, onUpload }: {
   artwork: PublicationArtwork;
   images: ArtworkSource[];
   publishedCover?: string;
   publishedTitle?: string;
+  title: string;
+  titleFont: PublicationTitleFont;
   disabled: boolean;
   onChange(patch: PublicationArtwork): void;
   onUpload(file: File): Promise<ArtworkSource>;
@@ -136,9 +138,10 @@ export default function PublicationArtworkFields({ artwork, images, publishedCov
             onCrop={crop => { if (Math.abs(crop.zoom - cover.crop.zoom) > 1e-5 || Math.abs(crop.x - cover.crop.x) > 1e-5 ||
               Math.abs(crop.y - cover.crop.y) > 1e-5) onChange({ cover: { ...cover, crop } }); }} />
           : <div className="studio-publication-cover-retained"><img src={retainedCover || DEFAULT_PUBLICATION_COVER} alt="封面预览" /></div>}
-        {titleUrl && <div className="studio-publication-title-overlay">
-          <img src={titleUrl} alt="图片标题预览" />
-        </div>}
+        <div className="studio-publication-title-overlay">
+          {titleUrl ? <img src={titleUrl} alt="图片标题预览" /> :
+            <span className="studio-publication-title-preview publication-title-text" data-title-font={titleFont}>{title}</span>}
+        </div>
       </>}
     </div>
     {artworkHeader('titleImage', titleSource?.name ?? (artwork.titleImage ? '素材已移除' : retainedTitle ? '沿用已发布图片' : '使用文字标题'), Boolean(artwork.titleImage || retainedTitle))}

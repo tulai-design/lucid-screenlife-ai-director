@@ -25,6 +25,7 @@ import { saveGeneratedImage, getChat, getProject, listAssets, listEpisodes, type
 import type { useCapabilities } from './useCapabilities';
 import type { useStudioProjects } from './useStudioProjects';
 import { readEpisode, searchProjectResources } from './seriesActions';
+import { publicationReplay } from './publicationReplay';
 
 export type WorkspaceAction = (scope: ChatScope & { runId: string; taskId: string; fence?: RunFence }, command: WorkspaceCommand, signal: AbortSignal,
   proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>, actor: StudioRole) => Promise<WorkspaceResult>;
@@ -140,6 +141,13 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       const target = episodes.find(item => item.number === command.data.episodeNumber);
       if (!target) artifactFailure('SCOPE_MISMATCH', '当前项目中找不到该集', ['episodeNumber']);
       return { detail: `已读取第 ${target.number} 集`, output: await readEpisode(project, target, command.data, framing, runId) };
+    }
+    if (command.name === 'prepare_episode_publication') {
+      const target = episodes.find(item => command.data.episodeNumber === undefined ? item.id === episodeId : item.number === command.data.episodeNumber);
+      if (!target) artifactFailure('SCOPE_MISMATCH', '当前项目中找不到指定集号', ['episodeNumber']);
+      const replay = publicationReplay(target.script, project.baseUrl, await listAssets(projectId));
+      if (replay.error) artifactFailure('EVIDENCE_MISSING', replay.error, ['script']);
+      return { detail: `已准备发布第 ${target.number} 集`, output: { episodeId: target.id, number: target.number, title: target.title } };
     }
     if (command.name === 'propose_project_bible') {
       const prior = project.continuity ?? { revision: 0, text: '' };

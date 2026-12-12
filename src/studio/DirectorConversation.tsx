@@ -84,6 +84,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   save_asset: ['正在保存素材', '已保存素材'],
   inspect_media_generation: ['正在核对媒体生成能力', '已核对媒体生成能力'],
   export_mp4: ['正在请求导出', '已发送导出请求'],
+  prepare_episode_publication: ['正在准备发布', '已准备发布'],
 };
 
 interface Props {
@@ -95,6 +96,7 @@ interface Props {
   recentChats: StudioChat[];
   onSelectChat(id: string): void;
   onOpenCreatedEpisode(episodeId: string, chatId: string): void;
+  onOpenPublication(episodeId: string): void;
   onOpenResources(tab?: 'manuscripts' | 'research' | 'media'): void;
   resources: ProjectResource[];
   manuscriptEpisodes: ReadonlyMap<string, number>;
@@ -258,7 +260,7 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  runs, messageQueues, project, episode, chat, recentChats, onSelectChat, onOpenCreatedEpisode, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
+  runs, messageQueues, project, episode, chat, recentChats, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onBibleDecision, onSaveResearch, onChatList, onRename, onDeleteChat,
   onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
@@ -651,6 +653,10 @@ export default function DirectorConversation({
         savedUrls={savedUrls} onSave={onSaveResearch}
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
         reviewedCandidates={storedCandidates} onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
+      {item.publicationLinks?.filter(link => workspaceEpisodes.some(row => row.id === link.episodeId)).map(link =>
+        <Button key={link.episodeId} variant="outline" size="sm" title={link.title} onClick={() => onOpenPublication(link.episodeId)}>
+          <Globe size={15} /> 打开第 {link.number} 集发布设置
+        </Button>)}
       {item.createdEpisodes?.filter(link => workspaceEpisodes.some(row => row.id === link.episodeId)).map(link =>
         <Button key={link.episodeId} variant="outline" size="sm" title={link.title} onClick={() => onOpenCreatedEpisode(link.episodeId, link.chatId)}>
           <Clapperboard size={15} /> 打开第 {link.number} 集 <ArrowUpRight size={13} />

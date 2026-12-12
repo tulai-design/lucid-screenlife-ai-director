@@ -20,7 +20,7 @@ import type { StageCheckPurpose } from '../director/stageCheckProtocol.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
 import { normalizeSourceUrl } from '../director/citations.ts';
-import type { BibleProposal, EpisodeLink } from '../director/seriesWorkspace.ts';
+import type { BibleProposal, EpisodeLink, PublicationLink } from '../director/seriesWorkspace.ts';
 import { beginQueuedMessage, EMPTY_QUEUE, finishQueuedMessage, isProposalStale, type ChatMessageQueue, type QueuePause, type QueuedChatMessage } from './messageQueue.ts';
 
 export { isProposalStale } from './messageQueue.ts';
@@ -67,6 +67,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   videoExport?: ProjectVideoExport;
   workspaceDeletions?: WorkspaceDeletion[];
   createdEpisodes?: EpisodeLink[];
+  publicationLinks?: PublicationLink[];
   bibleProposals?: BibleProposal[];
   failure?: string;
   thoughts?: MessageThought[];

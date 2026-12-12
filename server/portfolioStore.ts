@@ -7,6 +7,7 @@ import { isStageFraming } from '../src/director/stageApi.ts';
 import { ASSET_ID, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets.ts';
 import { prepareReplayScript } from '../src/portfolio/replayScript.ts';
 import { DEFAULT_PUBLICATION_COVER, PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, REPLAY_ID, REPLAY_PATH, type PublicationImage, type PublishedEpisode, type PublishedReplay, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
+import { isPublicationTitleFont } from '../src/portfolio/publicationArtwork.ts';
 import { BodyError, json, parseJson, readBody, readJson } from './localHttp.ts';
 import { directorConfigDirectory } from './directorConfigDirectory.ts';
 
@@ -45,10 +46,11 @@ function readSubmission(body: unknown): PublishEpisodeInput {
       typeof input.episodeNumber !== 'number' || !Number.isSafeInteger(input.episodeNumber) || input.episodeNumber < 1 || input.episodeNumber > 10_000) {
     throw new BodyError('请选择有效的项目、剧集、画幅和 2 MiB 以内的剧本');
   }
+  if (input.titleFont !== undefined && !isPublicationTitleFont(input.titleFont)) throw new BodyError('请选择支持的标题字体');
   return { projectId: input.projectId, episodeId: input.episodeId, script: input.script, baseUrl: input.baseUrl, framing: { preset: input.framing.preset, stageScale: input.framing.stageScale }, episodeNumber: input.episodeNumber,
     projectTitle: text(input.projectTitle, PUBLISH_LIMITS.title, true), projectDescription: text(input.projectDescription, PUBLISH_LIMITS.description),
     episodeTitle: text(input.episodeTitle, PUBLISH_LIMITS.title, true), episodeDescription: text(input.episodeDescription, PUBLISH_LIMITS.description),
-    genre: input.genre === undefined ? undefined : text(input.genre, PUBLISH_LIMITS.genre), cover: input.cover, titleImage: input.titleImage };
+    genre: input.genre === undefined ? undefined : text(input.genre, PUBLISH_LIMITS.genre), cover: input.cover, titleImage: input.titleImage, titleFont: input.titleFont };
 }
 
 async function readPackage(request: IncomingMessage) {
@@ -180,7 +182,7 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
       const time = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
       const episode: StoredEpisode = {
         id: input.episodeId, number: input.episodeNumber, title: input.episodeTitle, description: input.episodeDescription,
-        coverUrl, titleImageUrl, updatedAt: time, replayId, replayUrl: `${REPLAY_PATH}/${replayId}`,
+        coverUrl, titleImageUrl, titleFont: input.titleFont ?? oldEpisode?.titleFont, updatedAt: time, replayId, replayUrl: `${REPLAY_PATH}/${replayId}`,
         replayAssets: [...assets.values()].map(asset => mediaUrl(asset.name)),
       };
       const keepWorkCover = previous && !custom && previous.coverUrl !== oldEpisode?.coverUrl;

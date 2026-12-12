@@ -7,7 +7,7 @@ import type { GeneratedImage } from './agentProtocol.ts';
 import { isArtifactTool, parseArtifactCommand, type ArtifactCommand } from './artifactTools.ts';
 import { artifactFailure } from './artifactValidation.ts';
 import { isSeriesTool, seriesCommands, type SeriesCommand } from './seriesWorkspace.ts';
-import { DEFAULT_COVER_CROP, isArtworkRef, isCoverCrop, MAX_COVER_ZOOM, type PublicationArtwork } from '../portfolio/publicationArtwork.ts';
+import { DEFAULT_COVER_CROP, isArtworkRef, isCoverCrop, isPublicationTitleFont, MAX_COVER_ZOOM, PUBLICATION_TITLE_FONTS, type PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleConfig, type SpecialistRole } from './agentProtocol.ts';
 import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, isDirectorTool, toolsForRole, type DirectorSkill, type DirectorToolId } from './capabilities.ts';
 
@@ -22,7 +22,7 @@ export type WorkspaceCommand = ArtifactCommand | SeriesCommand
   | { name: 'request_visual_approval'; data: VisualRequest }
   | { name:'provider_operation'; operation:import('./recoveryProtocol').ProviderOperation }
   | { name: 'begin_handoff'; record: import('./handoffProtocol').HandoffRecord }
-  | { name: 'checkpoint_handoff'; toolRounds: number; softReminderIssued: boolean; outcome?: import('./handoffProtocol').HandoffOutcome; archive?: { text: string; tools: unknown[]; thoughts: unknown[] } }
+  | { name: 'checkpoint_handoff'; toolRounds: number; outcome?: import('./handoffProtocol').HandoffOutcome; archive?: { text: string; tools: unknown[]; thoughts: unknown[] } }
   | { name: 'persist_generated_image'; image: GeneratedImage; taskId: string }
   | { name: 'inspect_workspace' }
   | { name: 'set_publication_artwork'; target: Extract<WorkspaceTarget, { scope: 'episode' }>; artwork: PublicationArtwork }
@@ -62,11 +62,12 @@ const BASE_WORKSPACE_TOOLS = [
   { name: 'inspect_workspace', description: '读取当前项目、剧集、群聊角色配置及技能目录。用返回的集号、角色和技能 ID 配置或修改。', properties: {} },
   { name: 'update_workspace_info', description: '修改标题或简介。至少提供一项。省略的字段沿用当前值，空简介可清除简介。', required: ['scope'],
     properties: { ...targetFields, title: stringField(EPISODE_TITLE_LIMIT), summary: stringField(EPISODE_SUMMARY_LIMIT) } },
-  { name: 'set_publication_artwork', description: '设置指定剧集的发布封面和图片标题草稿。用 list_assets 或生成图片返回的真实图片引用。群主之后可在发布窗口预览并确认。省略字段代表沿用，null 代表清除。',
+  { name: 'set_publication_artwork', description: '设置指定剧集的发布封面、图片标题和文字标题字体。用 list_assets 或生成图片返回的真实图片引用。群主可在发布窗口预览并确认。省略字段代表沿用，图片字段传 null 可清除。',
     properties: {
       episodeNumber: targetFields.episodeNumber,
       cover: { type: ['string', 'null'], description: '项目图片引用。支持 asset:UUID 和清单里的内置图片路径。' },
       titleImage: { type: ['string', 'null'], description: '作为剧集标题显示的图片引用。建议使用透明背景。' },
+      titleFont: { type: 'string', enum: Object.keys(PUBLICATION_TITLE_FONTS), description: '文字标题字体。sans 黑体，serif 宋体，mono 等宽。' },
       crop: { type: 'object', additionalProperties: false, required: ['x', 'y', 'zoom'],
         description: '提供封面时可选。x/y 为 0 到 1 的裁剪位置，0.5 居中。zoom 为 1 到 3。',
         properties: { x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 },
@@ -171,17 +172,19 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
   }
 
   if (name === 'set_publication_artwork') {
-    const { episodeNumber, cover, titleImage, crop } = args;
+    const { episodeNumber, cover, titleImage, titleFont, crop } = args;
     if (episodeNumber !== undefined && (typeof episodeNumber !== 'number' || !Number.isSafeInteger(episodeNumber) || episodeNumber < 1)) {
       throw new Error('请选择有效剧集');
     }
-    if (cover === undefined && titleImage === undefined || (cover != null && !isArtworkRef(cover)) ||
-      (titleImage != null && !isArtworkRef(titleImage)) || (crop !== undefined && (!isArtworkRef(cover) || !isCoverCrop(crop)))) {
-      throw new Error('请选择有效的封面、图片标题或裁剪参数');
+    if (cover === undefined && titleImage === undefined && titleFont === undefined || (cover != null && !isArtworkRef(cover)) ||
+      (titleImage != null && !isArtworkRef(titleImage)) || (titleFont !== undefined && !isPublicationTitleFont(titleFont)) ||
+      (crop !== undefined && (!isArtworkRef(cover) || !isCoverCrop(crop)))) {
+      throw new Error('请选择有效的封面、标题字体、图片标题或裁剪参数');
     }
     const artwork: PublicationArtwork = {};
     if (cover !== undefined) artwork.cover = cover === null ? null : { ref: cover, crop: isCoverCrop(crop) ? crop : DEFAULT_COVER_CROP };
     if (titleImage !== undefined) artwork.titleImage = titleImage;
+    if (isPublicationTitleFont(titleFont)) artwork.titleFont = titleFont;
     return { name, target: { scope: 'episode', episodeNumber }, artwork };
   }
 

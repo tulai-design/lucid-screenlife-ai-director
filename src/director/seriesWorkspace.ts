@@ -2,13 +2,14 @@ import { z } from 'zod';
 import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, RESOURCE_URL_LIMIT } from './agentProtocol.ts';
 import { normalizeSourceUrl } from './citations.ts';
 import { estimateTokens } from './contextProtocol.ts';
-import { textSchema, uuidSchema } from './productionContract.ts';
+import { textSchema, uuidSchema, workspaceIdSchema } from './productionContract.ts';
 
 const episodeNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const page = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const bibleText = z.string().trim().max(2400).refine(text => estimateTokens(text) <= 700, '确认设定最多 700 Token');
 
 export const seriesCommands = {
+  prepare_episode_publication: z.strictObject({ episodeNumber: episodeNumber.optional().describe('目标集号，省略时使用当前群聊所属剧集。') }),
   create_episode: z.strictObject({
     title: textSchema(EPISODE_TITLE_LIMIT), summary: z.string().trim().max(EPISODE_SUMMARY_LIMIT).optional(),
     expectedNumber: episodeNumber.optional().describe('只有群主指定了目标集号时才填写。系统会校验它是否为下一集。'),
@@ -42,5 +43,7 @@ export function isSeriesTool(name: string): name is SeriesTool {
 
 export const episodeLinkSchema = z.strictObject({ episodeId: uuidSchema, chatId: uuidSchema, number: episodeNumber, title: textSchema(EPISODE_TITLE_LIMIT) });
 export type EpisodeLink = z.infer<typeof episodeLinkSchema>;
+export const publicationLinkSchema = z.strictObject({ episodeId: workspaceIdSchema, number: episodeNumber, title: textSchema(EPISODE_TITLE_LIMIT) });
+export type PublicationLink = z.infer<typeof publicationLinkSchema>;
 export const bibleProposalSchema = seriesCommands.propose_project_bible.extend({ id: uuidSchema });
 export type BibleProposal = z.infer<typeof bibleProposalSchema> & { status: 'pending' | 'applied' | 'rejected' };

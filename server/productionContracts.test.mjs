@@ -139,17 +139,13 @@ test('requested visual approvals lock the exact asset revision before assets are
     approvals: [...run.approvals, approval] }).success, false);
 });
 
-test('8/12 round budget cannot be represented as an unbounded running attempt', async () => {
+test('running attempts record tool batches above the previous round limit', async () => {
   const { manuscript } = await finalFixture();
   const task = envelope([artifactRef(manuscript)]);
   const attempt = { protocolVersion: PRODUCTION_PROTOCOL, ...scope, taskId: task.taskId, attempt: 1, targetRole: task.targetRole,
     status: 'running', envelope: task, toolRounds: 7, softReminderIssued: false, outputArtifacts: [], issues: [] };
-  assert.ok(taskAttemptSchema.safeParse(attempt).success);
-  assert.equal(taskAttemptSchema.safeParse({ ...attempt, toolRounds: 8 }).success, false);
-  assert.ok(taskAttemptSchema.safeParse({ ...attempt, toolRounds: 8, softReminderIssued: true }).success);
-  assert.equal(taskAttemptSchema.safeParse({ ...attempt, toolRounds: 12, softReminderIssued: true }).success, false);
-  assert.ok(taskAttemptSchema.safeParse({ ...attempt, toolRounds: 12, softReminderIssued: true, status: 'blocked', issues: [{ code: 'BUDGET_EXCEEDED', path: [], message: '达到硬预算' }] }).success);
-  assert.equal(taskAttemptSchema.safeParse({ ...attempt, toolRounds: 13, status: 'blocked', softReminderIssued: true }).success, false);
+  for (const toolRounds of [7, 8, 12, 13, 1000]) assert.ok(taskAttemptSchema.safeParse({ ...attempt, toolRounds }).success);
+  assert.equal(taskAttemptSchema.safeParse({ ...attempt, toolRounds: -1 }).success, false);
 });
 
 test('QC boundaries are explicit and unavailable evidence cannot pass', async () => {

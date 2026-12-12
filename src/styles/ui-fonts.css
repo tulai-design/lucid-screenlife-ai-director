@@ -160,3 +160,7 @@
   --font-ui: 'Geist', 'Geist Fallback', 'frexSansGB', 'frexSansGB Fallback', system-ui, sans-serif;
   --font-ui-mono: 'Geist Mono', 'Geist Mono Fallback', 'frexSansGB', 'frexSansGB Fallback', ui-monospace, monospace;
 }
+
+.publication-title-text[data-title-font='sans'] { font-family: var(--font-ui); }
+.publication-title-text[data-title-font='serif'] { font-family: Georgia, 'Songti SC', 'Noto Serif CJK SC', SimSun, serif; }
+.publication-title-text[data-title-font='mono'] { font-family: var(--font-ui-mono); }

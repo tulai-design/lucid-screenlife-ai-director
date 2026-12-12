@@ -66,8 +66,10 @@ const followup = [
   ['read_episode', { episodeNumber: 2, view: 'manuscript' }, output => assert.equal(output.status, 'no_approved_manuscript')],
 ];
 let providerError;
+let modelRequests = 0;
 const provider = createServer(async (request, response) => {
   try {
+    modelRequests++;
     let raw = '';
     for await (const part of request) raw += part;
     const { messages, tools } = JSON.parse(raw);
@@ -181,6 +183,80 @@ try {
   assert.deepEqual(stored, { count: 2, script: '', framing: { preset: '9:16', stageScale: 'normal' },
     tools: ['read_artifact', 'read_script', 'list_assets', 'save_manuscript', 'web_search'], messages: 0, notes, kinds: ['manuscript', 'note', 'research'] });
   await send('SERIES_FOLLOWUP 请查看上集制作进度、这集的发布准备，以及项目资料里的旧号。');
+
+  const manual = await page.evaluate(async () => {
+    const store = await import('/src/studio/projectStore.ts');
+    const id = 'local-manual-publication';
+    await store.createProject({ id, title: '手工剧本发布', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    const [episode] = await store.listEpisodes(id);
+    const [chat] = await store.listChats(id);
+    const cover = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
+    await store.addProjectFiles(id, [new File([cover], '夜景封面.jpg', { type: 'image/jpeg' })]);
+    await store.updateEpisode(id, episode.id, stored => ({ ...stored, script: '{"op":"scene","phase":"desktop"}\n{"op":"wait","ms":100}', revision: 1 }));
+    return { id, chatId: chat.id };
+  });
+  await page.goto(`${origin}/studio?story=${manual.id}&chat=${manual.chatId}`);
+  const requests = [];
+  page.on('request', request => { if (request.method() === 'POST') requests.push(new URL(request.url()).pathname); });
+  const beforePublication = modelRequests;
+  await page.waitForSelector('.studio-composer textarea');
+  await page.type('.studio-composer textarea', '请用已保存的 JSONL 直接发布本集，不用导出 MP4。');
+  await page.click('button[aria-label="发送消息"]');
+  const publishLink = 'button::-p-text(打开第 1 集发布设置)';
+  await page.waitForSelector(publishLink);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.equal(modelRequests, beforePublication, 'A direct publication should not run the creation model');
+  assert.equal((await fetch(`${origin}/api/works/${manual.id}`)).status, 404);
+  await page.reload();
+  await page.waitForSelector(publishLink);
+  await page.click(publishLink);
+  const dialog = '[role="dialog"].studio-publish-dialog';
+  const publish = `${dialog} button::-p-text(确认公开发布)`;
+  await page.waitForSelector(publish);
+  await page.waitForFunction(() => !document.querySelector('#publish-title-font').disabled);
+  await page.click('#publish-title-font');
+  await page.waitForSelector('[role="option"]::-p-text(宋体)');
+  await page.click('[role="option"]::-p-text(宋体)');
+  assert.equal(await page.$eval('.studio-publication-title-preview', element => element.dataset.titleFont), 'serif');
+  await page.click('button[aria-label="从素材库选择封面"]');
+  await page.waitForSelector('.studio-publication-picker button[title="夜景封面.jpg"]');
+  await page.click('.studio-publication-picker button[title="夜景封面.jpg"]');
+  await page.waitForSelector('.studio-publication-cover-crop');
+  if (process.env.SERIES_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.SERIES_SCREENSHOT_DIR, 'jsonl-publication.png') });
+  await page.click(publish);
+  await page.waitForSelector(`${dialog} a::-p-text(查看发布页面)`);
+  const response = await fetch(`${origin}/api/works/${manual.id}`);
+  assert.equal(response.status, 200);
+  const [released] = (await response.json()).episodes;
+  assert.equal(released.titleFont, 'serif');
+  assert.match(released.coverUrl, /^\/api\/works\/media\//);
+  assert.equal((await fetch(origin + released.coverUrl)).status, 200);
+  assert.match(released.replayUrl, /^\/replay\//);
+  assert.equal(released.videoUrl, undefined);
+  assert.equal(requests.filter(path => path === '/api/director/publish').length, 1);
+  assert.equal(requests.some(path => path.startsWith('/api/director/export')), false);
+  await page.goto(`${origin}/works/${manual.id}`);
+  await page.waitForSelector('#cinema-detail-title [data-title-font="serif"]');
+  assert.match(await page.$eval('#cinema-detail-title', element => element.textContent), /手工剧本发布/);
+  await page.goto(`${origin}/studio?story=${manual.id}&chat=${manual.chatId}`);
+  await page.waitForSelector(publishLink);
+  await page.click(publishLink);
+  const update = `${dialog} button::-p-text(确认更新)`;
+  await page.waitForSelector(update);
+  await page.click('#publish-title-font');
+  await page.click('[role="option"]::-p-text(等宽)');
+  assert.equal(await page.$eval('.studio-publication-title-preview', element => element.dataset.titleFont), 'mono');
+  await page.click(update);
+  await page.waitForSelector(`${dialog} a::-p-text(查看发布页面)`);
+  const [revised] = (await (await fetch(`${origin}/api/works/${manual.id}`)).json()).episodes;
+  assert.equal(revised.titleFont, 'mono');
+  assert.match(revised.coverUrl, /^\/api\/works\/media\//);
+  assert.equal((await fetch(origin + revised.coverUrl)).status, 200);
+  assert.equal(revised.videoUrl, undefined);
+  assert.equal(requests.filter(path => path === '/api/director/publish').length, 2);
+  assert.equal(requests.some(path => path.startsWith('/api/director/export')), false);
+  console.log('PASS: manually saved JSONL published and updated with a cover and title font, without an MP4 export.');
+
   await page.goto(`${origin}/studio/resources?story=${project.id}&resource=research`);
   await page.waitForFunction(() => document.body.innerText.includes('旧号上线') && document.body.innerText.includes('参考页'));
   assert.deepEqual(pageErrors, []);

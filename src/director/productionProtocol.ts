@@ -86,14 +86,12 @@ export const productionRunSchema = z.strictObject({
 export const taskAttemptSchema = z.strictObject({
   protocolVersion: z.literal(PRODUCTION_PROTOCOL), ...taskScopeSchema.shape, targetRole: specialistCrewRoleSchema,
   status: executionStatusSchema, envelope: handoffEnvelopeSchema,
-  toolRounds: z.number().int().min(0).max(PRODUCTION_BUDGET.memberHardRounds), softReminderIssued: z.boolean(),
+  toolRounds: z.number().int().nonnegative(), softReminderIssued: z.boolean(),
   outputArtifacts: z.array(artifactRefSchema).max(30), issues: z.array(contractIssueSchema).max(30),
 }).superRefine((task, ctx) => {
   for (const key of ['projectId', 'episodeId', 'runId', 'taskId', 'attempt', 'targetRole'] as const) {
     if (task[key] !== task.envelope[key]) ctx.addIssue({ code: 'custom', path: ['envelope', key], message: '派工与执行记录不一致' });
   }
-  if (task.toolRounds >= PRODUCTION_BUDGET.memberSoftRounds && !task.softReminderIssued) ctx.addIssue({ code: 'custom', path: ['softReminderIssued'], message: '已达到软预算但缺少提醒记录' });
-  if (task.toolRounds === PRODUCTION_BUDGET.memberHardRounds && task.status === 'running') ctx.addIssue({ code: 'custom', path: ['status'], message: '已达到硬预算，不得继续运行' });
   if (task.status === 'blocked' && !task.issues.length || task.status === 'completed' && task.issues.length) ctx.addIssue({ code: 'custom', path: ['issues'], message: '执行状态必须与阻塞原因一致' });
   if (task.outputArtifacts.some(ref => ref.projectId !== task.projectId || ref.episodeId && ref.episodeId !== task.episodeId)) ctx.addIssue({ code: 'custom', path: ['outputArtifacts'], message: '任务输出越出作用域' });
 });

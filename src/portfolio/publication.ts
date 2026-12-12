@@ -1,4 +1,5 @@
 import type { StageFraming } from '../director/stageApi';
+import type { PublicationTitleFont } from './publicationArtwork';
 
 export const PORTFOLIO_API = '/api/works';
 export const PUBLISH_API = '/api/director/publish';
@@ -17,6 +18,7 @@ export interface PublishedEpisode {
   description: string;
   coverUrl: string;
   titleImageUrl?: string;
+  titleFont?: PublicationTitleFont;
   videoUrl?: string;
   replayUrl?: string;
   replayId?: string;
@@ -47,6 +49,7 @@ export interface PublishEpisodeInput {
   genre?: string;
   cover?: PublicationImage | null;
   titleImage?: PublicationImage | null;
+  titleFont?: PublicationTitleFont;
 }
 
 export interface PublicationImage {

@@ -45,7 +45,6 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
       return { record: previous, reused: true };
     }
     if (previous?.state === 'running') artifactFailure('INVALID_CONTRACT', '同一派工已在运行，请停止原任务后再继续');
-    if (previous && previous.toolRounds >= 12) artifactFailure('BUDGET_EXCEEDED', '本任务已达到 12 轮预算，需更新上游或明确新的任务目标');
     const repair = envelope.targetRole === 'script_engineer' && manuscript ? await reserveRepair(tx, manuscript, scope.taskId, envelope.sceneScope) : undefined;
     const next = handoffRecordSchema.parse({ ...record, ...(repair && { repair }), toolRounds: previous?.toolRounds ?? 0, softReminderIssued: previous?.softReminderIssued ?? false,
       envelope: { ...envelope, inputArtifacts: repair ? [...envelope.inputArtifacts.filter(ref => ![repair.candidate.id, repair.review.id].includes(ref.id)), { ...repair.candidate, summary: '返工基准候选' }, { ...repair.review, summary: '需修复审片报告' }] : envelope.inputArtifacts, attempt: (previous?.envelope.attempt ?? 0) + 1 } });
@@ -53,13 +52,13 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     return { record: next, reused: false };
   });
 }
-export async function checkpointHandoff(scope: ArtifactScope, progress: { toolRounds: number; softReminderIssued: boolean; outcome?: unknown; archive?: { text: string; tools: unknown[]; thoughts: unknown[] } }) {
+export async function checkpointHandoff(scope: ArtifactScope, progress: { toolRounds: number; outcome?: unknown; archive?: { text: string; tools: unknown[]; thoughts: unknown[] } }) {
   return write(ARTIFACT_STORES, async tx => {
     if(scope.fence)await assertRunFence(tx,scope.fence);
     const stored = handoffRecordSchema.parse(await result(tx.objectStore('taskAttempts').get(scope.taskId)));
     if (stored.envelope.targetRole !== scope.actor || stored.envelope.runId !== scope.runId || stored.envelope.episodeId !== scope.episodeId || stored.projectId !== scope.projectId) artifactFailure('SCOPE_MISMATCH', '派工检查点作用域不一致');
     if (stored.state !== 'running') artifactFailure('INVALID_CONTRACT', '派工已经结束');
-    if (progress.toolRounds < stored.toolRounds || progress.toolRounds > stored.toolRounds + 1 || progress.softReminderIssued && progress.toolRounds < 8 || stored.softReminderIssued && !progress.softReminderIssued) artifactFailure('INVALID_CONTRACT', '派工轮次不能回退或跳步');
+    if (progress.toolRounds !== stored.toolRounds + (progress.outcome ? 0 : 1)) artifactFailure('INVALID_CONTRACT', '派工轮次不能回退或跳步');
     const outcome = progress.outcome ? handoffOutcomeSchema.parse(progress.outcome) : undefined;
     if (outcome) {
       async function verifyInput(ref: import('../director/artifactProtocol').ArtifactRef): Promise<void> {
@@ -89,7 +88,7 @@ export async function checkpointHandoff(scope: ArtifactScope, progress: { toolRo
         if (!stored.outputArtifacts.some(item => sameArtifact(item, ref)) || artifact.taskId !== stored.envelope.taskId && artifact.kind !== 'script_check' || artifact.projectId !== scope.projectId || artifact.episodeId && artifact.episodeId !== scope.episodeId) artifactFailure('PERMISSION_DENIED', '只能交付本次任务实际保存的工件');
       }
     }
-    const next = handoffRecordSchema.parse({ ...stored, toolRounds: progress.toolRounds, softReminderIssued: progress.softReminderIssued, outcome, state: outcome ? outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running', updatedAt: Date.now() });
+    const next = handoffRecordSchema.parse({ ...stored, toolRounds: progress.toolRounds, outcome, state: outcome ? outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running', updatedAt: Date.now() });
     await result(tx.objectStore('taskAttempts').put(next));
     if (outcome && outcome.status !== 'DONE') await cancelRepairs(tx, scope.projectId, [scope.taskId]);
     if (outcome && progress.archive) await result(tx.objectStore('traceEvents').put({ id: scope.taskId, projectId: scope.projectId, episodeId: scope.episodeId, runId: scope.runId, taskId: scope.taskId, type: 'task-trace', at: Date.now(), archive: progress.archive }));

@@ -18,7 +18,7 @@ const fixtures = [fixture.manuscript, fixture.candidate, fixture.check, fixture.
 const roles = ['writer', 'art_director', 'cinematographer', 'sound_designer', 'script_engineer', 'qc_reviewer'];
 const names = ['编剧', '美术', '摄影', '音效', '脚本', '审片'];
 const completed = new Set();
-let budgetCalls = 0, budgetReminders = 0;
+let longTaskBatches = 0;
 const proofScript = fixture.candidate.body.script;
 const proofId = fixture.check.body.checkId;
 const lockedManuscript = { title: fixture.manuscript.body.title, text: manuscriptMarkdown(fixture.manuscript.body), artifact: artifactRef(fixture.manuscript) };
@@ -84,15 +84,14 @@ const provider = createServer(async (req, res) => {
   if (role === 'writer' && serialized.includes('WRITER_PROBE') && last.role !== 'tool') call = { id: 'save-story', type: 'function', function: { name: 'save_manuscript', arguments: JSON.stringify({ ...manuscriptBody, idempotencyKey: '10000000-0000-4000-8000-000000000090' }) } };
   const revision = role === 'writer' && serialized.includes('REVISION_RECEIPT');
   if (revision && last.role !== 'tool') call = { id: 'save-revision', type: 'function', function: { name: 'save_manuscript', arguments: JSON.stringify({ ...manuscriptBody, title: '待核对原稿', idempotencyKey: '10000000-0000-4000-8000-000000000092' }) } };
-  if (role === 'writer' && serialized.includes('BUDGET_PROBE')) {
-    budgetCalls++;
-    if (last.role === 'user' && String(last.content).includes('8 轮')) budgetReminders++;
+  const longTask = role === 'writer' && serialized.includes('LONG_TOOL_PROBE');
+  if (longTask && body.messages.filter(message => message.role === 'tool').length < 60) {
+    longTaskBatches++;
     const skill = tools.find(tool => tool.function.name === 'read_skill');
-    call = { id: 'budget-' + budgetCalls, type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
+    call = { id: 'batch-' + longTaskBatches, type: 'function', function: { name: 'read_skill', arguments: JSON.stringify({ id: skill.function.parameters.properties.id.enum[0] }) } };
   }
   if (role === 'writer' && serialized.includes('STOP_PROBE')) {
     // Keep the cancellation fixture alive until its caller stops or reloads.
-    // Advancing tool rounds here can exhaust the budget before the second tab opens.
     await new Promise(resolve => res.once('close', resolve));
     return;
   }
@@ -100,7 +99,7 @@ const provider = createServer(async (req, res) => {
   if (!call) completed.add(role);
   let content = role === 'qc_reviewer' ? JSON.stringify(proofReview) : `${role} 已完成本次职责核对。`;
   if (revision) content = JSON.stringify({ status: 'REVISE', summary: revisionSummary, outputArtifacts: [artifactRef(fixture.manuscript).id], issues: ['没有读取正式剧本，需逐行核对。'] });
-  const delta = call ? { tool_calls: role === 'writer' && serialized.includes('BUDGET_PROBE') ? [0,1,2].map(index => ({ ...call, index, id: call.id + '-' + index })) : [{ index: 0, ...call }] } : { content };
+  const delta = call ? { tool_calls: longTask ? [0,1,2].map(index => ({ ...call, index, id: call.id + '-' + index })) : [{ index: 0, ...call }] } : { content };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
 });
@@ -166,7 +165,7 @@ try {
             ? { detail: '持久化夹具', output: { artifact: [...fixtures, ...(replayCheck ? [replayCheck] : [])].find(item => item.id === command.data.ref.id) } }
             : command.name === 'submit_qc_report' ? { detail: '静默片段通过', output: { artifact: artifactRef(fixture.qc), summary: '静默片段通过' } } : { error: '不支持的夹具命令' };
           if (command.name === 'begin_handoff') { handoffs.set(event.id, command.record); reply = { detail: '派工已保存', output: { record: command.record, reused: false } }; }
-          if (command.name === 'checkpoint_handoff') { const previous = handoffs.get(event.id); const record = { ...previous, toolRounds: command.toolRounds, softReminderIssued: command.softReminderIssued, ...(command.outcome && { outcome: command.outcome }), state: command.outcome ? command.outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running' }; handoffs.set(event.id, record); reply = { detail: '检查点已保存', output: { record } }; }
+          if (command.name === 'checkpoint_handoff') { const previous = handoffs.get(event.id); const record = { ...previous, toolRounds: command.toolRounds, ...(command.outcome && { outcome: command.outcome }), state: command.outcome ? command.outcome.status === 'DONE' ? 'completed' : 'blocked' : 'running' }; handoffs.set(event.id, record); reply = { detail: '检查点已保存', output: { record } }; }
           const receipt = await fetch(`${origin}/api/director/agent/workspace-receipt/${event.requestId}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({binding:event.binding,result:reply}) });
           assert.ok(receipt.ok, await receipt.text());
         }
@@ -393,24 +392,21 @@ try {
   }, created);
   assert.equal(stoppedTrial?.stageCheck.issues[0].message, '已停止本次试跑');
   console.log('PASS: drag and keyboard movement reposition the live trial preview, collapse keeps the same frame, and stop affects only the trial.');
-  const beforeBudget = budgetCalls;
-  await send('@编剧 BUDGET_PROBE 按职责继续检查');
-  assert.equal(budgetCalls - beforeBudget, 12);
-  assert.equal(budgetReminders, 1);
-  const budgetRecord = await page.evaluate(async data => {
+  await send('@编剧 LONG_TOOL_PROBE 按职责继续检查');
+  assert.equal(longTaskBatches, 20);
+  const longTaskRecord = await page.evaluate(async data => {
     const { database, result } = await import('/src/studio/workspaceDatabase.ts'); const db = await database();
     const rows = await result(db.transaction('taskAttempts').objectStore('taskAttempts').index('projectId').getAll(data.id));
-    return rows.find(item => item.envelope?.objective.includes('BUDGET_PROBE'));
+    return rows.find(item => item.envelope?.objective.includes('LONG_TOOL_PROBE'));
   }, created);
-  assert.equal(budgetRecord.toolRounds, 12); assert.equal(budgetRecord.state, 'blocked');
-  assert.equal(budgetRecord.outcome.issues[0].code, 'BUDGET_EXCEEDED');
-  const archived = await page.evaluate(async id => { const { database, result } = await import('/src/studio/workspaceDatabase.ts'); const db = await database(); return result(db.transaction('traceEvents').objectStore('traceEvents').get(id)); }, budgetRecord.id);
-  assert.equal(archived.type, 'task-trace'); assert.equal(archived.archive.tools.length, 36);
-  assert.ok(budgetRecord.bible);
-  const completedCalls = await page.evaluate(async data => { const db = await import('/src/studio/projectStore.ts'); const chat = await db.getChat(data.projectId, data.chatId); return chat.messages.find(message => message.id === data.taskId)?.tools?.filter(tool => tool.name === 'read_skill' && tool.state === 'done').length; }, { projectId: created.id, chatId: created.chat, taskId: budgetRecord.id });
-  assert.equal(completedCalls, 36, 'Parallel tools were incorrectly counted as separate rounds');
-  await send('@编剧 BUDGET_PROBE 按职责继续检查');
-  assert.equal(budgetCalls - beforeBudget, 12, 'A new chat round reset an exhausted task');
+  assert.equal(longTaskRecord.toolRounds, 20);
+  assert.equal(longTaskRecord.state, 'completed');
+  const archived = await page.evaluate(async id => { const { database, result } = await import('/src/studio/workspaceDatabase.ts'); const db = await database(); return result(db.transaction('traceEvents').objectStore('traceEvents').get(id)); }, longTaskRecord.id);
+  assert.equal(archived.type, 'task-trace'); assert.equal(archived.archive.tools.length, 60);
+  assert.ok(longTaskRecord.bible);
+  const completedCalls = await page.evaluate(async data => { const db = await import('/src/studio/projectStore.ts'); const chat = await db.getChat(data.projectId, data.chatId); return chat.messages.find(message => message.id === data.taskId)?.tools?.filter(tool => tool.name === 'read_skill' && tool.state === 'done').length; }, { projectId: created.id, chatId: created.chat, taskId: longTaskRecord.id });
+  assert.equal(completedCalls, 60, 'Parallel tools were incorrectly counted as separate rounds');
+  console.log('PASS: a member completed 20 tool rounds and archived all 60 tool calls.');
   await page.type('.studio-composer textarea', '@编剧 STOP_PROBE 请检查'); await page.click('button[aria-label="发送消息"]');
   await page.waitForFunction(async data => {
     const { database, result } = await import('/src/studio/workspaceDatabase.ts'); const db = await database();
@@ -452,7 +448,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-seven-crew-mobile.png') });
   assert.deepEqual(errors, []);
-  console.log('PASS: seven real server role loops, read_skill, protocol/permission rejection, six UI invites, new storage, optional art workspace receipt, seven model roles, ten skills, structured manuscript delivery, confirmed Project Bible, durable 8/12 budgets, retry protection, manual cancellation and mobile roster.');
+  console.log('PASS: seven server role loops, read_skill, permission rejection, UI invites, manuscript and Bible delivery, durable tool round tracking, cancellation and mobile roster.');
 } catch (error) {
   console.error(logs.slice(-2000)); if(browser)for(const page of await browser.pages())console.error((await page.evaluate(()=>document.body.innerText)).slice(-9000)); throw error;
 } finally {

@@ -1,7 +1,7 @@
 import { artifactSlice } from '../src/director/artifactSlices.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TaskScheduler, TaskBudget } from './taskScheduler.ts';
+import { TaskScheduler } from './taskScheduler.ts';
 import { executeToolBatch } from './toolExecution.ts';
 import { assignedQcCandidates, memberContext, roleReferences, projectBibleContext } from '../src/director/productionContext.ts';
 import { contextHistory, compactionPlan } from '../src/studio/chatContext.ts';
@@ -92,12 +92,6 @@ test('stage dependencies and tool batches order preparation before camera, compi
   const events = [];
   await executeToolBatch(calls, async call => { events.push(call.id); });
   assert.deepEqual(events, ['sound_designer','art_director','cinematographer','script_engineer','qc_reviewer']);
-});
-test('8/12 counts tool batches once, keeps a single reminder and retains consumed rounds on retry', () => {
-  const budget = new TaskBudget(); let reminders = 0;
-  for (let round = 1; round <= 12; round++) { assert.equal(budget.reserve(), true); for (let poll=0;poll<100;poll++) assert.equal(budget.rounds, round); if (budget.reminder()) reminders++; }
-  assert.equal(budget.reserve(), false); assert.equal(reminders, 1);
-  const retry = new TaskBudget(8, true); assert.equal(retry.reminder(), false); for (let i=0;i<4;i++) assert.equal(retry.reserve(), true); assert.equal(retry.reserve(), false);
 });
 test('missing capabilities and upstream problems route to responsible roles', () => {
   assert.equal(routeHandoff({ status: 'BLOCKED_MISSING_CAPABILITY', targetRole: 'script_engineer', issues: [] }).role, 'director');

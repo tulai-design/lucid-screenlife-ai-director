@@ -8,10 +8,17 @@ export interface CoverCrop {
 
 export const DEFAULT_COVER_CROP = { zoom: 1, x: 0.5, y: 0.5 } as const satisfies CoverCrop;
 export const MAX_COVER_ZOOM = 3;
+export const PUBLICATION_TITLE_FONTS = { sans: '黑体', serif: '宋体', mono: '等宽' } as const;
+export type PublicationTitleFont = keyof typeof PUBLICATION_TITLE_FONTS;
+
+export function isPublicationTitleFont(value: unknown): value is PublicationTitleFont {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PUBLICATION_TITLE_FONTS, value);
+}
 
 export interface PublicationArtwork {
   cover?: { ref: string; crop: CoverCrop } | null;
   titleImage?: string | null;
+  titleFont?: PublicationTitleFont;
 }
 
 export function isArtworkRef(value: unknown): value is string {

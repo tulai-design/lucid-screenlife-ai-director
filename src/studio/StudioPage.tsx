@@ -187,6 +187,7 @@ export default function StudioPage() {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [deletingChat, setDeletingChat] = useState<Pick<StudioChatSummary, 'id' | 'projectId' | 'title'>>();
   const [publication, setPublication] = useState<string>();
+  const publicationEpisode = projects.episodes.find(item => item.id === publication);
   const models = useDirectorModels(message => notify(message, 'error'));
   const [capacityModelId, setCapacityModelId] = useState<string>();
   const capacityModel = models.profiles.find(profile => profile.id === capacityModelId);
@@ -846,6 +847,7 @@ export default function StudioPage() {
               recentChats={projects.chats.filter(item => item.id !== chat.id).slice(0, 4)}
               onSelectChat={chooseChat}
               onOpenCreatedEpisode={(episodeId, chatId) => chooseEpisode(episodeId, 'create', chatId)}
+              onOpenPublication={setPublication}
               onBibleDecision={(messageId, proposalId, approved) => projects.decideBible(project.id, chat.id, messageId, proposalId, approved)}
               onOpenResources={(tab = 'manuscripts') => navigate('resources', { resourceTab: tab })}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
@@ -1042,9 +1044,9 @@ export default function StudioPage() {
         onDelete={item => { setChatListOpen(false); setDeletingChat(item); }} onClose={() => setChatListOpen(false)} />
       {deletingChat && <WorkspaceDeleteDialog label={deletingChat.title} kind="chat" onDelete={() => deleteChat(deletingChat)} onClose={() => setDeletingChat(undefined)} />}
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
-      {episode && episode.id === publication && <PublishEpisodeDialog key={episode.id} project={project} episode={episode}
-        assets={projects.assets} framing={framing} onNotice={notify} onStartTask={beginTask}
-        onSaveDraft={(patch, draft) => projects.updatePublicationArtwork(project.id, episode.id, patch, draft)}
+      {publicationEpisode && <PublishEpisodeDialog key={publicationEpisode.id} project={project} episode={publicationEpisode}
+        assets={projects.assets} framing={publicationEpisode.framing ?? (publicationEpisode.id === episode?.id ? framing : DEFAULT_VIDEO_OPTIONS)} onNotice={notify} onStartTask={beginTask}
+        onSaveDraft={(patch, draft) => projects.updatePublicationArtwork(project.id, publicationEpisode.id, patch, draft)}
         onUploadArtwork={async file => {
           if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
           const [asset] = await uploadProjectFiles([file]);

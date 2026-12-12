@@ -12,7 +12,7 @@ import { STAGE_ENGINE_VERSION } from '../src/director/stageEvidence.ts';
 import type { StageEvidence } from '../src/director/stageEvidence.ts';
 import { needsPlaybackEvidence, type CandidateReview } from '../src/director/candidateReview.ts';
 import { streamReply } from './agentModelLoop.ts';
-import { TaskBudget, TaskScheduler } from './taskScheduler.ts';
+import { TaskScheduler } from './taskScheduler.ts';
 import { executeToolBatch } from './toolExecution.ts';
 import { startAgentDeadline } from './agentDeadline.ts';
 import { providerReady, type Provider } from './directorModels.ts';
@@ -132,7 +132,6 @@ export class MemberTasks {
     const deadline = startAgentDeadline(signal, config.agentTiming.memberMaxMinutes * 60000, '成员任务达到总时限');
     const taskSignal = deadline.signal;
     let started = false, text = '', lastIssues: ContractIssue[] = [];
-    const budget = new TaskBudget();
     const makeOutcome = (status: HandoffOutcome['status'], summary: string, issues: ContractIssue[] = []): HandoffOutcome => {
       const text = summary.trim();
       return handoffOutcomeSchema.parse({
@@ -142,7 +141,7 @@ export class MemberTasks {
       });
     };
     const checkpoint = async (outcome?: HandoffOutcome, persistSignal = taskSignal) => {
-      const receipt = await request(id, { name: 'checkpoint_handoff', toolRounds: budget.rounds, softReminderIssued: budget.reminded, ...(outcome && { outcome }) }, persistSignal);
+      const receipt = await request(id, { name: 'checkpoint_handoff', toolRounds: record.toolRounds + (outcome ? 0 : 1), ...(outcome && { outcome }) }, persistSignal);
       if ('error' in receipt) throw new ArtifactValidationError(receipt.issues ?? artifactIssues(new Error(receipt.error)));
       record = handoffRecordSchema.parse(receipt.output.record); this.records.set(id, record); emit({ type: 'handoff', id, record });
     };
@@ -181,7 +180,6 @@ export class MemberTasks {
         }
       }
       emit({ type: 'handoff', id, record });
-      budget.rounds = record.toolRounds; budget.reminded = record.softReminderIssued;
       if(resumed && member==='art_director' && !delivery())await this.env.recoverTools?.(member,id,capabilitiesFor(member,input,publicTools(config)),taskSignal);
       if(resumed&&delivery()&&record.outputArtifacts.length)return await finish(makeOutcome(this.savedReviews.get(id)==='REVISE'?'REVISE':'DONE','已恢复已保存的交付',this.reviewIssues.get(id)));
       const access = capabilitiesFor(member, input, publicTools(config), record.envelope);
@@ -189,13 +187,8 @@ export class MemberTasks {
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];
       if(resumed)conversation.push({role:'user',content:`本次从中断检查点继续，已保存输出：${JSON.stringify(record.outputArtifacts)}。先读取和复用这些交付，不重复保存或提交收费任务。`});
       if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
-      if (budget.rounds > 0) conversation.push({ role: 'user', content: `此任务此前已消耗 ${budget.rounds} / 12 轮工具交互，剩余 ${12 - budget.rounds} 轮；新 attempt 不会重置预算。` });
       for (let step = 0; ; step++) {
         taskSignal.throwIfAborted();
-        if (budget.rounds >= 12) {
-          if (delivery() && (this.outputs.get(id)?.length ?? 0) > 0) return await finish(makeOutcome(this.savedReviews.get(id) === 'REVISE' ? 'REVISE' : 'DONE', '已保存本次交付', this.savedReviews.get(id) === 'REVISE' ? this.reviewIssues.get(id) ?? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
-          return await finish(makeOutcome('NEED_UPSTREAM_FIX', '本次派工已达到 12 轮预算', [{ code: 'BUDGET_EXCEEDED', path: ['toolRounds'], message: '已保留完成的工件，请调整任务或上游输入' }]));
-        }
         const reply = await streamReply(model, conversation, taskSignal, { id, member, emit, step, idleSeconds: config.agentTiming.modelIdleSeconds, prefixKey: context.prefixKey, l1Tokens: context.l1Tokens }, text, access.tools);
         text = reply.text;
         if (!reply.toolCalls.length) {
@@ -210,16 +203,13 @@ export class MemberTasks {
           const summary = this.reviewSummaries.get(id) ?? (declared.summary || '已保存交付');
           return await finish(makeOutcome(revise ? 'REVISE' : 'DONE', summary, revise ? this.reviewIssues.get(id) ?? [{ code: 'EVIDENCE_MISSING', path: ['qc_report'], message: '审片要求修复' }] : []));
         }
-        budget.reserve();
-        const remind = budget.reminder();
-        await checkpoint(); // Persist reservation before model-requested side effects.
+        await checkpoint(); // Record the tool round before model-requested side effects.
         conversation.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.toolCalls, ...reply.continuation });
         const outputs = await executeToolBatch(reply.toolCalls, call => this.env.execute(call, id, step, access, taskSignal));
         for (const output of outputs) {
           conversation.push(output.message);
           if (output.error) lastIssues = output.issues?.length ? output.issues : artifactIssues(new Error(output.error));
         }
-        if (remind) conversation.push({ role: 'user', content: '本次派工已使用 8 轮工具交互，最多 12 轮。请收束交付；缺能力返回 BLOCKED_MISSING_CAPABILITY，上游问题返回 NEED_UPSTREAM_FIX，不要猜测未支持的操作。' });
       }
     } catch (error) {
       signal.throwIfAborted();
