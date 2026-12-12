@@ -7,8 +7,11 @@ const DIRECT_SCRIPT = /直接[^，。；\n]{0,14}(?:写|编排|制作|生成)[^�
 const DISCUSSION = /^(?:如何|怎么|为什么|为啥|请问|能否|能不能|什么是)|[?？]$/;
 const NEGATED_ACTION = /(?:不要|不用|无需|不必|别|暂不|先不)\s*(?:保存|制作|编写|生成|提交|应用|修改|写)/i;
 const VERSION = /(?:第\s*[一二三四五六七八九十两\d]+\s*版|更早的一版|上一版|上一个|最早(?:的一版)?)/;
+const SCRIPT_READ = /^(?:(?:请|帮我|先|再|还要|然后|顺便)\s*)*(?:查看|读取|读|阅读|看看|看一下|查一下|核对|检查|回看|对照)/;
+const FOLLOWUP_WRITE = /(?:然后|之后|以后|后|再|并|接着)(?:请|帮我|直接|把.{1,20})?\s*(?:写|编排|编写|生成|制作|改写|修改|调整|修订|提交|交付|保存|应用)/;
 
 const clauses = (text: string) => text.trim().split(/[\n，。；、,;]+/).map(clause => clause.trim());
+const scriptReadOnly = (clause: string) => SCRIPT_READ.test(clause) && !FOLLOWUP_WRITE.test(clause);
 
 export function wantsDirectScript(messages: AgentMessage[]) {
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -25,14 +28,14 @@ export function wantsDirectScript(messages: AgentMessage[]) {
 
 export function wantsScriptDelivery(request: string) {
   return clauses(request).some(clause => {
-    if (DISCUSSION.test(clause) || NEGATED_ACTION.test(clause) || /(?:只(?:先)?(?:想)?|先)(?:讨论|规划|评估|看看)/.test(clause)) return false;
+    if (DISCUSSION.test(clause) || NEGATED_ACTION.test(clause) || scriptReadOnly(clause) || /(?:只(?:先)?(?:想)?|先)(?:讨论|规划|评估|看看)/.test(clause)) return false;
     return SCRIPT.test(clause) &&
       /(?:保存|存为|存入|应用|确定|确认|定稿|采用|生成|编排|编写|重写|改写|修改|交付|制作|直接写|提交|产出|写下来|导入)|(?:把|将).{0,45}(?:改成|转成|编成|写成)/i.test(clause);
   });
 }
 
 export function requestsScriptRevision(request: string) {
-  return clauses(request).some(clause => !DISCUSSION.test(clause) && !NEGATED_ACTION.test(clause) &&
+  return clauses(request).some(clause => !DISCUSSION.test(clause) && !NEGATED_ACTION.test(clause) && !scriptReadOnly(clause) &&
     /(?:^|(?:请|先|帮我|想|需要))\s*(?:修改|改写|重写|更新|调整|补写|重做|修订|补充)[^。；\n]{0,16}(?:剧本|JSONL|脚本(?!\s*(?:成员|同事|角色|Agent))|第[一二三四五六七八九十两\d]+场)|(?:先改|改好)[^。；\n]{0,8}(?:一版|剧本)|(?:剧本|JSONL|脚本)[^。；\n]{0,14}(?:修改|重写|调整|修订)/i.test(clause));
 }
 

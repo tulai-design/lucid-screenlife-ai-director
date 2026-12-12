@@ -33,7 +33,7 @@ test('production role catalog and ten skill defaults come from G00 presets', () 
   }
 });
 
-test('all 22 active business tools honor default, allowed, global disable and browser availability', () => {
+test('active business tools honor default, allowed, global disable and browser availability', () => {
   for (const role of CREW_ROLES) for (const tool of TOOL_IDS) {
     const mode = CREW_TOOL_MATRIX[tool][CREW_ROLES.indexOf(role)];
     assert.equal(capabilitiesFor(role, base, ready).names.has(tool), mode === 'enabled', `${role}/${tool}: default`);

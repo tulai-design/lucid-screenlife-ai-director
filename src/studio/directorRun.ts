@@ -7,6 +7,7 @@ import { announceRun } from './runFence';
 import { prepareProjectBible } from './projectBible';
 import { cancelHandoffs } from './handoffStore';
 import { artifactIssues } from '../director/artifactValidation';
+import { bibleProposalSchema, episodeLinkSchema } from '../director/seriesWorkspace';
 import { listArtifacts, readArtifact } from './artifactStore';
 import { artifactCandidates, persistTrial } from './productionArtifacts';
 import type { WorkspaceResult } from '../director/workspaceTools';
@@ -221,6 +222,23 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
               }
               showRun();
             }, current.member!));
+            if (!('error' in receipt) && (update.command.name === 'create_episode' || update.command.name === 'propose_project_bible')) {
+              const reply = run.get(update.id);
+              if (!reply) throw new Error('找不到工作区回执来源');
+              if (update.command.name === 'create_episode') {
+                const link = episodeLinkSchema.parse(receipt.output);
+                if (!reply.createdEpisodes?.some(item => item.episodeId === link.episodeId)) {
+                  run.set(update.id, { ...reply, createdEpisodes: [...reply.createdEpisodes ?? [], link] });
+                }
+              } else if (receipt.output.status === 'approval-required') {
+                const proposal = bibleProposalSchema.parse(receipt.output.proposal);
+                if (!reply.bibleProposals?.some(item => item.id === proposal.id)) {
+                  run.set(update.id, { ...reply, bibleProposals: [...reply.bibleProposals ?? [], { ...proposal, status: 'pending' }] });
+                }
+              }
+              await persist();
+              showRun();
+            }
             if (update.command.name === 'persist_generated_image') {
               const asset = await onGeneratedImage(update.command.image);
               stageLibrary.set(asset.id, asset);

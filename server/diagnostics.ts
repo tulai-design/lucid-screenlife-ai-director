@@ -37,7 +37,8 @@ export function diagnosticError(error:unknown,signal?:AbortSignal):NonNullable<U
   const category = failure instanceof Error && (failure.name === 'AgentTimeoutError' || failure.name === 'TimeoutError') ? 'timeout'
     : signal?.aborted ? 'cancelled' : failure && typeof failure === 'object' && 'kind' in failure ? String(failure.kind) : 'unexpected';
   const issue = failure instanceof ArtifactValidationError ? failure.issues[0] : undefined;
-  const hint=issue?.code==='PERMISSION_DENIED'?'检查本次派工锁定的输入，以及该成员的工具权限。'
+  const hint=issue?.path[0]==='addTools' || issue?.path[0]==='removeTools'?'核对目标成员的可授权工具、当前权限和全局开关，再按报错字段修正。'
+    :issue?.code==='PERMISSION_DENIED'?'检查本次派工锁定的输入，以及该成员的工具权限。'
     :issue?.path[0]==='scene'?'使用剧本工具返回的完整场次标题，或指定要检查到的原始行号。'
     :issue?'请根据工具返回的字段和问题详情修正输入。'
     :/工具参数|tool.*argument/.test(message)?'检查工具参数片段是否缺少结尾，以及停止原因和输出长度限制。网关截断或接口协议不匹配也会出现这种错误。'

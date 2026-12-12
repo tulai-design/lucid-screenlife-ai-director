@@ -3,6 +3,8 @@ import { mediaOperationSchema } from '../director/mediaGeneration';
 import { readMediaReference } from './mediaReferenceRead';
 import { requestVisualApproval } from './visualApprovalStore';
 import { estimateMediaQuote } from '../director/mediaQuoteTool';
+import { hashContract } from '../director/productionContract';
+import type { StageFraming } from '../director/stageApi';
 import { assertRunFence } from './runFence';
 import { write,result } from './workspaceDatabase';
 import { checkRunFence } from './runFence';
@@ -22,6 +24,7 @@ import type { ChatScope } from './messageQueue';
 import { saveGeneratedImage, getChat, getProject, listAssets, listEpisodes, type StudioChat } from './projectStore';
 import type { useCapabilities } from './useCapabilities';
 import type { useStudioProjects } from './useStudioProjects';
+import { readEpisode, searchProjectResources } from './seriesActions';
 
 export type WorkspaceAction = (scope: ChatScope & { runId: string; taskId: string; fence?: RunFence }, command: WorkspaceCommand, signal: AbortSignal,
   proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>, actor: StudioRole) => Promise<WorkspaceResult>;
@@ -37,7 +40,7 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
 }
 
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
-  readRoles: () => RoleSettings): WorkspaceAction {
+  readRoles: () => RoleSettings, framing: StageFraming): WorkspaceAction {
   return async ({ projectId, episodeId, id: chatId, runId, taskId, fence }, command, signal, proposeDeletion, actor) => {
     const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
     signal.throwIfAborted();
@@ -119,13 +122,48 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     }
 
 
+    if (command.name === 'create_episode') {
+      const data = command.data;
+      const operationId = `episode-create:${projectId}:${runId}:${await hashContract(data)}`;
+      const saved = await projects.newEpisode(projectId, data.title, data.summary ?? '', {
+        expectedNumber: data.expectedNumber, templateEpisodeNumber: data.templateEpisodeNumber, operationId, fence, signal, framing,
+      });
+      return { detail: `已创建第 ${saved.episode.number} 集`, output: {
+        episodeId: saved.episode.id, chatId: saved.chat.id, number: saved.episode.number, title: saved.episode.title,
+      } };
+    }
+    if (command.name === 'read_episode') {
+      const target = episodes.find(item => item.number === command.data.episodeNumber);
+      if (!target) artifactFailure('SCOPE_MISMATCH', '当前项目中找不到该集', ['episodeNumber']);
+      return { detail: `已读取第 ${target.number} 集`, output: await readEpisode(project, target, command.data, framing, runId) };
+    }
+    if (command.name === 'propose_project_bible') {
+      const prior = project.continuity ?? { revision: 0, text: '' };
+      if (command.data.baseRevision !== prior.revision) artifactFailure('STALE_ARTIFACT', '全剧设定已更新，请重新读取 inspect_workspace', ['baseRevision']);
+      if (command.data.text === prior.text) return { detail: '全剧设定没有变化', output: { status: 'unchanged', revision: prior.revision } };
+      return { detail: '等待群主确认全剧设定', output: { status: 'approval-required', proposal: { ...command.data, id: crypto.randomUUID() } } };
+    }
+    if (command.name === 'save_project_resource') {
+      const { title, url, text } = command.data;
+      const saved = url
+        ? await projects.saveResearch(projectId, { title, url, snippet: text }, fence, signal)
+        : await projects.saveNote(projectId, title, text!, fence, signal);
+      return { detail: `已保存资料 · ${saved.title}`, output: { id: saved.id, title: saved.title, kind: saved.kind } };
+    }
+    if (command.name === 'search_project_resources') {
+      return { detail: '已查找项目资料', output: await searchProjectResources(projectId, command.data.query, command.data.offset) };
+    }
     if (command.name === 'inspect_workspace') {
       const effective = chatRoles(roles, chat);
       return { detail: '已读取项目与群聊配置', output: {
         project: { title: project.title, summary: project.description, canDelete: isLocalProject(projectId) },
         currentEpisode: episodes.find(item => item.id === episodeId)?.number,
+        nextEpisodeNumber: Math.max(project.lastEpisodeNumber ?? 0, ...episodes.map(item => item.number)) + 1,
+        projectBible: project.continuity ?? { revision: 0, text: '' },
         visualApprovals: chat.visualApprovals ?? [],
-        episodes: episodes.map(({ number, title, summary, publicationArtwork }) => ({ number, title, summary, publicationArtwork })),
+        episodes: episodes.map(({ number, title, summary, publicationArtwork, script, selectedManuscriptId }) => ({
+          number, title, summary, publicationArtwork, hasSavedScript: Boolean(script.trim()), hasSelectedManuscript: Boolean(selectedManuscriptId),
+        })),
         members: SPECIALIST_ROLES.map(member => ({
           member, name: STUDIO_ROLES[member].name, joined: chat.members.includes(member),
           defaultDuties: STUDIO_ROLES[member].description, duties: effective[member]?.responsibilities, constraints: effective[member]?.constraints,

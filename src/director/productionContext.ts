@@ -13,7 +13,10 @@ export function projectBibleContext(bible: ProductionArtifact | undefined, input
   const base = { title: input.title, framing: input.stageFraming ?? { preset: '16:9', stageScale: 'normal' },
     bible: bible ? artifactRef(bible) : null, characters: bible?.kind === 'project_bible' ? bible.body.characters : [],
     facts: bible?.kind === 'project_bible' ? bible.body.facts : [], timeline: bible?.kind === 'project_bible' ? bible.body.timeline : [],
-    constraints: bible?.kind === 'project_bible' ? bible.body.constraints : [] };
+    constraints: bible?.kind === 'project_bible' ? bible.body.constraints : [],
+    ownerNotes: bible?.kind === 'project_bible' ? bible.body.ownerNotes : undefined,
+    sceneSummaries: bible?.kind === 'project_bible' && bible.body.sceneSummariesLimited
+      ? '这里只列出部分场次目标。导演可按集号读取完整定稿。' : undefined };
   const text = JSON.stringify(base);
   if (estimateTokens(text) > PRODUCTION_BUDGET.bibleTokens) artifactFailure('BUDGET_EXCEEDED', 'Project Bible 超过 1500 Token 预算，请精简已确认设定；关键事实不会自动截断', ['projectBible']);
   return text;

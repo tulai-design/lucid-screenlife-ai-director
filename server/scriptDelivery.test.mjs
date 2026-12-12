@@ -47,6 +47,13 @@ test('reuse of a tested version distinguishes finalization, revisions, and expor
   assert.equal(wantsScriptDelivery('先讨论一下，不用保存剧本。'), false);
 });
 
+test('reading previous episodes does not require a new script deliverable', () => {
+  assert.equal(wantsScriptDelivery('读第一集定稿和剧本，按第一集模板新建第二集。'), false);
+  assert.equal(wantsScriptDelivery('请查看第 2 集已定稿的剧本及发布准备情况。'), false);
+  assert.equal(wantsScriptDelivery('读第 1 集剧本后修改本集剧本。'), true);
+  assert.equal(wantsScriptDelivery('读第 1 集定稿，然后编排本集 JSONL。'), true);
+});
+
 test('review recovers exact JSONL from an old complete trial and retains version checks', () => {
   const newerPartial = { ...report, throughLine: 2, checkedSteps: 1 };
   assert.equal(completeStageCheck(script, report), true);

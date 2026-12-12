@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { capabilitiesFor } from '../src/director/agentPrompts.ts';
+import { artifactIssues } from '../src/director/artifactValidation.ts';
 import { parseWorkspaceCommand } from '../src/director/workspaceTools.ts';
 import { workspaceRequests } from './workspaceRequests.ts';
 
@@ -27,6 +28,45 @@ test('workspace updates can clear a summary and reject ambiguous targets or mode
   assert.throws(() => parseWorkspaceCommand('configure_member', { member: 'director', addTools: ['create_skill'] }));
   assert.throws(() => parseWorkspaceCommand('configure_member', { member: 'writer', addTools: ['delete_workspace_item'] }));
   assert.throws(() => parseWorkspaceCommand('configure_member', { member: 'writer', profileId: 'other' }));
+});
+
+test('member configuration distinguishes role restrictions, unknown IDs and global disables', () => {
+  const request = { member: 'writer', addTools: ['propose_manuscript', 'web_search'],
+    duties: '设计场次、人物、信息差和戏剧目标；交付双轨原稿（Scene/Beat），并在群主确认后提议定稿。' };
+  assert.throws(() => parseWorkspaceCommand('configure_member', request), error => {
+    const [issue] = artifactIssues(error);
+    assert.equal(issue.code, 'PERMISSION_DENIED');
+    assert.deepEqual(issue.path, ['addTools', 0]);
+    assert.match(issue.message, /编剧无权使用 propose_manuscript.*导演提交定稿建议/);
+    return true;
+  });
+
+  const allowed = { ...request, addTools: ['web_search'], duties: '交付双轨原稿并交给导演评估。' };
+  assert.deepEqual(parseWorkspaceCommand('configure_member', allowed).addTools, ['web_search']);
+  assert.equal(parseWorkspaceCommand('configure_member', allowed).duties, allowed.duties);
+  assert.throws(() => parseWorkspaceCommand('configure_member', allowed, ['web_search']), error => {
+    const [issue] = artifactIssues(error);
+    assert.equal(issue.code, 'PERMISSION_DENIED');
+    assert.deepEqual(issue.path, ['addTools', 0]);
+    assert.match(issue.message, /web_search 已全局停用/);
+    return true;
+  });
+  assert.throws(() => parseWorkspaceCommand('configure_member', { ...allowed, addTools: ['web_search', 'unknown_tool'] }), error => {
+    assert.equal(artifactIssues(error)[0].code, 'INVALID_CONTRACT');
+    assert.deepEqual(artifactIssues(error)[0].path, ['addTools', 1]);
+    return true;
+  });
+});
+
+test('the director receives role-specific tool guidance without director-only IDs in the member fields', () => {
+  const { tools } = capabilitiesFor('director', { messages: [{ role: 'user', text: '给编剧加搜索工具' }], workspaceTools: true });
+  const { addTools, removeTools } = tools.find(tool => tool.function.name === 'configure_member').function.parameters.properties;
+  assert.match(addTools.description, /availableToolIds/);
+  assert.match(addTools.description, /^writer: .*\bweb_search\b/m);
+  for (const field of [addTools, removeTools]) {
+    assert.ok(field.items.enum.includes('web_search'));
+    assert.ok(!field.items.enum.includes('propose_manuscript'));
+  }
 });
 
 test('the publication draft tool accepts project images and bounded cover crops', () => {

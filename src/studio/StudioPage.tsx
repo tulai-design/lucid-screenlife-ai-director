@@ -218,7 +218,8 @@ export default function StudioPage() {
   const [section, setSection] = useState(readSection);
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
   const [previewingProposal, setPreviewingProposal] = useState(false);
-  const [videoSettings, setVideoSettings] = useState(readVideoSettings);
+  const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
+  const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing }), [videoDefaults, episode?.framing]);
   const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
   const framing = useMemo(() => ({ preset, stageScale }), [preset, stageScale]);
   const [panel, setPanel] = useState<'scenes' | 'steps' | 'logs'>('scenes');
@@ -257,7 +258,7 @@ export default function StudioPage() {
   const video = useVideoExport();
   const latestRoles = useRef(models.roles);
   latestRoles.current = models.roles;
-  const onWorkspace = createWorkspaceAction(projects, capabilities, () => latestRoles.current);
+  const onWorkspace = createWorkspaceAction(projects, capabilities, () => latestRoles.current, framing);
 
   async function deleteWorkspace(target: Pick<WorkspaceDeletion, 'projectId' | 'episodeId'>) {
     if (projects.chatSummaries.some(item => item.projectId === target.projectId &&
@@ -317,11 +318,15 @@ export default function StudioPage() {
   const frame = exportFrame(preset, resolution);
 
   useEffect(() => {
-    try { localStorage.setItem(VIDEO_SETTINGS_KEY, JSON.stringify(videoSettings)); } catch { /* Playback also works without storage. */ }
-  }, [videoSettings]);
+    try { localStorage.setItem(VIDEO_SETTINGS_KEY, JSON.stringify(videoDefaults)); } catch { /* Playback also works without storage. */ }
+  }, [videoDefaults]);
 
   function changeFraming(change: Partial<StageFraming>) {
     setVideoSettings(settings => ({ ...settings, ...change }));
+    if (episode) {
+      void projects.updateEpisodeFraming(project.id, episode.id, { ...framing, ...change })
+        .catch(error => notify(error instanceof Error ? error.message : '无法保存本集画幅', 'error'));
+    }
     resetStage();
   }
 
@@ -839,6 +844,8 @@ export default function StudioPage() {
               runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
               recentChats={projects.chats.filter(item => item.id !== chat.id).slice(0, 4)}
               onSelectChat={chooseChat}
+              onOpenCreatedEpisode={(episodeId, chatId) => chooseEpisode(episodeId, 'create', chatId)}
+              onBibleDecision={(messageId, proposalId, approved) => projects.decideBible(project.id, chat.id, messageId, proposalId, approved)}
               onOpenResources={(tab = 'manuscripts') => navigate('resources', { resourceTab: tab })}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
                 const number = projects.episodes.find(item => item.id === thread.episodeId)?.number;

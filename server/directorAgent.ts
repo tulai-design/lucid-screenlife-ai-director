@@ -430,7 +430,7 @@ async function runAgent(
     let toolError: ReturnType<typeof diagnosticError> | undefined;
     let upstream: ReturnType<typeof toolUpstreamDiagnostic>;
     try {
-      if (input.recovery && ['export_mp4','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
+      if (input.recovery && ['export_mp4','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill','create_episode','propose_project_bible','save_project_resource'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
       if (!access.names.has(name)) artifactFailure('PERMISSION_DENIED', '该工具未对这个角色启用');
       let readSource = input.script;
       let qcCandidate: ArtifactRef | undefined;
@@ -487,7 +487,7 @@ async function runAgent(
           const idempotencyKey = `${hash.slice(0,8)}-${hash.slice(8,12)}-8${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`;
           value = { idempotencyKey, summary: `${review.verdict} · ${review.explanation.slice(0, 490)}`, body };
         }
-        const command = parseWorkspaceCommand(name, value);
+        const command = parseWorkspaceCommand(name, value, settings.disabled);
         if (isArtifactTool(name)) {
           if ('data' in command) for (const ref of command.name === 'read_artifact' ? [command.data.ref] : 'body' in command.data ? bodyRefs(command.data.body) : []) if (!tasks.allowed(messageId, ref)) artifactFailure('PERMISSION_DENIED', '工件不属于本次派工白名单');
           if (command.name === 'read_artifact') {
@@ -507,9 +507,6 @@ async function runAgent(
               validateArtifactDependencies(kind, command.data.body, dependencies);
             }
           }
-        }
-        if (command.name === 'configure_member' && command.addTools?.some(id => settings.disabled.includes(id))) {
-          throw new Error('全局停用的工具需由群主在工具设置中启用');
         }
         const receipt = await requestWorkspace(messageId, command, toolSignal);
         if ('error' in receipt) throw receipt.issues ? new ArtifactValidationError(receipt.issues) : new Error(receipt.error);

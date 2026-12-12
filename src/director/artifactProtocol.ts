@@ -36,6 +36,8 @@ export const manuscriptBodySchema = z.strictObject({
 });
 export const projectBibleBodySchema = z.strictObject({
   framing: framingSchema,
+  ownerNotes: z.string().max(2400).optional(),
+  sceneSummariesLimited: z.literal(true).optional(),
   characters: z.array(z.strictObject({ id: textSchema(80), name: textSchema(80), aliases: z.array(textSchema(80)).max(10), description: textSchema(1500) })).max(100),
   facts: z.array(z.strictObject({ id: uuidSchema, text: textSchema(1500), source: typedRef('manuscript') })).max(200),
   timeline: z.array(textSchema(500)).max(100), constraints: z.array(textSchema(500)).max(50), assetIndex: z.array(typedRef('asset')).max(200),

@@ -9,6 +9,7 @@ import { StudioModelIcon } from './StudioModelIcon';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
+import ProjectBibleCard from './ProjectBibleCard';
 import VisualApprovalCard from './VisualApprovalCard';
 import { decideVisualApproval } from './visualApprovalStore';
 import { visualDecisionText, type VisualApproval } from '../director/visualApproval';
@@ -71,6 +72,11 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   update_workspace_info: ['正在保存基本信息', '已保存基本信息'],
   delete_workspace_item: ['正在准备删除提案', '已提交删除提案'],
   configure_member: ['正在配置群聊成员', '已配置群聊成员'],
+  create_episode: ['正在创建剧集', '已创建剧集'],
+  read_episode: ['正在读取剧集', '已读取剧集'],
+  propose_project_bible: ['正在整理全剧设定', '已处理设定提案'],
+  save_project_resource: ['正在保存项目资料', '已保存项目资料'],
+  search_project_resources: ['正在查找项目资料', '已查找项目资料'],
   create_skill: ['正在保存技能', '已保存技能'],
   read_skill: ['正在读取技能', '已读取技能'],
   web_search: ['正在搜索网页', '已返回搜索来源'],
@@ -86,6 +92,7 @@ interface Props {
   chat: StudioChat;
   recentChats: StudioChat[];
   onSelectChat(id: string): void;
+  onOpenCreatedEpisode(episodeId: string, chatId: string): void;
   onOpenResources(tab?: 'manuscripts' | 'research' | 'media'): void;
   resources: ProjectResource[];
   manuscriptEpisodes: ReadonlyMap<string, number>;
@@ -111,6 +118,7 @@ interface Props {
   onWorkspace: WorkspaceAction;
   workspaceEpisodes: StudioEpisode[];
   onDeleteWorkspace(proposal: WorkspaceDeletion): Promise<unknown>;
+  onBibleDecision(messageId: string, proposalId: string, approved: boolean): Promise<unknown>;
   onNotice(message: string, status?: 'done' | 'error'): void;
   onSaveManuscript(messageId: string, saveId: string, draft: ManuscriptDraft): Promise<ManuscriptResource>;
   onSaveResearch(source: SearchSource): Promise<unknown>;
@@ -248,9 +256,9 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  runs, messageQueues, project, episode, chat, recentChats, onSelectChat, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
+  runs, messageQueues, project, episode, chat, recentChats, onSelectChat, onOpenCreatedEpisode, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
-  disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onSaveResearch, onChatList, onRename, onDeleteChat,
+  disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onBibleDecision, onSaveResearch, onChatList, onRename, onDeleteChat,
   onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
@@ -634,6 +642,13 @@ export default function DirectorConversation({
         onRecover={(tool, taskId) => recoverOriginalImage(item.id, tool, taskId)} onOpenCheckLine={onOpenCheckLine}
         reviewedCandidates={storedCandidates} onCandidate={offerCandidate} candidateDisabled={active || applying} currentScript={episode.script} /> : null}
       <ChatMedia message={item} assets={assets} />
+      {item.createdEpisodes?.filter(link => workspaceEpisodes.some(row => row.id === link.episodeId)).map(link =>
+        <Button key={link.episodeId} variant="outline" size="sm" title={link.title} onClick={() => onOpenCreatedEpisode(link.episodeId, link.chatId)}>
+          <Clapperboard size={15} /> 打开第 {link.number} 集 <ArrowUpRight size={13} />
+        </Button>)}
+      {item.bibleProposals?.map(proposal => <ProjectBibleCard key={proposal.id} proposal={proposal}
+        revision={project.continuity?.revision ?? 0} busy={isStreaming(item)}
+        onDecision={approved => onBibleDecision(item.id, proposal.id, approved)} />)}
       {item.workspaceDeletions?.map(proposal => <WorkspaceDeletionCard key={proposal.id} proposal={proposal}
         busy={active} exists={proposal.projectId === project.id && (!proposal.episodeId || workspaceEpisodes.some(row => row.id === proposal.episodeId))}
         onDecision={approved => approved ? onDeleteWorkspace(proposal) : onCommit(stored => ({

@@ -2,7 +2,7 @@ import { assertRunFence } from './runFence.ts';
 import type { RunFence } from '../director/recoveryProtocol.ts';
 import { requireCurrentReview } from './repairStore.ts';
 import { approvalSchema } from '../director/productionProtocol.ts';
-import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
+import { hashContract, PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import { listArtifacts, saveArtifact, readArtifact, ARTIFACT_STORES, currentArtifact, requireManuscriptApproval, mediaArtifact, putMediaArtifact, type ArtifactScope } from './artifactStore.ts';
 import { artifactRef, sameArtifact, type ArtifactRef } from '../director/artifactProtocol.ts';
 import { manuscriptMarkdown } from '../director/artifactValidation.ts';
@@ -20,6 +20,7 @@ import type { StageCheckPurpose } from '../director/stageCheckProtocol.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
 import { normalizeSourceUrl } from '../director/citations.ts';
+import type { BibleProposal, EpisodeLink } from '../director/seriesWorkspace.ts';
 import { beginQueuedMessage, EMPTY_QUEUE, finishQueuedMessage, isProposalStale, type ChatMessageQueue, type QueuePause, type QueuedChatMessage } from './messageQueue.ts';
 
 export { isProposalStale } from './messageQueue.ts';
@@ -65,6 +66,8 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   endedAt?: number;
   videoExport?: ProjectVideoExport;
   workspaceDeletions?: WorkspaceDeletion[];
+  createdEpisodes?: EpisodeLink[];
+  bibleProposals?: BibleProposal[];
   failure?: string;
   thoughts?: MessageThought[];
   internalText?: string;
@@ -91,6 +94,7 @@ export interface StudioProject {
   baseUrl: string | null;
   bundledAssets: string[];
   lastEpisodeNumber?: number;
+  continuity?: { revision: number; text: string; updatedAt: number };
   updatedAt: number;
 }
 
@@ -109,6 +113,7 @@ export interface StudioEpisode {
   scriptManuscriptId?: string;
   publicationArtwork?: PublicationArtwork;
   publicationDraft?: { title: string; description: string; genre: string };
+  framing?: StageFraming;
   updatedAt: number;
 }
 
@@ -131,7 +136,12 @@ export interface ResearchResource extends ResourceBase, SearchSource {
   kind: 'research';
 }
 
-export type ProjectResource = ManuscriptResource | ResearchResource;
+export interface ProjectNote extends ResourceBase {
+  kind: 'note';
+  text: string;
+}
+
+export type ProjectResource = ManuscriptResource | ResearchResource | ProjectNote;
 
 export interface StudioChat {
   visualApprovals?: import('../director/visualApproval').VisualApproval[];
@@ -227,23 +237,57 @@ function episodeFields(title: string, summary: string) {
   return { title: title.trim(), summary: summary.trim() };
 }
 
-export async function createEpisode(projectId: string, title: string, summary: string) {
+export interface CreateEpisodeOptions {
+  expectedNumber?: number;
+  templateEpisodeNumber?: number;
+  framing?: StageFraming;
+  operationId?: string;
+  fence?: RunFence;
+  signal?: AbortSignal;
+}
+
+export async function createEpisode(projectId: string, title: string, summary: string, options: CreateEpisodeOptions = {}) {
   const fields = episodeFields(title, summary);
-  return write(['projects', 'episodes', 'chats'], async tx => {
+  return write(['projects', 'episodes', 'chats', 'runLeases', 'workspaceReceipts'], async tx => {
+    options.signal?.throwIfAborted();
+    if (options.fence) await assertRunFence(tx, options.fence);
     const projects = tx.objectStore('projects');
     const project: StudioProject | undefined = await result(projects.get(projectId));
     if (!project) throw new Error('本地项目不存在');
     const store = tx.objectStore('episodes');
+    const chats = tx.objectStore('chats');
+    const operations = tx.objectStore('workspaceReceipts');
+    if (options.operationId) {
+      const receipt = await result<{ projectId: string; episodeId: string; chatId: string } | undefined>(operations.get(options.operationId));
+      if (receipt) {
+        const episode = await ownedEpisode(tx, projectId, receipt.episodeId);
+        const chat = await ownedChat(tx, projectId, receipt.chatId);
+        if (receipt.projectId !== projectId || chat.episodeId !== episode.id) throw new Error('新建剧集的回执不属于当前项目');
+        return { episode, chat };
+      }
+    }
     const others: StudioEpisode[] = await result(store.index('project').getAll(projectId));
     const number = others.reduce((latest, episode) => Math.max(latest, episode.number), project.lastEpisodeNumber ?? 0) + 1;
+    if (options.expectedNumber !== undefined && options.expectedNumber !== number) throw new Error(`当前可新建的是第 ${number} 集，未创建指定集号。`);
+    const template = options.templateEpisodeNumber === undefined ? undefined : others.find(item => item.number === options.templateEpisodeNumber);
+    if (options.templateEpisodeNumber !== undefined && !template) throw new Error('当前项目没有指定的模板剧集');
+    const templateChat = template && (await result<StudioChat[]>(chats.index('project').getAll(projectId)))
+      .filter(item => item.episodeId === template.id).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))[0];
     const episode: StudioEpisode = {
       ...defaultEpisode(projectId, Date.now()), ...fields, id: crypto.randomUUID(), number,
       scriptFile: `episode-${String(number).padStart(2, '0')}.jsonl`,
+      framing: template ? template.framing ?? options.framing : undefined,
     };
     const chat = blankChat(projectId, episode.id);
+    if (templateChat) {
+      chat.members = templateChat.members;
+      chat.memberSettings = templateChat.memberSettings;
+    }
     await Promise.all([
-      result(store.add(episode)), result(tx.objectStore('chats').add(chat)), result(projects.put({ ...project, lastEpisodeNumber: number })),
+      result(store.add(episode)), result(chats.add(chat)), result(projects.put({ ...project, lastEpisodeNumber: number })),
     ]);
+    if (options.operationId) await result(operations.add({ id: options.operationId, projectId, episodeId: episode.id, chatId: chat.id }));
+    options.signal?.throwIfAborted();
     return { episode, chat };
   });
 }
@@ -272,6 +316,28 @@ export function updateEpisodeInfo(projectId: string, id: string, title?: string,
   return updateEpisode(projectId, id, episode => ({
     ...episode, ...episodeFields(title ?? episode.title, summary ?? episode.summary),
   }));
+}
+
+export async function decideProjectBible(projectId: string, chatId: string, messageId: string, proposalId: string, approved: boolean) {
+  return write(['projects', 'chats'], async tx => {
+    const projects = tx.objectStore('projects');
+    const project = await result<StudioProject | undefined>(projects.get(projectId));
+    if (!project) throw new Error('本地项目不存在');
+    const chat = await ownedChat(tx, projectId, chatId);
+    const message = chat.messages.find(item => item.id === messageId && item.member === 'director');
+    const proposal = message?.bibleProposals?.find(item => item.id === proposalId);
+    if (!proposal || proposal.status !== 'pending') throw new Error('这份设定提案已处理或不存在');
+    const revision = project.continuity?.revision ?? 0;
+    if (approved && proposal.baseRevision !== revision) throw new Error('全剧设定已有更新，请让导演基于当前版本重新提议');
+    const now = Date.now();
+    const updated = approved ? { ...project, updatedAt: now, continuity: { revision: revision + 1, text: proposal.text, updatedAt: now } } : project;
+    const next: StudioChat = { ...chat, updatedAt: now, messages: chat.messages.map(item => item.id === messageId
+      ? { ...item, bibleProposals: item.bibleProposals?.map(row => row.id === proposalId ? { ...row, status: approved ? 'applied' : 'rejected' } : row) }
+      : item) };
+    if (approved) await result(projects.put(updated));
+    await result(tx.objectStore('chats').put(next));
+    return { project: updated, chat: next };
+  });
 }
 
 export async function selectEpisodeManuscript(projectId: string, episodeId: string, resourceId: string | undefined) {
@@ -615,10 +681,12 @@ export function sourceUrl(value: string): string {
   return url;
 }
 
-export async function saveProjectResearch(projectId: string, source: SearchSource): Promise<ResearchResource> {
+export async function saveProjectResearch(projectId: string, source: SearchSource, fence?: RunFence, signal?: AbortSignal): Promise<ResearchResource> {
   const url = sourceUrl(source.url);
   const id = `research:${projectId}:${url}`;
-  return write(['projects', 'resources'], async tx => {
+  return write(['projects', 'resources', 'runLeases'], async tx => {
+    signal?.throwIfAborted();
+    if (fence) await assertRunFence(tx, fence);
     if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
     const store = tx.objectStore('resources');
     const previous: ResearchResource | undefined = await result(store.get(id));
@@ -630,7 +698,25 @@ export async function saveProjectResearch(projectId: string, source: SearchSourc
       createdAt: previous?.createdAt ?? Date.now(),
     };
     await result(store.put(saved));
+    signal?.throwIfAborted();
     return saved;
+  });
+}
+
+export async function saveProjectNote(projectId: string, title: string, text: string, fence?: RunFence, signal?: AbortSignal): Promise<ProjectNote> {
+  const digest = await hashContract({ title, text });
+  const id = `note:${projectId}:${digest.slice(7)}`;
+  return write(['projects', 'resources', 'runLeases'], async tx => {
+    signal?.throwIfAborted();
+    if (fence) await assertRunFence(tx, fence);
+    if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
+    const store = tx.objectStore('resources');
+    const previous = await result<ProjectNote | undefined>(store.get(id));
+    if (previous) return previous;
+    const note: ProjectNote = { id, projectId, kind: 'note', title, text, createdAt: Date.now() };
+    await result(store.add(note));
+    signal?.throwIfAborted();
+    return note;
   });
 }
 

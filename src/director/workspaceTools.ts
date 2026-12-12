@@ -4,12 +4,14 @@ import { visualRequestSchema, type VisualRequest } from './visualApproval.ts';
 import { mediaQuoteToolSchema, type MediaQuoteRequest } from './mediaQuoteTool.ts';
 import type { GeneratedImage } from './agentProtocol.ts';
 import { isArtifactTool, parseArtifactCommand, type ArtifactCommand } from './artifactTools.ts';
+import { artifactFailure } from './artifactValidation.ts';
+import { isSeriesTool, seriesCommands, type SeriesCommand } from './seriesWorkspace.ts';
 import { DEFAULT_COVER_CROP, isArtworkRef, isCoverCrop, MAX_COVER_ZOOM, type PublicationArtwork } from '../portfolio/publicationArtwork.ts';
-import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, isSpecialistRole, type RoleConfig, type SpecialistRole } from './agentProtocol.ts';
-import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, toolsForRole, type DirectorSkill, type DirectorToolId } from './capabilities.ts';
+import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleConfig, type SpecialistRole } from './agentProtocol.ts';
+import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, isDirectorTool, toolsForRole, type DirectorSkill, type DirectorToolId } from './capabilities.ts';
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
-export type WorkspaceCommand = ArtifactCommand
+export type WorkspaceCommand = ArtifactCommand | SeriesCommand
   | { name: 'read_media_reference'; data: import('./mediaReferences').MediaReferenceRead; purpose: 'generate_media' | 'manage_custom_voice' }
   | { name: 'media_operation'; operation: import('./mediaGeneration').MediaOperation }
   | { name: 'persist_generated_media'; media: import('./mediaGeneration').GeneratedMedia }
@@ -48,7 +50,9 @@ const targetFields = {
   episodeNumber: { type: 'integer', minimum: 1, description: '指定集号。scope 为 episode 时，省略表示聊天所属剧集。' },
 };
 const stringField = (maxLength: number) => ({ type: 'string', maxLength });
-const toolList = { type: 'array', uniqueItems: true, items: { type: 'string', enum: TOOL_IDS } };
+const specialistToolIds = [...new Set(SPECIALIST_ROLES.flatMap(toolsForRole))];
+const toolList = { type: 'array', uniqueItems: true, items: { type: 'string', enum: specialistToolIds } };
+const specialistToolLimits = SPECIALIST_ROLES.map(role => `${role}: ${toolsForRole(role).join(', ')}`).join('\n');
 const skillList = { type: 'array', uniqueItems: true, items: { type: 'string' } };
 
 const BASE_WORKSPACE_TOOLS = [
@@ -66,9 +70,11 @@ const BASE_WORKSPACE_TOOLS = [
           zoom: { type: 'number', minimum: 1, maximum: MAX_COVER_ZOOM } } },
     } },
   { name: 'delete_workspace_item', description: '仅在群主要求删除时提交确认卡。可删除当前本地项目或本项目的指定剧集。提交卡片后请等待群主确认。', required: ['scope'], properties: targetFields },
-  { name: 'configure_member', description: '按增量修改当前群聊中指定角色的工具、技能、职责或约束。先查询 inspect_workspace。空职责或约束可清除本群自定义文本。',
+  { name: 'configure_member', description: '按增量修改本群中指定角色的工具、技能、职责或约束。先用 inspect_workspace 查询目标成员的权限。空职责或约束可清除本群自定义文本。',
     required: ['member'], properties: { member: { type: 'string', enum: SPECIALIST_ROLES },
-      addTools: toolList, removeTools: toolList, addSkills: skillList, removeSkills: skillList,
+      addTools: { ...toolList, description: `仅填写目标成员自己的 availableToolIds。各角色权限上限如下：\n${specialistToolLimits}` },
+      removeTools: { ...toolList, description: '仅填写目标成员当前 toolIds 中要移除的工具。' },
+      addSkills: skillList, removeSkills: skillList,
       duties: stringField(ROLE_INSTRUCTION_LIMIT), constraints: stringField(ROLE_INSTRUCTION_LIMIT) } },
   { name: 'create_skill', description: '创建一条浏览器技能库记录，返回技能 ID。正文使用 Markdown。', required: ['name', 'description', 'instructions'],
     properties: { name: stringField(64), description: stringField(240), instructions: stringField(MAX_SKILL_TEXT) } },
@@ -76,7 +82,10 @@ const BASE_WORKSPACE_TOOLS = [
   type: 'function', function: { name, description, parameters: { type: 'object', additionalProperties: false, properties, required } },
 }));
 
-export const WORKSPACE_TOOLS = [...BASE_WORKSPACE_TOOLS, { type: 'function', function: {
+export const WORKSPACE_TOOLS = [...BASE_WORKSPACE_TOOLS, ...Object.entries(seriesCommands).map(([name, schema]) => ({
+  type: 'function', function: { name, description: DIRECTOR_TOOLS[name as keyof typeof seriesCommands].description,
+    parameters: z.toJSONSchema(schema, { target: 'draft-07' }) },
+})), { type: 'function', function: {
   name: 'request_visual_approval', description: '送审关键图片。target 使用真实素材工件引用，提供用途、构图和 Scene/Beat。封面 beats 可为空。非关键图无需送审。成功后等待群主决定；重做后 replaces 指向被拒绝的审批 ID。',
   parameters: z.toJSONSchema(visualRequestSchema, { target: 'draft-07' }),
 } }, { type: 'function', function: {
@@ -88,10 +97,11 @@ export function isWorkspaceTool(name: string): name is WorkspaceCommand['name'] 
   return isArtifactTool(name) || WORKSPACE_TOOLS.some(tool => tool.function.name === name);
 }
 
-export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unknown): WorkspaceCommand {
+export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unknown, disabledTools: readonly DirectorToolId[] = []): WorkspaceCommand {
   if (name === 'estimate_media_cost') return { name, data: mediaQuoteToolSchema.parse(value).request };
   if (name === 'request_visual_approval') return { name, data: visualRequestSchema.parse(value) };
   if (isArtifactTool(name)) return parseArtifactCommand(name, value);
+  if (isSeriesTool(name)) return { name, data: seriesCommands[name].parse(value) } as SeriesCommand;
   if (name === 'read_media_reference' || name === 'provider_operation' || name === 'persist_generated_image' || name === 'media_operation' || name === 'persist_generated_media' || name === 'begin_handoff' || name === 'checkpoint_handoff') throw new Error('内部持久化操作不能由模型直接调用');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('工作区工具参数无效');
   const args = value as Record<string, unknown>;
@@ -103,11 +113,16 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
     if (typeof input !== 'string' || input.trim().length > limit || required && !input.trim()) throw new Error(`字段 ${key} 无效`);
     return input.trim();
   }
-  function list<T extends string>(key: string, check: (item: unknown) => item is T, limit: number) {
+  function list<T extends string>(key: string, check: (item: unknown, index: number) => item is T, limit: number) {
     const input = args[key];
     if (input === undefined) return undefined;
-    if (!Array.isArray(input) || input.length > limit || !input.every(check)) throw new Error(`字段 ${key} 包含无效 ID`);
-    return [...new Set(input)];
+    if (!Array.isArray(input) || input.length > limit) artifactFailure('INVALID_CONTRACT', `需要提供 ID 数组，最多 ${limit} 项`, [key]);
+    const values = new Set<T>();
+    for (const [index, item] of input.entries()) {
+      if (!check(item, index)) artifactFailure('INVALID_CONTRACT', '未知 ID，请使用工作区返回的 ID', [key, index]);
+      values.add(item);
+    }
+    return [...values];
   }
 
   if (name === 'inspect_workspace') return { name };
@@ -117,10 +132,26 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
   if (name === 'configure_member') {
     const member = args.member;
     if (!isSpecialistRole(member)) throw new Error('请选择有效的专业制作角色');
-    const allowsTool = (id: unknown): id is DirectorToolId => toolsForRole(member).some(tool => tool === id);
+    const allowedTools = toolsForRole(member);
+    const roleLabel = STUDIO_ROLES[member].name;
+    function roleTools(key: 'addTools' | 'removeTools') {
+      return list(key, (id, index): id is DirectorToolId => {
+        if (!isDirectorTool(id)) return false;
+        if (!allowedTools.includes(id)) {
+          const next = id === 'propose_manuscript'
+            ? '编剧保存原稿，由导演提交定稿建议，再由群主确认。'
+            : '请查询 inspect_workspace，使用目标成员的工具列表。';
+          artifactFailure('PERMISSION_DENIED', `${roleLabel}无权使用 ${id}。${next}`, [key, index]);
+        }
+        if (key === 'addTools' && disabledTools.includes(id)) {
+          artifactFailure('PERMISSION_DENIED', `${id} 已全局停用，请由群主在工具设置中启用。`, [key, index]);
+        }
+        return true;
+      }, TOOL_IDS.length);
+    }
     const skillId = (id: unknown): id is string => typeof id === 'string' && (LOCAL_SKILL_ID.test(id) || BUILTIN_SKILLS.some(skill => skill.id === id));
-    const addTools = list('addTools', allowsTool, TOOL_IDS.length);
-    const removeTools = list('removeTools', allowsTool, TOOL_IDS.length);
+    const addTools = roleTools('addTools');
+    const removeTools = roleTools('removeTools');
     const addSkills = list('addSkills', skillId, MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length);
     const removeSkills = list('removeSkills', skillId, MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length);
     const duties = text('duties', ROLE_INSTRUCTION_LIMIT);

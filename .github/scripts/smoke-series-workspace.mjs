@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { launch } from 'puppeteer-core';
+import { manuscriptBody } from '../../server/fixtures/productionContracts.mjs';
+
+const notes = '林在第 1 集使用旧号。第 2 集要回收旧号上线的伏笔。';
+const episode = { title: '下一集', summary: '回收旧号伏笔', expectedNumber: 2, templateEpisodeNumber: 1 };
+const steps = [
+  ['inspect_workspace', {}, output => {
+    assert.equal(output.nextEpisodeNumber, 2);
+    assert.equal(output.projectBible.revision, 0);
+  }],
+  ['configure_member', { member: 'writer', addTools: ['propose_manuscript', 'web_search'] }, output => {
+    assert.equal(output.issues[0].code, 'PERMISSION_DENIED');
+    assert.deepEqual(output.issues[0].path, ['addTools', 0]);
+  }],
+  ['configure_member', { member: 'writer', addTools: ['web_search'] }, output => {
+    assert.ok(output.toolIds.includes('web_search'));
+    assert.ok(!output.toolIds.includes('propose_manuscript'));
+  }],
+  ['read_episode', { episodeNumber: 1, view: 'manuscript', scene: 'Scene 01' }, output => {
+    assert.equal(output.status, 'approved');
+    assert.match(output.text, /旧号上线/);
+  }],
+  ['read_episode', { episodeNumber: 1, view: 'script', scene: 'Scene 01 深夜' }, output => {
+    assert.equal(output.status, 'saved');
+    assert.match(output.text, /2: .*"wait"/);
+  }],
+  ['create_episode', episode, output => {
+    assert.equal(output.number, 2);
+    assert.equal(output.title, episode.title);
+  }],
+  ['create_episode', episode, output => assert.equal(output.number, 2)],
+  ['create_episode', { title: '跳过集号', expectedNumber: 5 }, output => assert.match(output.error, /当前可新建的是第 3 集/)],
+  ['read_episode', { episodeNumber: 5, view: 'script' }, output => assert.equal(output.issues[0].code, 'SCOPE_MISMATCH')],
+  ['save_project_resource', { title: '旧号上线', text: '第二集从旧号的最后上线记录继续。' }, output => assert.equal(output.kind, 'note')],
+  ['save_project_resource', { title: '参考页', url: 'https://example.com/research' }, output => assert.equal(output.kind, 'research')],
+  ['propose_project_bible', { baseRevision: 0, text: notes }, output => assert.equal(output.status, 'approval-required')],
+  ['propose_project_bible', { baseRevision: 0, text: '用过时提案替换全剧设定。' }, output => assert.equal(output.status, 'approval-required')],
+];
+const followup = [
+  ['inspect_workspace', {}, output => {
+    assert.equal(output.projectBible.revision, 1);
+    assert.equal(output.currentEpisode, 2);
+  }],
+  ['search_project_resources', { query: '上线记录' }, output => assert.equal(output.results[0].type, 'note')],
+  ['read_episode', { episodeNumber: 1, view: 'progress' }, output => {
+    assert.ok(output.approvedManuscript);
+    assert.equal(output.hasSavedScript, true);
+    assert.ok(output.latestRun?.stage);
+  }],
+  ['read_episode', { episodeNumber: 2, view: 'publication' }, output => {
+    assert.equal(output.replayReady, false);
+    assert.match(output.replayError, /添加.*剧本/);
+  }],
+  ['read_episode', { episodeNumber: 1, view: 'publication' }, output => {
+    assert.equal(output.replayReady, true);
+    assert.equal(output.savedScriptChecked, false);
+  }],
+  ['read_episode', { episodeNumber: 2, view: 'manuscript' }, output => assert.equal(output.status, 'no_approved_manuscript')],
+];
+let providerError;
+const provider = createServer(async (request, response) => {
+  try {
+    let raw = '';
+    for await (const part of request) raw += part;
+    const { messages, tools } = JSON.parse(raw);
+    const plan = messages.some(message => message.role === 'user' && String(message.content).includes('SERIES_FOLLOWUP')) ? followup : steps;
+    const index = messages.filter(message => message.role === 'tool').length;
+    if (plan === followup) assert.match(messages.filter(message => message.role === 'system').map(message => message.content).join('\n'), /回收旧号上线的伏笔/);
+    const last = messages.at(-1);
+    if (index) {
+      assert.equal(last.role, 'tool', '仅查询剧本时不应被要求另行制作提案');
+      plan[index - 1][2](JSON.parse(last.content));
+    }
+    const [name, parameters] = plan[index] ?? [];
+    if (name) assert.ok(tools.some(tool => tool.function.name === name), name);
+    const delta = name
+      ? { tool_calls: [{ index: 0, id: `call-${index}`, type: 'function', function: { name, arguments: JSON.stringify(parameters) } }] }
+      : { content: '工作区检查完成。' };
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: name ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
+  } catch (error) {
+    providerError = error;
+    response.writeHead(422).end(String(error));
+  }
+});
+provider.listen(0, '127.0.0.1');
+await once(provider, 'listening');
+const reservation = createServer();
+reservation.listen(0, '127.0.0.1');
+await once(reservation, 'listening');
+const port = reservation.address().port;
+await new Promise(resolve => reservation.close(resolve));
+const origin = `http://127.0.0.1:${port}`;
+const directory = await mkdtemp(join(tmpdir(), 'lucid-series-smoke-'));
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  env: { ...process.env, DIRECTOR_AI_CONFIG_DIR: directory, DIRECTOR_AI_MODEL: 'series-fixture', DIRECTOR_AI_PROTOCOL: 'chat-completions',
+    DIRECTOR_AI_CONTEXT_WINDOW: '128000', DIRECTOR_AI_BASE_URL: `http://127.0.0.1:${provider.address().port}/v1`, DIRECTOR_AI_API_KEY: '' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let logs = '';
+vite.stdout.on('data', data => { logs += data; });
+vite.stderr.on('data', data => { logs += data; });
+let browser;
+try {
+  const readyUntil = Date.now() + 15_000;
+  while (!await fetch(origin + '/api/director/agent/config').then(res => res.ok).catch(() => false)) {
+    if (Date.now() > readyUntil || vite.exitCode !== null) throw new Error('导演服务未启动');
+    await delay(100);
+  }
+  browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    headless: true, pipe: true });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(15_000);
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewport({ width: 1280, height: 950 });
+  await page.goto(origin + '/studio');
+  await page.waitForSelector('.studio-composer textarea');
+  const project = await page.evaluate(async body => {
+    const store = await import('/src/studio/projectStore.ts');
+    const id = 'local-series-workspace';
+    const script = '// ===== Scene 01 深夜 =====\n{"op":"wait","ms":100}\n';
+    await store.createProject({ id, title: '系列测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script });
+    const [episode] = await store.listEpisodes(id);
+    const [chat] = await store.listChats(id);
+    const author = crypto.randomUUID();
+    await store.updateEpisode(id, episode.id, row => ({ ...row, framing: { preset: '9:16', stageScale: 'normal' } }));
+    await store.updateChat(id, chat.id, row => ({ ...row, members: ['writer'],
+      messages: [{ id: author, role: 'assistant', member: 'director', text: '第一集原稿' }] }));
+    const resource = await store.saveAgentManuscript(id, chat.id, author, crypto.randomUUID(), { ...body, idempotencyKey: crypto.randomUUID() });
+    await store.selectEpisodeManuscript(id, episode.id, resource.id);
+    return { id, episodeId: episode.id, chatId: chat.id };
+  }, manuscriptBody);
+  await page.goto(`${origin}/studio?story=${project.id}&chat=${project.chatId}`);
+  async function send(text) {
+    await page.waitForSelector('.studio-composer textarea');
+    await page.type('.studio-composer textarea', text);
+    await page.click('button[aria-label="发送消息"]');
+    await page.waitForFunction(() => document.body.innerText.includes('工作区检查完成。'));
+    await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+    if (providerError) throw providerError;
+  }
+  await send('检查成员授权，读第一集定稿和剧本，按第一集模板新建第二集，保存参考资料并提议全剧设定。');
+  const bible = 'section[aria-label="全剧设定提案"]';
+  const link = 'button::-p-text(打开第 2 集)';
+  await page.waitForSelector(bible);
+  assert.equal(await page.$eval(bible, el => el.textContent.includes('回收旧号上线的伏笔')), true);
+  assert.equal(await page.evaluate(async id => Boolean((await (await import('/src/studio/projectStore.ts')).getProject(id)).continuity), project.id), false);
+  await page.reload();
+  await page.waitForSelector(bible);
+  assert.equal((await page.$$(link)).length, 1);
+  if (process.env.SERIES_SCREENSHOT_DIR) {
+    await mkdir(process.env.SERIES_SCREENSHOT_DIR, { recursive: true });
+    const proposal = await page.$(bible);
+    await proposal.screenshot({ path: join(process.env.SERIES_SCREENSHOT_DIR, 'series-approval.png') });
+  }
+  await page.click(`${bible} button`);
+  await page.waitForFunction(() => document.body.innerText.includes('全剧设定已更新'));
+  await page.waitForFunction(() => document.querySelector('section[aria-label="全剧设定提案"] button')?.disabled);
+  await page.click(`${bible} button:nth-of-type(2)`);
+  await page.waitForFunction(() => document.body.innerText.includes('已拒绝全剧设定提案'));
+  await page.click(link);
+  await page.waitForFunction(previous => new URL(location.href).searchParams.get('chat') !== previous, {}, project.chatId);
+
+  const stored = await page.evaluate(async id => {
+    const store = await import('/src/studio/projectStore.ts');
+    const episodes = await store.listEpisodes(id);
+    const episode = episodes.find(row => row.number === 2);
+    const chat = (await store.listChats(id)).find(row => row.episodeId === episode.id);
+    return { count: episodes.length, script: episode.script, framing: episode.framing, tools: chat.memberSettings.writer.toolIds,
+      messages: chat.messages.length, notes: (await store.getProject(id)).continuity.text, kinds: (await store.listResources(id)).map(row => row.kind).sort() };
+  }, project.id);
+  assert.deepEqual(stored, { count: 2, script: '', framing: { preset: '9:16', stageScale: 'normal' },
+    tools: ['read_artifact', 'read_script', 'list_assets', 'save_manuscript', 'web_search'], messages: 0, notes, kinds: ['manuscript', 'note', 'research'] });
+  await send('SERIES_FOLLOWUP 请查看上集制作进度、这集的发布准备，以及项目资料里的旧号。');
+  await page.goto(`${origin}/studio/resources?story=${project.id}&resource=research`);
+  await page.waitForFunction(() => document.body.innerText.includes('旧号上线') && document.body.innerText.includes('参考页'));
+  assert.deepEqual(pageErrors, []);
+  console.log('PASS: member permissions, approved cross-episode reads, idempotent episode creation, template settings, approval continuity, resources and publication checks.');
+} catch (error) {
+  console.error(providerError ?? error, logs.slice(-2000));
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  vite.kill('SIGTERM');
+  provider.close();
+  await rm(directory, { recursive: true, force: true });
+}

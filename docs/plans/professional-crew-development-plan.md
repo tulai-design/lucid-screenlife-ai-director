@@ -101,6 +101,11 @@
 | `request_visual_approval` | ● | — | — | — | — | — | — |
 | `estimate_media_cost` | ● | — | ● | — | ● | — | — |
 | `inspect_workspace` | ● | — | — | — | — | — | — |
+| `create_episode` | ● | — | — | — | — | — | — |
+| `read_episode` | ● | — | — | — | — | — | — |
+| `propose_project_bible` | ● | — | — | — | — | — | — |
+| `save_project_resource` | ● | — | — | — | — | — | — |
+| `search_project_resources` | ● | — | — | — | — | — | — |
 | `update_workspace_info` | ● | — | — | — | — | — | — |
 | `delete_workspace_item` | ● | — | — | — | — | — | — |
 | `invite_member` | ● | — | — | — | — | — | — |

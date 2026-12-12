@@ -3,7 +3,7 @@ import { Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
-export type DeleteTargetKind = 'project' | 'episode' | 'chat' | 'asset' | 'manuscript' | 'research';
+export type DeleteTargetKind = 'project' | 'episode' | 'chat' | 'asset' | 'manuscript' | 'research' | 'note';
 
 export function deletionImpact(episode: boolean) {
   return episode
@@ -18,6 +18,7 @@ const KIND_IMPACT: Record<DeleteTargetKind, string> = {
   asset: '此素材将从当前项目的浏览器素材库中永久删除。若已有剧本通过 asset: 引用了它，回放或导出将找不到该文件。',
   manuscript: '此原稿将从项目资源库中永久删除。若某集已将其设为定稿，会同时取消该集的定稿关联。',
   research: '此参考资料将从项目资源库中永久删除，不会影响原始网页。',
+  note: '此创作笔记将从项目资源库中永久删除。',
 };
 
 export default function WorkspaceDeleteDialog({ label, episode = false, kind, description, onDelete, onClose }: {

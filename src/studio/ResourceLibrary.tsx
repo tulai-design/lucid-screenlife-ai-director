@@ -22,7 +22,7 @@ import MessageMarkdown from './MessageMarkdown';
 import WorkspaceDeleteDialog, { type DeleteTargetKind } from './WorkspaceDeleteDialog';
 import {
   sourceUrl,
-  type ManuscriptResource, type ProjectAsset, type ProjectResource, type ResearchResource,
+  type ManuscriptResource, type ProjectAsset, type ProjectResource, type ProjectNote, type ResearchResource,
   type StudioEpisode, type StudioProject,
 } from './projectStore';
 
@@ -74,7 +74,7 @@ type FinderFile =
     meta: string;
     sizeLabel: string;
     updatedAt: number;
-    resource: ResearchResource;
+    resource: ResearchResource | ProjectNote;
     hostname: string;
   }
   | {
@@ -153,6 +153,10 @@ function formatDateTime(timestamp?: number) {
 function safeHostname(url: string) {
   try { return new URL(url).hostname; }
   catch { return url; }
+}
+
+function researchText(resource: ResearchResource | ProjectNote) {
+  return resource.kind === 'note' ? resource.text : resource.snippet;
 }
 
 function downloadTextFile(text: string, filename: string, mime: string) {
@@ -323,13 +327,13 @@ function QuickLookDocumentDialog({ file, onOpenEpisode, onDelete, onClose }: {
           )
         )}
         {file.kind === 'research' && <div className="studio-finder-look-research">
-          <a className="studio-finder-look-url" href={file.resource.url} target="_blank" rel="noreferrer">
+          {file.resource.kind === 'research' && <a className="studio-finder-look-url" href={file.resource.url} target="_blank" rel="noreferrer">
             <Globe size={14} />
             <span>{file.resource.url}</span>
             <ExternalLink size={13} />
-          </a>
-          {file.resource.snippet ? (
-            <p className="studio-finder-look-snippet">{file.resource.snippet}</p>
+          </a>}
+          {researchText(file.resource) ? (
+            <p className="studio-finder-look-snippet">{researchText(file.resource)}</p>
           ) : (
             <p className="studio-finder-look-muted">该条资料暂无摘要笔记。</p>
           )}
@@ -347,7 +351,7 @@ function QuickLookDocumentDialog({ file, onOpenEpisode, onDelete, onClose }: {
             onClick={() => onDelete({ id: file.resource.id, label: file.resource.title, kind: 'manuscript' })}><Trash2 size={14} /> 删除原稿</Button>
           <Button variant="outline" size="sm" onClick={() => downloadManuscript(file.resource)}><Download size={14} /> 导出 MD</Button>
         </>}
-        {file.kind === 'research' && <>
+        {file.kind === 'research' && file.resource.kind === 'research' && <>
           <Button variant="ghost" size="sm" className="studio-delete-skill studio-danger-ghost"
             onClick={() => onDelete({ id: file.resource.id, label: file.resource.title, kind: 'research' })}><Trash2 size={14} /> 删除资料</Button>
           <Button size="sm" asChild><a href={file.resource.url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> 打开来源网页</a></Button>
@@ -471,7 +475,7 @@ export default function ResourceLibrary({
   const [contextMenu, setContextMenu] = useState<ContextMenuState>();
   const [mediaDialog, setMediaDialog] = useState<'upload' | 'image' | 'research'>();
   const [quickLookFileId, setQuickLookFileId] = useState<string>();
-  const [deleting, setDeleting] = useState<{ id: string; label: string; kind: Extract<DeleteTargetKind, 'asset' | 'manuscript' | 'research'> }>();
+  const [deleting, setDeleting] = useState<{ id: string; label: string; kind: Extract<DeleteTargetKind, 'asset' | 'manuscript' | 'research' | 'note'> }>();
   const contentRef = useRef<HTMLDivElement>(null);
 
   const atProjects = folder === 'projects';
@@ -599,20 +603,22 @@ export default function ResourceLibrary({
       });
 
     const researchFiles: FinderFile[] = resources
-      .filter((item): item is ResearchResource => item.kind === 'research')
+      .filter((item): item is ResearchResource | ProjectNote => item.kind === 'research' || item.kind === 'note')
       .map(resource => {
-        const host = safeHostname(resource.url);
+        const web = resource.kind === 'research' ? resource : undefined;
+        const host = web ? safeHostname(web.url) : '项目笔记';
+        const time = web?.searchedAt ?? resource.createdAt;
         return {
           id: `research:${resource.id}`,
           folder: 'research',
           kind: 'research',
           name: resource.title,
           subtitle: host,
-          ext: 'WEB',
-          kindLabel: '参考资料',
-          meta: resource.provider ? `${host} · ${resource.provider}` : host,
-          sizeLabel: formatDate(resource.searchedAt ?? resource.createdAt),
-          updatedAt: resource.searchedAt ?? resource.createdAt,
+          ext: web ? 'WEB' : 'TXT',
+          kindLabel: web ? '参考资料' : '创作笔记',
+          meta: web?.provider ? `${host} · ${web.provider}` : host,
+          sizeLabel: formatDate(time),
+          updatedAt: time,
           resource,
           hostname: host,
         };
@@ -710,7 +716,7 @@ export default function ResourceLibrary({
       || file.subtitle.toLowerCase().includes(trimmedQuery)
       || file.meta.toLowerCase().includes(trimmedQuery)
       || file.ext.toLowerCase().includes(trimmedQuery)
-      || (file.kind === 'research' && file.resource.snippet?.toLowerCase().includes(trimmedQuery))
+      || (file.kind === 'research' && researchText(file.resource)?.toLowerCase().includes(trimmedQuery))
       || (file.kind === 'script' && file.episode.summary.toLowerCase().includes(trimmedQuery))
     );
   }, [allFiles, atProjects, currentFolderSpec, trimmedQuery]);
@@ -837,8 +843,8 @@ export default function ResourceLibrary({
         {selectedFile.kind === 'script' && selectedFile.episode.summary && (
           <p className="studio-finder-preview-desc">{selectedFile.episode.summary}</p>
         )}
-        {selectedFile.kind === 'research' && selectedFile.resource.snippet && (
-          <p className="studio-finder-preview-desc">{selectedFile.resource.snippet}</p>
+        {selectedFile.kind === 'research' && researchText(selectedFile.resource) && (
+          <p className="studio-finder-preview-desc">{researchText(selectedFile.resource)}</p>
         )}
         {selectedFile.kind === 'manuscript' && (
           <p className="studio-finder-preview-desc">{selectedFile.resource.text.replace(/[#>*`_\-\n]+/g, ' ').trim().slice(0, 110) || 'Markdown 原稿'}</p>
@@ -852,7 +858,7 @@ export default function ResourceLibrary({
           {selectedFile.kind === 'manuscript' && (
             <Button variant="outline" size="sm" onClick={() => downloadManuscript(selectedFile.resource)}><Download size={14} /> 导出 MD</Button>
           )}
-          {selectedFile.kind === 'research' && (
+          {selectedFile.kind === 'research' && selectedFile.resource.kind === 'research' && (
             <Button variant="outline" size="sm" asChild><a href={selectedFile.resource.url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> 打开网页</a></Button>
           )}
           {selectedFile.kind === 'media' && selectedFile.entry.kind === 'local' && (
@@ -867,7 +873,7 @@ export default function ResourceLibrary({
           )}
           {selectedFile.kind === 'research' && (
             <Button variant="ghost" size="sm" className="studio-danger-ghost"
-              onClick={() => setDeleting({ id: selectedFile.resource.id, label: selectedFile.resource.title, kind: 'research' })}><Trash2 size={14} /> 删除</Button>
+              onClick={() => setDeleting({ id: selectedFile.resource.id, label: selectedFile.resource.title, kind: selectedFile.resource.kind })}><Trash2 size={14} /> 删除</Button>
           )}
           {selectedFile.kind === 'media' && selectedFile.entry.kind === 'local' && (
             <Button variant="ghost" size="sm" className="studio-danger-ghost"
@@ -889,7 +895,7 @@ export default function ResourceLibrary({
             <div><dt>字数</dt><dd>{selectedFile.charCount.toLocaleString()} 字</dd></div>
             <div><dt>大小</dt><dd>{selectedFile.sizeLabel}</dd></div>
           </>}
-          {selectedFile.kind === 'research' && <>
+          {selectedFile.kind === 'research' && selectedFile.resource.kind === 'research' && <>
             <div><dt>站点</dt><dd>{selectedFile.hostname}</dd></div>
             {selectedFile.resource.provider && <div><dt>检索源</dt><dd>{selectedFile.resource.provider}</dd></div>}
           </>}
@@ -1342,14 +1348,14 @@ export default function ResourceLibrary({
             </button>
           </>}
           {targetFile.kind === 'research' && <>
-            <a role="menuitem" className="studio-finder-menu-item" href={targetFile.resource.url} target="_blank" rel="noreferrer"
+            {targetFile.resource.kind === 'research' && <a role="menuitem" className="studio-finder-menu-item" href={targetFile.resource.url} target="_blank" rel="noreferrer"
               onClick={() => setContextMenu(undefined)}>
               <span className="studio-finder-menu-icon"><ExternalLink size={14} /></span>
               <span className="studio-finder-menu-label">打开来源网页</span>
-            </a>
+            </a>}
             <hr className="studio-finder-menu-sep" />
             <button type="button" role="menuitem" className="studio-finder-menu-item" data-danger=""
-              onClick={() => { setContextMenu(undefined); setDeleting({ id: targetFile.resource.id, label: targetFile.resource.title, kind: 'research' }); }}>
+              onClick={() => { setContextMenu(undefined); setDeleting({ id: targetFile.resource.id, label: targetFile.resource.title, kind: targetFile.resource.kind }); }}>
               <span className="studio-finder-menu-icon"><Trash2 size={14} /></span>
               <span className="studio-finder-menu-label">删除资料</span>
             </button>

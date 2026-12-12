@@ -6,11 +6,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { StageFraming } from '../director/stageApi';
-import { MAX_RENDER_ASSET_BYTES } from '../director/projectAssets';
 import PublicationArtworkFields from './PublicationArtworkFields';
 import { encodePublicationImage, publicationImages, type ArtworkSource } from './publicationImages';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork';
-import { prepareReplayScript } from '../portfolio/replayScript';
+import { publicationReplay } from './publicationReplay';
 import { STUDIO_SESSION_EXPIRED, STUDIO_SESSION_REQUIRED } from '../director/studioAuth';
 import { PORTFOLIO_API, PUBLISH_API, PUBLISH_LIMITS, workHref, type PublishedWork, type PublishEpisodeInput } from '../portfolio/publication';
 import { episodeLabel } from './EpisodeLibrary';
@@ -53,22 +52,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<PublishedWork>();
-  const replay = useMemo(() => {
-    const byId = new Map(assets.map(asset => [asset.id, asset]));
-    const referenced = new Map<string, ProjectAsset>();
-    try {
-      prepareReplayScript(episode.script, project.baseUrl, id => {
-        const asset = byId.get(id);
-        if (!asset) throw new Error(`找不到本集引用的素材 ${id}`);
-        referenced.set(id, asset);
-        return `asset:${id}`;
-      });
-      const files = [...referenced.values()];
-      const bytes = files.reduce((total, asset) => total + asset.file.size, 0);
-      if (bytes > MAX_RENDER_ASSET_BYTES) return { error: '单集引用的素材不能超过 96 MiB' };
-      return { files };
-    } catch (failure) { return { error: failure instanceof Error ? failure.message : '无法读取剧本' }; }
-  }, [assets, episode.script, project.baseUrl]);
+  const replay = useMemo(() => publicationReplay(episode.script, project.baseUrl, assets), [assets, episode.script, project.baseUrl]);
   const published = work?.episodes.find(item => item.id === episode.id);
 
   useEffect(() => {

@@ -4,14 +4,16 @@ import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '
 import {
   addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, deleteChat, deleteEpisode, deleteLocalProject,
   deleteProjectAsset, deleteProjectResource, getProject, listAssets, listChatSummaries, listChats,
-  listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, selectEpisodeManuscript,
+  listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, saveProjectNote, selectEpisodeManuscript, decideProjectBible,
   getChat, getEpisodeForExport, sendQueuedMessage, settleQueuedMessage, summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
-  type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
+  type CreateEpisodeOptions, type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import type { GeneratedImage, ManuscriptDraft, SearchSource } from '../director/agentProtocol';
 import { saveGeneratedMedia } from './projectStore';
 import type { GeneratedMedia } from '../director/mediaGeneration';
 import type { ArtifactScope } from './artifactStore';
+import type { RunFence } from '../director/recoveryProtocol';
+import type { StageFraming } from '../director/stageApi';
 import { EMPTY_QUEUE, type ChatMessageQueue, type ChatScope, type QueuePause } from './messageQueue';
 
 const BLANK: StudioProject = {
@@ -314,8 +316,11 @@ export function useStudioProjects(report: (message: string) => void) {
     return save(projectId, () => createChat(projectId, episodeId), showChat);
   }
 
-  function newEpisode(projectId: string, title: string, summary: string) {
-    return save(projectId, () => createEpisode(projectId, title, summary), ({ episode, chat }) => {
+  function newEpisode(projectId: string, title: string, summary: string, options?: CreateEpisodeOptions) {
+    return save(projectId, () => createEpisode(projectId, title, summary, options), ({ episode, chat }) => {
+      if (current.current === projectId) setProject(currentProject => ({ ...currentProject,
+        lastEpisodeNumber: Math.max(currentProject.lastEpisodeNumber ?? 0, episode.number),
+      }));
       showEpisode(episode);
       showChat(chat);
     });
@@ -340,8 +345,12 @@ export function useStudioProjects(report: (message: string) => void) {
     return save(projectId, () => saveAgentManuscript(projectId, chatId, messageId, saveId, draft), showResource);
   }
 
-  function saveResearch(projectId: string, source: SearchSource) {
-    return save(projectId, () => saveProjectResearch(projectId, source), showResource);
+  function saveResearch(projectId: string, source: SearchSource, fence?: RunFence, signal?: AbortSignal) {
+    return save(projectId, () => saveProjectResearch(projectId, source, fence, signal), showResource);
+  }
+
+  function saveNote(projectId: string, title: string, text: string, fence?: RunFence, signal?: AbortSignal) {
+    return save(projectId, () => saveProjectNote(projectId, title, text, fence, signal), showResource);
   }
 
   return {
@@ -350,7 +359,14 @@ export function useStudioProjects(report: (message: string) => void) {
     }),
     project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode, removeChat, removeResource, removeAsset,
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
-    selectManuscript, saveManuscript, saveResearch, decideManuscript,
+    selectManuscript, saveManuscript, saveResearch, saveNote, decideManuscript,
+    updateEpisodeFraming: (projectId: string, episodeId: string, framing: StageFraming) => save(projectId,
+      () => updateEpisode(projectId, episodeId, episode => ({ ...episode, framing })), showEpisode),
+    decideBible: (projectId: string, chatId: string, messageId: string, proposalId: string, approved: boolean) =>
+      save(projectId, () => decideProjectBible(projectId, chatId, messageId, proposalId, approved), saved => {
+        if (current.current === projectId) setProject(saved.project);
+        showChat(saved.chat);
+      }),
     updateMessageQueue, readQueuedConversation, beginQueuedMessage, finishQueuedMessage,
   };
 }
