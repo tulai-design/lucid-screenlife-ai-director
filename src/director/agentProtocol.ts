@@ -8,7 +8,7 @@ import { PRODUCTION_PROTOCOL, contractIssueSchema, type ContractIssue } from './
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
 import type { StageFraming, VideoExportOptions } from './stageApi';
-import type { CompactionResult, ContextUsage } from './contextProtocol';
+import type { CompactionResult, ContextCapacity, ContextUsage } from './contextProtocol';
 import type { ScriptCandidate } from './scriptDelivery';
 import type { ModelProtocol, ReasoningEffort } from './modelReasoning';
 
@@ -44,14 +44,13 @@ export function isSpecialistRole(value: unknown): value is SpecialistRole {
   return SPECIALIST_ROLES.some(role => role === value);
 }
 
-export interface ModelProfile {
+export interface ModelProfile extends ContextCapacity {
   id: string;
   label: string;
   configured: boolean;
   baseUrl: string;
   model: string;
   hasKey: boolean;
-  contextWindow?: number;
   protocol?: ModelProtocol;
   reasoningEffort?: ReasoningEffort;
 }

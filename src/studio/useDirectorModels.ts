@@ -52,8 +52,8 @@ export function useDirectorModels(report: (message: string) => void) {
 
   function persist(next: ModelProfile[]) {
     setProfiles(next);
-    try { localStorage.setItem(PROFILES_KEY, JSON.stringify(next.map(({ id, label, baseUrl, model, contextWindow, protocol, reasoningEffort }) => ({
-      id, label, baseUrl, model, contextWindow, protocol, reasoningEffort,
+    try { localStorage.setItem(PROFILES_KEY, JSON.stringify(next.map(({ id, label, baseUrl, model, contextWindow, contextWindowSource, protocol, reasoningEffort }) => ({
+      id, label, baseUrl, model, contextWindow: contextWindowSource ? undefined : contextWindow, protocol, reasoningEffort,
     })))); }
     catch { report('当前浏览器无法记住模型配置'); }
   }

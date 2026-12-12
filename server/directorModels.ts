@@ -3,13 +3,14 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ModelProfile } from '../src/director/agentProtocol';
-import { isContextWindow } from '../src/director/contextProtocol';
-import { isModelProtocol, isReasoningEffort, modelProtocolFor, supportedEffort } from '../src/director/modelReasoning';
-import { MODEL_PROVIDERS, modelProviderForUrl, sameCredentialScope, type ListedModel } from '../src/director/modelProviders';
-import { geminiBaseUrl } from './modelRequest';
-import { ASSET_ID } from '../src/director/projectAssets';
-import { BodyError, readProviderJson } from './localHttp';
-import { directorConfigDirectory } from './directorConfigDirectory';
+import { isContextWindow, type ContextCapacity } from '../src/director/contextProtocol.ts';
+import { isModelProtocol, isReasoningEffort, modelProtocolFor, supportedEffort } from '../src/director/modelReasoning.ts';
+import { MODEL_PROVIDERS, modelProviderForUrl, sameCredentialScope, type ListedModel } from '../src/director/modelProviders.ts';
+import { geminiBaseUrl } from './modelRequest.ts';
+import { getContextWindows } from './modelContextWindows.ts';
+import { ASSET_ID } from '../src/director/projectAssets.ts';
+import { BodyError, readProviderJson } from './localHttp.ts';
+import { directorConfigDirectory } from './directorConfigDirectory.ts';
 
 const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -18,7 +19,7 @@ const MAX_PROFILES = 30;
 const validId = (id: string) => id === ENVIRONMENT_ID || ASSET_ID.test(id);
 const missing = (error: unknown) => error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'contextWindow' | 'protocol' | 'reasoningEffort'> {
+export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'protocol' | 'reasoningEffort'>, ContextCapacity {
   apiKey: string;
   createdAt: number;
 }
@@ -97,6 +98,26 @@ function aihubmixContextWindows() {
   return pending;
 }
 
+async function fillContextWindows(entries: { target: ContextCapacity; baseUrl: string; model: string }[]) {
+  const missing = entries.filter(({ target }) => target.contextWindow === undefined);
+  const hub = missing.filter(({ baseUrl }) => modelProviderForUrl(baseUrl) === 'aihubmix');
+  if (hub.length) {
+    const windows = await aihubmixContextWindows();
+    for (const { target, model } of hub) {
+      const limit = windows.get(model);
+      if (limit) { target.contextWindow = limit; target.contextWindowSource = 'AIHubMix'; }
+    }
+  }
+  const remaining = missing.filter(({ target }) => target.contextWindow === undefined);
+  if (!remaining.length) return;
+  const lookup = await getContextWindows();
+  if (!lookup) return;
+  for (const { target, baseUrl, model } of remaining) {
+    const limit = lookup(baseUrl, model);
+    if (limit) { target.contextWindow = limit; target.contextWindowSource = 'models.dev'; }
+  }
+}
+
 async function listModels(baseUrl: string, apiKey: string, protocol?: ModelProfile['protocol']) {
   const preset = modelProviderForUrl(baseUrl);
   const native = preset === 'aihubmix' || preset === 'apimart' ? undefined : modelProtocolFor({ baseUrl, model: '', protocol });
@@ -141,10 +162,7 @@ async function listModels(baseUrl: string, apiKey: string, protocol?: ModelProfi
       contextWindow: isContextWindow(capacity) ? capacity : undefined });
     if (models.size >= 2500) break;
   }
-  if (preset === 'aihubmix') {
-    const windows = await aihubmixContextWindows();
-    for (const model of models.values()) model.contextWindow = model.contextWindow ?? windows.get(model.id);
-  }
+  await fillContextWindows([...models.values()].map(target => ({ target, model: target.id, baseUrl })));
   return [...models.values()].sort((first, second) => first.id.localeCompare(second.id));
 }
 
@@ -160,8 +178,8 @@ function configuredEnvironment(): Provider | undefined {
     reasoningEffort: supportedEffort({ baseUrl, model, protocol }, process.env.DIRECTOR_AI_REASONING_EFFORT), contextWindow: isContextWindow(contextWindow) ? contextWindow : undefined };
 }
 
-export function publicProfile({ id, label, baseUrl, model, apiKey, contextWindow, protocol, reasoningEffort }: Provider): ModelProfile {
-  return { id, label, baseUrl, model, contextWindow, protocol, reasoningEffort, hasKey: Boolean(apiKey), configured: providerReady({ baseUrl, model, apiKey }) };
+export function publicProfile({ id, label, baseUrl, model, apiKey, contextWindow, contextWindowSource, protocol, reasoningEffort }: Provider): ModelProfile {
+  return { id, label, baseUrl, model, contextWindow, contextWindowSource, protocol, reasoningEffort, hasKey: Boolean(apiKey), configured: providerReady({ baseUrl, model, apiKey }) };
 }
 
 export function openModelStore() {
@@ -198,7 +216,7 @@ export function openModelStore() {
     return initialized;
   }
 
-  async function load() {
+  async function readProfiles() {
     try {
       await initialize();
       const files = await readdir(directory).catch((error: unknown) => { if (missing(error)) return []; throw error; });
@@ -215,16 +233,14 @@ export function openModelStore() {
       const environment = configuredEnvironment();
       const stored: Provider[] = records.flatMap(record => record?.provider ? [record.provider] : []);
       if (environment && !records.some(record => record?.id === ENVIRONMENT_ID)) stored.unshift(environment);
-      if (stored.some(provider => provider.contextWindow === undefined && modelProviderForUrl(provider.baseUrl) === 'aihubmix')) {
-        const windows = await aihubmixContextWindows();
-        for (const provider of stored) {
-          if (provider.contextWindow === undefined && modelProviderForUrl(provider.baseUrl) === 'aihubmix') {
-            provider.contextWindow = windows.get(provider.model);
-          }
-        }
-      }
       return new Map(stored.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map(model => [model.id, model]));
     } catch { throw new BodyError('无法读取本机模型配置，请检查用户目录的文件权限和配置格式', 500); }
+  }
+
+  async function load() {
+    const profiles = await readProfiles();
+    await fillContextWindows([...profiles.values()].map(target => ({ target, baseUrl: target.baseUrl, model: target.model })));
+    return profiles;
   }
 
   async function write(id: string, data: Provider | null) {
@@ -245,12 +261,12 @@ export function openModelStore() {
     return operation;
   }
 
-  function save(value: unknown) {
-    return commit(async () => {
+  async function save(value: unknown) {
+    const stored = await commit(async () => {
       const data = parseProvider(value);
       if (data.reasoningEffort && !supportedEffort(data, data.reasoningEffort)) throw new BodyError('所选模型和接口不支持此思考档位');
       const { credentialId } = catalogConfig(value);
-      const models = await load();
+      const models = await readProfiles();
       const previous = models.get(data.id);
       if (!previous && models.size >= MAX_PROFILES) throw new BodyError('本机服务最多保存 30 个模型配置');
       const next = {
@@ -261,18 +277,20 @@ export function openModelStore() {
       await write(next.id, next);
       return next;
     });
+    await fillContextWindows([{ target: stored, baseUrl: stored.baseUrl, model: stored.model }]);
+    return stored;
   }
 
   async function catalog(value: unknown) {
     const { baseUrl, apiKey, credentialId, protocol } = catalogConfig(value);
-    const key = apiKey || (credentialId ? existingKey(await load(), credentialId, baseUrl) : '');
+    const key = apiKey || (credentialId ? existingKey(await readProfiles(), credentialId, baseUrl) : '');
     return listModels(baseUrl, key, protocol);
   }
 
   function remove(id: string | null) {
     return commit(async () => {
       if (!id || !validId(id)) throw new BodyError('模型配置 ID 无效');
-      await load();
+      await readProfiles();
       if (id === ENVIRONMENT_ID && configuredEnvironment()) await write(id, null);
       else await rm(modelPath(id), { force: true }).catch(() => { throw new BodyError('无法移除本机模型配置', 500); });
     });

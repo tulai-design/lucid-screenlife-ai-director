@@ -1,4 +1,5 @@
 import type { ModelProtocol } from './modelReasoning.ts';
+import type { ContextCapacity } from './contextProtocol.ts';
 
 export const MODEL_PROVIDERS = {
   apimart: {
@@ -29,11 +30,10 @@ export function sameCredentialScope(first: string, second: string) {
   return Boolean(provider && provider === modelProviderForUrl(second));
 }
 
-export interface ListedModel {
+export interface ListedModel extends ContextCapacity {
   id: string;
   owner?: string;
   tags?: string[];
-  contextWindow?: number;
 }
 
 export interface ModelCatalogRequest {

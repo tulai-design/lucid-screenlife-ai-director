@@ -27,7 +27,13 @@ export interface CompactionInput {
 
 export interface CompactionResult { text: string; modelLabel: string }
 
-export interface ContextUsage {
+export interface ContextCapacity {
+  contextWindow?: number;
+  /** Only inferred capacities have a source. They must not become saved overrides. */
+  contextWindowSource?: 'models.dev' | 'AIHubMix';
+}
+
+export interface ContextUsage extends ContextCapacity {
   requestKey?: string;
   requestAttempt?: number;
   startedAt?: number;
@@ -39,7 +45,6 @@ export interface ContextUsage {
   modelLabel: string;
   reasoningEffort?: ReasoningEffort;
   resolvedModel?: string;
-  contextWindow?: number;
   step: number;
   counts: ContextCounts;
   prefixKey?: string;

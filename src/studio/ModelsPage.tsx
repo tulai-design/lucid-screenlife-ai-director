@@ -175,6 +175,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
       {models.profiles.map(profile => <div className="studio-profile-row" key={profile.id}>
         <div className="studio-profile-identity"><StudioModelIcon model={profile.model} size={22} /><div><strong>{profile.label}</strong><code>{profile.model}</code><p title={profile.baseUrl}>{profile.baseUrl} · {profile.contextWindow !== undefined ? `${profile.contextWindow.toLocaleString()} Token` : '容量未配置'}
+          {profile.contextWindowSource && ` · ${profile.contextWindowSource}`}
           {profile.reasoningEffort && supportedEffort(profile, profile.reasoningEffort) && ` · 思考${REASONING_LABELS[profile.reasoningEffort]}`}</p></div></div>
         <span className="studio-profile-state" data-connected={profile.configured}>{profile.configured ? '已配置' : '待连接'}</span>
         <Button size="sm" variant="outline" disabled={!models.available} onClick={() => setEditing({ profile })}>

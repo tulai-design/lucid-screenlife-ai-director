@@ -860,8 +860,11 @@
 .studio-start-resource .studio-start-thumbnail { display: grid; place-items: center; flex: none; width: 32px; height: 32px; overflow: hidden; background: #e9e9ee; border-radius: 5px; color: #8c7b65; }
 .studio-start-thumbnail.is-chat { background: #e9edf4; color: #7288ab; }
 .studio-start-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
-.studio-start-resource time { color: var(--studio-quiet); font-size: 10.5px; }
+.studio-start-resource time { color: var(--studio-quiet); font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .studio-start-action { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; flex: none; color: var(--studio-blue); font-size: 11px; opacity: 0; }
+@media (width > 640px) {
+  .studio-start-action { inline-size: 7em; }
+}
 .studio-start-resource:hover .studio-start-action, .studio-start-resource:focus-visible .studio-start-action { opacity: 1; }
 .studio-composer-utilities { display: flex; align-items: center; flex: none; gap: 4px; }
 @media (max-width: 640px) {
@@ -3107,10 +3110,8 @@
   right: 0;
   left: auto;
   z-index: 25;
-  max-height: min(620px, calc(100dvh - 145px));
   overflow: auto;
   overscroll-behavior: contain;
-  transform-origin: bottom right;
   border: 1px solid rgb(15 23 42 / 10%);
   border-radius: 13px;
   background: rgb(255 255 255 / 96%);
@@ -3122,6 +3123,7 @@
 .studio-context-meter [data-context-panel] > div { width: min(310px, calc(100vw - 55px)); }
 .studio-context-detail { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
 .studio-context-help { font-size: 11px; line-height: 1.5; color: var(--studio-muted); }
+.studio-context-capacity { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; color: var(--studio-muted); }
 .studio-context-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; background: var(--studio-inset); padding-left: 7px; border-radius: 6px; }
 .studio-context-summary-row > span { min-width: 0; }
 .studio-context-summary-row button { flex: none; }

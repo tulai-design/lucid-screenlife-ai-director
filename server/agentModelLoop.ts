@@ -9,6 +9,7 @@ import { AgentTimeoutError, startAgentDeadline } from './agentDeadline.ts';
 import { ChatCompletionError, readChatCompletion, type ModelMetadata } from './chatCompletion.ts';
 import { diagnosticError, diagnosticSnapshot, observeResponse, responseMetadata, sanitizeDiagnostic } from './diagnostics.ts';
 import { estimateModelCost } from './modelPricing.ts';
+import { cachedContextWindow } from './modelContextWindows.ts';
 import { readNativeCompletion } from './nativeModelStream.ts';
 import { buildModelRequest, type ProviderMessage } from './modelRequest.ts';
 import type { Provider } from './directorModels.ts';
@@ -60,7 +61,8 @@ export async function streamReply(
       const startedAt = Date.now();
       let usage: ContextUsage = {
         member, profileId: provider.id, model: provider.model, modelLabel: provider.label, reasoningEffort: request.effort,
-        contextWindow: provider.contextWindow, step, counts: { ...counts }, requestKey, requestAttempt: attempt, startedAt,
+        contextWindow: provider.contextWindow, contextWindowSource: provider.contextWindowSource,
+        step, counts: { ...counts }, requestKey, requestAttempt: attempt, startedAt,
         prefixKey: trace.prefixKey, l1Tokens: trace.l1Tokens, cacheStatus: 'not_reported', status: 'streaming', updatedAt: startedAt,
       };
       function reportUsage(change: Partial<ContextUsage> = {}) {
@@ -145,8 +147,10 @@ export async function streamReply(
         diagnostic.finishReason = metadata.finishReason;
         diagnostic.response = capture?.snapshot();
         const reported = metadata.usage;
+        const upstream = metadata.model && metadata.model !== provider.model ? metadata.model : undefined;
+        const contextWindow = upstream ? cachedContextWindow(provider.baseUrl, upstream) : provider.contextWindow;
         reportUsage({ counts: { ...counts }, resolvedModel: metadata.model,
-          contextWindow: metadata.model && metadata.model !== provider.model ? undefined : provider.contextWindow,
+          contextWindow, contextWindowSource: upstream ? (contextWindow ? 'models.dev' : undefined) : provider.contextWindowSource,
           cachedInputTokens: reported?.cachedInputTokens, cacheWriteTokens: reported?.cacheWriteTokens,
           cacheStatus: reported?.cachedInputTokens !== undefined || reported?.cacheWriteTokens !== undefined ? 'reported' : 'not_reported',
           reportedInputTokens: reported?.inputTokens, reportedOutputTokens: reported?.outputTokens,

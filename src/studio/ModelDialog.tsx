@@ -39,12 +39,17 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
   const [model, setModel] = useState(initial?.model ?? '');
   const [protocol, setProtocol] = useState<ModelProtocol | 'auto'>(initial?.protocol ?? 'auto');
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort | 'default'>(initial?.reasoningEffort ?? 'default');
-  const [contextWindow, setContextWindow] = useState(initial?.contextWindow?.toString() ?? '');
+  const [capacityInputValue, setContextWindow] = useState(initial?.contextWindowSource ? undefined : initial?.contextWindow?.toString());
   const [apiKey, setKey] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [catalog, setCatalog] = useState<ListedModel[]>();
+  const listed = catalog?.find(entry => entry.id === model);
+  const inferred = listed ?? (initial?.model === model && initial.baseUrl === baseUrl ? initial : undefined);
+  const contextWindow = capacityInputValue ?? (listed?.contextWindowSource ? '' : listed?.contextWindow?.toString() ?? '');
+  const capacityPlaceholder = inferred?.contextWindowSource && inferred.contextWindow
+    ? `自动 · ${inferred.contextWindow.toLocaleString()}（${inferred.contextWindowSource}）` : '留空自动查询';
   const [query, setQuery] = useState('');
   const [catalogError, setCatalogError] = useState('');
   const catalogRequest = useRef<AbortController>(null);
@@ -60,10 +65,13 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
   const effectiveProtocol = reasoningParameters(connection, selectedEffort, true).protocol;
   const presetUrls = provider === 'custom' ? [] : MODEL_PROVIDERS[provider].urls;
   useEffect(() => () => catalogRequest.current?.abort(), []);
-  useEffect(() => {
-    const listed = catalog?.find(entry => entry.id === model);
-    if (listed?.contextWindow) setContextWindow(current => current || String(listed.contextWindow));
-  }, [catalog, model]);
+
+  function selectModel(id: string) {
+    if (model === id) return;
+    setModel(id);
+    setReasoningEffort('default');
+    setContextWindow(undefined);
+  }
 
   function resetCatalog() {
     catalogRequest.current?.abort();
@@ -135,7 +143,7 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
           setProvider(next);
           setBaseUrl(MODEL_PROVIDERS[next].urls[0]);
           setModel('');
-          setContextWindow('');
+          setContextWindow(undefined);
           if (!initial) setLabel(suggestedLabel(next, profiles));
         }}>
           <SelectTrigger id="director-model-provider"><SelectValue /></SelectTrigger>
@@ -151,7 +159,7 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
           resetCatalog();
           const value = event.target.value;
           if (!sameCredentialScope(value, baseUrl)) setKey('');
-          if (value !== baseUrl) setContextWindow('');
+          if (value !== baseUrl) setContextWindow(undefined);
           setBaseUrl(value);
         }} placeholder="https://api.example.com/v1" required disabled={saving} /> : <Select value={presetUrls.find(url => url === baseUrl) ?? presetUrls[0]} disabled={saving}
         onValueChange={value => { resetCatalog(); setBaseUrl(value); }}>
@@ -172,7 +180,7 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
         <div className="studio-key-field">
           <div className="studio-model-id-field">
             {model.trim() && <StudioModelIcon model={model.trim()} size={16} />}
-            <Input id="director-model-id" value={model} onChange={event => { setModel(event.target.value); setReasoningEffort('default'); setContextWindow(String(catalog?.find(entry => entry.id === event.target.value)?.contextWindow ?? '')); }} required maxLength={150} placeholder="选择或输入模型 ID" disabled={saving} />
+            <Input id="director-model-id" value={model} onChange={event => selectModel(event.target.value)} required maxLength={150} placeholder="选择或输入模型 ID" disabled={saving} />
           </div>
           <Button type="button" variant="outline" disabled={saving || loadingCatalog || !baseUrl.trim() || !available} onClick={() => void loadCatalog()}>
             <RefreshCw size={15} className={loadingCatalog ? 'animate-spin' : undefined} />{loadingCatalog ? '正在拉取' : '拉取列表'}
@@ -211,14 +219,14 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
           : protocol !== 'auto' && provider === 'custom' && <p className="studio-config-help">{MODEL_PROTOCOL_HINTS[protocol]}</p>}
         <Label htmlFor="director-context-window">上下文容量（Token）</Label>
         <Input ref={capacityInput} id="director-context-window" type="number" min={1024} max={10_000_000} step={1} value={contextWindow}
-          onChange={event => setContextWindow(event.target.value)} placeholder="例如 128000" aria-describedby="director-context-window-help" disabled={saving} />
-        <p className="studio-config-help" id="director-context-window-help">填写供应商公布的准确 Token 数，例如 128000 或 131072。拉取模型列表时会尝试自动填写，未知可留空。</p>
+          onChange={event => setContextWindow(event.target.value)} placeholder={capacityPlaceholder} aria-describedby="director-context-window-help" disabled={saving} />
+        <p className="studio-config-help" id="director-context-window-help">手动填写的容量优先。留空时优先使用供应商提供的容量，缺失时按模型 ID 从 models.dev 查询。</p>
         {catalogError && <p className="studio-dialog-error" role="alert">{catalogError}</p>}
         {catalog && <section className="studio-model-catalog" aria-label="服务商模型列表">
           <div className="studio-catalog-search"><Search size={15} aria-hidden="true" /><Input aria-label="筛选模型" placeholder="筛选模型 ID 或厂商" value={query} onChange={event => setQuery(event.target.value)} /></div>
           <div className="studio-catalog-info" role="status">{matching.length} / {catalog.length} 个模型</div>
           {matching.length ? <ul className="studio-catalog-results">{matching.map(entry => <li key={entry.id}>
-            <Button type="button" variant="ghost" aria-pressed={model === entry.id} title={entry.id} onClick={() => { if (model !== entry.id) setReasoningEffort('default'); setModel(entry.id); setContextWindow(String(entry.contextWindow ?? (model === entry.id ? contextWindow : ''))); }}>
+            <Button type="button" variant="ghost" aria-pressed={model === entry.id} title={entry.id} onClick={() => selectModel(entry.id)}>
               <StudioModelIcon model={entry.id} size={16} /><span>{entry.id}</span>{entry.contextWindow ? <small>{Math.round(entry.contextWindow / 1000)}k</small> : entry.owner && <small>{entry.owner}</small>}{model === entry.id && <Check size={15} />}
             </Button>
           </li>)}</ul> : <p className="studio-config-help">{catalog.length ? '没有匹配的模型。' : '服务商未返回模型，可以手动填写 ID。'}</p>}

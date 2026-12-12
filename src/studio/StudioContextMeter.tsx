@@ -113,8 +113,9 @@ export default function StudioContextMeter({ context, chat, draft, model, models
   const summary = activeSummary(chat);
   const usage = { ...chat.contextUsage, ...runs.current?.contextUsage };
   const directorCounts = running ? displayedContext(running) : next?.counts ?? {};
-  const directorWindow = running ? memberCapacity(running) : model?.contextWindow;
-  const directorCapacityMissing = running?.resolvedModel && running.resolvedModel !== running.model;
+  const capacity = running ? memberCapacity(running) : model;
+  const directorWindow = capacity?.contextWindow;
+  const upstreamChanged = running?.resolvedModel && running.resolvedModel !== running.model;
   const selected = models.find(profile => profile.id === summaryModel && profile.configured) ?? models.find(profile => profile.id === model?.id && profile.configured) ?? models.find(profile => profile.configured);
   const countTooLarge = next?.tooLarge;
   const compactSuggested = countTooLarge || Boolean(directorWindow && sumContext(directorCounts) >= directorWindow * 0.8);
@@ -130,8 +131,8 @@ export default function StudioContextMeter({ context, chat, draft, model, models
     const current = models.find(profile => profile.id === item.profileId && profile.model === item.model);
     // A gateway can return a different upstream model than the configured one.
     // Its measured request should keep its own capacity, if known.
-    if (item.resolvedModel && item.resolvedModel !== item.model) return item.contextWindow;
-    return current ? current.contextWindow : item.contextWindow;
+    if (item.resolvedModel && item.resolvedModel !== item.model) return item;
+    return current ?? item;
   }
 
   function detail(): ReactNode {
@@ -145,18 +146,22 @@ export default function StudioContextMeter({ context, chat, draft, model, models
       </div>}
       {countTooLarge && <p className="studio-context-help" role="status">待发送的聊天内容已达到长度限制，请先压缩。</p>}
       {compacting && <p className="studio-context-help" role="status">正在压缩 · {compacting.completed} / {compacting.total} 批</p>}
-      {!directorWindow && (directorCapacityMissing
+      {directorWindow && capacity?.contextWindowSource && <div className="studio-context-capacity">
+        <span>容量来自 {capacity.contextWindowSource}</span>
+        {!upstreamChanged && <Button variant="ghost" size="xs" onClick={() => configureCapacity(running?.profileId ?? model?.id)}>调整容量</Button>}
+      </div>}
+      {!directorWindow && (upstreamChanged
         ? <p className="studio-context-help">供应商返回的模型与配置不同，当前请求的容量未知。</p>
         : <Button variant="outline" size="xs" onClick={() => configureCapacity(running ? running.profileId : model?.id)}>配置模型容量</Button>)}
       <div className="studio-context-member-usage">
         {directorUsage.length > 0 && <p className="studio-context-help">各成员最近一次模型请求</p>}
         {directorUsage.map(item => {
           const total = sumContext(displayedContext(item));
-          const limit = memberCapacity(item);
+          const { contextWindow: limit, contextWindowSource } = memberCapacity(item);
           return <details className="studio-context-member" key={item.member}>
             <summary><MemberIcon member={item.member} /><span>{STUDIO_ROLES[item.member].name}</span><small>{total.toLocaleString()} Token{limit ? ` · ${Math.round(total / limit * 100)}%` : ''}</small><ChevronRight size={12} /></summary>
             <UsageDetails usage={item} active={Boolean(runs.current?.contextUsage?.[item.member] && active)} />
-            {limit && <p className="studio-context-help">剩余约 {Math.max(0, limit - total).toLocaleString()} Token</p>}
+            {limit && <p className="studio-context-help">剩余约 {Math.max(0, limit - total).toLocaleString()} / {limit.toLocaleString()} Token{contextWindowSource && ` · ${contextWindowSource}`}</p>}
             {!limit && (!item.resolvedModel || item.resolvedModel === item.model) && models.some(profile => profile.id === item.profileId && profile.model === item.model) &&
               <Button variant="ghost" size="xs" onClick={() => configureCapacity(item.profileId)}>配置模型容量</Button>}
             <dl className="studio-context-breakdown">

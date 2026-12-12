@@ -17,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -313,7 +314,7 @@ function Breakdown({
     <div className="w-72 p-3">
       <div className="mb-2.5 flex items-baseline justify-between">
         <p className="font-medium text-sm tabular-nums text-zinc-900 dark:text-zinc-100">{formatTokens(shownUsed)} Token</p>
-        <p className="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{knownLimit ? ` / ${formatTokens(limit)}` : "容量未知"}</p>
+        <p className="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{knownLimit ? ` / ${limit.toLocaleString()} Token` : "容量未知"}</p>
       </div>
 
       {/* One bar for the whole window, a segment per source. The tick marks
@@ -465,6 +466,32 @@ export default function AIContextMeter({
   }, [expanded, onExpandedChange]);
   const panelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [placement, setPlacement] = useState<{ below: boolean; maxHeight: number }>();
+
+  // The welcome composer sits near the top of the scrollable chat. A
+  // conversation with messages puts the same trigger at the bottom.
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    if (!open || !trigger) return;
+    const chat = trigger.closest("[data-empty][data-state]");
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const bounds = chat?.getBoundingClientRect();
+      const above = rect.top - Math.max(0, bounds?.top ?? 0);
+      const below = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight) - rect.bottom;
+      setPlacement({ below: below > above, maxHeight: Math.max(0, Math.max(above, below) - 16) });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    if (chat) observer.observe(chat);
+    chat?.addEventListener("scroll", place);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      chat?.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
 
   // Closes on Escape or a press outside, like any popover.
   useEffect(() => {
@@ -520,13 +547,16 @@ export default function AIContextMeter({
               {capacityUnknown ? formatTokens(used) + " Token" : Math.round(shownShare * 100) + "%"}
             </span>
           </button>
-          {/* After the trigger in the DOM, so Tab moves from it into the
-            panel, which still opens above. */}
+          {/* After the trigger in the DOM, so Tab moves into the panel. */}
           <AnimatePresence>
             {open && (
               <motion.div
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                className="absolute right-0 bottom-full z-10 mb-2 origin-bottom-right rounded-2xl bg-white shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] ring-1 ring-black/10 dark:bg-zinc-900 dark:ring-white/10"
+                className={cn(
+                  "absolute right-0 z-10 overflow-auto rounded-2xl bg-white shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] ring-1 ring-black/10 dark:bg-zinc-900 dark:ring-white/10",
+                  placement?.below ? "top-full mt-2 origin-top-right" : "bottom-full mb-2 origin-bottom-right"
+                )}
+                style={placement && { maxHeight: Math.min(620, placement.maxHeight) }}
                 exit={{
                   opacity: 0,
                   scale: 0.97,
