@@ -33,6 +33,7 @@ const RENDER_KEY_HEADER = 'x-lucid-render-key';
 const LEGACY_EXPORT_REQUEST_HEADER = 'x-screenlife-export-request';
 const JOB_DIRECTORY = /^job-[A-Za-z0-9]{6}$/;
 const PLAYBACK_POLL_MS = 500;
+type ExportGeometry = ReturnType<typeof exportGeometry>;
 
 type RenderWindow = Window & {
   renderPlaybackResult?: DirectorRunResult;
@@ -198,28 +199,18 @@ async function checkDiskSpace(extraBytes = 0) {
   }
 }
 
-async function renderVideo(
-  job: Job, origin: string, executablePath: string, ffmpeg: string, ffprobe: string, files: Map<string, Blob>,
+class CaptureSessionClosed extends Error {
+  constructor(stage: string, cause?: unknown) {
+    super(`服务端浏览器在${stage}时断开。`, { cause });
+  }
+}
+
+async function recordVideo(job: Job, origin: string, executablePath: string, script: string, capturePath: string, browserDirectory: string,
+  { viewport, capture, captureFrameRate }: ExportGeometry,
   { restricted, inContainer, signal }: { restricted: boolean; inContainer: boolean; signal: AbortSignal },
 ) {
-  const { viewport, capture, output, captureFrameRate } = exportGeometry(job.request);
-  const highQuality = job.request.quality === 'high';
-  const directory = await mkdtemp(join(WORKSPACE, 'job-'));
-  job.directory = directory;
-  const capturePath = join(directory, 'capture.mp4');
-  const outputPath = join(directory, 'video.mp4');
-  const script = resolveProjectAssets(job.request.script, id => `${EXPORT_PATH}/${job.state.id}/asset/${id}`);
-  for (const [id, file] of files) {
-    signal.throwIfAborted();
-    await writeFile(join(directory, id), new Uint8Array(await file.arrayBuffer()), { signal });
-    job.assets.set(id, { type: file.type, size: file.size });
-  }
-  files.clear();
-  reportExport(job, '素材准备完成，正在加载舞台字体');
-
   signal.throwIfAborted();
   // Chromium's Unix socket paths are length-limited, including its own subdirectories.
-  const browserDirectory = join(directory, 'chrome');
   const browserTemp = join(browserDirectory, 'tmp');
   if (inContainer) await mkdir(browserTemp, { recursive: true, mode: 0o700 });
   const browser = await puppeteer.launch({
@@ -322,8 +313,18 @@ async function renderVideo(
     reportExport(job, '剧本回放完成，正在保存录制文件');
     await delay(350, undefined, { signal: captureSignal });
     await Promise.all([recorder.stop(), captured]);
+    // Puppeteer also stops the recorder on disconnect. That stop can close the
+    // stream before a second stop call, which then resolves without any video.
+    if (!browser.connected || page.isClosed()) throw new CaptureSessionClosed(stage);
   } catch (error) {
     signal.throwIfAborted();
+    const failure = captureLifetime.signal.aborted ? captureLifetime.signal.reason : error;
+    if (failure instanceof Error && (
+      failure.name === 'TargetCloseError' || failure.name === 'ConnectionClosedError' ||
+      /^Protocol error \([^)]+\): (?:Session|Target|Connection) closed\b/i.test(failure.message)
+    )) {
+      throw new CaptureSessionClosed(stage, failure);
+    }
     if (captureLifetime.signal.aborted) throw new Error('写入浏览器录制文件失败，请检查服务端磁盘。', { cause: captureLifetime.signal.reason });
     if (error instanceof Error && (error.name === 'TimeoutError' || /timed out/i.test(error.message))) {
       const line = job.state.line > 0 ? `（第 ${job.state.line} 行）` : '';
@@ -335,6 +336,46 @@ async function renderVideo(
     captureLifetime.abort();
     await closeBrowser();
     await captured?.catch(() => {});
+  }
+}
+
+async function renderVideo(
+  job: Job, origin: string, executablePath: string, ffmpeg: string, ffprobe: string, files: Map<string, Blob>,
+  options: { restricted: boolean; inContainer: boolean; signal: AbortSignal },
+) {
+  const { signal } = options;
+  const geometry = exportGeometry(job.request);
+  const { capture, output } = geometry;
+  const highQuality = job.request.quality === 'high';
+  const directory = await mkdtemp(join(WORKSPACE, 'job-'));
+  job.directory = directory;
+  const capturePath = join(directory, 'capture.mp4');
+  const browserDirectory = join(directory, 'chrome');
+  const outputPath = join(directory, 'video.mp4');
+  const script = resolveProjectAssets(job.request.script, id => `${EXPORT_PATH}/${job.state.id}/asset/${id}`);
+  for (const [id, file] of files) {
+    signal.throwIfAborted();
+    await writeFile(join(directory, id), new Uint8Array(await file.arrayBuffer()), { signal });
+    job.assets.set(id, { type: file.type, size: file.size });
+  }
+  files.clear();
+  reportExport(job, '素材准备完成，正在加载舞台字体');
+
+  try {
+    await recordVideo(job, origin, executablePath, script, capturePath, browserDirectory, geometry, options);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof CaptureSessionClosed)) throw error;
+    // Any bytes already received belong to an incomplete recording. Keep the
+    // same viewport and capture resolution when replaying in a fresh browser.
+    await rm(capturePath, { force: true });
+    await rm(browserDirectory, { recursive: true, force: true, maxRetries: 3 });
+    signal.throwIfAborted();
+    const retry = { ...geometry, captureFrameRate: Math.min(geometry.captureFrameRate, EXPORT_FRAME_RATE) };
+    Object.assign(job.state, { status: 'preparing', stepIndex: -1, line: 0 });
+    reportExport(job, `${error.message}正在从头重新录制一次 · 最高 ${retry.captureFrameRate} 帧/秒`);
+    console.warn('MP4 capture session closed, retrying once:', error.cause ?? error);
+    await recordVideo(job, origin, executablePath, script, capturePath, browserDirectory, retry, options);
   }
 
   signal.throwIfAborted();
