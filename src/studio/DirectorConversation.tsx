@@ -294,6 +294,13 @@ export default function DirectorConversation({
   const [liveOpen, setLiveOpen] = useState(false);
   const [workId, setWorkId] = useState<string>();
   const [compact, setCompact] = useState(() => matchMedia('(max-width: 1120px)').matches);
+  const [phone, setPhone] = useState(() => matchMedia('(max-width: 810px)').matches);
+  useEffect(() => {
+    const media = matchMedia('(max-width: 810px)');
+    const sync = () => setPhone(media.matches);
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const conversationRef = useRef<HTMLElement>(null);
   const panelOpener = useRef<HTMLElement | null>(null);
   const imageRecovery = useRef<AbortController | null>(null);
@@ -858,6 +865,7 @@ export default function DirectorConversation({
               const selected = effort === 'default' ? effort : supportedEffort(model, effort);
               if (selected) setEffortByModel(previous => new Map(previous).set(id, selected));
             }} />}
+          inlineFooter={phone}
           footer={<div className="studio-composer-footer-actions">
             {projectPicker}<div className="studio-composer-utilities">{authoring}{contextMeter}</div>
           </div>}

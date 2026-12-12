@@ -4800,3 +4800,81 @@
 @media (prefers-reduced-motion: reduce) {
   .studio-gen-music *, .studio-gen-audio *, .studio-gen-video *, .studio-gen-kicker * { animation: none !important; }
 }
+
+/* 手机：输入区压缩为「状态条（仅需要时）+ 输入行 + 单行工具栏」 */
+@media (max-width: 810px) {
+  .studio-team-bar-inner { min-height: 40px; padding-block: 4px; }
+  .studio-conversation-footer { gap: 3px; padding: 2px 6px max(4px, env(safe-area-inset-bottom)); }
+  .studio-composer.py-4, .studio-composer { padding-block: 0; }
+  .studio-composer [data-composer-shell] { container: studio-composer / inline-size; padding: 2px; border-radius: 18px; }
+  /* 检查点 / 运行状态条：只有计时或提示时不再占一整行，引用项存在时保留一行 */
+  .studio-composer [data-composer-context] { height: 20px; padding-right: 8px; gap: 6px; }
+  .studio-composer [data-composer-context][data-mode='items'] { height: 32px; }
+  .studio-composer [data-composer-context] > div:first-child:empty { display: none; }
+  .studio-composer [data-composer-context][data-mode='status'] > div:first-child,
+  .studio-composer [data-composer-context][data-mode='hint'] > div:first-child { display: none; }
+  .studio-composer [data-composer-context] > div:last-child { margin-left: auto; font-size: 10.5px; }
+  /* 输入区：默认一行，随输入增长，最多约 4 行 */
+  .studio-composer [data-composer-input] { max-height: min(96px, 14dvh); }
+  .studio-composer [data-composer-input] :is(textarea, [data-composer-backdrop]) { padding: 7px 12px 0; }
+  .studio-composer [data-composer-backdrop] { min-height: 0; }
+  /* 工具栏：加号、@、模型、本集、工作台、上下文、发送，全部一行 */
+  .studio-composer [data-composer-toolbar] { gap: 0; padding: 0 3px 3px; }
+  .studio-composer [data-composer-toolbar] :is(button, label),
+  .studio-composer-model-selector [data-model-selector-shell] { height: 34px; }
+  .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { width: 34px; flex: none; }
+  .studio-composer [data-composer-footer][data-inline] { flex: 0 1 auto; padding: 0; min-height: 0; }
+  .studio-composer [data-composer-footer][data-inline] .studio-composer-footer-actions { justify-content: flex-start; gap: 0; }
+  .studio-composer [data-composer-footer][data-inline] .studio-composer-utilities { gap: 0; }
+  .studio .studio-composer-scope > .studio-episode-picker { height: 34px; max-width: 72px; padding-inline: 6px; }
+  .studio-composer-tools [data-slot='button'],
+  .studio-composer-utilities .studio-context-meter [data-context-trigger-row],
+  .studio-composer-utilities .studio-context-meter [data-context-trigger-row] > button { width: 34px; height: 34px; }
+  .studio-composer [data-composer-send] { min-width: 48px; height: 34px; padding-inline: 10px; }
+  /* 模型：窄屏只留图标，足够宽时显示名称 */
+  .studio-composer-model-selector { flex: none; max-width: none; }
+  .studio-composer-model-selector [data-model-selector-trigger] { padding-inline: 6px; }
+  .studio-composer-model-selector [data-model-selector-trigger] > span.truncate,
+  .studio-composer-model-selector [data-model-selector-trigger] > span:has([data-model-effort-label]) { display: none; }
+  .studio-composer-model-selector [data-model-selector-trigger] > svg:last-child { display: none; }
+  @container studio-composer (min-width: 430px) {
+    .studio-composer-model-selector [data-model-selector-trigger] > span.truncate { display: inline; max-width: 92px; }
+  }
+  .studio-message-queue { max-height: 30dvh; }
+  .studio-working-bar { padding-block: 0; }
+}
+
+/* 输入区控件统一：全部胶囊、中性灰，仅发送为深色实心；手机上只留图标 */
+.studio-composer { --pill-h: 32px; }
+.studio-composer [data-composer-toolbar] { align-items: center; gap: 2px; }
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']),
+.studio-composer-model-selector [data-model-selector-trigger],
+.studio-composer-tools [data-slot='button'],
+.studio .studio-composer-scope .studio-project-picker,
+.studio-composer-utilities .studio-context-meter [data-context-trigger-row] > button {
+  height: var(--pill-h); min-width: var(--pill-h); border-radius: 999px; padding-inline: 10px; gap: 6px;
+  background: transparent; border: 0; box-shadow: none; color: var(--studio-muted); font-size: 12.5px; font-weight: 500;
+}
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { width: var(--pill-h); padding: 0; }
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']):hover,
+.studio-composer-model-selector [data-model-selector-trigger]:hover,
+.studio-composer-tools [data-slot='button']:hover:not(:disabled),
+.studio .studio-composer-scope .studio-project-picker:hover,
+.studio-composer-utilities .studio-context-meter [data-context-trigger-row] > button:hover { background: rgb(15 23 42 / 6%); color: var(--studio-ink); }
+.studio-composer-model-selector [data-model-selector-shell] { height: var(--pill-h); }
+.studio-composer-model-icon, .studio-composer .studio-project-picker svg:first-child, .studio-composer-model-selector [data-model-selector-trigger] svg { color: currentColor; }
+.studio-composer [data-composer-send] { height: var(--pill-h); min-width: var(--pill-h); padding-inline: 14px; border-radius: 999px; }
+.studio-composer [data-composer-send] > span { justify-content: center; }
+@media (max-width: 810px) {
+  .studio-composer { --pill-h: 36px; }
+  .studio-composer [data-composer-toolbar] { gap: 0; }
+  .studio-composer [data-composer-send] { width: var(--pill-h); padding: 0; }
+  .studio-composer [data-composer-send] [data-key-label], .studio-composer [data-composer-send] kbd { display: none; }
+  .studio-composer [data-composer-send] [data-key-icon] { display: block; }
+  .studio-composer [data-composer-send] > span { width: auto !important; }
+  .studio .studio-composer-scope .studio-episode-picker { width: var(--pill-h); max-width: none; padding: 0; justify-content: center; }
+  .studio .studio-composer-scope .studio-episode-picker > span, .studio .studio-composer-scope .studio-episode-picker > svg:not(:first-child) { display: none; }
+  .studio-composer-tools [data-slot='button'], .studio-composer-utilities .studio-context-meter [data-context-trigger-row] > button { width: var(--pill-h); padding: 0; }
+  .studio-composer-model-selector [data-model-selector-trigger] { width: var(--pill-h); padding: 0; justify-content: center; }
+  @container studio-composer (min-width: 430px) { .studio-composer-model-selector [data-model-selector-trigger] > span.truncate { display: none; } }
+}

@@ -12,8 +12,10 @@
 
 import { Menu } from "@base-ui/react/menu";
 import {
+  ArrowUp,
   AtSign,
   Check,
+  CornerDownLeft,
   ChevronDown,
   FileCode2,
   FileText,
@@ -140,6 +142,8 @@ interface AIComposerProps {
   modelControl?: ReactNode;
   queuePending?: boolean;
   footer?: ReactNode;
+  /** 把 footer 放进工具栏同一行（手机等窄屏用），不再单独占一行。 */
+  inlineFooter?: boolean;
   className?: string;
 }
 
@@ -782,11 +786,11 @@ function RunStatus({ run, startedAt }: { run: Run; startedAt: number }) {
 
 type KeyFace = "send" | "queue" | "newline" | "stop";
 
-const KEY_FACES: { face: KeyFace; label: string; key: string }[] = [
-  { face: "send", label: "发送", key: "↵" },
-  { face: "queue", label: "排队", key: "↵" },
-  { face: "stop", label: "停止", key: "esc" },
-  { face: "newline", label: "换行", key: "⇧↵" },
+const KEY_FACES: { face: KeyFace; label: string; key: string; icon: LucideIcon }[] = [
+  { face: "send", label: "发送", key: "↵", icon: ArrowUp },
+  { face: "queue", label: "排队", key: "↵", icon: CornerDownLeft },
+  { face: "stop", label: "停止", key: "esc", icon: Square },
+  { face: "newline", label: "换行", key: "⇧↵", icon: CornerDownLeft },
 ];
 
 /**
@@ -832,7 +836,7 @@ function SendKey({
       aria-label={face === "stop" ? "停止回复" : face === "queue" ? "排到下一轮" : "发送消息"}
       title={face === "queue" ? "排到下一轮（Enter）" : undefined}
       className={cn(
-        "relative h-8 shrink-0 rounded-full pr-1 pl-3 font-medium text-xs outline-hidden [@media(pointer:coarse)]:px-3.5",
+        "relative h-8 shrink-0 rounded-full px-3 font-medium text-xs outline-hidden",
         "focus-visible:ring-2 focus-visible:ring-violet-500/50",
         "transition-[background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
         enabled
@@ -857,11 +861,11 @@ function SendKey({
         )}
         style={width ? { width } : undefined}
       >
-        {KEY_FACES.map(({ face: f, label, key }) => (
+        {KEY_FACES.map(({ face: f, label, key, icon: FaceIcon }) => (
           <span
             aria-hidden="true"
             className={cn(
-              "col-start-1 row-start-1 flex w-max items-center gap-2 justify-self-start",
+              "col-start-1 row-start-1 flex w-max items-center justify-center gap-2 justify-self-center",
               "transition-[opacity,filter] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
               f === current.face ? "opacity-100" : "opacity-0 blur-[2px]",
               // Touch keyboards have no Shift to hold.
@@ -876,7 +880,8 @@ function SendKey({
               }
             }}
           >
-            {label}
+            <span data-key-label="">{label}</span>
+            <FaceIcon aria-hidden="true" className="hidden size-4" data-key-icon="" fill={f === "stop" ? "currentColor" : "none"} />
             <kbd
               className={cn(
                 "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 font-sans text-[11px] [@media(pointer:coarse)]:hidden",
@@ -1113,7 +1118,7 @@ function ContextBar({
   }
 
   return (
-    <div className="flex h-10 items-center gap-2 pr-3 pl-1">
+    <div className="flex h-10 items-center gap-2 pr-3 pl-1" data-composer-context="" data-mode={barMode}>
       <div className="relative h-full min-w-0 flex-1">
         <AnimatePresence initial={false} mode="popLayout">
           {barMode === "hint" && (
@@ -1356,6 +1361,7 @@ export default function AIComposer({
   modelControl,
   queuePending = false,
   footer,
+  inlineFooter = false,
   className,
 }: AIComposerProps) {
   const [value, setValue] = useState(defaultValue);
@@ -1945,6 +1951,7 @@ export default function AIComposer({
                 <AtSign aria-hidden="true" className="size-4" />
               </button>
               {modelControl ?? <ModelMenu models={models} onSelect={setModel} selected={model} icon={modelIcon} />}
+              {inlineFooter && footer && <div className="flex min-w-0 items-center" data-composer-footer="" data-inline="">{footer}</div>}
               <div className="flex-1" />
               {canQueue && <Menu.Root>
                 <Menu.Trigger className={ghostIcon} aria-label="发送选项" title="发送选项">
@@ -1982,7 +1989,7 @@ export default function AIComposer({
               拖入文件作为附件
             </div>
           </div>
-          {footer && <div className="flex min-h-9 items-center px-2 pt-1" data-composer-footer="">{footer}</div>}
+          {footer && !inlineFooter && <div className="flex min-h-9 items-center px-2 pt-1" data-composer-footer="">{footer}</div>}
         </div>
       </div>
     </MotionConfig>
