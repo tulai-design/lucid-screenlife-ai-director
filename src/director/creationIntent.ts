@@ -13,6 +13,12 @@ const FOLLOWUP_WRITE = /(?:然后|之后|以后|后|再|并|接着)(?:请|帮我
 const clauses = (text: string) => text.trim().split(/[\n，。；、,;]+/).map(clause => clause.trim());
 const scriptReadOnly = (clause: string) => SCRIPT_READ.test(clause) && !FOLLOWUP_WRITE.test(clause);
 
+export function wantsStandaloneAudio(request: string) {
+  const text = request.trim();
+  if (/[?？]|不(?:要|用|必|生成|制作|实际|调用|付费|收费)|别(?:生成|制作|做|调用|实际)|等待确认|暂不|先不|只(?:想|要)?(?:问|查|了解)|(?:先|只|仅)(?:估价|估算|报价|查询|检查|测试权限)|费用|权限|能力|文档|参数|配置|如果|是否|能不能|能否|如何|怎么|剧本|JSONL|视频|成片|分镜/i.test(text)) return false;
+  return /^(?:(?:请|帮我|给我|现在|直接)\s*)*(?:让\s*音效(?:成员|角色)?\s*)?(?:用\s*seed[ -]?audio(?:[ -]?1\.5)?\s*)?(?:生成|合成|制作|做)[^。；\n]{0,80}(?:音频|音效|环境声|雨声|配乐|音乐|旁白|人声|对白音轨)/i.test(text);
+}
+
 export function wantsDirectScript(messages: AgentMessage[]) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];

@@ -81,6 +81,8 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   read_skill: ['正在读取技能', '已读取技能'],
   web_search: ['正在搜索网页', '已返回搜索来源'],
   generate_image: ['正在生成图片', '已生成图片'],
+  save_asset: ['正在保存素材', '已保存素材'],
+  inspect_media_generation: ['正在核对媒体生成能力', '已核对媒体生成能力'],
   export_mp4: ['正在请求导出', '已发送导出请求'],
 };
 

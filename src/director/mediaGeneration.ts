@@ -17,7 +17,11 @@ export const musicGenerationSchema = z.strictObject({
   style_weight: z.number().min(0).max(1).optional(), weirdness_constraint: z.number().min(0).max(1).optional(),
 }).superRefine((value, ctx) => {
   if (!value.custom && [...value.prompt].length > 3000) ctx.addIssue({ code: 'custom', path: ['prompt'], message: '灵感描述最多 3000 字符' });
-  if (!value.custom && [value.title, value.style, value.negative_tags].some(item => item !== undefined)) ctx.addIssue({ code: 'custom', message: '标题和风格字段仅用于自定义模式' });
+  if (!value.custom) {
+    for (const key of ['title', 'style', 'negative_tags'] as const) {
+      if (value[key] !== undefined) ctx.addIssue({ code: 'custom', path: [key], message: `${key} 仅用于自定义模式（custom=true）；非自定义模式请删除该字段，并把需要排除的内容写进 prompt` });
+    }
+  }
 });
 const voiceReference = z.union([url, z.string().regex(/^(speaker:\/\/[-a-zA-Z0-9_]+|file:\/\/voice-[-a-zA-Z0-9_]+)$/)]);
 const language = z.enum(['zh', 'en', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'fil', 'hi', 'ar', 'tr', 'ru', 'de', 'fr', 'it', 'es-ES', 'es-MX', 'pt-BR', 'pt-PT', 'nl', 'pl', 'sv', 'no', 'da', 'fi', 'cs', 'hu', 'ro', 'el']);
@@ -131,9 +135,17 @@ export interface GeneratedMedia {
   resultIndex: number; durationSeconds?: number; credits?: number; cost?: number; lyrics?: string;
   taskType?: 'generate' | 'separate' | 'dubbing'; trackType?: string; billableDurationMs?: number;
 }
+export const SEED_AUDIO_EXAMPLE = { generation: {
+  kind: 'sound', plannedSeconds: 3,
+  request: { model: 'seed-audio-1.5', task_type: 'generate', prompt: '安静室内的三秒轻雨声，无对白、无音乐。', output_format: 'wav' },
+} } as const;
+export const MEDIA_INSPECTION_TOOL = { type: 'function', function: {
+  name: 'inspect_media_generation', description: '读取本角色的媒体生成连接、有效权限和模型调用说明。此工具只读取配置，不调用付费供应商。',
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+} };
 export const MEDIA_GENERATION_TOOLS = [{
   type: 'function', function: { name: 'generate_media',
-    description: '按群主明确要求生成音乐、声音设计或视频素材并保存到项目。先估算费用。音乐支持灵感/歌词和纯音乐。Seed Audio separate 需要一个音频文件和分轨提示词；dubbing 需要一个视频和 dubbing_config.target_language，省略 prompt/audio_urls/image_urls，include:["video_url"] 可同时保存配音视频。首尾帧使用 image_with_roles，不与参考素材混用。HappyWan/Seedance 编辑用 edit、adaptive、duration:-1，延长用 extend 和 adaptive；HappyWan 延长不传参考音频。MiniMax-H3 支持参考但不发送编辑字段。视频参考时长在 request 外按 URL 原始顺序填写，仅用于预检和估价，未知时省略，禁止编造。参考字段可使用本次目录的 asset:UUID，将读取项目素材、上传到 APIMart 并复用未过期 URL。上传保留 3 天，超免费额度可能按账户设置收费。API Key 复用 APIMart 配置。工具会等待任务完成；超时后保留原任务号，使用恢复继续查询。',
+    description: `按群主明确要求生成音乐、声音设计或视频素材并保存到项目。先估算费用。Seed Audio 原创音效和对白用 kind:"sound" 与 request.model:"seed-audio-1.5"，例如 ${JSON.stringify(SEED_AUDIO_EXAMPLE)}。plannedSeconds 仅用于估价，输出实际时长由模型决定。生成后返回本地资产引用，可用于 audio.play。音乐支持灵感/歌词和纯音乐。Seed Audio separate 需要一个音频文件和分轨提示词；dubbing 需要一个视频和 dubbing_config.target_language，省略 prompt/audio_urls/image_urls，include:["video_url"] 可同时保存配音视频。首尾帧使用 image_with_roles，不与参考素材混用。HappyWan/Seedance 编辑用 edit、adaptive、duration:-1，延长用 extend 和 adaptive；HappyWan 延长不传参考音频。MiniMax-H3 支持参考但不发送编辑字段。视频参考时长在 request 外按 URL 原始顺序填写，仅用于预检和估价，未知时省略。参考字段可使用本次目录的 asset:UUID，将读取项目素材、上传到 APIMart 并复用未过期 URL。上传保留 3 天，超免费额度可能按账户设置收费。工具会等待任务完成；超时后保留原任务号，使用恢复继续查询。`,
     parameters: z.toJSONSchema(z.strictObject({ generation: mediaGenerationSchema }), { target: 'draft-07' }),
   },
 }];

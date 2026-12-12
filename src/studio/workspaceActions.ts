@@ -73,6 +73,10 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       const quote = estimateMediaQuote(command.data);
       return { detail: quote.status === 'estimated' ? `约 ${quote.credits} Credits（约 $${quote.approximateUsd}）` : '费用未知，请补齐计价信息', output: { quote } };
     }
+    if (command.name === 'save_asset') {
+      const { asset, artifact } = await projects.saveAsset(project, command, artifactScope, signal);
+      return { detail: asset.name, output: { artifact: artifactRef(artifact), ref: artifact.id, name: asset.name, type: asset.type } };
+    }
     if (command.name === 'request_visual_approval') {
       const approval = await requestVisualApproval(artifactScope, command.data);
       await projects.commitChat(projectId, chatId, stored => stored);

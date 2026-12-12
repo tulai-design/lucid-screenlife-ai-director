@@ -103,6 +103,7 @@ export const assetBodySchema = z.strictObject({
   origin: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('upload') }),
     z.strictObject({ kind: z.literal('builtin'), path: textSchema(300) }),
+    z.strictObject({ kind: z.literal('reference'), ref: typedRef('asset') }),
     z.strictObject({ kind: z.literal('generated'), provider: textSchema(80), taskId: textSchema(160), model: textSchema(160).optional(), taskType: z.enum(['generate', 'separate', 'dubbing']).optional(), trackType: textSchema(80).optional(), billableDurationMs: z.number().nonnegative().optional(), resultIndex: z.number().int().positive().optional(), durationSeconds: z.number().nonnegative().optional(), cost: z.number().nonnegative().optional(), credits: z.number().nonnegative().optional(), lyrics: z.string().max(20000).optional() }),
     z.strictObject({ kind: z.literal('web'), url: z.url() }),
   ]),

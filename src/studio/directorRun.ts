@@ -175,9 +175,15 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         if (current) run.set(update.id, { ...current, handoff: update.record });
         announceRun();
         break;
-      case 'artifact-saved':
-        if (current) run.set(update.id, { ...current, artifactDeliveries: [...current.artifactDeliveries ?? [], { ref: update.artifact, summary: update.summary }] });
+      case 'artifact-saved': {
+        if (!current) break;
+        const deliveries = current.artifactDeliveries ?? [];
+        if (deliveries.some(({ ref }) => ref.id === update.artifact.id && ref.revision >= update.artifact.revision)) break;
+        run.set(update.id, { ...current, artifactDeliveries: [
+          ...deliveries.filter(({ ref }) => ref.id !== update.artifact.id), { ref: update.artifact, summary: update.summary },
+        ] });
         break;
+      }
       case 'context-summary':
         break;
       case 'text-delta':
@@ -246,8 +252,9 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
               if (reply) run.set(update.id, attachImage(reply, asset));
               showRun();
             }
-            if (update.command.name === 'persist_generated_media' && !('error' in receipt)) {
-              const mediaId = update.command.media.id;
+            if (!('error' in receipt) && (update.command.name === 'persist_generated_media' || update.command.name === 'save_asset')) {
+              const mediaId = update.command.name === 'persist_generated_media' ? update.command.media.id
+                : typeof receipt.output.ref === 'string' ? receipt.output.ref.slice(6) : undefined;
               const asset = (await listAssets(project.id)).find(asset => asset.id === mediaId);
               if (asset) {
                 stageLibrary.set(asset.id, asset);

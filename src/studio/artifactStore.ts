@@ -28,16 +28,16 @@ async function scoped(tx: IDBTransaction, scope: ArtifactScope) {
   if (!project || episode?.projectId !== scope.projectId || chat?.projectId !== scope.projectId || chat?.episodeId !== scope.episodeId) artifactFailure('SCOPE_MISMATCH', '制作任务不属于当前项目、剧集和会话');
   return { episode, chat };
 }
-export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visited = new Set<string>()): Promise<ProductionArtifact> {
+export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visited = new Set<string>(), visualEpisodeId = ref.episodeId): Promise<ProductionArtifact> {
   if (visited.has(ref.id)) artifactFailure('STALE_ARTIFACT', '工件依赖出现循环');
   visited.add(ref.id);
   const head = await result<ArtifactRef | undefined>(tx.objectStore('artifactHeads').get(ref.id));
   if (!head || !sameArtifact(head, ref)) artifactFailure('STALE_ARTIFACT', `工件已更新或删除：${ref.id}`);
   const stored = await result(tx.objectStore('artifacts').get([ref.id, ref.revision]));
   const artifact = artifactSchema.parse(stored);
-  if (artifact.kind !== 'asset' && artifact.kind !== 'project_bible') {
+  if (visualEpisodeId && artifact.kind !== 'project_bible' && artifact.upstreamRefs.length) {
     const approvals = await result<VisualApproval[]>(tx.objectStore('approvals').index('projectId').getAll(ref.projectId));
-    const visual = approvals.filter(item => item.action === 'visual_asset' && item.episodeId === artifact.episodeId);
+    const visual = approvals.filter(item => item.action === 'visual_asset' && item.episodeId === visualEpisodeId);
     if (artifact.upstreamRefs.some(dependency => visualBlocked(visual, dependency))) artifactFailure('APPROVAL_REQUIRED', '引用的关键图片待审、被拒绝或已被替换');
   }
   if (!await result(tx.objectStore('projects').getKey(ref.projectId)) || ref.episodeId && !await result(tx.objectStore('episodes').getKey(ref.episodeId))) artifactFailure('SCOPE_MISMATCH', '工件所属项目或剧集已删除');
@@ -57,7 +57,7 @@ export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visi
     const episode = await result(tx.objectStore('episodes').get(artifact.episodeId));
     await requireManuscriptApproval(tx, episode, artifact.body.manuscript);
   }
-  for (const dependency of artifact.upstreamRefs) await currentArtifact(tx, dependency, new Set(visited));
+  for (const dependency of artifact.upstreamRefs) await currentArtifact(tx, dependency, new Set(visited), visualEpisodeId);
   return artifact;
 }
 export async function readArtifact(scope: Pick<ArtifactScope, 'projectId' | 'episodeId' | 'actor'>, ref: ArtifactRef, allowed?: readonly ArtifactRef[]): Promise<ProductionArtifact> {
@@ -136,7 +136,7 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
   const saved = await write(ARTIFACT_STORES, async tx => {
     signal?.throwIfAborted();
     const { episode } = await scoped(tx, scope);
-    if (request.kind !== 'asset' && request.kind !== 'project_bible') {
+    if (request.kind !== 'project_bible' && upstreamRefs.length) {
       const approvals = await result<VisualApproval[]>(tx.objectStore('approvals').index('projectId').getAll(scope.projectId));
       const visual = approvals.filter(item => item.action === 'visual_asset' && item.episodeId === scope.episodeId);
       if (upstreamRefs.some(ref => visualBlocked(visual, ref))) artifactFailure('APPROVAL_REQUIRED', '请先确认关键视觉素材或替换被拒绝的图片');
@@ -154,7 +154,7 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     const head = await result<ArtifactRef | undefined>(tx.objectStore('artifactHeads').get(id));
     if (request.previous ? !head || !sameArtifact(head, request.previous) : Boolean(head)) artifactFailure('STALE_ARTIFACT', '保存前工件版本已变化');
     for (const ref of upstreamRefs) {
-      const current = await currentArtifact(tx, ref);
+      const current = await currentArtifact(tx, ref, undefined, request.kind === 'project_bible' ? ref.episodeId : scope.episodeId);
       if (current.projectId !== scope.projectId || request.kind !== 'project_bible' && current.episodeId && current.episodeId !== scope.episodeId) artifactFailure('SCOPE_MISMATCH', '跨项目或剧集引用');
     }
     const heads = await result<ArtifactRef[]>(tx.objectStore('artifactHeads').index('projectId').getAll(scope.projectId));

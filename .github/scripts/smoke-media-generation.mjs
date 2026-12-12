@@ -15,6 +15,8 @@ const video = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color
 let mediaPosts = 0, uploadPosts = 0, voicePosts = 0;
 let sourceAssets;
 let voiceDeleted = false;
+let savedAssetRefs;
+const bundledAssetPath = './assets/zhanqiao_dusk.jpg';
 
 const submittedRequests = new Map();
 const provider = createServer(async (request, response) => {
@@ -81,13 +83,44 @@ const provider = createServer(async (request, response) => {
     console.error('Missing media permission', request.url, body.tools.map(tool => tool.function.name));
     response.writeHead(400); response.end('{}'); return;
   }
-  const done = body.messages.at(-1).role === 'tool';
+  const lastTool = body.messages.at(-1).role === 'tool' ? JSON.parse(body.messages.at(-1).content) : undefined;
   const prompt = JSON.stringify(body.messages.findLast(message => message.role === 'user'));
-  if (prompt.includes('MEMBER_INLINE') && body.tools.some(tool => tool.function.name === 'delegate_to_member')) {
+  const memberProbe = prompt.includes('MEMBER_INLINE') || prompt.includes('MEMBER_SAVE_ASSET');
+  if (memberProbe && body.tools.some(tool => tool.function.name === 'delegate_to_member')) {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '成员已汇报。' }, finish_reason: 'stop' }] }));
     return;
   }
+  function replyWithTool(name, args) {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: null,
+      tool_calls: [{ id: name + '_' + body.messages.length, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+    }, finish_reason: 'tool_calls' }] }));
+  }
+  if (prompt.includes('MEMBER_SAVE_ASSET')) {
+    const replies = body.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content));
+    const original = { source: bundledAssetPath, purpose: '秋夜海报', idempotencyKey: '10000000-0000-4000-8000-000000000001' };
+    if (replies.length === 0) return replyWithTool('save_asset', original);
+    assert.match(replies[0].ref, /^asset:/);
+    if (replies.length === 1) return replyWithTool('save_asset', original);
+    assert.equal(replies[1].ref, replies[0].ref);
+    if (replies.length === 2) return replyWithTool('save_asset', { ...original, source: replies[0].ref, purpose: '场景底图', idempotencyKey: '10000000-0000-4000-8000-000000000002' });
+    assert.match(replies[2].ref, /^asset:/);
+    assert.notEqual(replies[2].ref, replies[0].ref);
+    if (replies.length === 3) return replyWithTool('save_asset', { ...original, source: './assets/unknown.jpg' });
+    assert.equal(replies[3].issues[0].code, 'ASSET_MISSING');
+    savedAssetRefs = [replies[0].ref, replies[2].ref];
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '已登记实际素材。' }, finish_reason: 'stop' }] }));
+    return;
+  }
+  if (prompt.includes('MEMBER_INLINE') && prompt.includes('SEED_SOUND') && !lastTool) return replyWithTool('inspect_media_generation', {});
+  if (lastTool?.tool === 'generate_media') {
+    assert.equal(lastTool.enabled, true);
+    assert.equal(lastTool.sound.example.generation.request.model, 'seed-audio-1.5');
+    assert.equal(lastTool.sound.example.generation.request.task_type, 'generate');
+  }
+  const done = lastTool && lastTool.tool !== 'generate_media';
   const model = ['happywan', 'MiniMax-H3', 'seedance-2.5'].find(value => prompt.includes('VIDEO_' + value));
   const generation = model ? { kind: 'video', request: { model, prompt: '蓝色场景', duration: 5, resolution: model === 'MiniMax-H3' ? '768P' : '720P', aspect_ratio: '16:9' } }
     : prompt.includes('SEED_SOUND') ? { kind: 'sound', plannedSeconds: 5, request: { model: 'seed-audio-1.5', task_type: 'generate', prompt: '雨声和问候', output_format: 'wav' } }
@@ -166,10 +199,10 @@ try {
     const { ROLE_PRESETS } = await import('/src/director/crewProtocol.ts');
     localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({
       director: { toolIds: [...ROLE_PRESETS.director.defaultTools.filter(id => id !== 'read_skill'), 'generate_media', 'manage_custom_voice'] },
-      sound_designer: { toolIds: ['generate_media'] }, art_director: { toolIds: ['generate_media'] },
+      sound_designer: { toolIds: ['generate_media', 'inspect_media_generation'] }, art_director: { toolIds: ['generate_media', 'save_asset'] },
     }));
     const projectId = 'local-media-generation';
-    await db.createProject({ id: projectId, title: '媒体生成测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await db.createProject({ id: projectId, title: '媒体生成测试', description: '', baseUrl: '/stories/autumn-camera-2010/', bundledAssets: ['./assets/zhanqiao_dusk.jpg'], updatedAt: Date.now() }, { script: '' });
     const [chat] = await db.listChats(projectId);
     await db.updateChat(projectId, chat.id, row => ({ ...row, members: ['sound_designer', 'art_director'] }));
     const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
@@ -253,6 +286,60 @@ try {
   await page.waitForSelector('.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看音效的工作详情"]) audio');
   await page.waitForSelector('.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看美术的工作详情"]) video');
 
+  await page.type('.studio-composer textarea', '@美术 MEMBER_SAVE_ASSET 登记照片素材');
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(() => document.querySelectorAll('.studio-thread .studio-chat-image img').length === 2);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.equal(savedAssetRefs?.length, 2);
+  const registered = await page.evaluate(async ({ projectId, chatId, savedAssetRefs }) => {
+    const { listArtifacts, readArtifact } = await import('/src/studio/artifactStore.ts');
+    const { getChat, listAssets } = await import('/src/studio/projectStore.ts');
+    const { resolveProjectAssets } = await import('/src/director/projectAssets.ts');
+    const entries = await listArtifacts(projectId);
+    const materials = await Promise.all(savedAssetRefs.map(id => readArtifact({ projectId, actor: 'owner' }, entries.find(item => item.ref.id === id).ref)));
+    const assets = await listAssets(projectId);
+    for (const material of materials) {
+      const asset = assets.find(item => material.id === 'asset:' + item.id);
+      assertBrowser(asset?.file.size > 0, 'Registered media must have a real file');
+      const resolved = resolveProjectAssets(JSON.stringify({ op: 'scene', wallpaperUrl: material.id }), id => id === asset.id ? URL.createObjectURL(asset.file) : undefined);
+      const url = JSON.parse(resolved).wallpaperUrl;
+      try { await createImageBitmap(await (await fetch(url)).blob()); }
+      finally { URL.revokeObjectURL(url); }
+    }
+    function assertBrowser(condition, message) { if (!condition) throw new Error(message); }
+    const chat = await getChat(projectId, chatId);
+    const deliveries = chat.messages.flatMap(message => message.artifactDeliveries ?? []).map(({ ref }) => ref.id).filter(id => savedAssetRefs.includes(id));
+    return { materials: materials.map(item => ({ origin: item.body.origin, purpose: item.body.purpose, role: item.authorRole })), deliveries };
+  }, { projectId: fixture.projectId, chatId: fixture.chatId, savedAssetRefs });
+  assert.deepEqual(registered.materials[0], { origin: { kind: 'builtin', path: bundledAssetPath }, purpose: '秋夜海报', role: 'art_director' });
+  assert.equal(registered.materials[1].origin.kind, 'reference');
+  assert.equal(registered.materials[1].origin.ref.id, savedAssetRefs[0]);
+  assert.deepEqual(registered.deliveries, savedAssetRefs, 'Retries should not duplicate delivery cards');
+  assert.equal(mediaPosts, 13, 'Registering existing media must not generate paid assets');
+
+  await page.evaluate(async () => {
+    const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
+    const settings = JSON.parse(localStorage.getItem(ROLE_SETTINGS_KEY));
+    settings.director.toolIds = settings.director.toolIds.filter(id => id !== 'generate_media');
+    localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify(settings));
+  });
+  await page.reload();
+  await page.waitForSelector('.studio-composer textarea');
+  await page.type('.studio-composer textarea', '请生成一段三秒的雨声音频 SEED_SOUND');
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(() => document.querySelector('.studio-thread')?.textContent.includes('音效成员已保存 1 项音频'));
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  const dispatched = await page.evaluate(async ({ projectId, chatId }) => {
+    const { getChat } = await import('/src/studio/projectStore.ts');
+    const chat = await getChat(projectId, chatId);
+    const messages = chat.messages.filter(message => message.roundId === chat.messages.findLast(item => item.role === 'user').roundId);
+    const sound = messages.find(message => message.member === 'sound_designer');
+    return { by: sound?.assignedBy, status: sound?.handoff?.outcome?.status, audio: sound?.attachments?.filter(item => item.type.startsWith('audio/')).length,
+      directorGenerated: messages.some(message => message.member === 'director' && message.tools?.some(tool => tool.name === 'generate_media')) };
+  }, fixture);
+  assert.deepEqual(dispatched, { by: 'director', status: 'DONE', audio: 1, directorGenerated: false });
+  assert.equal(mediaPosts, 14);
+
   await page.goto(origin + '/studio/tools?story=' + fixture.projectId);
   await page.waitForSelector('[aria-label="生成音频与视频"]');
   await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('声音管理')).click());
@@ -264,7 +351,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.studio-voice-manager')?.textContent.includes('暂无自定义声音'));
   assert.equal(voiceDeleted, true);
   assert.deepEqual(errors, []);
-  console.log('Verified model generation, durable provider receipt, all tracks saved, inline playback and reload persistence');
+  console.log('Verified Seed Audio capability discovery, director-to-sound-designer routing, media playback and source-backed asset delivery');
 
 } catch (error) {
   console.error(logs.slice(-4000));

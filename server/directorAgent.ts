@@ -2,7 +2,8 @@ import { diagnosticSnapshot, diagnosticError, sanitizeDiagnostic } from './diagn
 import { mediaTasks } from './mediaGeneration.ts';
 import { customVoices, manageVoiceAccount } from './customVoices.ts';
 import { customVoiceSchema } from '../src/director/customVoices.ts';
-import { generationRequest, mediaGenerationSchema } from '../src/director/mediaGeneration.ts';
+import { generationRequest, mediaGenerationSchema, SEED_AUDIO_EXAMPLE } from '../src/director/mediaGeneration.ts';
+import { SOUND_URLS } from '../src/director/soundCatalog.ts';
 import { estimateTokens } from '../src/director/contextProtocol.ts';
 import { providerTasks } from './providerTasks.ts';
 import { ReceiptBindings } from './receiptBindings.ts';
@@ -35,7 +36,7 @@ import {
   type ScriptEdit, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../src/director/agentProtocol';
 import {
-  BUILTIN_SKILLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, toolsForRole, isDirectorTool,
+  BUILTIN_SKILLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, selectedRoleTools, toolsForRole, isDirectorTool,
   type DirectorSkill,
 } from '../src/director/capabilities';
 import { parseDirectorScript } from '../src/director/parser';
@@ -65,7 +66,7 @@ import {
 import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CHARS, MAX_COMPACTION_BATCH_CHARS,
   compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
 import { isReasoningEffort, supportedEffort } from '../src/director/modelReasoning';
-import { wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision } from '../src/director/creationIntent';
+import { wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
@@ -318,6 +319,11 @@ async function runAgent(
   const roles = input.team?.roles ?? {};
   const settings = publicTools(config);
   const capability = (member: StudioRole) => capabilitiesFor(member, input, settings);
+  const memberModelReady = (member: SpecialistRole) => {
+    const profileId = roles[member]?.profileId;
+    const model = profileId ? providers.get(profileId) : provider;
+    return Boolean(model && providerReady(model));
+  };
   const director = capability('director');
   const canProposeFinalization = director.names.has('propose_manuscript');
   const manuscriptCatalog = new Map((input.manuscriptCatalog ?? []).map(item => [item.id, item]));
@@ -488,6 +494,17 @@ async function runAgent(
           value = { idempotencyKey, summary: `${review.verdict} · ${review.explanation.slice(0, 490)}`, body };
         }
         const command = parseWorkspaceCommand(name, value, settings.disabled);
+        if (command.name === 'save_asset') {
+          const { source } = command.data;
+          if (source.startsWith('asset:')) {
+            const ref = input.artifacts.find(item => item.ref.id === source && item.ref.kind === 'asset')?.ref;
+            if (!ref) artifactFailure('ASSET_MISSING', '素材不在当前项目工件目录', ['source']);
+            if (!tasks.allowed(messageId, ref)) artifactFailure('PERMISSION_DENIED', '素材不在本次派工白名单', ['source']);
+            command.sourceArtifact = ref;
+          } else if (!(bundledAssetType(source) && catalog.has(source)) && !Object.values(SOUND_URLS).some(path => path === source)) {
+            artifactFailure('ASSET_MISSING', '请选择项目目录或内置音效目录的真实文件路径', ['source']);
+          }
+        }
         if (isArtifactTool(name)) {
           if ('data' in command) for (const ref of command.name === 'read_artifact' ? [command.data.ref] : 'body' in command.data ? bodyRefs(command.data.body) : []) if (!tasks.allowed(messageId, ref)) artifactFailure('PERMISSION_DENIED', '工件不属于本次派工白名单');
           if (command.name === 'read_artifact') {
@@ -512,14 +529,27 @@ async function runAgent(
         if ('error' in receipt) throw receipt.issues ? new ArtifactValidationError(receipt.issues) : new Error(receipt.error);
         detail = receipt.detail || workspaceToolLabel(name);
         output = receipt.output;
+        if (command.name === 'inspect_workspace' && Array.isArray(receipt.output.members)) {
+          output = { ...receipt.output, members: receipt.output.members.map(row => {
+            const member = row?.member;
+            return isSpecialistRole(member) ? { ...row, activeToolIds: [...capability(member).names], modelReady: memberModelReady(member) } : row;
+          }) };
+        }
         if (command.name === 'request_visual_approval') visualApprovalRequested = true;
         if (command.name === 'read_artifact') {
           const artifact = artifactSchema.parse(receipt.output.artifact);
           if (!sameArtifact(artifactRef(artifact), command.data.ref) || await hashContract(artifact.body) !== artifact.contentHash) throw new Error('工件正文 hash 不一致');
           const task = tasks.records.get(messageId);
           if (task) output = artifactSlice(artifact, task.envelope.sceneScope, access.member === 'qc_reviewer');
-        } else if (isArtifactTool(command.name)) {
+        } else if (isArtifactTool(command.name) || command.name === 'save_asset') {
           const ref = artifactRefSchema.parse(receipt.output.artifact);
+          if (command.name === 'save_asset') {
+            const { name, type } = receipt.output;
+            if (ref.kind !== 'asset' || ref.projectId !== input.artifactScope.projectId || typeof name !== 'string' || typeof type !== 'string' || !isSupportedAsset(type)) throw new Error('保存素材回执无效');
+            const asset = { ref: ref.id, name, type };
+            if (!catalog.has(ref.id)) assets.push(asset);
+            catalog.set(ref.id, asset);
+          }
           input.artifacts = [...input.artifacts.filter(item => item.ref.id !== ref.id), { ref, summary: receipt.detail, authorRole: access.member }];
           tasks.register(messageId, ref); emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: receipt.detail });
           if (command.name === 'submit_qc_report') {
@@ -540,6 +570,7 @@ async function runAgent(
           input.skills = [...new Map([...(input.skills ?? []), ...updatedSkills].map(skill => [skill.id, skill])).values()];
           roles[member] = { ...roles[member], responsibilities, constraints, skillIds, toolIds };
           input.team ??= { members: [], mentions: [], roles };
+          output = { ...receipt.output, activeToolIds: [...capability(member).names], modelReady: memberModelReady(member) };
         }
       } else if (name === 'read_script') {
         const task = tasks.records.get(messageId);
@@ -558,10 +589,17 @@ async function runAgent(
         const { query, offset = 0 } = (JSON.parse(args || '{}') ?? {}) as { query?: string; offset?: number };
         if ((query !== undefined && (typeof query !== 'string' || query.length > 150)) || !Number.isInteger(offset) || offset < 0 || offset > AGENT_ASSET_CATALOG_LIMIT + 6) throw new Error('素材查询参数无效');
         const needle = query?.trim().toLowerCase();
-        const matching = [...catalog.values()].filter(asset => !tasks.records.has(messageId) || !asset.ref.startsWith('asset:') || tasks.records.get(messageId)!.envelope.inputArtifacts.some(ref => ref.id === asset.ref)).filter(asset => !needle || `${asset.name} ${asset.ref} ${asset.type}`.toLowerCase().includes(needle));
+        const artifactRefs = new Map(input.artifacts.map(item => [item.ref.id, item.ref]));
+        const visible = ({ ref }: { ref: string }) => {
+          if (!tasks.records.has(messageId) || !ref.startsWith('asset:')) return true;
+          const artifact = artifactRefs.get(ref);
+          return Boolean(artifact && tasks.allowed(messageId, artifact));
+        };
+        const matching = [...catalog.values()].filter(asset => visible(asset) && (!needle || `${asset.name} ${asset.ref} ${asset.type}`.toLowerCase().includes(needle)));
         const page = matching.slice(offset, offset + 30);
-        output = { assets: page, total: matching.length, nextOffset: offset + page.length < matching.length ? offset + page.length : null, referencedThisTurn: assets.map(asset => asset.ref), catalogProvided: input.assetCatalog !== undefined };
-        detail = `素材库 ${matching.length} 项 · 本轮引用或生成 ${assets.length} 项`;
+        const referencedThisTurn = assets.filter(visible).map(asset => asset.ref);
+        output = { assets: page, total: matching.length, nextOffset: offset + page.length < matching.length ? offset + page.length : null, referencedThisTurn, catalogProvided: input.assetCatalog !== undefined };
+        detail = `素材库 ${matching.length} 项 · 本轮引用或生成 ${referencedThisTurn.length} 项`;
       } else if (name === 'inspect_stage') {
         const { app, op } = (JSON.parse(args || '{}') ?? {}) as { app?: keyof typeof STAGE_CAPABILITIES; op?: string };
         if (app !== undefined && (typeof app !== 'string' || !Object.hasOwn(STAGE_CAPABILITIES, app))) throw new Error('找不到该舞台应用，请先查询列表');
@@ -574,7 +612,8 @@ async function runAgent(
           };
           detail = '已查看舞台应用与指令目录';
         } else {
-          output = { ...(app && { app, ...STAGE_CAPABILITIES[app] }), ...(operation && { operation }) };
+          output = { ...(app && { app, ...STAGE_CAPABILITIES[app] }), ...(operation && { operation }),
+            ...(app === 'audio' && { generation: access.names.has('inspect_media_generation') ? '音频生成另查 inspect_media_generation' : '查看本轮是否提供 generate_media 及其参数说明' }) };
           detail = [app && STAGE_CAPABILITIES[app].name, operation?.op].filter(Boolean).join(' · ');
         }
       } else if (name === 'test_scene') {
@@ -746,9 +785,29 @@ async function runAgent(
           return receipt.output;
         }, toolSignal);
         detail = voiceRequest.action === 'register' ? '声音注册已返回，请按供应商状态查询是否可用' : '已读取声音状态';
+      } else if (name === 'inspect_media_generation') {
+        const options = JSON.parse(args || '{}');
+        if (!options || Array.isArray(options) || typeof options !== 'object' || Object.keys(options).length) artifactFailure('INVALID_CONTRACT', '查询媒体生成能力不传参数');
+        const enabled = access.names.has('generate_media');
+        const blockedBy = enabled ? [] : [
+          !selectedRoleTools(access.member, roles[access.member]?.toolIds).includes('generate_media') ? '角色未启用 generate_media' : '',
+          settings.disabled.includes('generate_media') ? '全局停用了 generate_media' : '',
+          !settings.image.configured ? '未配置 APIMart 地址和密钥' : '',
+          !input.workspaceTools ? '本会话未提供素材入库通道' : '',
+        ].filter(Boolean);
+        output = { tool: 'generate_media', enabled, providerConfigured: settings.image.configured, blockedBy,
+          ...(access.member !== 'art_director' && { sound: { model: 'seed-audio-1.5', example: SEED_AUDIO_EXAMPLE,
+            modes: { generate: 'prompt 必填，可使用文字或参考文件', separate: 'prompt 与一个音频文件必填', dubbing: '一个视频与 dubbing_config.target_language 必填，省略 prompt' },
+            formats: ['mp3', 'wav', 'ogg_opus'], references: '可用已授权 asset:UUID 或公开 HTTPS 文件。plannedSeconds 仅用于估价。' }, music: ['suno'] }),
+          ...(access.member !== 'sound_designer' && { video: ['happywan', 'MiniMax-H3', 'seedance-2.5'] }),
+        };
+        detail = enabled ? '已读取媒体生成参数' : '已核对媒体生成不可用原因';
       } else if (name === 'generate_media') {
         const generation = mediaGenerationSchema.parse(JSON.parse(args).generation);
         if (!['director', 'art_director', 'sound_designer'].includes(access.member)) throw new Error('该角色不能生成媒体');
+        if (access.member === 'art_director' && generation.kind !== 'video' || access.member === 'sound_designer' && generation.kind === 'video') {
+          artifactFailure('PERMISSION_DENIED', '音频和音乐交给音效成员，视频生成交给美术成员', ['generation', 'kind']);
+        }
         const quote = generationRequest(generation).quote;
         running(quote.status === 'estimated' ? `预计 ${quote.credits} Credits · 正在提交媒体任务` : '费用未知 · 正在提交媒体任务');
         const files = await generatedMediaTasks.generate(config.image, generation, { ...input.artifactScope, taskId: messageId,
@@ -832,6 +891,27 @@ async function runAgent(
     const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor==='director');
     if(operations.length){const id=startDirectorMessage();for(const operation of operations){const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,director,signal);if(output.error)throw Error(output.error);}emit({type:'message-end',id,text:'已核对原供应商任务，保存结果以工具回执为准。'});}
   }
+  const soundGenerationAvailable = capability('sound_designer').names.has('generate_media') && memberModelReady('sound_designer');
+  const requestsSoundMember = /^(?:(?:请|帮我|给我|现在|直接)\s*)*让\s*音效/.test(ownerRequest.trim());
+  if (!input.recovery && !input.team?.mentions.length && (!director.names.has('generate_media') || requestsSoundMember) && director.names.has('delegate_to_member') &&
+      soundGenerationAvailable && wantsStandaloneAudio(ownerRequest)) {
+    const instruction = '\n按群主的明确要求调用 generate_media，成功后交付实际入库的音频引用。';
+    try {
+      const { handoff } = await delegate({ member: 'sound_designer', purpose: 'consult', constraints: [],
+        objective: ownerRequest.slice(0, 2000 - instruction.length) + instruction }, 'director');
+      const audio = handoff.outputArtifacts.filter(ref => ref.kind === 'asset' && catalog.get(ref.id)?.type.startsWith('audio/'));
+      if (!audio.length) {
+        finishWithReason(handoff.status === 'DONE' ? '音效成员本轮没有交付已入库的音频。' : handoff.summary);
+        return;
+      }
+      emit({ type: 'message-end', id: startDirectorMessage(), text: `音效成员已保存 ${audio.length} 项音频，可在群聊中播放。` });
+      emit({ type: 'done' });
+    } catch (error) {
+      signal.throwIfAborted();
+      finishWithReason(error instanceof Error ? error.message : '无法将音频生成任务派给音效成员');
+    }
+    return;
+  }
   const recovered = input.recovery ? await executeToolBatch(input.recovery.tasks.map(task=>({id:task.id,type:'function' as const,function:{name:'delegate_to_member',arguments:JSON.stringify({member:task.envelope.targetRole})}})),call=>tasks.resume(input.recovery!.tasks.find(task=>task.id===call.id)!)) : [];
   const directMentions = input.recovery ? recovered.map(handoff=>({handoff,route:routeHandoff(handoff)})) : await Promise.all((input.team?.mentions ?? []).map(async member => {
     try { return await delegate({ member, objective: ownerRequest.slice(0,2000) || '回应群主本次要求', constraints: [], purpose: member === 'writer' && saveRequested || member === 'script_engineer' && scriptRequested ? 'produce' : 'consult' }, 'owner'); }
@@ -842,7 +922,7 @@ async function runAgent(
   }));
   const messages: ProviderMessage[] = directorMessages(input, director, {
     members, assets, catalogSize: catalog.size, manuscripts: manuscriptCatalog.values(), deliveries: directMentions,
-    citationSources: [...citations.values()], citationRules: citationRules(director),
+    citationSources: [...citations.values()], citationRules: citationRules(director), soundGenerationAvailable,
   });
   const directorEffort = input.reasoningEffort === undefined ? provider.reasoningEffort : supportedEffort(provider, input.reasoningEffort);
   const directorProvider = directorEffort === provider.reasoningEffort ? provider : { ...provider, reasoningEffort: directorEffort };

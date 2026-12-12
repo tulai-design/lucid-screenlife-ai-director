@@ -10,6 +10,7 @@ import {
 } from './projectStore';
 import type { GeneratedImage, ManuscriptDraft, SearchSource } from '../director/agentProtocol';
 import { saveGeneratedMedia } from './projectStore';
+import { saveProjectAsset } from './saveProjectAsset';
 import type { GeneratedMedia } from '../director/mediaGeneration';
 import type { ArtifactScope } from './artifactStore';
 import type { RunFence } from '../director/recoveryProtocol';
@@ -354,6 +355,10 @@ export function useStudioProjects(report: (message: string) => void) {
   }
 
   return {
+    saveAsset: (project: StudioProject, command: Parameters<typeof saveProjectAsset>[1], scope: ArtifactScope, signal: AbortSignal) =>
+      save(project.id, () => saveProjectAsset(project, command, scope, signal), ({ asset }) => {
+        if (current.current === project.id) setAssets(items => items.some(item => item.id === asset.id) ? items : [...items, asset]);
+      }),
     addGeneratedMedia: (id: string, media: GeneratedMedia, scope: ArtifactScope) => save(id, () => saveGeneratedMedia(id, media, scope), saved => {
       if (current.current === id) setAssets(items => items.some(asset => asset.id === saved.id) ? items : [...items, saved]);
     }),

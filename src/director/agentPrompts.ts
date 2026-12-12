@@ -5,7 +5,7 @@ import { QQ_DRAFT_EXAMPLE, QQ_DRAFT_GUIDANCE, STAGE_CAPABILITIES, STAGE_CAPABILI
 import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
 import { saveManuscriptSchema } from './artifactValidation.ts';
 import { ARTIFACT_TOOLS } from './artifactTools.ts';
-import { MEDIA_GENERATION_TOOLS } from './mediaGeneration.ts';
+import { MEDIA_GENERATION_TOOLS, MEDIA_INSPECTION_TOOL } from './mediaGeneration.ts';
 import { CUSTOM_VOICE_TOOL } from './customVoices.ts';
 import { manuscriptBodySchema } from './artifactProtocol.ts';
 import {
@@ -176,8 +176,9 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
     (id !== 'test_scene' || input.stageCheck) && (id !== 'save_manuscript' || canSaveManuscript) &&
     (id !== 'export_mp4' || input.videoExport !== undefined) &&
     (id !== 'propose_manuscript' || (input.episode && input.manuscriptCatalog !== undefined)));
-  const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...MEDIA_GENERATION_TOOLS, CUSTOM_VOICE_TOOL, ...WORKSPACE_TOOLS, ...ARTIFACT_TOOLS]
-    .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name) && (!isWorkspaceTool(tool.function.name) || input.workspaceTools));
+  const tools: AgentTool[] = [...TOOLS, ...TEAM_TOOLS, ...SERVICE_TOOLS, ...MEDIA_GENERATION_TOOLS, MEDIA_INSPECTION_TOOL, CUSTOM_VOICE_TOOL, ...WORKSPACE_TOOLS, ...ARTIFACT_TOOLS]
+    .filter(tool => isDirectorTool(tool.function.name) && enabled.includes(tool.function.name) &&
+      (!(isWorkspaceTool(tool.function.name) || tool.function.name === 'generate_media') || input.workspaceTools));
   if (member === 'qc_reviewer') {
     const checkIds = assignedQcCandidates(input, handoff?.inputArtifacts).map(candidate => candidate.checkId);
     for (let index = tools.length - 1; index >= 0; index--) {
@@ -248,12 +249,21 @@ export function assetPromptPart(input: AgentInput, mayRead: boolean, assets: Omi
 
 type Access = ReturnType<typeof capabilitiesFor>;
 
+function mediaGuidance(access: Access) {
+  const inspect = access.names.has('inspect_media_generation') ? '\n生成能力与舞台的播放目录独立。需要确认模型、参数或当前连接时，调用 inspect_media_generation。' : '';
+  const generate = access.names.has('generate_media') && access.member !== 'art_director'
+    ? '\n群主要求制作新音效、环境声或对白时，可用 generate_media 的 sound 分支，request.model 为 seed-audio-1.5，task_type 为 generate。以实际入库回执的 asset:UUID 作为后续 audio.play 的 src。' : '';
+  const save = access.names.has('save_asset') ? '\n需要把现有素材作为本次派工交付时，可用 save_asset 登记真实源文件和用途，交接时使用返回的 artifact。' : '';
+  return inspect + generate + save;
+}
+
 export function directorMessages(input: AgentInput, access: Access, current?: {
   members: Iterable<SpecialistRole>;
   assets: Omit<AgentAsset, 'image'>[];
   catalogSize: number;
   manuscripts: Iterable<ManuscriptReference>;
   deliveries: unknown[];
+  soundGenerationAvailable?: boolean;
   citationSources?: SearchSource[];
   citationRules?: string;
 }) {
@@ -264,8 +274,10 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   const members = current?.members ?? input.team?.members ?? [];
   const deliveries = current?.deliveries ?? [];
   const citationRules = current?.citationRules ?? (access.names.has('web_search') || input.research?.length ? `\n${CITATION_INSTRUCTIONS}` : '');
+  const soundDelegation = current?.soundGenerationAvailable && access.names.has('delegate_to_member')
+    ? '\n音效成员本轮拥有 generate_media，模型已就绪。你自己的工具清单与成员权限独立。群主明确要求音效成员生成声音，或你没有 generate_media 时，把任务实际派给 sound_designer。单独生成音频素材使用 purpose:"consult"，不要求先有故事定稿；派工目标要明确调用工具并返回已入库的音频引用。收到本轮音频交付后直接汇报，避免重复生成。' : '';
   return [
-    { role: 'system' as const, content: `${INSTRUCTIONS}${access.names.has('propose_script_edits') || access.names.has('test_scene') ? PROJECT_SYNTAX : ''}\n${TOOL_GUIDANCE + (access.names.has('inspect_workspace') ? WORKSPACE_GUIDANCE : '')}${access.names.has('read_episode') ? SERIES_GUIDANCE : ''}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
+    { role: 'system' as const, content: `${INSTRUCTIONS}${access.names.has('propose_script_edits') || access.names.has('test_scene') ? PROJECT_SYNTAX : ''}\n${TOOL_GUIDANCE + (access.names.has('inspect_workspace') ? WORKSPACE_GUIDANCE : '')}${access.names.has('read_episode') ? SERIES_GUIDANCE : ''}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}${mediaGuidance(access)}${soundDelegation}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
     ...(input.artifactScope ? [{ role: 'system' as const, cacheable: true, content: `L1 已确认项目设定\n${projectBibleContext(input.projectBible, input)}` }] : []),
     ...input.messages.slice(0, -1).map(({ role, text, member }) => ({
       role, content: member && member !== 'director' ? `【${STUDIO_ROLES[member].name}】${text}` : text,
@@ -286,5 +298,5 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
   const stageGuidance = member === 'qc_reviewer' ? '\n只读检查被指派候选。用 read_artifact 查看凭证的 audit。如果只有加速验证或真实播放证据不全，用指派的 checkId 调用 test_scene 做一次 playback 复验。随后调用 submit_qc_report，只传审片说明、可选的补充发现及最多两个保留亮点。补充发现用存在试跑证据的候选原始行号定位。系统绑定本次候选和新凭证，生成哈希、证据 ID 和量化结论。保存回执返回实际结论，汇报以回执为准。' : (member === 'script_engineer' ? PROJECT_SYNTAX : '') + (access.names.has('test_scene') ? `
 临时验证单个动作时，可把含必要前置步骤的短 JSONL 放入 test_scene 的 candidate，并设 purpose:"probe"。正式交付用默认 candidate 用途，按锁定原稿标注 Scene/Beat。原剧本有 0 行时可直接传完整候选。先用 inspect_stage 查相关 app 示例和 op 参数，再根据失败行号修正。` : '');
-  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档。成功交付时可直接给出简短摘要。需要返修或遇到阻塞时返回单个 JSON 对象 {status,summary,issues}，不要附加说明或代码围栏。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX。summary 最多 500 字，issues 每项包含 code、path 和 message。输出工件引用由保存回执记录。禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
+  return { role: 'system' as const, content: `你是 Win7 屏幕电影项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。只读取 L1 与本次 Handoff 的 L2 白名单。新原稿的 sceneScope 为空表示尚未分场，由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档。成功交付时可直接给出简短摘要。需要返修或遇到阻塞时返回单个 JSON 对象 {status,summary,issues}，不要附加说明或代码围栏。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX。summary 最多 500 字，issues 每项包含 code、path 和 message。输出工件引用由保存回执记录。禁止把其他角色的过程当作事实。工具最多 12 轮，第 8 轮提醒。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? MANUSCRIPT_GUIDANCE : ''}${mediaGuidance(access)}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

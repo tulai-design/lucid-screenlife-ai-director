@@ -16,6 +16,7 @@ export { BUILTIN_SKILLS } from './crewSkills.ts';
 
 export const DIRECTOR_TOOLS = {
   estimate_media_cost: { name: '估算媒体费用', description: '按模型、时长、参考素材估算 APIMart 费用。', group: 'project' },
+  inspect_media_generation: { name: '查询媒体生成能力', description: '查看此角色的实际生成权限、连接状态、模型和调用参数。', group: 'project' },
   request_visual_approval: { name: '送审关键图片', description: '将关键道具或封面交给群主确认。', group: 'project' },
   read_artifact: { name: '读取制作工件', description: '按角色和版本读取当前制作工件。', group: 'project' },
   save_storyboard: { name: '保存分镜表', description: '保存首帧布局与逐 Beat 分镜。', group: 'project' },
@@ -28,6 +29,7 @@ export const DIRECTOR_TOOLS = {
   export_mp4: { name: '导出本集 MP4', description: '用已保存的本集剧本提交导出，在群聊查看进度和下载成片。', group: 'project' },
   propose_script_edits: { name: '提交剧本提案', description: '将完整候选稿或局部 JSONL 修改交给群主审阅。', group: 'project' },
   save_manuscript: { name: '保存项目原稿', description: '把完整原稿保存到当前项目，供群主在剧集页选稿。', group: 'project' },
+  save_asset: { name: '保存素材工件', description: '将已存在的项目素材登记为本次制作的媒体工件，返回可交接的素材引用。', group: 'project' },
   propose_manuscript: { name: '建议本集定稿', description: '推荐一份已保存的原稿，由群主在群聊确认。', group: 'project' },
   inspect_workspace: { name: '查看项目与成员配置', description: '查询当前项目的剧集、成员职责、工具权限和可用技能。', group: 'project' },
   create_episode: { name: '新建剧集', description: '在当前项目下一集创建空白剧本和创作群聊。群主明确要求时使用，成功后返回实际集号。', group: 'project' },

@@ -27,6 +27,7 @@ const instructions: Record<CrewSkillId, string> = {
 先读取原稿、list_assets 与 inspect_stage，核对画幅和所需软件窗口。按 Scene/Beat 列出素材用途、显示位置、尺寸与文字可读区；封面另标 16:9 裁切安全区和图片标题留白。
 统一 Win7 时代质感、光线、色调与字体，静态素材服务于已有剧情，不修改人物行为或反转。
 只引用项目已保存的 asset:UUID 或目录中的内置路径。生图需已授权且群主明确要求；工具失败不能宣称已生成，重试前核对已提交任务。
+有 save_asset 时可用目录中的实际源文件和用途登记本次素材交付，使用保存回执的 artifact 和 ref。
 有 set_publication_artwork 权限时可保存封面构图和图片标题草稿，公开发布仍由群主确认。`,
   'visual-continuity': `# 视觉连续性
 统一每场画幅、窗口位置、焦点、素材用途与镜头复位时机。关键标题、气泡、输入框和通知需在观众可读区域。
@@ -39,6 +40,7 @@ const instructions: Record<CrewSkillId, string> = {
 未提供保存分镜工具时交付结构化分镜正文，不编造 sb: 引用。`,
   'sound-design-beats': `# 听觉叙事与声画节拍
 先调用 inspect_stage 和 list_assets，区分内置声音 ID、现有项目音频与尚待制作的音源。禁止把 ambience_rain_low 等示意名称当成真实音源。
+群主要求原创音源时，有 inspect_media_generation 就先核对当前角色与 APIMart 连接。已启用 generate_media 时选择 sound，request.model 用 seed-audio-1.5，task_type 用 generate，prompt 写明音源、事件与对白，可选 output_format，例如 wav。计划时长 plannedSeconds 只用于估价。以实际入库后的 asset:UUID 作为舞台 src。
 按 Scene/Beat 输出音源、轨道 ID、触发事件、毫秒偏移、音量、循环、淡入淡出和停止/静默意图。优先使用已有键盘与退格反馈、QQ 提示音与项目音频，检查动作自带声音，避免重复响铃。
 显式 audio.play/audio.sfx 的 triggerEventId 需对应触发动作前的 // Event 唯一编号；不能把音频请求本身冒充视觉事件。关键音效不得早于事件，延迟上限 300ms。用 inspect_stage 查询 audio 的真实内置目录；逐轨 audio.volume 使用 id、volume 和 duration 做淡变；audio.stop 只停止自定义轨道，不会停止所有界面声音。
 未提供音频生成或声音表保存工具时只交付真实可执行建议和缺口，不虚构文件或 ac: 编号。`,

@@ -1,4 +1,5 @@
-import type { ContractIssue } from './productionContract.ts';
+import { textSchema, uuidSchema, type ContractIssue } from './productionContract.ts';
+import type { ArtifactRef } from './artifactProtocol.ts';
 import { z } from 'zod';
 import { visualRequestSchema, type VisualRequest } from './visualApproval.ts';
 import { mediaQuoteToolSchema, type MediaQuoteRequest } from './mediaQuoteTool.ts';
@@ -11,11 +12,13 @@ import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, ROLE_INSTRUCTION_LIMIT, SPE
 import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, isDirectorTool, toolsForRole, type DirectorSkill, type DirectorToolId } from './capabilities.ts';
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
+const saveAssetSchema = z.strictObject({ source: textSchema(300), purpose: textSchema(1000), idempotencyKey: uuidSchema });
 export type WorkspaceCommand = ArtifactCommand | SeriesCommand
   | { name: 'read_media_reference'; data: import('./mediaReferences').MediaReferenceRead; purpose: 'generate_media' | 'manage_custom_voice' }
   | { name: 'media_operation'; operation: import('./mediaGeneration').MediaOperation }
   | { name: 'persist_generated_media'; media: import('./mediaGeneration').GeneratedMedia }
   | { name: 'estimate_media_cost'; data: MediaQuoteRequest }
+  | { name: 'save_asset'; data: z.infer<typeof saveAssetSchema>; sourceArtifact?: ArtifactRef }
   | { name: 'request_visual_approval'; data: VisualRequest }
   | { name:'provider_operation'; operation:import('./recoveryProtocol').ProviderOperation }
   | { name: 'begin_handoff'; record: import('./handoffProtocol').HandoffRecord }
@@ -89,6 +92,9 @@ export const WORKSPACE_TOOLS = [...BASE_WORKSPACE_TOOLS, ...Object.entries(serie
   name: 'request_visual_approval', description: '送审关键图片。target 使用真实素材工件引用，提供用途、构图和 Scene/Beat。封面 beats 可为空。非关键图无需送审。成功后等待群主决定；重做后 replaces 指向被拒绝的审批 ID。',
   parameters: z.toJSONSchema(visualRequestSchema, { target: 'draft-07' }),
 } }, { type: 'function', function: {
+  name: 'save_asset', description: '将已经存在的素材文件登记为本次派工的 asset 工件。source 用 list_assets 给出的 asset:UUID 或 ./assets/...，或 inspect_stage 音效目录的真实文件路径。既有工件必须在派工白名单。purpose 写明用途，idempotencyKey 用 UUID，重试复用同一个。返回可交接的 artifact 和可播放的 ref。禁止虚构源文件。',
+  parameters: z.toJSONSchema(saveAssetSchema, { target: 'draft-07' }),
+} }, { type: 'function', function: {
   name: 'estimate_media_cost', description: '估算 APIMart 音乐、声音设计或视频素材费用，不发起生成。使用群主提供的黄金价截图；视频须包含全部参考视频时长和参考图片数量。未知时长必须留空，不可填 0 冒充已知。Seed Audio 时长是计划值而非输出限制。返回 credits、美元参考值、分项和未知原因。',
   parameters: z.toJSONSchema(mediaQuoteToolSchema, { target: 'draft-07' }),
 } }];
@@ -98,6 +104,7 @@ export function isWorkspaceTool(name: string): name is WorkspaceCommand['name'] 
 }
 
 export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unknown, disabledTools: readonly DirectorToolId[] = []): WorkspaceCommand {
+  if (name === 'save_asset') return { name, data: saveAssetSchema.parse(value) };
   if (name === 'estimate_media_cost') return { name, data: mediaQuoteToolSchema.parse(value).request };
   if (name === 'request_visual_approval') return { name, data: visualRequestSchema.parse(value) };
   if (isArtifactTool(name)) return parseArtifactCommand(name, value);

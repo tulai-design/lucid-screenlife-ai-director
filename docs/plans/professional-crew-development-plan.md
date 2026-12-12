@@ -94,12 +94,14 @@
 | `read_skill` | ● | ● | ● | ● | ● | ● | ● |
 | `test_scene` | ● | — | — | ○ | — | ● | ● |
 | `save_manuscript` | ● | ● | — | — | — | — | — |
+| `save_asset` | ● | — | ● | — | ● | — | — |
 | `propose_manuscript` | ● | — | — | — | — | — | — |
 | `propose_script_edits` | ● | — | — | — | — | — | — |
 | `export_mp4` | ● | — | — | — | — | — | — |
 | `set_publication_artwork` | ● | — | ○ | — | — | — | — |
 | `request_visual_approval` | ● | — | — | — | — | — | — |
 | `estimate_media_cost` | ● | — | ● | — | ● | — | — |
+| `inspect_media_generation` | ● | — | ● | — | ● | — | — |
 | `inspect_workspace` | ● | — | — | — | — | — | — |
 | `create_episode` | ● | — | — | — | — | — | — |
 | `read_episode` | ● | — | — | — | — | — | — |
@@ -354,6 +356,10 @@
 进行中：2026-12-12 已接入 estimate_media_cost 与 generate_media。基础生成包括 Suno V6 灵感/歌词/纯音乐、Seed Audio generate（文本或公开 HTTPS 参考），以及 HappyWan、MiniMax-H3、Seedance 2.5 的明确时长文生视频。共用 APIMart 地址与密钥，生成权限对导演、美术和音效默认可选，由用户启用。
 
 已贯通服务端提交意图日志、任务号持久化、原任务续查、下载与浏览器工件保存。媒体在群聊、资源库预览，控件使用现有组件库。基础及扩展模式验收为 131 项单元测试、五模型假供应商浏览器测试（11 次生成、15 项素材）、工件回归与前后端构建。
+
+`save_asset` 支持将项目清单路径、内置音效文件路径或派工白名单内的素材登记为本次交付，保留原始引用并返回新的 `asset:` 工件。`inspect_media_generation` 读取实际工具授权和 APIMart 配置状态，提供 Seed Audio 调用示例。查询能力时不会向供应商提交任务。`inspect_stage` 仍负责查询舞台播放能力。
+
+导演可从工作区回执读取音效成员本轮实际工具和模型状态。群主明确要求单独生成音频时，若音效有权限和可用模型，导演可将任务交给音效，单独素材制作不要求原稿定稿。派工成功以已入库的音频工件为准。
 
 已补齐三模型首尾帧与多模态参考、HappyWan/Seedance 编辑和延长、Seed Audio 分轨与翻译配音（含配音视频），并按模型拒绝不支持的组合。参考视频与音频的已知时长在 request 外提供用于数量/时长预检和估价，未知时保留未知费用。
 
