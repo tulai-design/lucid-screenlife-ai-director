@@ -149,10 +149,10 @@ try {
     artifacts.qc = artifactRef(qc);
     const proposal = reviewedCandidate(current, { checkId, script: candidateScript, report, framing, qcReview, artifacts });
     const messageId = crypto.randomUUID();
-    await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [...value.messages, { id: messageId, role: 'assistant', member: 'director', text: '', proposal: { ...proposal, artifacts: { ...proposal.artifacts, qc: undefined } } }] }));
+    await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [...value.messages, { id: messageId, role: 'assistant', member: 'director', text: '', proposal: { ...proposal, checkId: crypto.randomUUID() } }] }));
     let blocked = false;
     try { await db.applyChatProposal(projectId, chat.id, messageId, 'applied'); } catch { blocked = true; }
-    if (!blocked) throw Error('Unreviewed proposal was applied');
+    if (!blocked) throw Error('Mismatched proof was applied');
     await db.updateChat(projectId, chat.id, value => ({ ...value, messages: value.messages.map(message => message.id === messageId ? { ...message, proposal } : message) }));
     await db.applyChatProposal(projectId, chat.id, messageId, 'applied');
     const saved = await db.getEpisodeForExport(projectId, episode.id);

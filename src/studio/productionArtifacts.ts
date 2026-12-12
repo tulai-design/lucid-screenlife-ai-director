@@ -4,41 +4,62 @@ import { STAGE_CAPABILITY_VERSION } from '../director/stageCapabilities.ts';
 import { referencedAssets } from '../director/projectAssets.ts';
 import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { hashContract } from '../director/productionContract.ts';
-import { candidateBeat, stageEvidenceSchema } from '../director/stageEvidence.ts';
+import { candidateBeat, stageEvidenceSchema, evidenceLayout, stageStepLocation, STAGE_ENGINE_VERSION } from '../director/stageEvidence.ts';
 import type { StageCheckReport } from '../director/stageCheckProtocol.ts';
 import { parseDirectorScript } from '../director/parser.ts';
 import type { CandidateReview } from '../director/candidateReview.ts';
 import { validateCandidateReview } from '../director/candidateReview.ts';
 import { manuscriptMarkdown } from '../director/artifactValidation.ts';
-import { saveArtifact, readArtifact, type ArtifactScope } from './artifactStore.ts';
+import { sameStageFraming, type StageFraming } from '../director/stageApi.ts';
+import { listArtifacts, saveArtifact, readArtifact, type ArtifactScope } from './artifactStore.ts';
 
-export async function persistTrial(scope: ArtifactScope, script: string, checkId: string, report: StageCheckReport, manuscript: ArtifactRef, dependencies: ArtifactRef[] = [], existingCandidate?: ArtifactRef) {
-  if (!report.evidence) throw new Error('试跑缺少可保存的证据');
-  const evidence = stageEvidenceSchema.parse(report.evidence);
-  report.audit = quantitativeQc(evidence); report.auditHash = await hashContract(report.audit);
+export async function persistCandidate(scope: ArtifactScope, script: string, checkId: string, framing: StageFraming, manuscript: ArtifactRef, dependencies: ArtifactRef[], baseRevision?: number) {
+  if (scope.actor === 'qc_reviewer') throw new Error('审片只能复验既有候选工件');
+  for (const kind of ['storyboard', 'audio_cue']) {
+    const refs = dependencies.filter(ref => ref.kind === kind);
+    if (refs.length > 1) throw new Error('请为本次拍摄指定唯一一份分镜和声音表');
+    if (!refs.length) continue;
+    const design = await readArtifact(scope, refs[0]);
+    if ((design.kind !== 'storyboard' && design.kind !== 'audio_cue') || !sameArtifact(design.body.manuscript, manuscript)) throw new Error('设计与本次拍摄原稿版本不同');
+  }
   const source = await readArtifact(scope, manuscript);
   if (source.kind !== 'manuscript') throw new Error('试跑需锁定原稿');
-  if (await hashContract(script) !== evidence.sourceHash) throw new Error('候选原文与试跑不一致');
-  const available = await import('./artifactStore').then(module => module.listArtifacts(scope.projectId));
+  const available = await listArtifacts(scope.projectId);
   const assets = referencedAssets(script).map(id => {
     const item = available.find(item => item.status === 'current' && item.ref.id === `asset:${id}`);
     if (!item) throw new Error(`候选引用的媒体不存在：${id}`);
+    const locked = dependencies.find(ref => ref.id === item.ref.id);
+    if (baseRevision !== undefined && !locked) throw new Error(`本次拍摄未锁定素材：${id}`);
+    if (locked && !sameArtifact(locked, item.ref)) throw new Error('候选素材版本已变化');
     return item.ref;
   });
-  const execution = { framing: evidence.framing, engineVersion: evidence.engineVersion, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 };
-  const lineMap = evidence.steps.map(step => ({ beat: candidateBeat(step), lines: { start: step.line, end: step.line } }));
-  if (scope.actor === 'qc_reviewer' && !existingCandidate) throw new Error('审片只能复验既有候选工件');
+  const execution = { framing: { preset: framing.preset, stageScale: framing.stageScale ?? 'normal' }, engineVersion: STAGE_ENGINE_VERSION, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 };
+  const { steps } = parseDirectorScript(script);
+  const layout = evidenceLayout(script, steps);
+  const lineMap = steps.map(({ line }) => ({ beat: candidateBeat(stageStepLocation(layout, line)), lines: { start: line, end: line } }));
   const db = await database();
   const task = await result(db.transaction('taskAttempts').objectStore('taskAttempts').get(scope.taskId));
   const repair = task?.repair;
-  if(!existingCandidate)for(const ref of task?.outputArtifacts??[])if(ref.kind==='script_candidate'){const stored=await readArtifact(scope,ref);if(stored.kind==='script_candidate'&&stored.body.script===script)existingCandidate=ref;}
-  const candidate = existingCandidate ? await readArtifact(scope, existingCandidate) : await saveArtifact(scope, { kind: 'script_candidate', summary: `候选稿 · ${evidence.totalSteps} 步`, idempotencyKey: `${checkId}:candidate`, body: {
+  const candidate = await saveArtifact(scope, { kind: 'script_candidate', summary: `候选稿 · ${steps.length} 步`, idempotencyKey: `${checkId}:candidate`, body: {
+    ...(baseRevision !== undefined && { baseRevision, originChatId: scope.chatId }),
     manuscript, assets, script, execution, lineMap, ...(repair && { repairOf: repair.review, repairScenes: repair.sceneScope }),
     ...(dependencies.find(ref => ref.kind === 'storyboard') && { storyboard: dependencies.find(ref => ref.kind === 'storyboard') }),
     ...(dependencies.find(ref => ref.kind === 'audio_cue') && { audioCue: dependencies.find(ref => ref.kind === 'audio_cue') }),
   } });
-  if (candidate.kind !== 'script_candidate' || candidate.body.script !== script || !sameArtifact(candidate.body.manuscript, manuscript)) throw new Error('复验候选与原稿不一致');
-  const candidateRef = artifactRef(candidate);
+  return artifactRef(candidate);
+}
+
+export async function persistTrial(scope: ArtifactScope, script: string, checkId: string, report: StageCheckReport, manuscript: ArtifactRef, dependencies: ArtifactRef[] = [], existingCandidate?: ArtifactRef) {
+  if (!report.evidence) throw new Error('试跑缺少可保存的证据');
+  const evidence = stageEvidenceSchema.parse(report.evidence);
+  if (await hashContract(script) !== evidence.sourceHash) throw new Error('候选原文与试跑不一致');
+  report.audit = quantitativeQc(evidence);
+  report.auditHash = await hashContract(report.audit);
+  const candidateRef = existingCandidate ?? await persistCandidate(scope, script, checkId, evidence.framing, manuscript, dependencies);
+  const candidate = await readArtifact(scope, candidateRef);
+  if (candidate.kind !== 'script_candidate' || candidate.body.script !== script || !sameArtifact(candidate.body.manuscript, manuscript) ||
+      !sameStageFraming(candidate.body.execution.framing, evidence.framing) || candidate.body.execution.engineVersion !== evidence.engineVersion) throw new Error('复验候选与原稿或执行环境不一致');
+  const execution = candidate.body.execution;
   const check = await saveArtifact({ ...scope, actor: 'stage' }, { kind: 'script_check', summary: `试跑${report.status === 'passed' ? '通过' : '未通过'}`, idempotencyKey: `${checkId}:check`, body: {
     checkId, candidate: candidateRef, execution, runtimeReport: report, status: report.status, coverage: evidence.coverage,
     checkedSteps: report.checkedSteps, totalSteps: parseDirectorScript(script).steps.length,
@@ -59,16 +80,23 @@ export async function persistReview(scope: ArtifactScope, review: CandidateRevie
   return saveArtifact(scope, { kind: 'qc_report', summary: `${review.verdict} · ${review.explanation.slice(0, 100)}`, idempotencyKey: `qc:${review.checkId}`, body: { candidate: refs.candidate, check: refs.check, review } });
 }
 
-export async function artifactCandidates(projectId: string, episodeId: string) {
-  const { listArtifacts } = await import('./artifactStore');
+export async function artifactCandidates(projectId: string, episodeId: string, baseRevision?: number, chatId?: string, options?: { preferred?: string; rejected: Set<string | undefined> }) {
   const entries = (await listArtifacts(projectId)).filter(item => item.status === 'current' && item.ref.episodeId === episodeId);
   const candidates: import('../director/scriptDelivery').ScriptCandidate[] = [];
   const reviews = entries.filter(item => item.ref.kind === 'qc_report').sort((a, b) => b.createdAt - a.createdAt);
-  for (const entry of entries.filter(item => item.ref.kind === 'script_check').sort((a, b) => b.createdAt - a.createdAt)) {
+  const created = new Map(entries.filter(item => item.ref.kind === 'script_candidate').map(item => [item.ref.id, item.createdAt]));
+  const candidateTime = (item: typeof entries[number]) => {
+    const id = item.upstreamRefs.find(ref => ref.kind === 'script_candidate')?.id;
+    if (!id) return 0;
+    return id === options?.preferred ? Number.MAX_SAFE_INTEGER : created.get(id) ?? 0;
+  };
+  for (const entry of entries.filter(item => item.ref.kind === 'script_check').sort((a, b) => candidateTime(b) - candidateTime(a) || b.createdAt - a.createdAt)) {
     const check = await readArtifact({ projectId, episodeId, actor: 'owner' }, entry.ref);
     if (check.kind !== 'script_check' || check.body.status !== 'passed' || check.body.coverage !== 'full') continue;
     const candidate = await readArtifact({ projectId, episodeId, actor: 'owner' }, check.body.candidate);
-    if (candidate.kind !== 'script_candidate') continue;
+    if (candidate.kind !== 'script_candidate' || options?.rejected.has(candidate.id) ||
+        chatId && candidate.body.originChatId !== chatId || baseRevision !== undefined && baseRevision !== candidate.body.baseRevision ||
+        candidates.some(item => item.artifacts?.candidate.id === candidate.id)) continue;
     let qc: Extract<ProductionArtifact, { kind: 'qc_report' }> | undefined;
     for (const item of reviews.filter(item => item.upstreamRefs.some(ref => ref.id === check.id))) {
       const report = await readArtifact({ projectId, episodeId, actor: 'owner' }, item.ref);

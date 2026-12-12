@@ -7,15 +7,27 @@ import type { ProjectMessage } from './projectStore';
 import DiagnosticDetails from './DiagnosticDetails';
 import { diagnosticSummary, toolDiagnosticSections } from './diagnosticPresentation';
 import { listRecoveryRuns } from './runRecovery';
-import { RUN_CHANGED } from './runFence';
+import { RUN_CHANGED, LEASE_MS } from './runFence';
 
-export default function RunRecovery({projectId,chatId,active,refreshKey,messages,onResume}:{projectId:string;chatId:string;active:boolean;refreshKey:number;messages:ProjectMessage[];onResume(run:RecoveryRun):void}) {
-  const [record,setRecord]=useState<RecoveryRun>();
-  useEffect(()=>{
-    let live=true;const update=()=>{void listRecoveryRuns(projectId,chatId).then(rows=>{if(live)setRecord(rows[0]);},()=>{});};
-    update();window.addEventListener(RUN_CHANGED,update);
-    return()=>{live=false;window.removeEventListener(RUN_CHANGED,update);};
-  },[projectId,chatId,active,refreshKey]);
+export function useRecoveryRuns(projectId: string, chatId: string, active: boolean, refreshKey: number) {
+  const [records, setRecords] = useState<RecoveryRun[]>([]);
+  useEffect(() => {
+    let live = true;
+    let timer: number | undefined;
+    const update = () => { void listRecoveryRuns(projectId, chatId).then(rows => {
+      if (!live) return;
+      setRecords(rows);
+      window.clearTimeout(timer);
+      if (rows.some(row => row.status === 'background')) timer = window.setTimeout(update, LEASE_MS);
+    }, () => {}); };
+    update();
+    window.addEventListener(RUN_CHANGED, update);
+    return () => { live = false; window.clearTimeout(timer); window.removeEventListener(RUN_CHANGED, update); };
+  }, [projectId, chatId, active, refreshKey]);
+  return records;
+}
+
+export default function RunRecovery({record,active,messages,onResume}:{record?:RecoveryRun;active:boolean;messages:ProjectMessage[];onResume(run:RecoveryRun):void}) {
   if(!record||record.status==='completed'||record.status==='superseded')return null;
   const waiting=record.status==='waiting_approval';
   const failed = !active && record.status === 'failed';

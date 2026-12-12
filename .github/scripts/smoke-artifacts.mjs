@@ -55,7 +55,8 @@ try {
         beats: [{ beatId: 'Beat 01', anchors: ['notepad.textarea'], camera: { focus: 'notepad.textarea', scale: 1.2, durationMs: 500, resetAt: '本 Beat 末' }, cursor: '停在末尾', subtitlePolicy: 'none', subtitleRegions: [], assets: [] }] }],
     } };
     const cameraScope = { ...scope, actor: 'cinematographer', taskId: crypto.randomUUID() };
-    await rejects(() => store.saveArtifact(cameraScope, storyboard), 'APPROVAL_REQUIRED');
+    const draftBoard = await store.saveArtifact(cameraScope, { ...storyboard, idempotencyKey: crypto.randomUUID() });
+    assert(draftBoard.body.manuscript.id === ms.id, 'Unconfirmed draft was not pinned');
     await db.selectEpisodeManuscript(projectId, episode.id, manuscript.id);
     const badAnchor = structuredClone(storyboard); badAnchor.body.scenes[0].beats[0].anchors = ['window:imaginary'];
     const issues = await rejects(() => store.saveArtifact(cameraScope, badAnchor), 'CAPABILITY_MISSING');

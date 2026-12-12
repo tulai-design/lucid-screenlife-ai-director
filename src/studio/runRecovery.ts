@@ -6,14 +6,18 @@ import type { AgentInput } from '../director/agentProtocol.ts';
 import type { StudioChat, StudioEpisode } from './projectStore.ts';
 import { ARTIFACT_STORES, currentArtifact, requireManuscriptApproval } from './artifactStore.ts';
 import { database, result, write } from './workspaceDatabase.ts';
-import { assertRunFence, announceRun, LEASE_MS, runLeaseId } from './runFence.ts';
+import { assertRunFence, backgroundLeaseId, announceRun, LEASE_MS, runLeaseId } from './runFence.ts';
 import { hasQueueApproval } from './messageQueue.ts';
 
 export async function listRecoveryRuns(projectId: string, chatId?: string) {
-  const db=await database(),tx=db.transaction(['productionRuns','chats','episodes']);
+  const db=await database(),tx=db.transaction(['productionRuns','chats','episodes','runLeases']);
   const rows=await result<RecoveryRun[]>(tx.objectStore('productionRuns').index('projectId').getAll(projectId));
   const selected=rows.filter(row=>row.snapshot&&(!chatId||row.chatId===chatId)).sort((a,b)=>b.updatedAt-a.updatedAt);
   return Promise.all(selected.map(async row=>{
+    if (row.status === 'background') {
+      const lease = await result(tx.objectStore('runLeases').get(backgroundLeaseId(row.id)));
+      if (!lease || lease.expiresAt <= Date.now()) return { ...row, status: 'completed' as const, reason: '粗剪已交付，后台任务已中断' };
+    }
     if(row.status!=='waiting_approval')return row;
     const chat=await result<StudioChat|undefined>(tx.objectStore('chats').get(row.chatId)),episode=await result<StudioEpisode|undefined>(tx.objectStore('episodes').get(row.episodeId));
     if(!chat||!episode||!hasQueueApproval(chat,episode)&&!chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending')))return {...row,status:'completed' as const};
@@ -28,7 +32,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     const chat=await result<StudioChat>(tx.objectStore('chats').get(chatId));
     if(!episode||episode.projectId!==projectId||chat?.episodeId!==episodeId)throw Error('恢复目标项目或剧集已不存在');
     if(resumeId&&(hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending')||message.proposal?.status==='applied'&&message.roundId===resumeId||message.videoExport&&['submitting','submitted'].includes(message.videoExport.status)&&message.roundId===resumeId)))throw Error('当前仍有待确认操作，请先处理原确认卡；恢复不会重放审批');
-    if(episode.script!==input.script)throw Error('正式剧本在启动期间已变化');
+    if(episode.script!==input.script || input.episode?.baseRevision !== undefined && input.episode.baseRevision !== episode.revision)throw Error('正式剧本在启动期间已变化');
     if (input.manuscriptDecision) {
       const { approvalId, artifact } = input.manuscriptDecision;
       if (episode.manuscriptApprovalId !== approvalId || !input.episode?.manuscript || !sameArtifact(input.episode.manuscript.artifact, artifact)) {
@@ -43,7 +47,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     const store=tx.objectStore('productionRuns');
     const previous=resumeId?await result<RecoveryRun|undefined>(store.get(resumeId)):undefined;
     if(resumeId&&(!previous||previous.projectId!==projectId||previous.episodeId!==episodeId||previous.chatId!==chatId))throw Error('找不到本会话可恢复的运行');
-    if(previous&&['completed','superseded'].includes(previous.status))throw Error('本轮已经结束，无需恢复');
+    if(previous&&['background','completed','superseded'].includes(previous.status))throw Error('本轮已经结束，无需恢复');
     if(previous) {
       if(previous.snapshot?.profileId!==input.profileId)throw Error('恢复必须使用原任务模型配置');
       if(JSON.stringify(previous.snapshot?.team?.roles)!==JSON.stringify(input.team?.roles)||JSON.stringify(previous.snapshot?.skills??[])!==JSON.stringify(input.skills??[]))throw Error('角色授权、技能或模型分配已变化，请明确发起新任务');
@@ -61,10 +65,11 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     }
     if(!previous){const rows=await result<RecoveryRun[]>(store.index('projectId').getAll(projectId));for(const row of rows)if(row.episodeId===episodeId&&['paused','failed','running'].includes(row.status))await result(store.put({...row,status:'superseded',token:null,updatedAt:Date.now()}));}
     const token=crypto.randomUUID(),attempt=(previous?.attempt??0)+1,id=previous?.id??runId;
-    const initialStage=input.scriptCandidates?.some(candidate=>candidate.qcReview?.verdict==='PASS')?'QC_PASSED':input.scriptCandidates?.length?'SCRIPT_CHECKED':input.artifacts.some(item=>item.ref.kind==='storyboard')?'STORYBOARD_READY':input.episode?.manuscript?'MANUSCRIPT_SAVED':'INIT';
+    const initialStage = input.scriptCandidates?.[0]?.qcReview?.verdict === 'PASS' ? 'QC_PASSED'
+      : input.scriptCandidates?.length ? 'SCRIPT_CHECKED' : input.episode?.manuscript || input.episode?.source ? 'MANUSCRIPT_SAVED' : 'INIT';
     const next=recoveryRunSchema.parse({protocolVersion:PRODUCTION_PROTOCOL,id,projectId,episodeId,chatId,attempt,revision:(previous?.revision??0)+1,token,updatedAt:Date.now(),
       status:'running',reason:'',stage:previous?.stage??initialStage,lastCompletedStage:previous?.lastCompletedStage??initialStage,template:previous?.template??templateFor(input.team?.members??[]),
-      outputs:previous?.outputs??[],lockedInputs:previous?.lockedInputs??input.artifacts.filter(item=>['project_bible','manuscript','storyboard','audio_cue','asset'].includes(item.ref.kind)).map(item=>item.ref),manuscript:input.episode?.manuscript?.artifact??null,manuscriptApprovalId:episode.manuscriptApprovalId??null,
+      outputs:previous?.outputs??[],lockedInputs:previous?.lockedInputs??input.artifacts.filter(({ ref }) => ref.kind === 'project_bible' || ref.id === input.episode?.manuscript?.artifact.id || ref.id === input.episode?.source?.artifact.id).map(item => item.ref),manuscript:input.episode?.manuscript?.artifact??null,manuscriptApprovalId:episode.manuscriptApprovalId??null,
       episodeRevision:episode.revision,scriptHash,framing:{preset:input.stageFraming?.preset??'16:9',stageScale:input.stageFraming?.stageScale??'normal'},snapshot:previous?.snapshot??input});
     await result(store.put(next));
     await result(leaseStore.put({id:leaseId,projectId,episodeId,runId:id,attempt,token,expiresAt:Date.now()+LEASE_MS}));
@@ -73,10 +78,32 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
   });announceRun();return saved;
 }
 export const fenceFor = (run: RecoveryRun): RunFence => ({projectId:run.projectId,episodeId:run.episodeId,runId:run.id,attempt:run.attempt,token:run.token!});
+/** Release only the foreground. Outstanding specialists keep a run-scoped lease, never the next turn's. */
+export async function releaseRoughCut(fence: RunFence) {
+  await write(ARTIFACT_STORES, async tx => {
+    const lease = await assertRunFence(tx, fence);
+    const runs = tx.objectStore('productionRuns'), leases = tx.objectStore('runLeases'), chats = tx.objectStore('chats');
+    const run = await result<RecoveryRun>(runs.get(fence.runId));
+    const chat = await result<StudioChat>(chats.get(run.chatId));
+    if (run.status !== 'running' || run.token !== fence.token || chat.runControl?.token !== fence.token ||
+        !chat.messages.some(message => message.roundId === run.id && message.proposal?.roughCut && message.proposal.artifacts)) throw Error('粗剪尚未保存或执行权已变更');
+    await result(leases.put({ ...lease, id: backgroundLeaseId(run.id) }));
+    await result(leases.delete(lease.id));
+    await result(runs.put({ ...run, status: 'background', stage: 'PROPOSED', lastCompletedStage: 'PROPOSED', revision: run.revision + 1, updatedAt: Date.now() }));
+    const messageQueue = chat.messageQueue?.activeId === run.id ? { ...chat.messageQueue, activeId: undefined } : chat.messageQueue;
+    await result(chats.put({ ...chat, runControl: undefined, messageQueue }));
+  });
+  announceRun();
+}
 export async function settleRun(fence: RunFence, status:'completed'|'paused'|'failed',reason='') {
   await write(ARTIFACT_STORES,async tx=>{
     await assertRunFence(tx,fence);
     const store=tx.objectStore('productionRuns'),run=await result<RecoveryRun>(store.get(fence.runId));
+    if (run.status === 'background') {
+      await result(store.put({ ...run, status: 'completed', token: null, reason: reason.slice(0, 500), revision: run.revision + 1, updatedAt: Date.now() }));
+      await result(tx.objectStore('runLeases').delete(backgroundLeaseId(run.id)));
+      return;
+    }
     const chat=await result<StudioChat>(tx.objectStore('chats').get(run.chatId)),episode=await result<StudioEpisode>(tx.objectStore('episodes').get(fence.episodeId));
     const pending=hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending'));
     await result(store.put({...run,status:pending?'waiting_approval':status,reason:reason.slice(0,500),token:null,revision:run.revision+1,updatedAt:Date.now()}));

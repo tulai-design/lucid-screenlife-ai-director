@@ -12,7 +12,7 @@ import type { RunFence } from '../director/recoveryProtocol';
 import { repairStatus } from './repairStore';
 import { beginHandoff, checkpointHandoff } from './handoffStore';
 import { artifactRef } from '../director/artifactProtocol';
-import { readArtifact, saveArtifact } from './artifactStore';
+import { listArtifacts, readArtifact, saveArtifact } from './artifactStore';
 import { validateCandidateReview } from '../director/candidateReview';
 import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation';
 import { SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleSettings, type StudioRole } from '../director/agentProtocol';
@@ -41,7 +41,8 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
 }
 
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
-  readRoles: () => RoleSettings, framing: StageFraming): WorkspaceAction {
+  readRoles: () => RoleSettings, framing: StageFraming,
+  authorize?: (charge: import('../director/workspaceTools').MediaCharge, signal: AbortSignal) => Promise<boolean>): WorkspaceAction {
   return async ({ projectId, episodeId, id: chatId, runId, taskId, fence }, command, signal, proposeDeletion, actor) => {
     const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
     signal.throwIfAborted();
@@ -50,10 +51,16 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     if (isSpecialistRole(actor) && chat.removedMembers?.includes(actor)) artifactFailure('PERMISSION_DENIED', '该成员已被移出群聊');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
-    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'read_media_reference' ? command.purpose : command.name === 'media_operation' || command.name === 'persist_generated_media' ? 'generate_media' : command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
+    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'confirm_media_charge' ? command.kind === 'image' ? 'generate_image' : 'generate_media' : command.name === 'read_media_reference' ? command.purpose : command.name === 'media_operation' || command.name === 'persist_generated_media' ? 'generate_media' : command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
     const internal = command.name === 'begin_handoff' || command.name === 'checkpoint_handoff';
     if (!internal && (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission))) {
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
+    }
+    if (command.name === 'confirm_media_charge') {
+      const approved = Boolean(await authorize?.(command, signal));
+      signal.throwIfAborted();
+      if (fence) await checkRunFence(fence);
+      return { detail: approved ? '已允许本次生成' : '未授权生成，请复用现有素材', output: { approved, hash: command.hash } };
     }
     const enabledSkills = skills.filter(skill => !disabled.includes(skill.id));
     const artifactScope = { projectId, episodeId, chatId, runId, taskId, actor, fence };
@@ -67,7 +74,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     if (command.name === 'persist_generated_media') {
       if (actor === 'sound_designer' && !command.media.type.startsWith('audio/') && !(command.media.type === 'video/mp4' && command.media.model === 'seed-audio-1.5' && ['generate', 'dubbing'].includes(command.media.taskType ?? '')) || actor === 'art_director' && !command.media.type.startsWith('video/')) throw new Error('角色与媒体类型不符');
       const asset = await projects.addGeneratedMedia(projectId, command.media, artifactScope);
-      const artifact = (await import('./artifactStore').then(module => module.listArtifacts(projectId))).find(item => item.ref.id === 'asset:' + asset.id)?.ref;
+      const artifact = (await listArtifacts(projectId)).find(item => item.ref.id === 'asset:' + asset.id)?.ref;
       if (!artifact) throw new Error('媒体尚未保存为工件');
       return { detail: asset.name, output: { artifact } };
     }
@@ -99,10 +106,10 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       return { detail: '派工状态已保存', output: { record: await checkpointHandoff(artifactScope, command) } };
     }
     if (command.name === 'persist_generated_image') {
-      const existing=(await import('./artifactStore').then(module=>module.listArtifacts(projectId))).find(item=>item.status==='current'&&item.ref.id===`asset:${command.image.id}`);
+      const existing=(await listArtifacts(projectId)).find(item=>item.status==='current'&&item.ref.id===`asset:${command.image.id}`);
       if(existing){const stored=await readArtifact(artifactScope,existing.ref);if(stored.kind==='asset'&&stored.body.origin.kind==='generated'&&stored.body.origin.taskId===command.taskId)return {detail:stored.summary,output:{artifact:existing.ref}};throw Error('供应商素材 ID 与既有来源不一致');}
       const asset = await saveGeneratedImage(projectId, command.image, { scope: artifactScope, taskId: command.taskId });
-      const entries = await import('./artifactStore').then(module => module.listArtifacts(projectId));
+      const entries = await listArtifacts(projectId);
       const ref = entries.find(item => item.ref.id === `asset:${asset.id}` && item.status === 'current')?.ref;
       if (!ref) throw new Error('生成图片未完成持久化');
       return { detail: asset.name, output: { artifact: ref } };
@@ -118,12 +125,13 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
         const check = await readArtifact(artifactScope, command.data.body.check);
         if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || check.body.candidate.id !== candidate.id || check.body.candidate.revision !== candidate.revision || check.body.candidate.contentHash !== candidate.contentHash) throw new Error('审片候选与凭证不一致');
         const manuscript = await readArtifact(artifactScope, candidate.body.manuscript);
-        if (manuscript.kind !== 'manuscript' || episodes.find(ep => ep.id === episodeId)?.selectedManuscriptId !== manuscript.id) throw new Error('原稿尚未确认或已更改');
+        const selected = episodes.find(ep => ep.id === episodeId)?.selectedManuscriptId;
+        if (manuscript.kind !== 'manuscript' || selected && selected !== manuscript.id) throw new Error('原稿尚未确认或已更改');
         await validateCandidateReview(command.data.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
       }
       signal.throwIfAborted();
       const saved = await saveArtifact(artifactScope, { kind, ...command.data }, signal);
-      const status = saved.kind === 'qc_report' ? await readArtifact(artifactScope, saved.body.candidate).then(candidate => candidate.kind === 'script_candidate' ? repairStatus(candidate.body.manuscript) : undefined) : undefined;
+      const status = saved.kind === 'qc_report' ? await readArtifact(artifactScope, saved.body.candidate).then(candidate => candidate.kind === 'script_candidate' ? repairStatus(artifactRef(candidate)) : undefined) : undefined;
       return { detail: saved.summary, output: { artifact: artifactRef(saved), summary: saved.summary, ...(status && { repairStatus: status }) } };
     }
 

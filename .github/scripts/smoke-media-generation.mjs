@@ -61,6 +61,7 @@ const provider = createServer(async (request, response) => {
   for await (const part of request) raw += part;
   if (request.url === '/v1/music/generations') {
     mediaPosts++;
+    await delay(600);
     assert.equal(JSON.parse(raw).model, 'suno');
     response.end(JSON.stringify({ code: 200, data: [{ task_id: 'task_fixture_music' }] })); return;
   }
@@ -245,20 +246,34 @@ try {
   const url = `${origin}/studio?story=${fixture.projectId}&chat=${fixture.chatId}`;
   await page.goto(url);
   await page.waitForSelector('.studio-composer textarea');
+  const confirmGeneration = async (allow = true) => {
+    const name = allow ? '允许本次生成' : '跳过生成';
+    await page.waitForFunction(name => [...document.querySelectorAll('[role="dialog"] button')].some(button => button.innerText === name), {}, name);
+    await page.evaluate(name => [...document.querySelectorAll('[role="dialog"] button')].find(button => button.innerText === name).click(), name);
+    await page.waitForFunction(name => ![...document.querySelectorAll('[role="dialog"] button')].some(button => button.innerText === name), {}, name);
+  };
   await page.type('.studio-composer textarea', '生成纯音乐配乐');
   await page.click('button[aria-label="发送消息"]');
-  await page.waitForSelector('.studio-media-generating');
-  await page.waitForFunction(() => document.querySelectorAll('.studio-chat-media audio').length === 3);
+  await confirmGeneration(false);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.ok(!await page.evaluate(() => document.body.innerText.includes('配乐已保存到素材库')));
+  assert.equal(mediaPosts, 0, 'Declining a generation must not submit a provider operation');
+  await page.type('.studio-composer textarea', '生成纯音乐配乐');
+  await page.click('button[aria-label="发送消息"]');
+  await confirmGeneration();
+  await page.waitForSelector('[data-generation-kind="music"]').catch(async error => { throw Error(`${error.message} · ${mediaPosts} posts · ${await page.evaluate(() => document.body.innerText.slice(-800))}`); });
+  await page.waitForFunction(() => document.querySelectorAll('.studio-music-player audio').length === 3);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   assert.equal(mediaPosts, 1);
-  await page.click('.studio-chat-media [aria-label="播放媒体"]');
-  await page.waitForSelector('.studio-chat-media [aria-label="暂停媒体"]');
+  await page.click('.studio-music-player [aria-label="播放音乐"]');
+  await page.waitForSelector('.studio-music-player [aria-label="暂停音乐"]');
   let expected = 3;
   for (const text of ['SEED_SOUND 生成声音', 'VIDEO_happywan 生成视频', 'VIDEO_MiniMax-H3 生成视频', 'VIDEO_seedance-2.5 生成视频', 'SEED_SPLIT 分轨', 'SEED_DUBBING 翻译配音', 'VIDEO_happywan_FRAME 首尾帧', 'VIDEO_MiniMax-H3_REFERENCE 参考视频', 'VIDEO_seedance-2.5_EDIT 编辑', 'VIDEO_happywan_EXTEND 延长']) {
     await page.type('.studio-composer textarea', text);
     await page.click('button[aria-label="发送消息"]');
+    await confirmGeneration();
     expected += text.startsWith('SEED_SPLIT') || text.startsWith('SEED_DUBBING') ? 2 : 1;
-    await page.waitForFunction(count => document.querySelectorAll('.studio-chat-media').length === count, {}, expected).catch(async error => {
+    await page.waitForFunction(count => document.querySelectorAll('.studio-chat-media-list figure').length === count, {}, expected).catch(async error => {
       throw new Error(`${text}, expected ${expected}: ${error.message}\n${await page.$eval('.studio-main', element => element.innerText)}`);
     });
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
@@ -273,7 +288,7 @@ try {
   }
   assert.equal(voicePosts, 1);
   await page.reload();
-  await page.waitForFunction(() => document.querySelectorAll('.studio-chat-media').length === 15);
+  await page.waitForFunction(() => document.querySelectorAll('.studio-chat-media-list figure').length === 15);
   const saved = await page.evaluate(async data => {
     const { listAssets } = await import('/src/studio/projectStore.ts');
     const { listArtifacts, readArtifact } = await import('/src/studio/artifactStore.ts');
@@ -299,17 +314,18 @@ try {
   ]) {
     await page.type('.studio-composer textarea', `@${role} ${prompt}`);
     await page.click('button[aria-label="发送消息"]');
+    await confirmGeneration();
     const message = `.studio-thread [data-chat-message="assistant"]:has(button[aria-label="查看${role}的工作详情"])`;
     const loading = `${message} [data-generation-kind="${kind}"]`;
     await page.waitForSelector(loading, { visible: true });
     if (screenshots) await (await page.$(loading)).screenshot({ path: join(screenshots, `loading-${kind}.png`) });
-    await page.waitForSelector(`${message} .studio-chat-media ${kind}`);
+    await page.waitForSelector(`${message} .studio-chat-media-list ${kind}`);
     await page.waitForSelector(loading, { hidden: true });
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
     assert.equal(await page.$('.studio-work-details'), null);
-    await page.click(`${message} .studio-chat-media [aria-label="播放媒体"]`);
-    await page.waitForSelector(`${message} .studio-chat-media [aria-label="暂停媒体"]`);
-    await page.click(`${message} .studio-chat-media [aria-label="暂停媒体"]`);
+    await page.click(`${message} .studio-chat-media-list [aria-label="播放${kind === 'audio' ? '音频' : '媒体'}"]`);
+    await page.waitForSelector(`${message} .studio-chat-media-list [aria-label="暂停${kind === 'audio' ? '音频' : '媒体'}"]`);
+    await page.click(`${message} .studio-chat-media-list [aria-label="暂停${kind === 'audio' ? '音频' : '媒体'}"]`);
   }
   assert.equal(mediaPosts, 13);
   await page.reload();
@@ -357,6 +373,7 @@ try {
   await page.waitForSelector('.studio-composer textarea');
   await page.type('.studio-composer textarea', '请生成一段三秒的雨声音频 SEED_SOUND');
   await page.click('button[aria-label="发送消息"]');
+  await confirmGeneration();
   await page.waitForFunction(() => document.querySelector('.studio-thread')?.textContent.includes('音效成员已保存 1 项音频'));
   await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   const dispatched = await page.evaluate(async ({ projectId, chatId }) => {
@@ -372,6 +389,7 @@ try {
 
   await page.type('.studio-composer textarea', 'IMAGE_PREVIEW_PROBE 生成一张夜景图片');
   await page.click('button[aria-label="发送消息"]');
+  await confirmGeneration();
   const imageLoading = '[data-generation-kind="image"]';
   await page.waitForSelector(imageLoading, { visible: true });
   const webgl = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));

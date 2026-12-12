@@ -33,7 +33,7 @@ export function workspaceRequests() {
           const timer = setTimeout(() => {
             cleanup();
             reject(new Error('浏览器未能及时确认工作区操作，请检查当前项目'));
-          }, 15_000);
+          }, command.name === 'confirm_media_charge' ? 125_000 : 15_000);
           pending.set(requestId, reply => { cleanup(); resolve(reply); });
           signal.addEventListener('abort', abort, { once: true });
           try { emit({ type: 'workspace-request', id, requestId, command }); }

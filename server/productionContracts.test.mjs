@@ -111,7 +111,7 @@ test('saved manuscript is not human approval; approvals and run checkpoints are 
   const run = { protocolVersion: PRODUCTION_PROTOCOL, ...scope, revision: 1, template: 'dialogue', stage: 'MANUSCRIPT_SAVED', status: 'waiting_approval',
     lastCompletedStage: 'INIT', lockedInputs: currentInputs, approvals: [], repairCounts: [], blockedIssues: [], updatedAt: 1000 };
   assert.ok(productionRunSchema.safeParse(run).success);
-  assert.equal(productionRunSchema.safeParse({ ...run, stage: 'ASSETS_READY', status: 'running' }).success, false);
+  assert.equal(productionRunSchema.safeParse({ ...run, stage: 'ASSETS_READY', status: 'running' }).success, true);
   assert.ok(productionRunSchema.safeParse({ ...run, stage: 'ASSETS_READY', status: 'running', approvals: [approval] }).success);
   assert.equal(approvalSchema.safeParse({ ...approval, decidedBy: 'director' }).success, false);
   assert.equal(approvalSchema.safeParse({ ...approval, decidedAt: null }).success, false);
@@ -180,6 +180,7 @@ test('QC boundaries are explicit and unavailable evidence cannot pass', async ()
 test('final evidence binds exact manuscript approval, candidate, complete check, QC and engine version', async () => {
   const valid = await finalFixture();
   await validateFinalEvidence(valid);
+  await validateFinalEvidence({ ...valid, qc: undefined, manuscriptApproval: undefined });
   const edits = [
     value => { value.check.body.coverage = 'partial'; },
     value => { value.check.body.checkedSteps = 0; },

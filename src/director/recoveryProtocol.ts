@@ -12,7 +12,7 @@ export const RUN_STAGE_LABELS = { INIT:'准备制作', MANUSCRIPT_SAVED:'原稿�
 export const recoveryRunSchema = z.strictObject({
   protocolVersion: z.literal(PRODUCTION_PROTOCOL), id: uuidSchema, projectId: workspaceIdSchema, episodeId: workspaceIdSchema, chatId: uuidSchema,
   attempt: revisionSchema, revision: revisionSchema, token: uuidSchema.nullable(), updatedAt: timestampSchema,
-  status: z.enum(['pending','running','paused','failed','waiting_approval','completed','superseded']), reason: z.string().max(500),
+  status: z.enum(['pending','running','background','paused','failed','waiting_approval','completed','superseded']), reason: z.string().max(500),
   stage: z.enum(RUN_STAGES), lastCompletedStage: z.enum(RUN_STAGES), template: z.enum(['dialogue','suspense','multimedia']),
   outputs: z.array(artifactRefSchema).max(500), lockedInputs: z.array(artifactRefSchema).max(500),
   manuscript: artifactRefSchema.nullable(), manuscriptApprovalId: uuidSchema.nullable(), episodeRevision: z.number().int().nonnegative(), scriptHash: contentHashSchema,

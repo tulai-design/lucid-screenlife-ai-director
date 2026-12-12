@@ -18,6 +18,10 @@ const fixtures = [fixture.manuscript, fixture.candidate, fixture.check, fixture.
 const roles = ['writer', 'art_director', 'cinematographer', 'sound_designer', 'script_engineer', 'qc_reviewer'];
 const names = ['编剧', '美术', '摄影', '音效', '脚本', '审片'];
 const completed = new Set();
+const waitingCrew = new Set();
+let releaseCrew;
+const delayedCrew = new Promise(resolve => { releaseCrew = resolve; });
+const cutScript = '// Scene 01 / Beat 01\n{"op":"camera.creep","deltaZoom":0.1,"duration":600}\n{"op":"audio.play","src":"/sounds/qq2010/msg.wav"}\n{"op":"wait","ms":900}';
 let longTaskBatches = 0;
 const proofScript = fixture.candidate.body.script;
 const proofId = fixture.check.body.checkId;
@@ -41,7 +45,39 @@ const provider = createServer(async (req, res) => {
   const last = body.messages.at(-1);
   const tools = body.tools ?? [];
   let call;
-  if (role === 'director' && last.role !== 'tool' && String(last.content).includes('QC_REPLAY_PROBE')) {
+  if (JSON.stringify(body.messages).includes('SOLO_CUT_PROBE')) {
+    assert.equal(role, 'director');
+    assert.ok(!tools.some(item => item.function.name === 'delegate_to_member'));
+    assert.ok(tools.some(item => item.function.name === 'test_scene'));
+    const message = last.content.includes('开拍')
+      ? { tool_calls: [{ id: 'solo', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ candidate: cutScript }) } }] }
+      : { content: '收到，想怎么拍？' };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }));
+    return;
+  }
+  if (JSON.stringify(body.messages).includes('ROUGH_CUT_PROBE') || role === 'qc_reviewer' && waitingCrew.has('started')) {
+    const tool = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+    const revision = JSON.stringify(last.content).includes('慢半秒');
+    let calls = [];
+    if (role === 'director' && last.role === 'user') {
+      if (!revision) waitingCrew.add('started');
+      assert.ok(!tools.some(item => item.function.name === 'test_scene'));
+      calls = (revision ? ['script_engineer'] : ['cinematographer', 'script_engineer', 'qc_reviewer']).map(member =>
+        tool(member, 'delegate_to_member', { member, objective: `ROUGH_CUT_PROBE ${revision ? '慢半秒' : '开拍'}`, purpose: member === 'cinematographer' ? 'consult' : 'produce' }));
+    } else if (role === 'script_engineer' && last.role === 'user') {
+      assert.ok(last.content.includes('骑车去看日落'));
+      if (revision) assert.ok(tools.some(tool => tool.function.name === 'read_script'));
+      calls = [tool('trial', 'test_scene', revision ? { edits: [{ startLine: 4, deleteCount: 1, replacement: '{"op":"wait","ms":1400}' }] } : { candidate: cutScript })];
+    } else if (role === 'cinematographer' || role === 'qc_reviewer') {
+      waitingCrew.add(role);
+      await delayedCrew;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: calls.length ? { tool_calls: calls } : { content: '保留日落前的停顿。' }, finish_reason: calls.length ? 'tool_calls' : 'stop' }] }));
+    return;
+  }
+  if (role === 'director'  && last.role !== 'tool' && String(last.content).includes('QC_REPLAY_PROBE')) {
     call = { id: 'assign-qc', type: 'function', function: { name: 'delegate_to_member', arguments: JSON.stringify({
       member: 'qc_reviewer', objective: '复验同一候选', inputIds: [proofCandidate.artifacts.candidate.id],
     }) } };
@@ -128,7 +164,7 @@ const provider = createServer(async (req, res) => {
   }
   if (role === 'script_engineer' && serialized.includes('PREVIEW_PROBE') && last.role !== 'tool') {
     call = { id: 'preview-trial', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({
-      mode: 'playback', candidate: '// Scene 01 / Beat 01\n{"op":"wait","ms":15000}',
+      mode: 'playback', purpose: 'probe', candidate: '// Scene 01 / Beat 01\n{"op":"wait","ms":15000}',
     }) } };
   }
   if (role === 'writer' && serialized.includes('WRITER_PROBE') && last.role !== 'tool') call = { id: 'save-story', type: 'function', function: { name: 'save_manuscript', arguments: JSON.stringify({ ...manuscriptBody, idempotencyKey: '10000000-0000-4000-8000-000000000090' }) } };
@@ -249,9 +285,8 @@ try {
   assert.equal(replayReview.review.rules.reading, 'unavailable');
   assert.equal(replayReview.review.verdict, 'REVISE');
   const replayRoute = replayEvents.find(event => event.type === 'tool' && event.tool.name === 'delegate_to_member' && event.tool.state === 'done');
-  assert.equal(JSON.parse(replayRoute.tool.trace.output).route.action, 'retest_playback');
-  assert.deepEqual(JSON.parse(replayRoute.tool.trace.output).route.inputIds, [proofCandidate.artifacts.candidate.id]);
-  console.log('PASS: QC replays the same candidate, binds the new receipt and routes missing samples back to playback.');
+  assert.equal(JSON.parse(replayRoute.tool.trace.output).route.action, 'review_notes');
+  console.log('PASS: QC replays the same candidate, binds the new receipt and reports missing samples without blocking playback.');
   const sourceEvents = await collect(await request({ ...base, script: proofScript, manuscriptStorage: true,
     messages: [{ role: 'user', text: 'LOCKED_SOURCE_PROBE 让编剧核对当前剧本。' }],
     team: { members: ['writer'], mentions: [], roles: {} },
@@ -301,7 +336,7 @@ try {
     const proposalResponse = await request({ ...base, messages: [{ role: 'user', text: 'SUBMIT_GATED 请提交候选' }], team: { members: [], mentions: [], roles: {} },
       scriptCandidates: [{ ...proofCandidate, ...(reviewed ? { qcReview: proofReview, artifacts: { ...proofCandidate.artifacts, qc: artifactRef(fixture.qc) } } : {}) }] });
     const result = await collect(proposalResponse);
-    assert.equal(result.some(event => event.type === 'message-end' && event.proposal), reviewed, JSON.stringify(result));
+    assert.equal(result.some(event => event.type === 'message-end' && event.proposal), true, JSON.stringify(result));
   }
 
   browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
@@ -391,6 +426,107 @@ try {
     await page.waitForFunction(() => Boolean(document.querySelector('button[aria-label="停止回复"]')));
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'), { timeout: 25000 });
   };
+  const solo = await page.evaluate(async () => {
+    const store = await import('/src/studio/projectStore.ts');
+    const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
+    const { selectedRoleTools } = await import('/src/director/capabilities.ts');
+    const id = 'local-solo-cut-probe';
+    await store.createProject({ id, title: '单人制作', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    const [chat] = await store.listChats(id);
+    const before = localStorage.getItem(ROLE_SETTINGS_KEY);
+    localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({ director: { toolIds: selectedRoleTools('director').filter(id => id !== 'delegate_to_member') } }));
+    return { id, chat: chat.id, episode: chat.episodeId, before };
+  });
+  await page.goto(`${origin}/studio?story=${solo.id}&chat=${solo.chat}`);
+  await page.waitForSelector('.studio-composer textarea');
+  const story = 'SOLO_CUT_PROBE 她离开站台时收到了一条消息。';
+  await send(story);
+  await send('开拍。');
+  await page.waitForSelector('.studio-proposal');
+  const sourceText = await page.evaluate(async data => {
+    const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
+    if (data.before) localStorage.setItem(ROLE_SETTINGS_KEY, data.before);
+    else localStorage.removeItem(ROLE_SETTINGS_KEY);
+    const store = await import('/src/studio/projectStore.ts');
+    const { readArtifact } = await import('/src/studio/artifactStore.ts');
+    const scope = { projectId: data.id, episodeId: data.episode, actor: 'owner' };
+    const { messages } = await store.getChat(data.id, data.chat);
+    const cut = messages.find(item => item.proposal?.roughCut);
+    const candidate = await readArtifact(scope, cut.proposal.artifacts.candidate);
+    return (await readArtifact(scope, candidate.body.manuscript)).body.markdown;
+  }, solo);
+  assert.equal(sourceText, story);
+  console.log('PASS: solo director uses the pasted story across two turns without delegating or claiming approval.');
+  const rough = await page.evaluate(async () => {
+    const store = await import('/src/studio/projectStore.ts');
+    const id = 'local-rough-cut-probe';
+    await store.createProject({ id, title: '日落', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    const [chat] = await store.listChats(id);
+    return { id, chat: chat.id, episode: chat.episodeId };
+  });
+  const roughUrl = `${origin}/studio?story=${rough.id}&chat=${rough.chat}`;
+  let playedCutAudio = false;
+  await page.exposeFunction('recordCutAudio', () => { playedCutAudio = true; });
+  await page.evaluateOnNewDocument(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const result = start.apply(this, args);
+      if (this.context.state === 'running' && this.buffer?.duration > 0) window.recordCutAudio();
+      return result;
+    };
+  });
+  await page.goto(roughUrl);
+  await page.waitForSelector('.studio-composer textarea');
+  await send('ROUGH_CUT_PROBE 骑车去看日落。她收到一条消息。照这个拍出来。');
+  const cuts = () => page.evaluate(async data => {
+    const store = await import('/src/studio/projectStore.ts');
+    return (await store.getChat(data.id, data.chat)).messages.filter(message => message.proposal?.roughCut).map(item => item.proposal.script);
+  }, rough);
+  assert.deepEqual(await cuts(), [cutScript]);
+  assert.match(await page.$eval('.studio-proposal', element => element.innerText), /播放粗剪/);
+  playedCutAudio = false;
+  await page.click('.studio-proposal .studio-proposal-actions button');
+  await page.waitForSelector('.studio-workbench-back', { visible: true });
+  for (let i = 0; i < 80 && !playedCutAudio; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(playedCutAudio, 'Playing a rough cut should start unmuted audio');
+  await page.click('.studio-workbench-back');
+  await page.waitForSelector('.studio-composer textarea', { visible: true });
+  await page.waitForFunction(async data => {
+    const { getChat } = await import('/src/studio/projectStore.ts');
+    return Boolean((await getChat(data.id, data.chat)).previewedCutId);
+  }, {}, rough);
+  await send('停顿再慢半秒。');
+  const second = cutScript.replace('900', '1400');
+  assert.deepEqual(await cuts(), [cutScript, second]);
+  assert.ok(waitingCrew.has('cinematographer') && waitingCrew.has('qc_reviewer'), 'Slow specialists did not start');
+  releaseCrew();
+  await page.waitForFunction(async data => {
+    const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
+    return (await listRecoveryRuns(data.id, data.chat)).every(row => row.status === 'completed');
+  }, {}, rough);
+  waitingCrew.clear();
+  await page.reload();
+  await page.waitForSelector('.studio-proposal');
+  assert.deepEqual(await cuts(), [cutScript, second]);
+  await page.evaluate(async data => {
+    const store = await import('/src/studio/projectStore.ts');
+    const chat = await store.getChat(data.id, data.chat);
+    const [first, second] = chat.messages.filter(message => message.proposal?.roughCut);
+    const episode = await store.getEpisodeForExport(data.id, data.episode);
+    if (chat.previewedCutId) throw Error('A new cut must supersede the preceding playback selection');
+    if (episode.script || episode.selectedManuscriptId) throw Error('A preview overwrote the episode');
+    const { readArtifact } = await import('/src/studio/artifactStore.ts');
+    const scope = { projectId: data.id, episodeId: data.episode, actor: 'owner' };
+    const a = await readArtifact(scope, first.proposal.artifacts.candidate), b = await readArtifact(scope, second.proposal.artifacts.candidate);
+    if (a.body.manuscript.id !== b.body.manuscript.id) throw Error('Revision lost its story');
+    const result = await store.applyChatProposal(data.id, data.chat, second.id, 'applied');
+    if (result.episode.script !== second.proposal.script) throw Error('Applied the wrong cut');
+    let stale = false;
+    try { await store.applyChatProposal(data.id, data.chat, first.id, 'applied'); } catch { stale = true; }
+    if (!stale) throw Error('Old base was applied');
+  }, rough);
+  console.log('PASS: unapproved story to v1 and a 500ms v2 while both camera and QC are blocked, then refresh, apply v2 and reject stale v1.');
+  await page.goto(url); await page.waitForSelector('.studio-composer textarea');
   await page.type('.studio-composer textarea','@编剧 WRITER_PROBE SAVE_INTERRUPT 请保存原稿。');await page.click('button[aria-label="发送消息"]');
   await page.waitForFunction(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).some(item=>item.kind==='manuscript'),{},created);
   const beforeRecoveryCount=await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).filter(item=>item.kind==='manuscript').length,created);
@@ -567,17 +703,18 @@ try {
     }, approval);
     assert.deepEqual(confirmed.responses, [{ approvalId: confirmed.approvalId, artifact: confirmed.approved }]);
     assert.equal(confirmed.pending, 0);
-    assert.deepEqual(confirmed.roles, ['script_engineer', 'qc_reviewer'], JSON.stringify(confirmed.errors));
+    assert.deepEqual(confirmed.roles, ['script_engineer'], JSON.stringify(confirmed.errors));
     assert.equal(confirmed.proposal?.status, 'pending', JSON.stringify(confirmed.errors));
     assert.equal(confirmed.proposal?.script, proofScript);
     assert.equal(confirmed.script, '{"op":"wait","ms":100}');
     assert.deepEqual(errors, []);
-    console.log(`PASS: one approval ${reload ? 'after a page reload' : 'in the same view'} continued to nine stage queries, compilation, QC and a pending proposal, preserving both originals.`);
+    console.log(`PASS: one approval ${reload ? 'after a page reload' : 'in the same view'} continued to nine stage queries, compilation and a playable cut without waiting for QC, preserving both originals.`);
   }
   console.log('PASS: seven server role loops, read_skill, permission rejection, UI invites, manuscript and Bible delivery, durable tool round tracking, cancellation and mobile roster.');
 } catch (error) {
   console.error(logs.slice(-2000)); if(browser)for(const page of await browser.pages())console.error((await page.evaluate(()=>document.body.innerText)).slice(-9000)); throw error;
 } finally {
+  releaseCrew();
   await browser?.close();
   if (vite.exitCode === null && vite.signalCode === null) {
     const exited = once(vite, 'exit');

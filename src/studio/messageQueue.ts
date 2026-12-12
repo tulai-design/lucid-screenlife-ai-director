@@ -1,3 +1,4 @@
+import { sameStageFraming } from '../director/stageApi.ts';
 import type { ComposerMessage } from '../components/kokonutui/ai-composer';
 import type { ManuscriptDecision } from '../director/agentProtocol';
 import type { ReasoningEffort } from '../director/modelReasoning';
@@ -23,11 +24,12 @@ export interface ChatMessageQueue {
 export interface ChatScope { id: string; episodeId: string; projectId: string }
 
 export const EMPTY_QUEUE: ChatMessageQueue = { items: [] };
-export const MAX_CHAT_MESSAGE_LENGTH = 12_000;
+export const MAX_CHAT_MESSAGE_LENGTH = 60_000;
 
 export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
   return (proposal.episodeId !== undefined && proposal.episodeId !== episode.id) ||
     (episode.selectedManuscriptId ?? null) !== (proposal.manuscriptId ?? null) ||
+    Boolean(episode.framing && proposal.checkFraming && !sameStageFraming(episode.framing, proposal.checkFraming)) ||
     episode.revision !== proposal.baseRevision || episode.script !== proposal.before;
 }
 
@@ -55,7 +57,7 @@ export function reorderQueuedMessages(queue: ChatMessageQueue, ids: readonly str
 
 export function hasQueueApproval(chat: StudioChat, episode: StudioEpisode) {
   return Boolean(chat.visualApprovals?.some(item => item.status === 'pending' || item.status === 'rejected')) || chat.messages.some(({ proposal, manuscriptProposal, videoExport, bibleProposals }) =>
-    proposal?.status === 'pending' && !isProposalStale(episode, proposal) ||
+    proposal?.status === 'pending' && !proposal.roughCut && !isProposalStale(episode, proposal) ||
     manuscriptProposal?.status === 'pending' && manuscriptProposal.episodeId === episode.id &&
       (manuscriptProposal.previousId === (episode.selectedManuscriptId ?? null) || manuscriptProposal.resourceId === episode.selectedManuscriptId) ||
     videoExport?.status === 'approval' && videoExport.revision === episode.revision ||
@@ -71,7 +73,7 @@ export function nextQueuedMessage(chat: StudioChat, episode: StudioEpisode) {
 
 export function interruptedRoundId(chat: StudioChat) {
   const lastUser = [...chat.messages].reverse().find(message => message.role === 'user');
-  if (!lastUser?.roundId) return;
+  if (!lastUser?.roundId || chat.messages.some(message => message.roundId === lastUser.roundId && message.proposal?.roughCut)) return;
   return chat.messages.some(message => message.roundId === lastUser.roundId && message.replyStatus === 'streaming') ? lastUser.roundId : undefined;
 }
 

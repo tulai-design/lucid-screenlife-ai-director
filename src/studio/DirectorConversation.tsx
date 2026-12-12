@@ -1,5 +1,5 @@
 import ChatMedia, { chatMediaFiles } from './ChatMedia';
-import RunRecovery from './RunRecoveryNotice';
+import RunRecovery, { useRecoveryRuns } from './RunRecoveryNotice';
 import DiagnosticDetails from './DiagnosticDetails';
 import { diagnosticSummary, stageFailureSummary, toolDiagnosticSections } from './diagnosticPresentation';
 import type { RecoveryRun } from '../director/recoveryProtocol';
@@ -136,7 +136,7 @@ interface Props {
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
   onDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
   onManuscriptDecision(id: string, status: 'applied' | 'rejected'): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
-  onPreview(script: string): void;
+  onPreview(script: string, framing?: StageFraming): void;
   onViewScript(): void;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   previewBusy: boolean;
@@ -242,7 +242,7 @@ function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOp
       const candidate = reviewedCandidates.find(candidate => candidate.checkId === tool.stageCheckId) ?? stageCandidateForTool(tool);
       return <StageCheckResult key={tool.id} id={tool.id} report={report} label={check?.scene} framing={check?.framing} purpose={check?.purpose}
         onOpenLine={check ? line => onOpenCheckLine(check, line) : undefined}
-        onReview={candidate && candidate.script !== currentScript ? () => onCandidate(candidate) : undefined} reviewDisabled={candidateDisabled || !candidate?.qcReview} />;
+        onReview={candidate && candidate.script !== currentScript ? () => onCandidate(candidate) : undefined} reviewDisabled={candidateDisabled || !candidate?.artifacts} />;
     })}
     {error && <p className="studio-member-error" role="status">{error}</p>}
   </>;
@@ -325,6 +325,10 @@ export default function DirectorConversation({
   const bundled = useMemo(() => bundledAgentAssets(project), [project]);
 
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
+  const [compareCutId, setCompareCutId] = useState<string>();
+  const recoveryRuns = useRecoveryRuns(project.id, chat.id, active, chat.updatedAt);
+  const backgroundRuns = new Set(recoveryRuns.filter(row => row.status === 'background').map(row => row.id));
+  const cutVersions = useMemo(() => new Map(conversation.filter(item => item.proposal?.roughCut).map((item, i) => [item.id, i + 1])), [conversation]);
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(liveMessages?.values() ?? [])])]
     .filter(member => !chat.removedMembers?.includes(member)), [chat.members, chat.removedMembers, liveMessages]);
@@ -433,7 +437,7 @@ export default function DirectorConversation({
         return { sent: false, status: 'failed' };
       }
       if (message.text.trim().length > MAX_CHAT_MESSAGE_LENGTH) {
-        publish({ error: '每条群聊消息最多 12000 字符。', unsent: { text: message.text, files: message.files } });
+        publish({ error: `每条群聊消息最多 ${MAX_CHAT_MESSAGE_LENGTH} 字符。`, unsent: { text: message.text, files: message.files } });
         return { sent: false, status: 'failed' };
       }
       if (historyTooLarge([...contextHistory(chat), { role: 'user', text: message.text }])) {
@@ -475,12 +479,14 @@ export default function DirectorConversation({
   const [storedCandidates, setStoredCandidates] = useState<ScriptCandidate[]>([]);
   useEffect(() => {
     let live = true;
-    const refresh = () => { void artifactCandidates(project.id, episode.id).then(items => { if (live) setStoredCandidates(items); }, () => { if (live) setStoredCandidates([]); }); };
+    const refresh = () => { void artifactCandidates(project.id, episode.id, episode.revision, chat.id).then(items => { if (live) setStoredCandidates(items); }, () => { if (live) setStoredCandidates([]); }); };
     refresh(); window.addEventListener('lucid:artifacts-changed', refresh);
     return () => { live = false; window.removeEventListener('lucid:artifacts-changed', refresh); };
-  }, [project.id, episode.id, episode.selectedManuscriptId, episode.manuscriptApprovalId, active]);
+  }, [project.id, episode.id, episode.revision, chat.id, episode.selectedManuscriptId, episode.manuscriptApprovalId, active]);
   async function offerCandidate(candidate: ScriptCandidate) {
-    candidate = (await artifactCandidates(project.id, episode.id)).find(item => item.artifacts?.candidate.id === candidate.artifacts?.candidate.id) ?? candidate;
+    const current = (await artifactCandidates(project.id, episode.id, episode.revision, chat.id)).find(item => item.checkId === candidate.checkId && item.script === candidate.script);
+    if (!current) { setError('该候选已过期，请重新试跑。'); return; }
+    candidate = current;
     if (active || applying || candidate.script === episode.script) return;
     setApplying(true);
     setError('');
@@ -516,6 +522,16 @@ export default function DirectorConversation({
     });
   }
 
+  function preview(message: ProjectMessage) {
+    const proposal = message.proposal;
+    if (!proposal) return;
+    onPreview(proposal.script, proposal.checkFraming);
+    if (proposal.roughCut) {
+      void onCommit(stored => ({ ...stored, previewedCutId: message.id }))
+        .catch(() => setError('未能记录观看版本，修改时请注明粗剪编号。'));
+    }
+  }
+
   async function decide(message: ProjectMessage, status: 'applied' | 'rejected') {
     const proposal = message.proposal;
     if (proposal?.status !== 'pending' || applying) return;
@@ -538,7 +554,7 @@ export default function DirectorConversation({
     finally { setApplying(false); }
   }
 
-  const isStreaming = (message?: ProjectMessage) => active && message?.replyStatus === 'streaming' && Boolean(liveMessages?.has(message.id));
+  const isStreaming = (message?: ProjectMessage) => message?.replyStatus === 'streaming' && Boolean(active && liveMessages?.has(message.id) || message.roundId && backgroundRuns.has(message.roundId));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
   const isEmpty = !conversation.some(message => message.role !== 'system');
   const transcript = useMemo(() => (isEmpty ? [] : conversation).map(message => {
@@ -746,20 +762,24 @@ export default function DirectorConversation({
         <div className="studio-proposal-head">
           <span className="studio-proposal-icon"><CodeXml size={16} /></span>
           <div>
-            <strong>{proposal.status === 'applied' ? '本集剧本' : '剧本候选'} · {episode.scriptFile}</strong>
+            <strong>{proposal.status === 'applied' ? '本集剧本' : proposal.roughCut ? `粗剪 v${cutVersions.get(item.id)}` : '剧本候选'} · {episode.scriptFile}</strong>
             <p className="studio-episode-kicker">{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'}</p>
           </div>
           <span className="studio-profile-state" data-connected={proposal.status === 'applied'}>
             {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : '待审阅'}
           </span>
         </div>
-        <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />
+        {proposal.roughCut && <Button size="sm" variant="ghost" aria-expanded={compareCutId === item.id}
+          onClick={() => setCompareCutId(compareCutId === item.id ? undefined : item.id)}>
+          {compareCutId === item.id ? '收起对比' : '与正式剧本对比'}
+        </Button>}
+        {(!proposal.roughCut || compareCutId === item.id) && <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />}
         {proposal.status === 'pending' ? <div className="studio-proposal-actions">
-          <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => onPreview(proposal.script)}><Play size={14} /> 预览改动</Button>
+          <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => preview(item)}><Play size={14} /> {proposal.roughCut ? `播放粗剪 v${cutVersions.get(item.id)}` : '预览改动'}</Button>
           <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}><X size={14} /> 舍弃</Button>
           <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}><Check size={14} /> 应用到本集剧本</Button>
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
-          {stale && <p>本集定稿或剧本已更新，可以请导演重新提议。</p>}
+          {stale && <p>本集定稿、剧本或画幅已更新，请按当前版本重新试跑。</p>}
         </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
           {proposal.status === 'applied' && <Button size="sm" variant="outline" onClick={onViewScript}><ExternalLink size={13} /> 查看本集剧本</Button>}</div>}
       </section>}
@@ -822,7 +842,7 @@ export default function DirectorConversation({
         </>;
       }}
       composer={<div className="studio-conversation-footer">
-        <RunRecovery projectId={project.id} chatId={chat.id} active={active} refreshKey={chat.updatedAt} messages={conversation} onResume={resumeRun} />
+        <RunRecovery record={recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status))} active={active} messages={conversation} onResume={resumeRun} />
         {!model?.configured && <div className="studio-connect-banner" role="status">
           <Settings2 size={15} aria-hidden="true" />
           <span>连接导演模型，让剧组开始创作。</span>

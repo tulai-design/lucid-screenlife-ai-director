@@ -97,6 +97,11 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
         event.preventDefault();
         onSave({ responsibilities: skills.trim() || undefined, constraints: constraints.trim() || undefined, skillIds: capabilities.skills.filter(skill => skillIds.includes(skill.id)).map(skill => skill.id), toolIds });
       }}>
+        {role === 'director' && <div className="studio-profile-row">
+          <div><strong>单人导演</strong><p>关闭自动派工，导演使用自己已获授权的工具。手动点名仍可协作。</p></div>
+          <Switch aria-label="单人导演" checked={!toolIds.includes('delegate_to_member')}
+            onCheckedChange={solo => setToolIds(ids => solo ? ids.filter(id => id !== 'delegate_to_member') : [...ids, 'delegate_to_member'])} />
+        </div>}
         <Tabs defaultValue="skills" className="studio-role-tabs">
           <TabsList className="studio-tabs" aria-label="角色配置类别">
             <TabsTrigger value="skills">技能 <span>{skillIds.length}</span></TabsTrigger>

@@ -83,3 +83,16 @@ test('manual limits win, empty profiles infer immediately and after reload witho
   assert.equal(listed.find(item => item.id === 'unknown').contextWindow, undefined);
   assert.deepEqual(calls, [{ url: 'https://models.dev/api.json', headers: { Accept: 'application/json' } }]);
 });
+
+test('image input support requires provider or qualified ID, missing metadata remains unknown', async () => {
+  const { indexImageInput } = await import('./modelContextWindows.ts');
+  const lookup = indexImageInput({ openai: { models: {
+    chat: { modalities: { input: ['text'] } }, vision: { modalities: { input: ['text', 'image'] } },
+    photo: { modalities: { input: ['image/jpeg'] } }, custom: {},
+  } } });
+  assert.equal(lookup('https://api.openai.com/v1', 'chat'), false);
+  assert.equal(lookup('https://api.openai.com/v1', 'vision'), true);
+  assert.equal(lookup('https://gateway.test', 'openai/photo'), true);
+  assert.equal(lookup('https://gateway.test', 'chat'), undefined);
+  assert.equal(lookup('https://api.openai.com/v1', 'custom'), undefined);
+});

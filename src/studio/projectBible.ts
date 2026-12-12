@@ -27,7 +27,7 @@ export async function prepareProjectBible(project: StudioProject, episode: Studi
   const stored = priorEntry ? await inspectArtifact(project.id, priorEntry.ref) : undefined;
   const prior = stored?.kind === 'project_bible' ? stored : undefined;
   const ownerNotes = latest?.continuity?.text;
-  const sceneIds = manuscript?.body.scenes.map(scene => scene.id);
+  const sceneIds = manuscript?.body.scenes.length ? manuscript.body.scenes.map(scene => scene.id) : undefined;
   if (!manuscript && !prior && !ownerNotes) return { approved: false, bible: undefined, sceneIds };
 
   const facts: NonNullable<typeof prior>['body']['facts'] = [];

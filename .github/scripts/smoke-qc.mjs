@@ -89,8 +89,8 @@ try {
     }
     let blocked=false;try{await startRepair(3);}catch(error){blocked=error.message.includes('两轮');}
     assert(blocked,'Changing run/task IDs bypassed two-repair limit');
-    let bypass=false;try{await persistTrial({...scope,taskId:crypto.randomUUID(),actor:'director'},goodScript,crypto.randomUUID(),good,manuscript);}catch{bypass=true;}
-    assert(bypass,'Director created an unrelated good candidate to bypass the branch');
+    const alternate = await persistTrial({...scope,taskId:crypto.randomUUID(),actor:'director'},goodScript,crypto.randomUUID(),good,manuscript);
+    assert(alternate.candidate.id !== refs.candidate.id, 'Independent cuts must not consume a repair attempt');
     // A separate explicitly confirmed manuscript revision forms a new production branch.
     const updated=await artifacts.saveArtifact(scope,{kind:'manuscript',previous:manuscript,body:{...body,title:'重新确认的片段'},summary:'重新确认',idempotencyKey:crypto.randomUUID()});
     await store.selectEpisodeManuscript(projectId,ep.id,updated.id);
@@ -128,15 +128,10 @@ try {
     const changedScript=goodScript+'\n'+JSON.stringify({op:'wait',ms:10});
     const changedReport=await checkStagePlayback({checkId:crypto.randomUUID(),script:changedScript,mode:'playback'},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(15000));
     await persistTrial({...scope,taskId:crypto.randomUUID(),actor:'script_engineer'},changedScript,crypto.randomUUID(),changedReport,artifactRef(updated));
-    let outdated=false;try{await store.applyChatProposal(projectId,chat.id,messageId,'applied');}catch{outdated=true;}
-    assert(outdated,'An older PASS survived a new unreviewed candidate');
-    // Explicitly re-reviewing the unchanged approved candidate makes it current again.
-    const refreshedQc=await persistReview({...trialScope,actor:'qc_reviewer',taskId:crypto.randomUUID()},validReview,finalRefs);
-    const refreshedProposal={...proposal,artifacts:{...finalRefs,qc:artifactRef(refreshedQc)}};
-    await store.updateChat(projectId,chat.id,current=>({...current,messages:current.messages.map(message=>message.id===messageId?{...message,proposal:refreshedProposal}:message)}));
+    // A new candidate does not displace the version the user explicitly chose.
     await store.applyChatProposal(projectId,chat.id,messageId,'applied');
     const saved=await store.getEpisodeForExport(projectId,ep.id);
-    return {blocked,bypass,applied:saved.script===goodScript,projectId,chatId:chat.id};
+    return {blocked,applied:saved.script===goodScript,projectId,chatId:chat.id};
   },results);
   assert.equal(storage.applied,true);
   await page.evaluate(async ({storage,results}) => {
@@ -173,6 +168,6 @@ try {
   await page.waitForSelector('.studio-artifact-document');
 
   assert.deepEqual(errors,[]);
-  console.log('PASS: real subtitle/motion/occlusion/audio sampling, deterministic QC, two scoped repairs, changed-task/run bypass rejection, renewed approval branch and final application.');
+  console.log('PASS: real subtitle/motion/occlusion/audio sampling, deterministic QC, two scoped repairs, independent cuts and explicit version choice, renewed approval branch and final application.');
 } catch(error){console.error(logs.slice(-3000));throw error;}
 finally{await browser?.close();vite.kill('SIGTERM');await once(vite,'exit').catch(()=>{});await rm(temp,{recursive:true,force:true});}

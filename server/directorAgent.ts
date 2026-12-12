@@ -22,7 +22,7 @@ import { isArtifactTool } from '../src/director/artifactTools.ts';
 import { artifactFailure, artifactIssues, bodyRefs, manuscriptMarkdown, saveManuscriptSchema, ArtifactValidationError, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
 import { sceneIdSchema, scopeSchema, uuidSchema, type ContractIssue } from '../src/director/productionContract.ts';
 import { hashContract } from '../src/director/productionContract.ts';
-import { buildCandidateReview, qcReportDraftSchema, validateCandidateReview } from '../src/director/candidateReview.ts';
+import { buildCandidateReview, qcReportDraftSchema } from '../src/director/candidateReview.ts';
 import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
 import { CREW_ROLES } from '../src/director/crewProtocol.ts';
 import { randomUUID } from 'node:crypto';
@@ -60,13 +60,13 @@ import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
 import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, directReplayPublication, requestedExport, requiresPassedStageCheck } from './exportIntent';
 import {
-  awaitingManuscript, capabilitiesFor, declinesManuscriptSave, directorMessages,
+  capabilitiesFor, declinesManuscriptSave, directorMessages,
   type AgentTool,
 } from '../src/director/agentPrompts';
 import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CHARS, MAX_COMPACTION_BATCH_CHARS,
   compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
 import { isReasoningEffort, supportedEffort } from '../src/director/modelReasoning';
-import { keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
+import { creativeMode, keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
@@ -131,8 +131,8 @@ function validAssetMetadata(asset: Omit<AgentInput['assets'][number], 'image'>) 
 }
 
 function validEpisode(episode: AgentEpisode) {
-  const manuscript = episode?.manuscript;
-  return episode && Number.isSafeInteger(episode.number) && episode.number > 0 &&
+  const manuscript = episode?.manuscript ?? episode?.source;
+  return episode && (episode.baseRevision === undefined || Number.isSafeInteger(episode.baseRevision) && episode.baseRevision >= 0) && Number.isSafeInteger(episode.number) && episode.number > 0 &&
     typeof episode.title === 'string' && episode.title.length <= EPISODE_TITLE_LIMIT &&
     typeof episode.summary === 'string' && episode.summary.length <= EPISODE_SUMMARY_LIMIT &&
     (episode.sceneIds === undefined || Array.isArray(episode.sceneIds) && episode.sceneIds.length > 0 && episode.sceneIds.length <= 200 && episode.sceneIds.every(id => sceneIdSchema.safeParse(id).success)) &&
@@ -188,6 +188,9 @@ function parseInput(value: unknown): AgentInput {
     throw new BodyError('项目简介无效');
   }
   if (episode !== undefined && !validEpisode(episode)) throw new BodyError('剧集或定稿数据无效');
+  if (episode?.source && (episode.manuscript || episode.source.artifact.kind !== 'manuscript' ||
+    episode.source.artifact.episodeId !== input.artifactScope?.episodeId || episode.source.artifact.projectId !== input.artifactScope?.projectId ||
+    !Array.isArray(input.artifacts) || !input.artifacts.some(item => item?.ref && sameArtifact(item.ref, episode.source!.artifact)))) throw new BodyError('拍摄依据未锁定在本集工件中');
   const decision = input.manuscriptDecision;
   if (decision !== undefined && (!decision || !uuidSchema.safeParse(decision.approvalId).success ||
       !artifactRefSchema.safeParse(decision.artifact).success || decision.artifact.kind !== 'manuscript' ||
@@ -215,8 +218,8 @@ function parseInput(value: unknown): AgentInput {
     protocolVersion: PRODUCTION_PROTOCOL, runFence,recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
     manuscriptDecision: decision && { approvalId: decision.approvalId, artifact: decision.artifact },
     episode: episode && {
-      number: episode.number, title: episode.title, summary: episode.summary, sceneIds: episode.sceneIds,
-      directScript: episode.directScript,
+      baseRevision: episode.baseRevision, number: episode.number, title: episode.title, summary: episode.summary, sceneIds: episode.sceneIds,
+      directScript: episode.directScript, source: episode.source,
       manuscript: episode.manuscript && { title: episode.manuscript.title, text: episode.manuscript.text, artifact: episode.manuscript.artifact },
     },
     research: research?.map(({ title, url, snippet }) => ({ title, url, snippet })),
@@ -345,9 +348,12 @@ async function runAgent(
   const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
   const exportIntent = videoDefaults && requestedExport(ownerRequest, videoDefaults);
   const requestedVideo = requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
-  const replayRequest = /发布|上线/.test(ownerRequest) && !requestedVideo;
+  const mode = creativeMode(input);
+  const replayRequest = mode !== 'cut' && /发布|上线/.test(ownerRequest) && !requestedVideo;
   const directPublication = replayRequest ? directReplayPublication(ownerRequest) : undefined;
-  const scriptRequested = Boolean(input.manuscriptDecision) || wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest);
+  const roughCut = mode === 'cut' && !requestedVideo;
+  let roughCutDelivered = false;
+  const scriptRequested = roughCut || mode === 'other' && (wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest));
   const checkBeforeExport = requiresPassedStageCheck(ownerRequest);
   const stageFraming = exportIntent ?? input.stageFraming ?? input.videoExport ?? { preset: DEFAULT_FRAME_PRESET };
   const checkFraming = { preset: stageFraming.preset, stageScale: stageFraming.stageScale };
@@ -369,7 +375,7 @@ async function runAgent(
   if(input.recovery){const restored=input.recovery.outputs.filter(ref=>ref.kind==='manuscript').map(ref=>manuscriptCatalog.get(ref.id)?.title??'已保存原稿');if(restored.length)savedManuscripts.set(input.artifactScope.runId,restored);}
   const saveRequested = wantsManuscript(ownerRequest);
   const directRequested = !input.episode?.manuscript && Boolean((input.episode?.directScript ?? wantsDirectScript(input.messages)) || scriptRequested);
-  const finalizingStory = !keepsApprovedManuscript(input) && (wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested);
+  const finalizingStory = !roughCut && !keepsApprovedManuscript(input) && (wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested);
   const canProposeScript = director.names.has('propose_script_edits');
   const deliverScript = canProposeScript && !finalizingStory && scriptRequested;
   const deliverFinalization = canProposeFinalization && finalizingStory;
@@ -417,7 +423,7 @@ async function runAgent(
   }
 
   const tasks = new MemberTasks({
-    input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], removedMembers: [...removedMembers], mentions: [] } }),
+    input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], removedMembers: [...removedMembers], mentions: input.team?.mentions ?? [] } }),
     provider, providers, config, signal, emit, invite, request: requestWorkspace, execute: executeTool,
     recoverTools:async(role,id,access,taskSignal)=>{
       const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor===role&&operation.taskId===id);
@@ -430,14 +436,32 @@ async function runAgent(
   });
   async function delegate(draft: Delegation, by: 'owner' | 'director') {
     assertMemberAvailable(draft.member);
-    if (draft.member === 'writer' && draft.purpose === 'produce' && keepsApprovedManuscript(input)) {
-      artifactFailure('INVALID_CONTRACT', '群主已定稿，请沿用确认版本继续制作。核对原稿可用 consult，编译请派 script_engineer。', ['purpose']);
+    if (draft.member === 'writer' && draft.purpose === 'produce' && (roughCut || keepsApprovedManuscript(input))) {
+      artifactFailure('INVALID_CONTRACT', `${input.episode?.manuscript ? '群主已定稿，' : ''}请沿用本轮锁定的文本制作。核对原稿可用 consult，编译请派 script_engineer。`, ['purpose']);
     }
     const outcome = await tasks.run(draft, by);
     recentDeliveries.set(draft.member, outcome.taskId);
     const route = routeHandoff(outcome);
     const candidate = tasks.records.get(outcome.taskId)?.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
     return { handoff: outcome, route: route?.action === 'retest_playback' && candidate ? { ...route, inputIds: [candidate.id] } : route };
+  }
+
+  const deniedCharges = new Set<string>();
+  const skippedGeneration = '已跳过本次生成，没有提交该请求。可以复用现有素材或内置声音。';
+  async function authorizeGeneration(messageId: string, member: StudioRole, kind: 'image' | 'sound' | 'music' | 'video', model: string, params: unknown, quote: string, signal: AbortSignal) {
+    if (input.recovery) return; // Both provider stores allow polling existing operations only on recovery.
+    if (roughCut || /(?:不要|不用|禁止|别|不许|暂不|仅用现有|只用已有).{0,10}(?:收费|付费|花钱|生成|新素材|素材)/.test(ownerRequest)) {
+      throw Error('本轮仅使用已有素材或内置声音，请跳过新生成。');
+    }
+    const details = { kind, model, params: JSON.stringify(params), quote, provider: new URL(config.image.baseUrl).origin };
+    const hash = await hashContract({ ...input.artifactScope, ...details, member, endpoint: config.image.baseUrl });
+    if (deniedCharges.has(hash)) throw Error('本轮已跳过该生成请求，请使用现有素材');
+    const receipt = await requestWorkspace(messageId, { name: 'confirm_media_charge', ...details, hash }, signal);
+    if ('error' in receipt || receipt.output.approved !== true || receipt.output.hash !== hash) {
+      deniedCharges.add(hash);
+      throw Error('本次生成未获授权，未提交供应商。请使用现有素材或内置声音。');
+    }
+    signal.throwIfAborted();
   }
 
   async function executeTool(call: ToolCall, messageId: string, step: number, access: ReturnType<typeof capability>, toolSignal: AbortSignal, waitingOnTools = false) {
@@ -462,7 +486,11 @@ async function runAgent(
     try {
       if (input.recovery && ['export_mp4','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill','create_episode','propose_project_bible','save_project_resource'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
       if (!access.names.has(name)) artifactFailure('PERMISSION_DENIED', '该工具未对这个角色启用');
-      let readSource = input.script;
+      const assignedTask = tasks.records.get(messageId);
+      const editRef = !assignedTask?.envelope.episodeScriptHash && assignedTask?.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
+      const baseline = editRef ? [...candidates.values()].find(item => item.artifacts && sameArtifact(item.artifacts.candidate, editRef)) : undefined;
+      const canReadEpisode = !assignedTask || assignedTask.envelope.episodeScriptHash;
+      let readSource = baseline?.script ?? (roughCut && access.member === 'director' ? previousCandidate?.script : undefined) ?? (canReadEpisode ? input.script : '');
       let qcCandidate: ArtifactRef | undefined;
       if (access.member === 'qc_reviewer' && (name === 'read_script' || name === 'test_scene')) {
         const value = JSON.parse(args || '{}');
@@ -651,7 +679,13 @@ async function runAgent(
         if (candidate !== undefined && (edits !== undefined || typeof candidate !== 'string' || !candidate.trim() || candidate.length > MAX_SCRIPT_LENGTH)) {
           throw new Error('candidate 须为完整 JSONL，且不能同时提供 edits');
         }
-        const script = candidate ?? (edits === undefined || Array.isArray(edits) && edits.length === 0 ? input.script : applyScriptEdits(input.script, edits).script);
+        if (candidate === undefined && assignedTask && !qcCandidate && !assignedTask.envelope.episodeScriptHash) {
+          if (!editRef) artifactFailure('PERMISSION_DENIED', '本任务未锁定可修改的候选或正式剧本，请提交独立候选。', ['edits']);
+          const locked = await fetchArtifact(requestWorkspace, messageId, editRef, toolSignal);
+          if (locked.kind !== 'script_candidate') artifactFailure('STALE_ARTIFACT', '锁定候选不可读');
+          readSource = locked.body.script;
+        }
+        const script = candidate ?? (edits === undefined || Array.isArray(edits) && edits.length === 0 ? readSource : applyScriptEdits(readSource, edits).script);
         if (!script.trim()) throw new Error('原剧本为 0 行，请把完整 JSONL 放入 candidate，再试跑候选稿');
         const { steps, errors } = parseDirectorScript(script);
         const selectedScene = scene ? resolveSceneTitle(scene, sceneMarkers(script, steps).map(item => ({ ...item, label: item.label.slice(0, 160) }))) : undefined;
@@ -688,6 +722,12 @@ async function runAgent(
           const olderCandidates = [...candidates.entries()].filter(([id]) => id !== stageCheckId);
           candidates.clear(); candidates.set(stageCheckId, candidate);
           for (const [id, previous] of olderCandidates) candidates.set(id, previous);
+          if (roughCut && !roughCutDelivered && !qcCandidate && canProposeScript && script !== input.script &&
+              ['director', 'script_engineer'].includes(access.member) && sameStageFraming(stageCheck.evidence!.framing, checkFraming)) {
+            const cut = checkedProposal(candidate, `粗剪 · ${stageCheck.checkedSteps} 步已试跑通过`);
+            roughCutDelivered = true;
+            emit({ type: 'message-end', id: startDirectorMessage(), proposal: { ...cut, roughCut: true }, text: '粗剪可以播放了。你可以直接告诉我哪一拍需要调整。' });
+          }
         } else if (!probe && stageCheck.status === 'failed' && !qcCandidate) {
           passedScripts.delete(script);
           for (const [id, candidate] of candidates) {
@@ -743,23 +783,22 @@ async function runAgent(
         if (waitingOnTools) throw new Error('等成员和素材任务交付后，单独提交合稿提案');
         if (proposal) throw new Error('每轮可以提交一份提案');
         const value = JSON.parse(args) as { summary?: unknown; checkId?: unknown; edits?: unknown } | null;
-        if (value && Object.keys(value).some(key => !['summary', 'checkId'].includes(key))) throw new Error('最终提案只接受已试跑和审片的 checkId');
+        if (value && Object.keys(value).some(key => !['summary', 'checkId'].includes(key))) throw new Error('提案只接受全稿试跑通过的 checkId');
         if (!value || typeof value.summary !== 'string' || !value.summary.trim()) throw new Error('请填写剧本提案摘要');
         const checked = typeof value.checkId === 'string' ? candidates.get(value.checkId) : undefined;
         if (!checked) throw new Error('请选择一个全稿试跑通过的 checkId');
-        if (!checked || !input.episode?.manuscript) throw new Error('必须先确认原稿，再全稿试跑和盲审指定候选');
-        await validateCandidateReview(checked.qcReview, { script: checked.script, checkId: checked.checkId, evidence: checked.report.evidence, manuscript: input.episode.manuscript });
-        if (!checked.report.evidence || !sameStageFraming(checked.report.evidence.framing, checkFraming)) throw new Error('当前画幅已改变，请重新试跑和审片');
-        if (!checked.artifacts?.qc) throw new Error('最终提案缺少持久化工件');
-        const persisted = [];
-        for (const ref of [...Object.values(checked.artifacts), input.episode.manuscript.artifact]) persisted.push(await fetchArtifact(requestWorkspace, messageId, ref, toolSignal));
-        const source = persisted.find(item => item.kind === 'script_candidate');
-        const proof = persisted.find(item => item.kind === 'script_check');
-        const review = persisted.find(item => item.kind === 'qc_report');
-        const manuscript = persisted.find(item => item.kind === 'manuscript');
-        if (source?.kind !== 'script_candidate' || proof?.kind !== 'script_check' || review?.kind !== 'qc_report' || manuscript?.kind !== 'manuscript' || source.body.script !== checked.script || !sameArtifact(source.body.manuscript, artifactRef(manuscript)) || !sameArtifact(proof.body.candidate, artifactRef(source)) || !sameArtifact(review.body.candidate, artifactRef(source)) || !sameArtifact(review.body.check, artifactRef(proof))) artifactFailure('EVIDENCE_MISSING', '持久化证据不对应同一候选');
-        await validateCandidateReview(review.body.review, { script: source.body.script, checkId: proof.body.checkId, evidence: proof.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
-        const candidate = checkedProposal({ ...checked, qcReview: review.body.review, report: proof.body.runtimeReport }, value.summary);
+        if (!checked.artifacts) throw new Error('提案缺少持久化工件');
+        const source = await fetchArtifact(requestWorkspace, messageId, checked.artifacts.candidate, toolSignal);
+        const proof = await fetchArtifact(requestWorkspace, messageId, checked.artifacts.check, toolSignal);
+        const pinned = input.episode?.manuscript ?? input.episode?.source;
+        if (source.kind !== 'script_candidate' || proof.kind !== 'script_check' || source.body.script !== checked.script ||
+            pinned && !sameArtifact(source.body.manuscript, pinned.artifact) || !sameArtifact(proof.body.candidate, artifactRef(source)) ||
+            proof.body.checkId !== checked.checkId || !completeStageCheck(source.body.script, proof.body.runtimeReport) ||
+            proof.body.runtimeReport.evidence?.sourceHash !== await hashContract(source.body.script) ||
+            !sameStageFraming(proof.body.execution.framing, checkFraming) || !sameStageFraming(source.body.execution.framing, checkFraming)) {
+          artifactFailure('EVIDENCE_MISSING', '候选原文、拍摄依据、画幅或全稿试跑凭证不一致');
+        }
+        const candidate = checkedProposal({ ...checked, report: proof.body.runtimeReport }, value.summary);
         if (checkBeforeExport && (!candidate.checkFraming || !sameStageFraming(candidate.checkFraming, checkFraming))) {
           throw new Error('请按本轮指定的画幅和内容大小试跑这份剧本，再提交提案');
         }
@@ -836,6 +875,7 @@ async function runAgent(
           artifactFailure('PERMISSION_DENIED', '音频和音乐交给音效成员，视频生成交给美术成员', ['generation', 'kind']);
         }
         const quote = generationRequest(generation).quote;
+        await authorizeGeneration(messageId, access.member, generation.kind, generation.request.model, generation, quote.status === 'estimated' ? `预计 ${quote.credits} Credits` : '费用未知', toolSignal);
         running(quote.status === 'estimated' ? `预计 ${quote.credits} Credits · 正在提交媒体任务` : '费用未知 · 正在提交媒体任务');
         const files = await generatedMediaTasks.generate(config.image, generation, { ...input.artifactScope, taskId: messageId,
           actor: access.member as 'director' | 'art_director' | 'sound_designer' }, toolSignal, running, async operation => {
@@ -866,6 +906,7 @@ async function runAgent(
       } else if (name === 'generate_image') {
         const imageArgs = JSON.parse(args) as { size?: unknown } | null;
         imageResult = { size: typeof imageArgs?.size === 'string' && /^\d{1,2}:\d{1,2}$/.test(imageArgs.size) ? imageArgs.size : undefined };
+        await authorizeGeneration(messageId, access.member, 'image', config.image.model, { ...imageArgs, version: config.image.version, resolution: config.image.resolution }, '费用未知', toolSignal);
         running();
         const { image, taskId } = await imageTasks.generate(config,imageArgs,{...input.artifactScope,taskId:messageId,actor:access.member==='art_director'?'art_director':'director'},toolSignal,running,async operation=>{const receipt=await requestWorkspace(messageId,{name:'provider_operation',operation},toolSignal);if('error'in receipt)throw Error(receipt.error);},Boolean(input.recovery));
         running('正在保存图片到素材库');
@@ -942,6 +983,7 @@ async function runAgent(
       const { handoff } = await delegate({ member: 'sound_designer', purpose: 'consult', constraints: [],
         objective: ownerRequest.slice(0, 2000 - instruction.length) + instruction }, 'director');
       const audio = handoff.outputArtifacts.filter(ref => ref.kind === 'asset' && catalog.get(ref.id)?.type.startsWith('audio/'));
+      if (deniedCharges.size && !audio.length) { emit({ type: 'message-end', id: startDirectorMessage(), text: skippedGeneration }); emit({ type: 'done' }); return; }
       if (!audio.length) {
         finishWithReason(handoff.status === 'DONE' ? '音效成员本轮没有交付已入库的音频。' : handoff.summary);
         return;
@@ -965,6 +1007,8 @@ async function runAgent(
       return { member: STUDIO_ROLES[member].name, error: error instanceof Error ? error.message : '成员模型调用失败' };
     }
   }));
+  if (deniedCharges.size) { emit({ type: 'message-end', id: startDirectorMessage(), text: skippedGeneration }); emit({ type: 'done' }); return; }
+  if (roughCutDelivered) { emit({ type: 'done' }); return; }
   const messages: ProviderMessage[] = directorMessages(input, director, {
     members, assets, catalogSize: catalog.size, manuscripts: manuscriptCatalog.values(), deliveries: directMentions,
     citationSources: [...citations.values()], citationRules: citationRules(director), soundGenerationAvailable,
@@ -1018,7 +1062,17 @@ async function runAgent(
     const execute = (call: ToolCall) => executeTool(call, messageId, step, director, signal, waitingOnTools ||
       call.function.name === 'export_mp4' && changesPending);
     const outputs: Awaited<ReturnType<typeof execute>>[] = [];
-    outputs.push(...await executeToolBatch(calls, execute));
+    outputs.push(...await executeToolBatch(calls, execute, roughCut));
+    if (deniedCharges.size && !roughCutDelivered && !proposal && !finalizationProposed) {
+      emit({ type: 'message-end', id: messageId, text: skippedGeneration });
+      emit({ type: 'done' });
+      return;
+    }
+    if (roughCutDelivered) {
+      emit({ type: 'message-end', id: messageId, text: text.trim() });
+      emit({ type: 'done' });
+      return;
+    }
     for (const { message, error } of outputs) {
       messages.push(message);
       if (error) lastProblem = error;

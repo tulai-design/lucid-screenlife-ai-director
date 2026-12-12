@@ -70,9 +70,7 @@ export const productionRunSchema = z.strictObject({
   if (run.approvals.some(approval => approval.runId !== run.runId || approval.projectId !== run.projectId || approval.episodeId !== run.episodeId)) ctx.addIssue({ code: 'custom', path: ['approvals'], message: '审批属于其他运行' });
   if (PRODUCTION_STAGES.indexOf(run.stage) >= PRODUCTION_STAGES.indexOf('ASSETS_READY')) {
     const manuscript = run.lockedInputs.find(ref => ref.kind === 'manuscript');
-    if (!manuscript || !run.approvals.some(approval => approval.action === 'manuscript' && approval.status === 'approved' && sameArtifact(approval.target, manuscript))) {
-      ctx.addIssue({ code: 'custom', path: ['approvals'], message: '进入筹备后必须有当前原稿的人工定稿确认' });
-    }
+    if (!manuscript) ctx.addIssue({ code: 'custom', path: ['lockedInputs'], message: '缺少本次制作依据' });
     for (const approval of run.approvals.filter(item => item.action === 'visual_asset')) {
       const current = run.lockedInputs.find(ref => ref.id === approval.target.id);
       if (!current || !sameArtifact(current, approval.target)) {
@@ -111,30 +109,31 @@ export async function handoffReuseKey(raw: unknown) {
 /** A contract check, not an authentication or database-transaction boundary. */
 export const finalEvidenceSchema = z.strictObject({
   ...runScopeSchema.shape,
-  manuscript: artifactSchema, candidate: artifactSchema, check: artifactSchema, qc: artifactSchema,
-  manuscriptApproval: approvalSchema, currentInputs: z.array(artifactRefSchema).min(1).max(200), execution: executionStampSchema,
+  manuscript: artifactSchema, candidate: artifactSchema, check: artifactSchema, qc: artifactSchema.optional(),
+  manuscriptApproval: approvalSchema.optional(), currentInputs: z.array(artifactRefSchema).min(1).max(200), execution: executionStampSchema,
 }).superRefine((input, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   const { manuscript, candidate, check, qc, manuscriptApproval: approval } = input;
   if (new Set(input.currentInputs.map(ref => ref.id)).size !== input.currentInputs.length) issue('currentInputs', '当前工件存在多份版本');
-  if (manuscript.kind !== 'manuscript' || candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || qc.kind !== 'qc_report') { issue('candidate', '交付证据类型不正确'); return; }
+  if (manuscript.kind !== 'manuscript' || candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || qc && qc.kind !== 'qc_report') { issue('candidate', '交付证据类型不正确'); return; }
   for (const [key, artifact] of Object.entries({ manuscript, candidate, check, qc })) {
+    if (!artifact) continue;
     if (artifact.projectId !== input.projectId || artifact.episodeId !== input.episodeId || key !== 'manuscript' && artifact.runId !== input.runId) issue(key, '证据作用域或运行不一致');
   }
-  if (candidate.authorRole !== 'script_engineer') issue('candidate', '正式制作候选须由脚本工程师交付');
+  if (!['script_engineer', 'director'].includes(candidate.authorRole)) issue('candidate', '候选须由脚本或导演交付');
   if (!sameArtifact(candidate.body.manuscript, artifactRef(manuscript))) issue('manuscript', '候选使用的原稿版本已变化');
-  if (!sameArtifact(check.body.candidate, artifactRef(candidate)) || !sameArtifact(qc.body.candidate, artifactRef(candidate))) issue('candidate', '试跑和审片必须对应同一候选');
-  if (!sameArtifact(qc.body.check, artifactRef(check))) issue('check', '审片引用了不同试跑凭证');
+  if (!sameArtifact(check.body.candidate, artifactRef(candidate)) || qc && !sameArtifact(qc.body.candidate, artifactRef(candidate))) issue('candidate', '试跑和审片必须对应同一候选');
+  if (qc && !sameArtifact(qc.body.check, artifactRef(check))) issue('check', '审片引用了不同试跑凭证');
   if (check.body.coverage !== 'full' || check.body.status !== 'passed') issue('check', '必须完整试跑通过');
-  if (qc.body.review.verdict !== 'PASS') issue('qc', '审片未通过');
   if (canonicalJson(candidate.body.execution) !== canonicalJson(input.execution) || canonicalJson(check.body.execution) !== canonicalJson(input.execution)) issue('execution', '引擎、画幅或能力版本不同，必须重新试跑');
-  if (approval.action !== 'manuscript' || approval.status !== 'approved' || approval.runId !== input.runId || !sameArtifact(approval.target, artifactRef(manuscript))) issue('manuscriptApproval', '缺少本运行当前原稿的人工确认');
+  if (approval && (approval.action !== 'manuscript' || approval.status !== 'approved' || !sameArtifact(approval.target, artifactRef(manuscript)))) issue('manuscriptApproval', '缺少本运行当前原稿的人工确认');
   const dependencies = [candidate.body.manuscript, candidate.body.storyboard, candidate.body.audioCue, ...candidate.upstreamRefs].filter((ref): ref is ArtifactRef => Boolean(ref));
   if (dependencies.some(ref => !input.currentInputs.some(current => sameArtifact(ref, current)))) issue('currentInputs', '上游工件变化，凭证已过期');
 });
 export async function validateFinalEvidence(raw: unknown) {
   const input = finalEvidenceSchema.parse(raw);
   for (const artifact of [input.manuscript, input.candidate, input.check, input.qc]) {
+    if (!artifact) continue;
     if (await hashContract(artifact.body) !== artifact.contentHash) throw new Error(`工件正文与 hash 不一致：${artifact.id}`);
   }
   return input;

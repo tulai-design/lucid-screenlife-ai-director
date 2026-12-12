@@ -20,16 +20,20 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     for (const ref of envelope.inputArtifacts) sources.push(await currentArtifact(tx, ref));
     if (record.purpose === 'produce' && scope.actor !== 'writer') {
       const manuscript = sources.find(source => source.kind === 'manuscript');
-      if (manuscript?.kind !== 'manuscript' || envelope.sceneScope.some(scene => !manuscript.body.scenes.some(item => item.id === scene))) artifactFailure('INVALID_CONTRACT', '派工场次不属于锁定原稿', ['sceneScope']);
+      if (manuscript?.kind !== 'manuscript' || manuscript.body.scenes.length && envelope.sceneScope.some(scene => !manuscript.body.scenes.some(item => item.id === scene))) artifactFailure('INVALID_CONTRACT', '派工场次不属于锁定原稿', ['sceneScope']);
       const missing = missingPrerequisite(envelope.targetRole, [], record.template);
       for (const kind of missing.filter(kind => ['manuscript', 'storyboard', 'audio_cue', 'script_check', 'script_candidate'].includes(kind))) {
+        if (kind === 'manuscript' && manuscript.body.markdown) continue;
         if (envelope.sceneScope.some(scene => !sources.some(source => source.kind === kind && source.sceneIds.includes(scene)))) artifactFailure('EVIDENCE_MISSING', `${kind} 没有覆盖本次派工场次`, ['upstream', kind]);
       }
     }
     const manuscript = envelope.inputArtifacts.find(ref => ref.kind === 'manuscript');
     if (record.purpose === 'produce' && scope.actor !== 'writer') {
-      if (!manuscript) artifactFailure('APPROVAL_REQUIRED', '请先确认本集原稿');
-      await requireManuscriptApproval(tx, episode, manuscript);
+      if (!manuscript) artifactFailure('EVIDENCE_MISSING', '缺少本次拍摄依据');
+      if (episode.selectedManuscriptId) await requireManuscriptApproval(tx, episode, manuscript);
+    }
+    for (const source of sources) {
+      if (manuscript && 'manuscript' in source.body && !sameArtifact(source.body.manuscript, manuscript)) artifactFailure('STALE_ARTIFACT', '候选或设计与本次拍摄依据不同');
     }
     const resumed = await result<HandoffRecord|undefined>(tx.objectStore('taskAttempts').get(scope.taskId));
     if(resumed?.envelope && resumed.key===record.key && resumed.state!=='running') {
@@ -45,7 +49,10 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
       return { record: previous, reused: true };
     }
     if (previous?.state === 'running') artifactFailure('INVALID_CONTRACT', '同一派工已在运行，请停止原任务后再继续');
-    const repair = envelope.targetRole === 'script_engineer' && manuscript ? await reserveRepair(tx, manuscript, scope.taskId, envelope.sceneScope) : undefined;
+    const review = sources.find(source => source.kind === 'qc_report');
+    const repair = envelope.targetRole === 'script_engineer' && manuscript && review?.kind === 'qc_report' && review.body.review.verdict === 'REVISE' &&
+      sources.some(candidate => candidate.kind === 'script_candidate' && sameArtifact(artifactRef(candidate), review.body.candidate))
+      ? await reserveRepair(tx, manuscript, scope.taskId, envelope.sceneScope, review.body.candidate, artifactRef(review)) : undefined;
     const next = handoffRecordSchema.parse({ ...record, ...(repair && { repair }), toolRounds: previous?.toolRounds ?? 0, softReminderIssued: previous?.softReminderIssued ?? false,
       envelope: { ...envelope, inputArtifacts: repair ? [...envelope.inputArtifacts.filter(ref => ![repair.candidate.id, repair.review.id].includes(ref.id)), { ...repair.candidate, summary: '返工基准候选' }, { ...repair.review, summary: '需修复审片报告' }] : envelope.inputArtifacts, attempt: (previous?.envelope.attempt ?? 0) + 1 } });
     await result(tx.objectStore('taskAttempts').add(next));

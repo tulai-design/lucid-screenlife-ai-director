@@ -1,12 +1,10 @@
 import { assertRunFence } from './runFence.ts';
 import type { RunFence } from '../director/recoveryProtocol.ts';
-import { requireCurrentReview } from './repairStore.ts';
 import { approvalSchema } from '../director/productionProtocol.ts';
 import { hashContract, PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import { listArtifacts, saveArtifact, readArtifact, ARTIFACT_STORES, currentArtifact, requireManuscriptApproval, mediaArtifact, putMediaArtifact, type ArtifactScope } from './artifactStore.ts';
 import { artifactRef, sameArtifact, type ArtifactRef } from '../director/artifactProtocol.ts';
 import { manuscriptMarkdown } from '../director/artifactValidation.ts';
-import { validateCandidateReview } from '../director/candidateReview.ts';
 import { database, result, write } from './workspaceDatabase.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { isLocalProject, type WorkspaceDeletion } from '../director/workspaceTools.ts';
@@ -156,6 +154,7 @@ export interface StudioChat {
   episodeId: string;
   title: string;
   messages: ProjectMessage[];
+  previewedCutId?: string;
   members: SpecialistRole[];
   removedMembers?: SpecialistRole[];
   memberSettings?: Partial<Record<SpecialistRole, Omit<RoleConfig, 'profileId'>>>;
@@ -410,6 +409,11 @@ export async function updateChat(projectId: string, id: string, change: (stored:
     const chats = tx.objectStore('chats');
     const stored = await ownedChat(tx, projectId, id);
     const next = { ...change(stored), updatedAt: Date.now() };
+    const previous = new Map(stored.messages.map(message => [message.id, message]));
+    const background = new Map(next.messages.flatMap(message => message.runFence && message.runFence.token !== next.runControl?.token &&
+      previous.get(message.id) !== message && (!previous.has(message.id) || previous.get(message.id)?.replyStatus === 'streaming')
+      ? [[message.runFence.token, message.runFence] as const] : []));
+    for (const backgroundFence of background.values()) await assertRunFence(tx, backgroundFence);
     const fence=[...next.messages].reverse().find(message=>message.runFence?.token===next.runControl?.token&&message.replyStatus==='streaming')?.runFence;
     if(fence)await assertRunFence(tx,fence);
     await result(chats.put(next));
@@ -455,20 +459,24 @@ export function settleQueuedMessage(projectId: string, id: string, entryId: stri
 }
 
 export async function applyChatProposal(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
-  let approvedManuscript: ManuscriptResource | undefined;
+  let source: ArtifactRef | undefined;
   let verifiedProposal: NonNullable<ProjectMessage['proposal']> | undefined;
   if (status === 'applied') {
     const chat = await getChat(projectId, chatId);
     const episode = await getEpisodeForExport(projectId, chat.episodeId);
     const proposal = chat.messages.find(message => message.id === messageId)?.proposal;
-    const manuscript = (await listResources(projectId)).find(resource => resource.id === episode.selectedManuscriptId && resource.kind === 'manuscript');
-    if (!proposal?.artifacts?.qc || manuscript?.kind !== 'manuscript') throw new Error('缺少确认定稿或工件凭证');
+    if (!proposal?.artifacts) throw new Error('缺少候选稿和试跑凭证');
     const scope = { projectId, episodeId: episode.id, actor: 'owner' as const };
-    const [candidate, check, qc] = await Promise.all([readArtifact(scope, proposal.artifacts.candidate), readArtifact(scope, proposal.artifacts.check), readArtifact(scope, proposal.artifacts.qc)]);
-    if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || qc.kind !== 'qc_report' || !sameArtifact(check.body.candidate, artifactRef(candidate)) || !sameArtifact(qc.body.check, artifactRef(check)) || !sameArtifact(qc.body.candidate, artifactRef(candidate)) || !sameArtifact(candidate.body.manuscript, manuscript.artifact) || candidate.body.script !== proposal.script || check.body.checkId !== proposal.checkId) throw new Error('提案与已保存工件不一致');
-    await validateCandidateReview(qc.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.title, text: manuscript.text } });
-    if (qc.body.review.verdict !== 'PASS' || !completeStageCheck(candidate.body.script, check.body.runtimeReport) || proposal.checkFraming && !sameStageFraming(proposal.checkFraming, check.body.execution.framing)) throw new Error('该候选尚未完成试跑和盲审');
-    approvedManuscript = manuscript;
+    const [candidate, check] = await Promise.all([readArtifact(scope, proposal.artifacts.candidate), readArtifact(scope, proposal.artifacts.check)]);
+    if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || !sameArtifact(check.body.candidate, artifactRef(candidate)) ||
+        candidate.body.originChatId !== undefined && candidate.body.originChatId !== chatId ||
+        candidate.body.script !== proposal.script || check.body.checkId !== proposal.checkId ||
+        candidate.body.baseRevision !== undefined && candidate.body.baseRevision !== episode.revision) throw new Error('提案与已保存的候选或剧本版本不一致');
+    source = candidate.body.manuscript;
+    const report = check.body.runtimeReport;
+    if (!completeStageCheck(candidate.body.script, report) || report.evidence?.sourceHash !== await hashContract(candidate.body.script) ||
+        !sameStageFraming(candidate.body.execution.framing, report.evidence.framing) ||
+        proposal.checkFraming && !sameStageFraming(proposal.checkFraming, report.evidence.framing)) throw new Error('该候选尚未完成对应画幅的全稿试跑');
     verifiedProposal = proposal;
   }
   return write(ARTIFACT_STORES, async tx => {
@@ -480,17 +488,12 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     if (!proposal || proposal.status !== 'pending') return { episode, chat };
     const applied = status === 'applied';
     if (applied) {
-      for (const ref of Object.values(proposal.artifacts ?? {})) await currentArtifact(tx, ref);
-      if (approvedManuscript) {
-        await requireManuscriptApproval(tx, episode, approvedManuscript.artifact);
-        if (!proposal.artifacts?.qc) throw new Error('缺少审片引用');
-        await requireCurrentReview(tx, approvedManuscript.artifact, proposal.artifacts.candidate, proposal.artifacts.qc);
-      }
-      const current = await result<ProjectResource | undefined>(tx.objectStore('resources').get(episode.selectedManuscriptId ?? ''));
-      if (!approvedManuscript || current?.kind !== 'manuscript' || current.id !== approvedManuscript.id || current.text !== approvedManuscript.text || current.title !== approvedManuscript.title || JSON.stringify(proposal) !== JSON.stringify(verifiedProposal)) throw new Error('审批期间定稿或提案已变化，请重新审片');
+      if (!source || !proposal.artifacts || JSON.stringify(proposal) !== JSON.stringify(verifiedProposal)) throw new Error('提案已变化，请重新查看');
+      for (const ref of [source, proposal.artifacts.candidate, proposal.artifacts.check]) await currentArtifact(tx, ref);
+      if (episode.selectedManuscriptId) await requireManuscriptApproval(tx, episode, source);
     }
     if (applied && isProposalStale(episode, proposal)) {
-      throw new Error('本集定稿或剧本已更新，请让导演重新提出改动');
+      throw new Error('本集定稿、剧本或画幅已更新，请按当前版本重新试跑。');
     }
     const updatedAt = Date.now();
     const nextChat: StudioChat = { ...chat, updatedAt, messages: chat.messages.map(message => message.id === messageId ? {
@@ -691,7 +694,7 @@ export async function saveAgentManuscript(
   const message = chat.messages.find(item => item.id === messageId);
   if (message?.member !== 'writer' && message?.member !== 'director') throw new Error('找不到原稿来源成员');
   const saved = await saveArtifact({ projectId, episodeId: chat.episodeId, chatId, runId: message.roundId ?? saveId, taskId: messageId, actor: message.member, fence: message.runFence },
-    { kind: 'manuscript', body: { title: draft.title, scenes: draft.scenes }, summary: draft.title, idempotencyKey: draft.idempotencyKey, previous: draft.previous });
+    { kind: 'manuscript', body: { title: draft.title, scenes: draft.scenes, ...(draft.markdown && { markdown: draft.markdown }) }, summary: draft.title, idempotencyKey: draft.idempotencyKey, previous: draft.previous });
   if (saved.kind !== 'manuscript') throw new Error('原稿存储类型错误');
   return { id: saved.id, projectId, kind: 'manuscript', title: saved.body.title, text: manuscriptMarkdown(saved.body), chatId, messageId, createdAt: saved.createdAt, artifact: artifactRef(saved) };
 }

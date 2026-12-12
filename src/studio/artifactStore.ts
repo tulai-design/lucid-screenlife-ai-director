@@ -55,7 +55,7 @@ export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visi
   }
   if ('manuscript' in artifact.body && artifact.episodeId) {
     const episode = await result(tx.objectStore('episodes').get(artifact.episodeId));
-    await requireManuscriptApproval(tx, episode, artifact.body.manuscript);
+    if (episode.selectedManuscriptId) await requireManuscriptApproval(tx, episode, artifact.body.manuscript);
   }
   for (const dependency of artifact.upstreamRefs) await currentArtifact(tx, dependency, new Set(visited), visualEpisodeId);
   return artifact;
@@ -145,7 +145,7 @@ export async function saveArtifact(scope: ArtifactScope, request: ArtifactWrite,
     if (request.kind === 'project_bible') {
       const approvals = await result(tx.objectStore('approvals').index('projectId').getAll(scope.projectId));
       for (const ref of upstreamRefs.filter(ref => ref.kind === 'manuscript')) if (!approvals.some(approval => approval.status === 'approved' && sameArtifact(approval.target, ref))) artifactFailure('APPROVAL_REQUIRED', '项目设定只能引用已确认原稿');
-    } else if (manuscriptRef) await requireManuscriptApproval(tx, episode, manuscriptRef);
+    } else if (manuscriptRef && episode.selectedManuscriptId) await requireManuscriptApproval(tx, episode, manuscriptRef);
     const previousWrite = await result<{ requestHash: string; ref: ArtifactRef } | undefined>(tx.objectStore('artifactWrites').get(writeKey));
     if (previousWrite) {
       if (previousWrite.requestHash !== requestHash) artifactFailure('INVALID_CONTRACT', '相同幂等键的内容发生变化');

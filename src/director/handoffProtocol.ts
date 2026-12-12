@@ -52,8 +52,8 @@ export const handoffRecordSchema = z.strictObject({
 });
 export type HandoffRecord = z.infer<typeof handoffRecordSchema>;
 export type ProductionTemplate = keyof typeof CREW_TEMPLATES;
-export function templateFor(members: readonly string[]): ProductionTemplate {
-  return members.includes('art_director') ? 'multimedia' : members.some(role => ['cinematographer', 'sound_designer'].includes(role)) ? 'suspense' : 'dialogue';
+export function templateFor(_members: readonly string[]): ProductionTemplate {
+  return 'dialogue';
 }
 export const ROLE_INPUTS: Record<SpecialistCrewRole, readonly ArtifactRef['kind'][]> = {
   writer: ['project_bible', 'manuscript'], art_director: ['project_bible', 'manuscript', 'asset'],
@@ -63,13 +63,8 @@ export const ROLE_INPUTS: Record<SpecialistCrewRole, readonly ArtifactRef['kind'
   qc_reviewer: ['manuscript', 'script_candidate', 'script_check', 'qc_report'],
 };
 export const ROLE_STAGE = { writer: 'INIT', art_director: 'MANUSCRIPT_SAVED', sound_designer: 'MANUSCRIPT_SAVED', cinematographer: 'ASSETS_READY', script_engineer: 'STORYBOARD_READY', qc_reviewer: 'SCRIPT_CHECKED' } as const;
-export function missingPrerequisite(role: SpecialistCrewRole, refs: readonly ArtifactRef[], template: ProductionTemplate) {
+export function missingPrerequisite(role: SpecialistCrewRole, refs: readonly ArtifactRef[], _template: ProductionTemplate) {
   const required: ArtifactRef['kind'][] = role === 'writer' ? [] : ['manuscript'];
-  if (['cinematographer', 'script_engineer'].includes(role)) {
-    if (CREW_TEMPLATES[template].preparation.includes('sound_designer' as never)) required.push('audio_cue');
-    if (template === 'multimedia') required.push('asset');
-  }
-  if (role === 'script_engineer' && CREW_TEMPLATES[template].needsStoryboard) required.push('storyboard');
   if (role === 'qc_reviewer') required.push('script_candidate', 'script_check');
   return required.filter(kind => !refs.some(ref => ref.kind === kind));
 }
@@ -78,6 +73,7 @@ export function routeHandoff(outcome: HandoffOutcome) {
   if (outcome.issues.some(issue => issue.path[0] === 'model')) return { role: 'director', action: 'check_model_response', issues: outcome.issues };
   if (outcome.issues.some(issue => issue.code === 'BUDGET_EXCEEDED')) return { role: 'director', action: 'owner_decision', issues: outcome.issues };
   if (outcome.status === 'BLOCKED_MISSING_CAPABILITY') return { role: 'director', action: 'resolve_capability', issues: outcome.issues };
+  if (outcome.targetRole === 'qc_reviewer' && outcome.status === 'REVISE') return { role: 'director', action: 'review_notes', issues: outcome.issues };
   if (outcome.issues.some(issue => issue.code === 'EVIDENCE_MISSING' && issue.path[0] === 'playback')) {
     return { role: 'qc_reviewer', action: 'retest_playback', issues: outcome.issues };
   }

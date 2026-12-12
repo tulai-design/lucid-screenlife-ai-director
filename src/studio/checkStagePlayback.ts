@@ -115,7 +115,7 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
   if (errors.length) return failed(errors.map(error => ({ ...error, code: 'syntax', message: error.message.slice(0, 500) })));
   if (!steps.length) return failed([{ line: 0, code: 'syntax', message: '没有可试跑的剧本步骤' }]);
   const layout = evidenceLayout(check.script, parsed.steps);
-  if (context.manuscript) {
+  if (context.manuscript?.scenes.length) {
     const known = new Set(context.manuscript.scenes.flatMap(scene => scene.beats.map(beat => `${scene.id} / ${beat.id}`)));
     const missing = new Set<string>();
     for (const { line } of steps) {

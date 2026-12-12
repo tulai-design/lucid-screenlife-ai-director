@@ -68,6 +68,7 @@ export interface ScriptEdit {
 }
 
 export interface ScriptProposal {
+  roughCut?: boolean;
   summary: string;
   script: string;
   edits: ScriptEdit[];
@@ -120,6 +121,8 @@ export interface SearchSource {
 }
 
 export interface AgentEpisode {
+  baseRevision?: number;
+  source?: { title: string; text: string; artifact: ArtifactRef };
   sceneIds?: string[];
   number: number;
   title: string;

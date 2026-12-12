@@ -88,13 +88,14 @@ test('review recovers exact JSONL from an old complete trial and retains version
   assert.throws(() => proposalFromCandidate('', { ...candidate, report: newerPartial }), /尚未完成全稿试跑/);
 
   const episode = { id: 'episode-1', revision: 0, script: '' };
-  assert.throws(() => reviewedCandidate(episode, candidate), /盲审/);
+  assert.equal(reviewedCandidate(episode, candidate).status, 'pending');
   const proposal = reviewedCandidate(episode, { ...candidate, qcReview: { ...review, rules: { ...review.rules, audio_sync: 'not_applicable' } } });
   assert.equal(proposal.script, script);
   assert.equal(proposal.edits[0].replacement, script);
   assert.equal(proposal.checkId, candidate.checkId);
   assert.equal(proposal.status, 'pending');
   assert.equal(isProposalStale(episode, proposal), false);
+  assert.equal(isProposalStale({ ...episode, framing: { preset: '9:16' } }, { ...proposal, checkFraming: { preset: '16:9' } }), true);
   assert.equal(isProposalStale({ ...episode, id: 'episode-2' }, proposal), true);
   assert.equal(isProposalStale({ ...episode, revision: 1 }, proposal), true);
   assert.equal(isProposalStale({ ...episode, selectedManuscriptId: 'manuscript:new' }, proposal), true);

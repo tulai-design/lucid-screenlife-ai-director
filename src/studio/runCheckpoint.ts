@@ -11,6 +11,10 @@ export async function checkpointArtifact(tx:IDBTransaction,artifact:ProductionAr
   if(!run)return; // Owner imports and standalone schema tests need no running model session.
   const lineage=artifact.kind==='script_candidate'?['script_candidate','script_check','qc_report']:artifact.kind==='script_check'?['script_check','qc_report']:artifact.kind==='qc_report'?['qc_report']:[];
   const outputs=[...run.outputs.filter(ref=>ref.id!==artifact.id&&!lineage.includes(ref.kind)),artifactRef(artifact)];
+  if (run.status === 'background') {
+    await result(store.put({ ...run, outputs, revision: run.revision + 1, updatedAt: Date.now() }));
+    return;
+  }
   const kinds=new Set(outputs.map(ref=>ref.kind)),template=CREW_TEMPLATES[run.template];
   let stage=run.lastCompletedStage;
   if(artifact.kind==='manuscript')stage='MANUSCRIPT_SAVED';

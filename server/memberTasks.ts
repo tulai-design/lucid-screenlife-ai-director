@@ -11,6 +11,7 @@ import { STAGE_CAPABILITY_VERSION } from '../src/director/stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from '../src/director/stageEvidence.ts';
 import type { StageEvidence } from '../src/director/stageEvidence.ts';
 import { needsPlaybackEvidence, type CandidateReview } from '../src/director/candidateReview.ts';
+import { supportsImageInput } from './modelContextWindows.ts';
 import { streamReply } from './agentModelLoop.ts';
 import { TaskScheduler } from './taskScheduler.ts';
 import { executeToolBatch } from './toolExecution.ts';
@@ -105,26 +106,29 @@ export class MemberTasks {
     const input = this.env.input();
     const permissionHash = await this.permissionHash(draft.member, input);
     const readOnly = draft.member === 'writer' && !capabilitiesFor(draft.member, input, publicTools(this.env.config)).names.has('save_manuscript');
-    const refs = roleReferences(draft.member, input, draft.inputIds);
+    const refs = roleReferences(draft.member, input, draft.inputIds, draft.includeEpisodeScript);
     if (draft.includeEpisodeScript && !input.script.trim()) artifactFailure('EVIDENCE_MISSING', '本集没有可附带的正式剧本', ['includeEpisodeScript']);
     const episodeScriptHash = draft.includeEpisodeScript ? await hashContract(input.script) : undefined;
-    const sceneScope = delegationSceneScope(draft, input.episode?.sceneIds);
+    const assigned = input.scriptCandidates?.find(item => refs.some(ref => ref.id === item.artifacts?.candidate.id));
+    const scenes = assigned?.report.evidence?.sceneStates.map(state => state.sceneId).filter(id => /^Scene \d{2,4}$/.test(id));
+    const sceneScope = delegationSceneScope(draft, input.episode?.sceneIds ?? (scenes?.length ? [...new Set(scenes)] : undefined));
     const key = await hashContract({ bible: input.projectBible ? artifactRef(input.projectBible) : null, projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId, role: draft.member,
+      ...(draft.member === 'script_engineer' && { baseRevision: input.episode?.baseRevision ?? null }),
+      ...(draft.member === 'art_director' && { images: await hashContract(input.assets.filter(asset => asset.image)) }),
       sceneScope, refs, permissionHash, ...(readOnly && { readOnly }), ...(episodeScriptHash && { episodeScriptHash }), framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
       objective: draft.objective.replace(/\s+/g, ' ').trim(), constraints: draft.constraints, purpose: draft.purpose, template: draft.template ?? templateFor(input.team?.members ?? []) });
-    return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute({ ...draft, sceneScope }, by, key, permissionHash, episodeScriptHash));
+    return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute({ ...draft, sceneScope }, by, key, permissionHash, refs, episodeScriptHash));
   }
   async resume(record:HandoffRecord) {
     const current = await this.permissionHash(record.envelope.targetRole, this.env.input());
     if(current!==record.permissionHash)throw Error('恢复任务的角色授权或技能已变化，请明确重新派工');
     const draft:Delegation={member:record.envelope.targetRole,objective:record.envelope.objective,sceneScope:record.envelope.sceneScope.length?record.envelope.sceneScope:undefined,inputIds:record.envelope.inputArtifacts.map(ref=>ref.id),constraints:record.envelope.constraints,template:record.template,purpose:record.purpose};
-    return this.scheduler.schedule(draft.member,record.key,this.env.signal,()=>this.execute(draft,'director',record.key,record.permissionHash,record.envelope.episodeScriptHash,record));
+    return this.scheduler.schedule(draft.member,record.key,this.env.signal,()=>this.execute(draft,'director',record.key,record.permissionHash,record.envelope.inputArtifacts.map(({summary: _summary,...ref})=>ref),record.envelope.episodeScriptHash,record));
   }
-  private async execute(draft: Delegation, by: 'director' | 'owner', key: string, permissionHash: string, episodeScriptHash?: string, resumed?:HandoffRecord) {
+  private async execute(draft: Delegation, by: 'director' | 'owner', key: string, permissionHash: string, refs: ArtifactRef[], episodeScriptHash?: string, resumed?:HandoffRecord) {
     const { signal, emit, config, request } = this.env;
     const input = this.env.input(), member = draft.member, id = resumed?.id ?? randomUUID();
     const model = input.team?.roles[member]?.profileId ? this.env.providers.get(input.team.roles[member]!.profileId!) : this.env.provider;
-    const refs = roleReferences(member, input, draft.inputIds);
     const template = draft.template ?? templateFor(input.team?.members ?? []);
     const envelope = handoffEnvelopeSchema.parse({ protocolVersion: PRODUCTION_PROTOCOL, ...input.artifactScope, taskId: id, attempt: 1, targetRole: member,
       stage: ROLE_STAGE[member], sceneScope: draft.sceneScope ?? [], objective: draft.objective,
@@ -190,6 +194,9 @@ export class MemberTasks {
       if(resumed&&delivery()&&record.outputArtifacts.length)return await finish(makeOutcome(this.savedReviews.get(id)==='REVISE'?'REVISE':'DONE','已恢复已保存的交付',this.reviewIssues.get(id)));
       const access = capabilitiesFor(member, input, publicTools(config), record.envelope);
       const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`);
+      if (Array.isArray(context.dynamic.content) && await supportsImageInput(model.baseUrl, model.model) === false) {
+        artifactFailure('CAPABILITY_MISSING', '当前美术模型不支持图片输入，请切换支持看图的模型。', ['image', 'model']);
+      }
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];
       if(resumed)conversation.push({role:'user',content:`本次从中断检查点继续，已保存输出：${JSON.stringify(record.outputArtifacts)}。先读取和复用这些交付，不重复保存或提交收费任务。`});
       if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
@@ -212,6 +219,8 @@ export class MemberTasks {
         await checkpoint(); // Record the tool round before model-requested side effects.
         conversation.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.toolCalls, ...reply.continuation });
         const outputs = await executeToolBatch(reply.toolCalls, call => this.env.execute(call, id, step, access, taskSignal));
+        if (outputs.some(output => output.error?.includes('生成未获授权'))) return await finish(makeOutcome(draft.purpose === 'consult' ? 'DONE' : 'NEED_UPSTREAM_FIX', '已跳过生成，没有提交该请求。', draft.purpose === 'consult' ? [] : [{ code: 'PERMISSION_DENIED', path: ['generation'], message: '群主没有授权，停止生成。' }]));
+        if (member === 'script_engineer' && draft.purpose === 'produce' && delivery() && outputs.every(output => !output.error)) return await finish(makeOutcome('DONE', '候选已保存，全稿试跑通过。'));
         for (const output of outputs) {
           conversation.push(output.message);
           if (output.error) lastIssues = output.issues?.length ? output.issues : artifactIssues(new Error(output.error));

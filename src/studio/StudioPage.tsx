@@ -1,7 +1,8 @@
 import StudioActivity from './StudioActivity';
 import { useStudioNotices } from './useStudioNotices';
 import type { IslandTask } from '@/components/kokonutui/status-island';
-import type { WorkspaceDeletion } from '../director/workspaceTools';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { MediaCharge, WorkspaceDeletion } from '../director/workspaceTools';
 import { createWorkspaceAction } from './workspaceActions';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
@@ -219,11 +220,12 @@ export default function StudioPage() {
   }
   const [section, setSection] = useState(readSection);
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
-  const [previewingProposal, setPreviewingProposal] = useState(false);
+  const [previewingProposal, setPreviewingProposal] = useState<{ script: string; framing: StageFraming }>();
   const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
   const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing }), [videoDefaults, episode?.framing]);
   const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
   const framing = useMemo(() => ({ preset, stageScale }), [preset, stageScale]);
+  const monitorFraming = previewingProposal?.framing ?? framing;
   const [panel, setPanel] = useState<'scenes' | 'steps' | 'logs'>('scenes');
   const [selectedLine, setSelectedLine] = useState(1);
   const [progress, setProgress] = useState(INITIAL_STAGE_PROGRESS);
@@ -260,7 +262,24 @@ export default function StudioPage() {
   const video = useVideoExport();
   const latestRoles = useRef(models.roles);
   latestRoles.current = models.roles;
-  const onWorkspace = createWorkspaceAction(projects, capabilities, () => latestRoles.current, framing);
+  const [charges, setCharges] = useState<{ charge: MediaCharge; decide: (approved: boolean) => void }[]>([]);
+  const pendingCharge = charges[0];
+  function confirmCharge(charge: MediaCharge, signal: AbortSignal) {
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise<boolean>(resolve => {
+      const cancel = () => decide(false);
+      const timer = window.setTimeout(cancel, 120_000);
+      function decide(approved: boolean) {
+        window.clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
+        setCharges(items => items.filter(item => item.decide !== decide));
+        resolve(approved && !signal.aborted);
+      }
+      signal.addEventListener('abort', cancel, { once: true });
+      setCharges(items => [...items, { charge, decide }]);
+    });
+  }
+  const onWorkspace = createWorkspaceAction(projects, capabilities, () => latestRoles.current, framing, confirmCharge);
 
   async function deleteWorkspace(target: Pick<WorkspaceDeletion, 'projectId' | 'episodeId'>) {
     if (projects.chatSummaries.some(item => item.projectId === target.projectId &&
@@ -342,7 +361,7 @@ export default function StudioPage() {
     stageRef.current = null;
     for (const url of previewUrls.current) URL.revokeObjectURL(url);
     previewUrls.current = [];
-    setPreviewingProposal(false);
+    setPreviewingProposal(undefined);
     replay.current = next ?? null;
     setProgress(INITIAL_STAGE_PROGRESS);
     setPicking(false);
@@ -545,7 +564,7 @@ export default function StudioPage() {
     if (line <= scriptDoc.script.split('\n').length) selectLine(line);
   }
 
-  function play(throughLine?: number, proposal?: string) {
+  function play(throughLine?: number, proposal?: string, proposalFraming: StageFraming = framing) {
     if ((!valid && proposal === undefined) || previewBusy || loadingProject) return;
     const source = proposal ?? scriptDoc.script;
     const nextUrls = new Map<string, string>();
@@ -555,7 +574,7 @@ export default function StudioPage() {
       if (view !== 'script' || matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
       resetStage({ script, options: { baseUrl: project.baseUrl, throughLine } });
       previewUrls.current = [...nextUrls.values()];
-      setPreviewingProposal(proposal !== undefined);
+      if (proposal !== undefined) setPreviewingProposal({ script: proposal, framing: proposalFraming });
       setStageOpen(true);
     } catch (failure) {
       for (const url of nextUrls.values()) URL.revokeObjectURL(url);
@@ -883,7 +902,7 @@ export default function StudioPage() {
               }}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status) => projects.decide(project.id, chat.id, id, status)}
               onManuscriptDecision={(id, status) => projects.decideManuscript(project.id, chat.id, id, status)}
-              onPreview={script => play(undefined, script)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
+              onPreview={(script, checked) => play(undefined, script, checked)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>
 
           {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>
@@ -896,13 +915,13 @@ export default function StudioPage() {
                   </span>
                 </div>
                 <div className="studio-framing-controls">
-                  <Select value={preset} disabled={previewBusy} onValueChange={ratio => { if (isFramePreset(ratio)) changeFraming({ preset: ratio }); }}>
+                  <Select value={monitorFraming.preset} disabled={previewBusy} onValueChange={ratio => { if (isFramePreset(ratio)) changeFraming({ preset: ratio }); }}>
                     <SelectTrigger className="studio-render-select" aria-label="画幅" title="画幅"><SelectValue /></SelectTrigger>
                     <SelectContent align="end" position="popper">
                       {FRAME_RATIOS.map(ratio => <SelectItem key={ratio} value={ratio}>{ratio}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <Select value={stageScale} disabled={previewBusy} onValueChange={scale => { if (isStageScale(scale)) changeFraming({ stageScale: scale }); }}>
+                  <Select value={monitorFraming.stageScale ?? 'normal'} disabled={previewBusy} onValueChange={scale => { if (isStageScale(scale)) changeFraming({ stageScale: scale }); }}>
                     <SelectTrigger className="studio-render-select" aria-label="桌面内容大小"><SelectValue /></SelectTrigger>
                     <SelectContent align="end" position="popper">
                       {Object.entries(STAGE_SCALE_LABELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
@@ -911,12 +930,12 @@ export default function StudioPage() {
                 </div>
                 {view === 'script' && <Button variant="ghost" size="icon-sm" className="studio-monitor-close" aria-label="收起舞台" title="收起舞台" onClick={closeStage}><RiCloseLine size={15} /></Button>}
               </div>
-              <StageMonitor key={stageVersion} framing={framing} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
+              <StageMonitor key={stageVersion} framing={monitorFraming} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
               <div className="studio-transport">
-                <Button size="sm" className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid || startingPreview)} onClick={() => {
+                <Button size="sm" className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid && !previewingProposal || startingPreview)} onClick={() => {
                   if (progress.status === 'playing') stageRef.current?.pause();
                   else if (progress.status === 'paused') stageRef.current?.resume();
-                  else play();
+                  else play(undefined, previewingProposal?.script, previewingProposal?.framing);
                 }}>
                   {progress.status === 'playing' ? <><RiPauseFill size={17} /> 暂停</> : <><RiPlayFill size={17} /> {progress.status === 'paused' ? '继续' : '播放'}</>}
                 </Button>
@@ -1042,6 +1061,21 @@ export default function StudioPage() {
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}
         activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()}
         onDelete={item => { setChatListOpen(false); setDeletingChat(item); }} onClose={() => setChatListOpen(false)} />
+      {pendingCharge && <Dialog open onOpenChange={open => { if (!open) pendingCharge.decide(false); }}>
+        <DialogContent className="studio-dialog studio-capability-dialog">
+          <DialogHeader>
+            <DialogTitle>确认生成{{ image: '图片', sound: '音频', music: '音乐', video: '视频' }[pendingCharge.charge.kind]} · 1 次请求</DialogTitle>
+            <DialogDescription>{pendingCharge.charge.model} · {pendingCharge.charge.provider}</DialogDescription>
+          </DialogHeader>
+          <strong>{pendingCharge.charge.quote}</strong>
+          <p>以供应商实际结算为准。引用的本地素材将上传，可能产生额外费用。跳过后可沿用现有素材或内置声音。</p>
+          <pre className="max-h-[30dvh] overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(JSON.parse(pendingCharge.charge.params), null, 2)}</pre>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => pendingCharge.decide(false)}>跳过生成</Button>
+            <Button onClick={() => pendingCharge.decide(true)}>允许本次生成</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
       {deletingChat && <WorkspaceDeleteDialog label={deletingChat.title} kind="chat" onDelete={() => deleteChat(deletingChat)} onClose={() => setDeletingChat(undefined)} />}
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
       {publicationEpisode && <PublishEpisodeDialog key={publicationEpisode.id} project={project} episode={publicationEpisode}

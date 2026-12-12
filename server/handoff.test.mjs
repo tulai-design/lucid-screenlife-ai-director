@@ -87,7 +87,7 @@ test('queued role work is discarded after a manual stop', async () => {
 test('stage dependencies and tool batches order preparation before camera, compilation and QC', async () => {
   assert.deepEqual(missingPrerequisite('writer', [], 'dialogue'), []);
   assert.deepEqual(missingPrerequisite('script_engineer', [refs[0]], 'dialogue'), []);
-  assert.deepEqual(missingPrerequisite('script_engineer', [refs[0]], 'multimedia'), ['audio_cue','asset','storyboard']);
+  assert.deepEqual(missingPrerequisite('script_engineer', [refs[0]], 'multimedia'), []);
   const calls = ['qc_reviewer','script_engineer','cinematographer','sound_designer','art_director'].map(member => ({ id: member, function: { name: 'delegate_to_member', arguments: JSON.stringify({ member }) } }));
   const events = [];
   await executeToolBatch(calls, async call => { events.push(call.id); });
@@ -96,9 +96,9 @@ test('stage dependencies and tool batches order preparation before camera, compi
 test('missing capabilities and upstream problems route to responsible roles', () => {
   assert.equal(routeHandoff({ status: 'BLOCKED_MISSING_CAPABILITY', targetRole: 'script_engineer', issues: [] }).role, 'director');
   assert.equal(routeHandoff({ status: 'NEED_UPSTREAM_FIX', issues: [{ path: ['audio_cue'], message: '缺音源' }] }).role, 'sound_designer');
-  assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: [] }).role, 'script_engineer');
+  assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: [] }).role, 'director');
   const sampling = [{ code: 'EVIDENCE_MISSING', path: ['playback', 'sampling'], message: '采样间隔超限' }];
-  assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: sampling }).action, 'retest_playback');
+  assert.equal(routeHandoff({ status: 'REVISE', targetRole: 'qc_reviewer', issues: sampling }).action, 'review_notes');
   assert.equal(routeHandoff({status:'REVISE',targetRole:'qc_reviewer',issues:[{code:'BUDGET_EXCEEDED',path:['repairRounds'],message:'两轮耗尽'}]}).action,'owner_decision');
 });
 
@@ -164,4 +164,37 @@ test('native usage reports retain cache reads and writes without inventing hits'
   assert.equal(reply.usage.inputTokens, 40); assert.equal(reply.usage.cachedInputTokens, 30); assert.equal(reply.usage.cacheWriteTokens, 0);
   const gemini = new Response('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 2, cachedContentTokenCount: 80 } }) + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
   assert.equal((await readNativeCompletion(gemini, 'gemini-native', () => {})).usage.cachedInputTokens, 80);
+});
+
+test('art receives the selected image on the first turn across all provider protocols, never by file name', async () => {
+  const selected = { ...refs[0], kind: 'asset', id: `asset:${id(71)}` };
+  const other = { ...selected, id: `asset:${id(72)}` };
+  const image = (ref, data) => ({ ref, name: '同名照片.png', type: 'image/png', image: `data:image/png;base64,${data}` });
+  const photo = { ...input, assets: [image(selected.id, 'c2VsZWN0ZWQ='), image(other.id, 'aGlkZGVu')],
+    artifacts: [...input.artifacts, ...[selected, other].map(ref => ({ ref, authorRole: 'art_director', summary: '照片' }))] };
+  const task = { ...envelope(roleReferences('art_director', photo, [selected.id])), targetRole: 'art_director' };
+  const context = await memberContext(photo, task, { purpose: 'consult' }, 'art');
+  for (const protocol of ['chat-completions', 'openai-responses', 'anthropic-messages', 'gemini-native']) {
+    const { body } = buildModelRequest({ protocol, model: 'test', baseUrl: 'https://gateway.test/v1', apiKey: 'fixture' }, [context.stable, context.dynamic]);
+    assert.match(JSON.stringify(body), /c2VsZWN0ZWQ=/, protocol);
+    assert.doesNotMatch(JSON.stringify(body), /aGlkZGVu/, protocol);
+  }
+  for (const assets of [[], [image(other.id, 'aGlkZGVu')], [{ ...photo.assets[0], image: undefined }]]) {
+    const missing = await memberContext({ ...photo, assets }, task, { purpose: 'consult' }, 'art');
+    assert.match(missing.dynamic.content, /没有可读取的附图/);
+  }
+  const foreign = { ...selected, projectId: 'other-project' };
+  assert.throws(() => roleReferences('art_director', { ...photo, artifacts: [{ ref: foreign }] }, [foreign.id]), /白名单/);
+  const script = await memberContext(photo, { ...task, targetRole: 'script_engineer' }, { purpose: 'produce' }, 'script');
+  assert.equal(typeof script.dynamic.content, 'string');
+});
+
+test('script task pins one selected design and keeps its cut baseline unless the formal script is requested', () => {
+  const designs = [76, 77].map(n => ({ ref: { ...refs[0], kind: 'storyboard', id: `sb:${id(n)}` } }));
+  const data = { ...input, artifacts: [...input.artifacts, ...designs] };
+  const select = selection => roleReferences('script_engineer', data, selection);
+  assert.equal(select([]).some(ref => ref.kind === 'script_candidate'), true);
+  assert.equal(roleReferences('script_engineer', data, [], true).some(ref => ref.kind === 'script_candidate'), false);
+  assert.deepEqual(select([designs[1].ref.id]).filter(ref => ref.kind === 'storyboard'), [designs[1].ref]);
+  assert.throws(() => select(designs.map(({ ref }) => ref.id)), /指定一份/);
 });

@@ -26,7 +26,7 @@ export default function MediaGenerationState({ kind, detail, aspectRatio }: {
   const stageText = { queued: '排队中，轮到时自动开始', running: kind === 'music' ? '正在创作，通常需要 1–3 分钟' : '正在生成', saving: '正在保存到项目' }[stage];
   const width = aspectRatio ? Math.min(440, aspectRatio * 285) : undefined;
 
-  if (kind === 'music') return <div className="studio-gen-music" data-stage={stage} role="status">
+  if (kind === 'music') return <div className="studio-gen-music" data-generation-kind={kind} data-stage={stage} role="status">
     <div className="studio-gen-music-cover" aria-hidden="true"><i /><i /><i /><Music2 size={30} /></div>
     <div className="studio-gen-music-body">
       <span className="studio-gen-kicker"><span className="studio-music-eq" aria-hidden="true"><i /><i /><i /></span>AI 音乐 · {stage === 'queued' ? '排队中' : stage === 'saving' ? '保存中' : '创作中'}</span>
@@ -37,7 +37,7 @@ export default function MediaGenerationState({ kind, detail, aspectRatio }: {
     </div>
   </div>;
 
-  if (kind === 'audio') return <div className="studio-gen-audio" data-stage={stage} role="status">
+  if (kind === 'audio') return <div className="studio-gen-audio" data-generation-kind={kind} data-stage={stage} role="status">
     <div className="studio-gen-audio-pill" aria-hidden="true">
       <span className="studio-gen-audio-dot" />
       <span className="studio-gen-audio-wave">{Array.from({ length: 36 }, (_, index) =>

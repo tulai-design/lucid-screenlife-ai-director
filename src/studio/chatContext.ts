@@ -159,7 +159,7 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
     contextSummary: activeSummary(chat)?.text,
     scriptCandidates,
     episode: {
-      number: episode.number, title: episode.title, summary: episode.summary,
+      baseRevision: episode.revision, number: episode.number, title: episode.title, summary: episode.summary,
       directScript: episode.directScript || wantsDirectScript([...chat.messages.flatMap(message => message.role === 'user' ? [{ role: 'user' as const, text: message.text }] : []),
         ...history.slice(-1)]),
       manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text, artifact: manuscript.artifact } : undefined,

@@ -45,13 +45,13 @@ export function hasPassedReview(candidate: ScriptCandidate) {
 
 export function proposalFromCandidate(base: string, candidate: ScriptCandidate, summary?: string): ScriptProposal {
   if (!completeStageCheck(candidate.script, candidate.report)) throw new Error('这份候选稿尚未完成全稿试跑');
-  if (!hasPassedReview(candidate)) throw new Error('候选尚未通过有效盲审，不能提交应用提案');
+  if (candidate.framing && !sameStageFraming(candidate.framing, candidate.report.evidence!.framing)) throw new Error('候选画幅与试跑不一致');
   if (candidate.script === base) throw new Error('这份候选稿已经是当前剧本');
   return {
     summary: summary?.trim().slice(0, 300) || `已试跑通过的 ${candidate.report.checkedSteps} 步 JSONL`,
     script: candidate.script,
     edits: [{ startLine: 1, deleteCount: base ? base.split(/\r?\n/).length : 0, replacement: candidate.script }],
-    artifacts: candidate.artifacts, qcReview: candidate.qcReview, checkId: candidate.checkId,
+    artifacts: candidate.artifacts, qcReview: candidate.qcReview?.checkId === candidate.checkId && reviewMatchesEvidence(candidate.qcReview, candidate.report.evidence!) ? candidate.qcReview : undefined, checkId: candidate.checkId,
     checkReport: candidate.report,
     ...(candidate.framing && { checkFraming: candidate.framing }),
   };

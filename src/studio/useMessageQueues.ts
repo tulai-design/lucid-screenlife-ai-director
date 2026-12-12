@@ -147,7 +147,7 @@ export function useMessageQueues(input: Inputs) {
   }, [input.projects.chats, input.projects.episodes, input.modelsAvailable, input.profiles]);
 
   async function enqueue(scope: ChatScope, message: ComposerMessage, reasoningEffort: QueuedReasoning | undefined, immediate: boolean) {
-    if (message.text.trim().length > MAX_CHAT_MESSAGE_LENGTH) throw new Error('每条群聊消息最多 12000 字符。');
+    if (message.text.trim().length > MAX_CHAT_MESSAGE_LENGTH) throw new Error(`每条群聊消息最多 ${MAX_CHAT_MESSAGE_LENGTH} 字符。`);
     const { profiles, projects, runs } = current.current;
     const problem = modelProblem(profiles, message.model, reasoningEffort);
     if (problem) throw new Error(problem);
@@ -203,7 +203,7 @@ export function useMessageQueues(input: Inputs) {
     remove: (scope: ChatScope, id: string) => current.current.projects.updateMessageQueue(scope, queue => removeQueuedMessage(queue, id)),
     reorder: (scope: ChatScope, ids: readonly string[]) => current.current.projects.updateMessageQueue(scope, queue => reorderQueuedMessages(queue, ids)),
     edit(scope: ChatScope, id: string, text: string, sources: ComposerMessage['sources']) {
-      if (text.length > MAX_CHAT_MESSAGE_LENGTH) throw new Error('每条群聊消息最多 12000 字符。');
+      if (text.length > MAX_CHAT_MESSAGE_LENGTH) throw new Error(`每条群聊消息最多 ${MAX_CHAT_MESSAGE_LENGTH} 字符。`);
       return current.current.projects.updateMessageQueue(scope, queue => ({ ...queue,
         items: queue.items.map(item => item.id === id ? { ...item, text, sources, version: item.version + 1 } : item),
       }));

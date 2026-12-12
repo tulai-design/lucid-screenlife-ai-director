@@ -1,15 +1,15 @@
 import { durableReceipt } from './workspaceReceipts';
-import { claimRun, settleRun, fenceFor, listRecoveryRuns, resumeHandoffs } from './runRecovery';
-import { checkRunFence, maintainRunLease, withProductionLock } from './runFence';
+import { claimRun, releaseRoughCut, settleRun, fenceFor, listRecoveryRuns, resumeHandoffs } from './runRecovery';
+import { announceRun, checkRunFence, maintainRunLease, withProductionLock } from './runFence';
 import type { RunFence, ReceiptBinding } from '../director/recoveryProtocol';
 import { getChat, listAssets } from './projectStore';
-import { announceRun } from './runFence';
 import { prepareProjectBible } from './projectBible';
 import { cancelHandoffs } from './handoffStore';
-import { artifactIssues } from '../director/artifactValidation';
+import { artifactIssues, manuscriptMarkdown } from '../director/artifactValidation';
 import { bibleProposalSchema, episodeLinkSchema, publicationLinkSchema } from '../director/seriesWorkspace';
-import { listArtifacts, readArtifact } from './artifactStore';
-import { artifactCandidates, persistTrial } from './productionArtifacts';
+import { creativeMode, roughCutSource } from '../director/creationIntent';
+import { listArtifacts, readArtifact, saveArtifact } from './artifactStore';
+import { artifactCandidates, persistCandidate, persistTrial } from './productionArtifacts';
 import type { WorkspaceResult } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import type { ComposerMessage } from '@/components/kokonutui/ai-composer';
@@ -26,7 +26,7 @@ import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptS
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
-import { artifactRef, type ProductionArtifact } from '../director/artifactProtocol';
+import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol';
 import {
   MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type ManuscriptResource, type ProjectAsset, type ProjectMessage, type ProjectVideoExport,
   type sendQueuedMessage, type StageCheckSnapshot, type StudioChat,
@@ -104,10 +104,12 @@ interface QueueSubmission {
 
 export async function runDirectorConversation(message: ComposerMessage, context: DirectorRunContext, stopSignal: AbortSignal,
   publish: (progress: DirectorRunProgress) => void, queued?: QueueSubmission): Promise<DirectorRunOutcome> {
-  return withProductionLock(context.project.id,context.episode.id,stopSignal,owned=>runConversation(message,context,stopSignal,publish,queued,owned));
+  return withProductionLock(context.project.id, context.episode.id, stopSignal, owned => new Promise<DirectorRunOutcome>((resolve, reject) => {
+    void runConversation(message, context, stopSignal, publish, queued, owned, () => resolve({ sent: true, status: 'completed' })).then(resolve, reject);
+  }));
 }
 
-async function runConversation(message: ComposerMessage, context: DirectorRunContext, stopSignal: AbortSignal, publish: (progress:DirectorRunProgress)=>void, queued:QueueSubmission|undefined,ownedWebLock:boolean):Promise<DirectorRunOutcome> {
+async function runConversation(message: ComposerMessage, context: DirectorRunContext, stopSignal: AbortSignal, publish: (progress:DirectorRunProgress)=>void, queued:QueueSubmission|undefined,ownedWebLock:boolean, onPlayable: () => void):Promise<DirectorRunOutcome> {
   const {
     project, episode, assets, bundled, resources, framing,
     onAddFiles, onGeneratedImage, onSaveManuscript, onCommit,
@@ -121,11 +123,14 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   const runningChecks = new Map<string, RunningStageCheck>();
   let paintTimer: number | undefined;
   let saveTimer: number | undefined;
+  let background = false;
   let checkpointed = false;
   let finished = false;
   const base = episode;
   const roundId = context.resumeId ?? queued?.entry.id ?? crypto.randomUUID();
   let fence:RunFence|undefined;
+  let lockedSource: ArtifactRef | undefined;
+  let lockedAssets: ArtifactRef[] = [];
   let releaseLease:(()=>void)|undefined;
   let recoveryRecord:Awaited<ReturnType<typeof claimRun>>|undefined;
   let sent = false;
@@ -134,20 +139,27 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   let status: DirectorRunOutcome['status'] = 'completed';
 
   function showRun() {
-    if (!signal.aborted) publish({ roundId, liveMessages: new Map(run), contextUsage: { ...contextUsage }, stageCheck: [...runningChecks.values()].at(-1) });
+    if (!background && !signal.aborted) publish({ roundId, liveMessages: new Map(run), contextUsage: { ...contextUsage }, stageCheck: [...runningChecks.values()].at(-1) });
   }
 
   function persist() {
     const snapshot = new Map(run);
     const usageSnapshot = { ...contextUsage };
     return onCommit(stored => {
+      if (background && fence) {
+        // An optional result may update only its own still-streaming messages.
+        if (!stored.messages.some(item => item.runFence?.token === fence?.token && item.proposal?.roughCut)) throw Error('粗剪所属对话已变化');
+        return { ...stored, messages: mergeMessages(stored.messages, snapshot) };
+      }
       if(fence && (stored.runControl?.token!==fence.token||stored.runControl.attempt!==fence.attempt))throw new Error('旧运行不能覆盖新执行记录');
-      return ({
-      ...stored,
-      messages: mergeMessages(stored.messages, snapshot),
-      members: [...new Set([...stored.members, ...invitedMembers(snapshot.values())])].filter(member => !stored.removedMembers?.includes(member)),
-      contextUsage: { ...stored.contextUsage, ...usageSnapshot },
-    }); });
+      return {
+        ...stored,
+        messages: mergeMessages(stored.messages, snapshot),
+        previewedCutId: [...snapshot.values()].some(message => message.proposal?.roughCut) ? undefined : stored.previewedCutId,
+        members: [...new Set([...stored.members, ...invitedMembers(snapshot.values())])].filter(member => !stored.removedMembers?.includes(member)),
+        contextUsage: { ...stored.contextUsage, ...usageSnapshot },
+      };
+    });
   }
 
   function receive(update: DirectorUpdate) {
@@ -323,12 +335,15 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
               if (!current?.member) throw Error('找不到本次试跑的发起成员');
               const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: update.id, actor: current.member, fence };
               let source: Extract<ProductionArtifact, { kind: 'manuscript' }> | undefined;
+              const dependencies = current.handoff?.envelope.inputArtifacts.map(({ summary: _summary, ...ref }) => ref) ?? lockedAssets;
+              let candidate = update.check.candidateArtifact;
               if (!probe) {
-                const manuscript = resources.find(resource => resource.kind === 'manuscript' && resource.id === episode.selectedManuscriptId);
-                if (manuscript?.kind !== 'manuscript') throw Error('候选工件必须锁定本集已确认原稿。验证独立片段可用临时试跑。');
-                const locked = await readArtifact(scope, manuscript.artifact);
-                if (locked.kind !== 'manuscript') throw Error('试跑需锁定本集已确认原稿');
+                const sourceRef = dependencies.find(ref => ref.kind === 'manuscript') ?? lockedSource;
+                if (!sourceRef) throw Error('缺少本次拍摄依据。独立片段请使用临时试跑。');
+                const locked = await readArtifact(scope, sourceRef);
+                if (locked.kind !== 'manuscript') throw Error('拍摄依据类型无效');
                 source = locked;
+                candidate ??= await persistCandidate(scope, script, checkId, checkedFraming, sourceRef, dependencies, base.revision);
               }
               const trial = new AbortController();
               const checked = await checkStagePlayback(update.check, {
@@ -348,8 +363,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
                 return { status: 'unavailable' as const, checkedSteps: 0, issues: [{ line: 0, code: 'stage' as const, message: '已停止本次试跑' }] };
               });
               if (source && checked.evidence) {
-                const dependencies=(await listArtifacts(project.id)).sort((a,b)=>b.createdAt-a.createdAt).filter(item=>item.status==='current'&&item.ref.episodeId===episode.id&&['storyboard','audio_cue'].includes(item.ref.kind)).map(item=>item.ref);
-                checked.artifacts=await persistTrial(scope,script,checkId,checked,artifactRef(source),dependencies,update.check.candidateArtifact);
+                checked.artifacts = await persistTrial(scope, script, checkId, checked, artifactRef(source), dependencies, candidate);
               }
               return checked;
             });
@@ -404,6 +418,18 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
             ...update.proposal, before: base.script, baseRevision: base.revision, episodeId: base.id,
             manuscriptId: base.selectedManuscriptId ?? null, status: 'pending', exportAfterApply: update.exportAfterApply,
           } });
+        if (current && update.proposal?.roughCut && fence && !background) {
+          const activeFence = fence;
+          return (async () => {
+            cancelTimers();
+            paintTimer = saveTimer = undefined;
+            await persist();
+            await releaseRoughCut(activeFence);
+            background = true;
+            publish({ roundId });
+            onPlayable();
+          })();
+        }
         break;
     }
     if (paintTimer === undefined) paintTimer = window.setTimeout(() => {
@@ -490,12 +516,42 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const history = snapshot ? snapshot.manuscriptDecision ? snapshot.messages : snapshot.messages.slice(-1) : contextHistory(saved);
     // Current attachments already travel in the dedicated assets/research fields.
     if(!context.resumeId)history[history.length - 1] = { role: 'user', text: user.text };
-    const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history, preparedAssets, research, mentions.filter(member => saved.members.includes(member)), await artifactCandidates(project.id, episode.id));
+    const cuts = saved.messages.filter(item => item.proposal?.roughCut);
+    const rejected = new Set(cuts.filter(item => item.proposal?.status === 'rejected').map(item => item.proposal?.artifacts?.candidate.id));
+    const version = /(?:^|按|改|在|用|基于|粗剪|\s)v\s*(\d+)(?![\d.])/i.exec(history.at(-1)?.text ?? '');
+    const target = version ? cuts[Number(version[1]) - 1] : cuts.find(item => item.id === saved.previewedCutId);
+    const preferred = target?.proposal?.artifacts?.candidate.id;
+    const available = await artifactCandidates(project.id, episode.id, episode.revision, chatId, { preferred, rejected });
+    const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history,
+      preparedAssets, research, mentions.filter(member => saved.members.includes(member)), available);
     if (snapshot?.manuscriptDecision) input.contextSummary = snapshot.contextSummary;
     input.manuscriptDecision = snapshot?.manuscriptDecision ?? user.manuscriptDecision;
     const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing);
+    if (version && creativeMode(input) === 'cut') {
+      const ref = target?.proposal?.artifacts?.candidate;
+      const selected = available.find(item => ref && item.artifacts && sameArtifact(ref, item.artifacts.candidate));
+      if (!selected) throw new Error('指定的粗剪已过期或不可用，请选择当前版本。');
+      input.scriptCandidates = [selected];
+    }
+    if (input.episode && !confirmed?.approved && (snapshot?.episode?.source || creativeMode(input) === 'cut')) {
+      const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: roundId, actor: 'owner' as const };
+      const prior = input.scriptCandidates?.[0]?.artifacts?.candidate;
+      const { reuse, text } = roughCutSource(saved.messages.flatMap(item => item.role === 'system' ? [] :
+        [{ role: item.role, member: item.member, text: item.text }]), Boolean(prior));
+      const parent = prior && (reuse || version) ? await readArtifact(scope, prior) : undefined;
+      const pinned = snapshot?.episode?.source?.artifact ?? (parent?.kind === 'script_candidate' ? parent.body.manuscript : undefined);
+      const title = `拍摄依据 · 第 ${episode.number} 集`;
+      const source = pinned ? await readArtifact(scope, pinned) : await saveArtifact(scope, {
+        kind: 'manuscript', summary: title, idempotencyKey: `${roundId}:source`, body: { title, markdown: text, scenes: [] },
+      }, signal);
+      if (source.kind !== 'manuscript') throw new Error('无法锁定拍摄原文');
+      input.episode.source = { title: source.body.title, text: manuscriptMarkdown(source.body), artifact: artifactRef(source) };
+      if (!parent && !snapshot) input.scriptCandidates = [];
+    }
     const prepared={ ...input, projectBible: confirmed?.bible, episode: input.episode && { ...input.episode, manuscript: confirmed?.approved ? input.episode.manuscript : undefined, sceneIds: confirmed?.sceneIds }, artifactScope: { projectId: project.id, episodeId: episode.id, runId: roundId }, artifacts: (await listArtifacts(project.id)).filter(item => item.status === 'current' && (!item.ref.episodeId || item.ref.episodeId === episode.id)).map(({ ref, summary, authorRole }) => ({ ref, summary, authorRole })), workspaceTools: true };
     if(snapshot){prepared.assets=snapshot.assets;prepared.team={...prepared.team!,mentions:[]};}
+    lockedSource = prepared.episode?.manuscript?.artifact ?? prepared.episode?.source?.artifact;
+    lockedAssets = prepared.artifacts.filter(item => item.ref.kind === 'asset').map(item => item.ref);
     const claimed=await claimRun(prepared,chatId,ownedWebLock,context.resumeId);
     fence=fenceFor(claimed);releaseLease=maintainRunLease(fence,error=>browserTools.abort(error));
     await onCommit(stored=>stored);
@@ -506,7 +562,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     await persist();
     finished = true;
     const directorReply = [...run.values()].reverse().find(message => message.member === 'director' && message.role === 'assistant');
-    const blocked=[...run.values()].find(message=>message.failure||message.handoff?.outcome&&message.handoff.outcome.status!=='DONE');
+    const blocked=[...run.values()].find(message=>message.failure||message.handoff?.outcome&&message.handoff.outcome.status!=='DONE' && !(message.member === 'qc_reviewer' && message.handoff.outcome.status === 'REVISE'));
     if (directorReply?.failure||blocked) status = 'failed';
     if(fence)await settleRun(fence,status==='failed'?'failed':'completed',directorReply?.failure??blocked?.failure??blocked?.handoff?.outcome?.summary??'');
   } catch (failure) {
@@ -535,7 +591,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   } finally {
     releaseLease?.();
     cancelTimers();
-    publish({
+    if (!background) publish({
       roundId,
       liveMessages: !finished && run.size ? new Map(run) : undefined,
       error: error || undefined,

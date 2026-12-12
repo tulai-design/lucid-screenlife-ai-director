@@ -72,6 +72,7 @@ export function validateArtifactCapabilities(kind: ProductionArtifact['kind'], b
   if (problems.length) throw new ArtifactValidationError(problems);
 }
 export function manuscriptMarkdown(body: Extract<ProductionArtifact, { kind: 'manuscript' }>['body']) {
+  if (body.markdown !== undefined) return body.markdown;
   return `# ${body.title}\n\n` + body.scenes.map(scene => `## ${scene.id} ${scene.title}\n\n时间：${scene.timeAnchor}\n\n目标：${scene.objective}\n\n` + scene.beats.map(beat =>
     `### ${beat.id}\n\n窗口：${beat.windowIntent}；情绪：${beat.emotion}\n\n画面行为：${beat.screenAction}\n\n对白：${beat.dialogue.map(line => `${line.characterId}（${line.delivery}）：${line.text}`).join('\n')}\n\n潜台词：${beat.subtext}\n\n触发：${beat.triggers.join('；')}\n\n节奏：${beat.pacing}`
   ).join('\n\n') + `\n\n钩子：${scene.hook}`).join('\n\n');
@@ -82,6 +83,7 @@ export function validateArtifactDependencies(kind: ProductionArtifact['kind'], b
   const manuscript = dependencies.find(item => item.kind === 'manuscript');
   const problems: ContractIssue[] = [];
   const beats = (sceneId: string, beatId: string, path: ContractIssue['path']) => {
+    if (manuscript?.body.markdown) return;
     if (manuscript?.kind !== 'manuscript' || !manuscript.body.scenes.some(scene => scene.id === sceneId && scene.beats.some(beat => beat.id === beatId)))
       problems.push({ code: 'INVALID_CONTRACT', path, scene: { sceneId, beatId }, message: 'Scene/Beat 不存在于锁定原稿' });
   };

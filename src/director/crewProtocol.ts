@@ -84,7 +84,7 @@ export interface RolePreset {
 const definitions: Omit<RolePreset, 'alwaysInGroup' | 'defaultTools' | 'allowedTools'>[] = [
   { id: 'director', shortName: '导演', displayName: '总导演', recommendedModelTier: 'reasoning',
     defaultResponsibilities: ['按题材组建剧组并编排阶段', '维护跨集事实，整合工件并提交群主提案'],
-    defaultConstraints: ['原稿定稿与最终应用必须由群主确认', '只有同一候选的全稿试跑与盲审通过才能提案'],
+    defaultConstraints: ['原稿定稿与最终应用必须由群主确认', '同一候选全稿试跑通过即可提案，审片提供建议'],
     defaultSkills: ['crew-orchestration', 'skill-creator'], portrait: { seed: 'Scene Director', color: '#5479cf', colors: ['#9fbdf1', '#3860ab', '#d3e2fa', '#5479cf', '#b6cde8'], icon: 'clapperboard' } },
   { id: 'writer', shortName: '编剧', displayName: '主笔编剧', recommendedModelTier: 'creative',
     defaultResponsibilities: ['设计场次、人物、信息差和戏剧目标', '交付 Scene/Beat 双轨原稿'],

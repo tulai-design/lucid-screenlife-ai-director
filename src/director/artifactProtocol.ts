@@ -26,8 +26,12 @@ export const manuscriptBodySchema = z.strictObject({
       screenAction: textSchema(6000), dialogue: z.array(dialogueSchema).max(100), subtext: textSchema(2000),
       triggers: z.array(textSchema(500)).max(20), pacing: textSchema(2000),
     })).min(1).max(200),
-  })).min(1).max(200),
+  })).max(200),
+  markdown: z.string().max(60_000).optional(),
 }).superRefine((body, ctx) => {
+  if (body.markdown === undefined ? !body.scenes.length : !body.markdown.trim() || body.scenes.length > 0) {
+    ctx.addIssue({ code: 'custom', path: ['scenes'], message: '请提供原文和空场次列表，或只提供结构化分场' });
+  }
   const ids = body.scenes.map(scene => scene.id);
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['scenes'], message: '场次 ID 重复' });
   body.scenes.forEach((scene, i) => {
@@ -73,6 +77,8 @@ export const audioCueBodySchema = z.strictObject({
   silence: z.array(z.strictObject({ beat: beatRefSchema, triggerEventId: textSchema(120), durationMs: msSchema, intent: textSchema(500) })).max(200),
 }).refine(body => body.cues.length + body.silence.length > 0, '必须有声音安排或明确静默');
 export const candidateBodySchema = z.strictObject({
+  originChatId: uuidSchema.optional(),
+  baseRevision: z.number().int().nonnegative().optional(),
   repairOf: typedRef('qc_report').optional(), repairScenes: z.array(sceneIdSchema).max(200).optional(),
   assets: z.array(typedRef('asset')).max(200),
   manuscript: typedRef('manuscript'), storyboard: typedRef('storyboard').optional(), audioCue: typedRef('audio_cue').optional(),

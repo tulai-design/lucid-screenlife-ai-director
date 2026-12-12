@@ -24,8 +24,9 @@ test('logical evidence labels timing uncertainty and captures stable scene/beat 
   assert.equal(stageEvidenceSchema.safeParse(falseAudio).success, false);
 });
 
-test('final proposals require same-script complete trial and a valid QC pass', async () => {
-  assert.throws(() => proposalFromCandidate('', candidate), /盲审/);
+test('proposals require a complete trial and retain optional matching review evidence', async () => {
+  assert.equal(proposalFromCandidate('', candidate).qcReview, undefined);
+  assert.throws(() => proposalFromCandidate('', { ...candidate, report: { ...report, status: 'failed' } }), /全稿试跑/);
   assert.equal(completeStageCheck(script, { ...report, evidence: { ...report.evidence, coverage: 'partial', limitations: [...report.evidence.limitations, 'partial_coverage'] } }), false);
   const valid = await validateCandidateReview(qc, { script, checkId, evidence: report.evidence, manuscript });
   assert.equal(proposalFromCandidate('', { ...candidate, qcReview: valid }).qcReview.verdict, 'PASS');

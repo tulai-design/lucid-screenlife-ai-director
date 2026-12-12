@@ -13,7 +13,11 @@ import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_S
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
 const saveAssetSchema = z.strictObject({ source: textSchema(300), purpose: textSchema(1000), idempotencyKey: uuidSchema });
-export type WorkspaceCommand = ArtifactCommand | SeriesCommand
+export type MediaCharge = {
+  name: 'confirm_media_charge'; kind: 'image' | 'sound' | 'music' | 'video'; model: string;
+  provider: string; params: string; quote: string; hash: string;
+};
+export type WorkspaceCommand = ArtifactCommand | SeriesCommand | MediaCharge
   | { name: 'read_media_reference'; data: import('./mediaReferences').MediaReferenceRead; purpose: 'generate_media' | 'manage_custom_voice' }
   | { name: 'media_operation'; operation: import('./mediaGeneration').MediaOperation }
   | { name: 'persist_generated_media'; media: import('./mediaGeneration').GeneratedMedia; toolId?: string }
@@ -110,7 +114,7 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
   if (name === 'request_visual_approval') return { name, data: visualRequestSchema.parse(value) };
   if (isArtifactTool(name)) return parseArtifactCommand(name, value);
   if (isSeriesTool(name)) return { name, data: seriesCommands[name].parse(value) } as SeriesCommand;
-  if (name === 'read_media_reference' || name === 'provider_operation' || name === 'persist_generated_image' || name === 'media_operation' || name === 'persist_generated_media' || name === 'begin_handoff' || name === 'checkpoint_handoff') throw new Error('内部持久化操作不能由模型直接调用');
+  if (name === 'confirm_media_charge' || name === 'read_media_reference' || name === 'provider_operation' || name === 'persist_generated_image' || name === 'media_operation' || name === 'persist_generated_media' || name === 'begin_handoff' || name === 'checkpoint_handoff') throw new Error('内部持久化操作不能由模型直接调用');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('工作区工具参数无效');
   const args = value as Record<string, unknown>;
   const schema = WORKSPACE_TOOLS.find(tool => tool.function.name === name)!.function.parameters;
@@ -202,6 +206,7 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
 }
 
 export function workspaceToolLabel(name: WorkspaceCommand['name']) {
+  if (name === 'confirm_media_charge') return '确认媒体生成费用';
   if (name === 'read_media_reference') return '读取生成参考素材';
   return name === 'media_operation' ? '记录媒体任务' : name === 'persist_generated_media' ? '保存生成媒体' : name === 'provider_operation' ? '保存供应商任务' : name === 'persist_generated_image' ? '保存生成图片' : name === 'begin_handoff' || name === 'checkpoint_handoff' ? '保存派工状态' : DIRECTOR_TOOLS[name].name;
 }
