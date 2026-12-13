@@ -7,7 +7,7 @@ import { database, result } from './workspaceDatabase.ts';
 import { getProject, listEpisodes, listResources, type StudioProject, type StudioEpisode } from './projectStore.ts';
 import type { StageFraming } from '../director/stageApi.ts';
 
-export async function prepareProjectBible(project: StudioProject, episode: StudioEpisode, chatId: string, runId: string, framing: StageFraming) {
+export async function prepareProjectBible(project: StudioProject, episode: StudioEpisode, chatId: string, runId: string, framing: StageFraming, readOnly = false) {
   const db = await database();
   const tx = db.transaction(ARTIFACT_STORES);
   const currentEpisode = await result<StudioEpisode | undefined>(tx.objectStore('episodes').get(episode.id));
@@ -28,6 +28,7 @@ export async function prepareProjectBible(project: StudioProject, episode: Studi
   const prior = stored?.kind === 'project_bible' ? stored : undefined;
   const ownerNotes = latest?.continuity?.text;
   const sceneIds = manuscript?.body.scenes.length ? manuscript.body.scenes.map(scene => scene.id) : undefined;
+  if (readOnly) return { approved: Boolean(manuscript), bible: priorEntry?.status === 'current' ? prior : undefined, sceneIds };
   if (!manuscript && !prior && !ownerNotes) return { approved: false, bible: undefined, sceneIds };
 
   const facts: NonNullable<typeof prior>['body']['facts'] = [];

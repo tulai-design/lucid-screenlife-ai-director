@@ -1,3 +1,4 @@
+import { creativeBrief, creativeBriefSchema, QC_OBJECTIVE } from './creativeBrief.ts';
 import { ARTIFACT_SCHEMA_VERSION } from './productionContract.ts';
 import { z } from 'zod';
 import { artifactRef, artifactRefSchema, artifactSchema, sameArtifact, type ArtifactRef } from './artifactProtocol.ts';
@@ -12,7 +13,7 @@ export const runScopeSchema = z.strictObject({ projectId: workspaceIdSchema, epi
 export const taskScopeSchema = z.strictObject({ ...runScopeSchema.shape, taskId: uuidSchema, attempt: revisionSchema });
 export const handoffEnvelopeSchema = z.strictObject({
   protocolVersion: z.literal(PRODUCTION_PROTOCOL), ...taskScopeSchema.shape,
-  targetRole: specialistCrewRoleSchema, stage: productionStageSchema,
+  ...creativeBriefSchema.shape, chatId: uuidSchema, targetRole: specialistCrewRoleSchema, stage: productionStageSchema,
   sceneScope: z.array(sceneIdSchema).max(200), objective: textSchema(2000),
   inputArtifacts: z.array(artifactRefSchema.extend({ summary: textSchema(150) })).max(200),
   episodeScriptHash: contentHashSchema.optional(),
@@ -20,10 +21,13 @@ export const handoffEnvelopeSchema = z.strictObject({
   outputSchemaVersion: z.literal(ARTIFACT_SCHEMA_VERSION), idempotencyKey: uuidSchema,
   permissionRevision: revisionSchema, execution: executionStampSchema,
 }).superRefine((input, ctx) => {
+  if (input.targetRole === 'qc_reviewer' && (input.objective !== QC_OBJECTIVE || input.creativeIntent || input.doNotDo.length || input.constraints.length)) {
+    ctx.addIssue({ code: 'custom', path: ['objective'], message: '审片只能使用中性审阅要求' });
+  }
   if (!input.sceneScope.length && input.targetRole !== 'writer') ctx.addIssue({ code: 'custom', path: ['sceneScope'], message: '只有新原稿创作可以尚未分场' });
   if (new Set(input.sceneScope).size !== input.sceneScope.length) ctx.addIssue({ code: 'custom', path: ['sceneScope'], message: '重复场次' });
   if (new Set(input.inputArtifacts.map(ref => ref.id)).size !== input.inputArtifacts.length) ctx.addIssue({ code: 'custom', path: ['inputArtifacts'], message: '派工必须锁定唯一上游版本' });
-  if (input.episodeScriptHash && !['writer', 'script_engineer'].includes(input.targetRole)) ctx.addIssue({ code: 'custom', path: ['episodeScriptHash'], message: '该角色不能读取本集正式剧本' });
+  if (input.episodeScriptHash && !['writer', 'script_engineer'].includes(input.targetRole)) ctx.addIssue({ code: 'custom', path: ['episodeScriptHash'], message: '仅全稿改编任务需锁定正式剧本的版本，查阅请用 read_episode' });
   for (const reference of input.inputArtifacts) {
     if (reference.projectId !== input.projectId || reference.episodeId && reference.episodeId !== input.episodeId) {
       ctx.addIssue({ code: 'custom', path: ['inputArtifacts'], message: '派工输入越出当前项目或剧集' });
@@ -100,6 +104,7 @@ export async function handoffReuseKey(raw: unknown) {
   const input = handoffEnvelopeSchema.parse(raw);
   const refs = input.inputArtifacts.map(({ summary: _summary, ...ref }) => ref).sort((a, b) => a.id.localeCompare(b.id));
   return hashContract({ projectId: input.projectId, episodeId: input.episodeId, runId: input.runId, role: input.targetRole, stage: input.stage,
+    chatId: input.chatId, ...creativeBrief(input), episodeScriptHash: input.episodeScriptHash ?? null,
     sceneScope: [...input.sceneScope].sort(), objective: input.objective, constraints: input.constraints,
     inputArtifacts: refs, expectedOutput: input.expectedOutput, outputSchemaVersion: input.outputSchemaVersion,
     permissionRevision: input.permissionRevision, execution: input.execution,

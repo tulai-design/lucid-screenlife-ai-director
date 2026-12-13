@@ -1,12 +1,25 @@
+import { ACTION_LABELS, directionsIn } from './screenDirections.ts';
 import { BUILTIN_SOUND_IDS } from './soundCatalog.ts';
 import { z } from 'zod';
-import { manuscriptBodySchema, artifactRefSchema, storyboardBodySchema, audioCueBodySchema, qcReportBodySchema, candidateBodySchema, sameArtifact, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
+import { designSheetBodySchema, manuscriptBodySchema, artifactRefSchema, storyboardBodySchema, audioCueBodySchema, qcReportBodySchema, candidateBodySchema, sameArtifact, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
 import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
 import { STAGE_CAPABILITY_VERSION, STAGE_CAPABILITIES } from './stageCapabilities.ts';
 import { textSchema, uuidSchema, type ContractIssue } from './productionContract.ts';
 
-export const ARTIFACT_LABELS = { project_bible: '项目设定', manuscript: '原稿', storyboard: '分镜', audio_cue: '声音表', asset: '媒体', script_candidate: '候选剧本', script_check: '试跑凭证', qc_report: '审片报告' } as const;
-export const saveManuscriptSchema = manuscriptBodySchema.safeExtend({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional() });
+export const ARTIFACT_LABELS = { project_bible: '项目设定', manuscript: '原稿', design_sheet: '设计单', storyboard: '分镜', audio_cue: '声音表', asset: '媒体', script_candidate: '候选剧本', script_check: '试跑凭证', qc_report: '审片报告' } as const;
+export const proseManuscriptSchema = z.strictObject({
+  idempotencyKey: uuidSchema, title: manuscriptBodySchema.shape.title,
+  markdown: manuscriptBodySchema.shape.markdown.unwrap().min(1), scenes: manuscriptBodySchema.shape.scenes.max(0),
+});
+export const saveManuscriptSchema = manuscriptBodySchema.safeExtend({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional() }).superRefine((body, ctx) => {
+  body.scenes.forEach((scene, si) => scene.beats.forEach((beat, bi) => {
+    beat.dialogue.forEach(({ text }, i) => {
+      const actions = directionsIn(text);
+      if (actions.length) ctx.addIssue({ code: 'custom', path: ['scenes', si, 'beats', bi, 'dialogue', i],
+        message: `将动作说明移到 screenAction，必要动作在 requires 标记 ${actions.join('、')}。对白只保留观众会读到的原文。` });
+    });
+  }));
+});
 export const saveStoryboardSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: storyboardBodySchema });
 export const saveAudioCueSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: audioCueBodySchema });
 export const submitQcSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: qcReportBodySchema });
@@ -74,7 +87,7 @@ export function validateArtifactCapabilities(kind: ProductionArtifact['kind'], b
 export function manuscriptMarkdown(body: Extract<ProductionArtifact, { kind: 'manuscript' }>['body']) {
   if (body.markdown !== undefined) return body.markdown;
   return `# ${body.title}\n\n` + body.scenes.map(scene => `## ${scene.id} ${scene.title}\n\n时间：${scene.timeAnchor}\n\n目标：${scene.objective}\n\n` + scene.beats.map(beat =>
-    `### ${beat.id}\n\n窗口：${beat.windowIntent}；情绪：${beat.emotion}\n\n画面行为：${beat.screenAction}\n\n对白：${beat.dialogue.map(line => `${line.characterId}（${line.delivery}）：${line.text}`).join('\n')}\n\n潜台词：${beat.subtext}\n\n触发：${beat.triggers.join('；')}\n\n节奏：${beat.pacing}`
+    `### ${beat.id}\n\n窗口：${beat.windowIntent}；情绪：${beat.emotion}\n\n画面行为：${beat.screenAction}${beat.requires?.length ? `\n\n必要动作：${beat.requires.map(action => ACTION_LABELS[action]).join('、')}` : ''}\n\n对白：${beat.dialogue.map(line => `${line.characterId}（${line.delivery}）：${line.text}`).join('\n')}\n\n潜台词：${beat.subtext}\n\n触发：${beat.triggers.join('；')}\n\n节奏：${beat.pacing}`
   ).join('\n\n') + `\n\n钩子：${scene.hook}`).join('\n\n');
 }
 
@@ -87,6 +100,31 @@ export function validateArtifactDependencies(kind: ProductionArtifact['kind'], b
     if (manuscript?.kind !== 'manuscript' || !manuscript.body.scenes.some(scene => scene.id === sceneId && scene.beats.some(beat => beat.id === beatId)))
       problems.push({ code: 'INVALID_CONTRACT', path, scene: { sceneId, beatId }, message: 'Scene/Beat 不存在于锁定原稿' });
   };
+  if (kind === 'design_sheet') {
+    const sheet = designSheetBodySchema.parse(body);
+    if (!manuscript || !sameArtifact(manuscript, sheet.manuscript)) artifactFailure('STALE_ARTIFACT', '设计单需要锁定原文');
+    sheet.blocks.forEach((block, i) => {
+      if (block.pending || !block.sceneId || manuscript.body.markdown) return;
+      if (block.beatId) beats(block.sceneId, block.beatId, ['blocks', i]);
+      else if (!manuscript.body.scenes.some(scene => scene.id === block.sceneId)) artifactFailure('INVALID_CONTRACT', '设计单场次不在原稿中', ['blocks', i]);
+    });
+  }
+  if (kind === 'script_candidate') {
+    const candidate = candidateBodySchema.parse(body);
+    if (candidate.parentCandidate) {
+      const parent = dependencies.find(item => item.kind === 'script_candidate' && sameArtifact(item, candidate.parentCandidate!));
+      if (parent?.kind !== 'script_candidate' || !candidate.originChatId || parent.body.originChatId !== candidate.originChatId ||
+          parent.body.baseRevision !== candidate.baseRevision || !sameArtifact(parent.body.manuscript, candidate.manuscript)) {
+        artifactFailure('SCOPE_MISMATCH', '父候选与当前会话、正式稿基准或拍摄依据不一致', ['parentCandidate']);
+      }
+    }
+    const sheets = dependencies.filter(item => item.kind === 'design_sheet');
+    if (sheets.length !== (candidate.designSheets?.length ?? 0) || new Set(sheets.map(item => item.body.section)).size !== sheets.length ||
+        sheets.some(item => !candidate.designSheets?.some(ref => sameArtifact(ref, item)) || item.body.originChatId !== candidate.originChatId ||
+          !sameArtifact(item.body.manuscript, candidate.manuscript) || item.body.planId !== sheets[0].body.planId || item.body.blocks.some(block => block.pending))) {
+      artifactFailure('INVALID_CONTRACT', '候选必须使用同一会话、原稿和方案下已定位的设计单', ['designSheets']);
+    }
+  }
   if (kind === 'storyboard') {
     const value = storyboardBodySchema.parse(body);
     if (new Set(value.scenes.map(scene => scene.sceneId)).size !== value.scenes.length) artifactFailure('INVALID_CONTRACT', '场次重复', ['scenes']);

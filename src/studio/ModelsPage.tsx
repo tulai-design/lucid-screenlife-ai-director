@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, type ModelProfile, type RoleConfig, type StudioRole } from '../director/agentProtocol';
 import {
-  AGENT_TIMING_RANGES, DEFAULT_AGENT_TIMING, DIRECTOR_TOOLS, connectionReady, isAgentTiming, selectedRoleSkills, selectedRoleTools, toolsForRole,
+  AGENT_TIMING_RANGES, DEFAULT_AGENT_TIMING, DIRECTOR_TOOLS, PROJECT_READ_TOOLS, connectionReady, isAgentTiming, selectedRoleSkills, selectedRoleTools, toolsForRole,
   type AgentTiming,
 } from '../director/capabilities';
 import { MODEL_PROVIDERS, MODEL_PROVIDER_IDS, type ModelProviderId } from '../director/modelProviders';
@@ -123,8 +123,8 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
               const tool = DIRECTOR_TOOLS[id];
               const disabled = settings?.disabled.includes(id);
               return <div key={id} className="studio-permission">
-                <div><strong>{tool.name}</strong><p>{disabled ? '已在工具页停用' : connectionReady(settings, id) ? tool.description : '待配置服务'}</p></div>
-                <Switch aria-label={`授权工具 ${tool.name}`} checked={toolIds.includes(id)} disabled={disabled}
+                <div><strong>{tool.name}</strong><p>{disabled ? '已在工具页停用' : PROJECT_READ_TOOLS.includes(id) ? '项目内所有成员均可查阅' : connectionReady(settings, id) ? tool.description : '待配置服务'}</p></div>
+                <Switch aria-label={`授权工具 ${tool.name}`} checked={toolIds.includes(id)} disabled={disabled || PROJECT_READ_TOOLS.includes(id)}
                   onCheckedChange={checked => setToolIds(ids => checked ? [...ids, id] : ids.filter(item => item !== id))} />
               </div>;
             })}

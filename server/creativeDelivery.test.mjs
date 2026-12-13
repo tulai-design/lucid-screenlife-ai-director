@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveArtifactRead } from './artifactAccess.ts';
+import { inspectStage } from './stageCatalog.ts';
+import { TrialProgress } from './trialProgress.ts';
+import { creativeMode, wantsProse } from '../src/director/creationIntent.ts';
+import { capabilitiesFor, cutReviewMessages } from '../src/director/agentPrompts.ts';
+import { memberContext } from '../src/director/productionContext.ts';
+import { artifactRef } from '../src/director/artifactProtocol.ts';
+import { saveManuscriptSchema, proseManuscriptSchema } from '../src/director/artifactValidation.ts';
+import { validateCoreDialogue } from '../src/director/candidateContent.ts';
+import { envelope, id, makeArtifact, manuscriptBody, scope } from './fixtures/productionContracts.mjs';
+
+const story = '我想让你帮我想，或者你让编剧想想，出一个小说类似的稿子';
+const input = { title: '日落', messages: [{ role: 'user', text: story }], script: '', assets: [], team: { members: [], mentions: [], roles: {} },
+  artifactScope: scope, artifacts: [], workspaceTools: true, manuscriptStorage: true, episode: { number: 1, title: '第一集' } };
+const first = artifactRef(await makeArtifact('manuscript', manuscriptBody));
+const second = artifactRef(await makeArtifact('manuscript', manuscriptBody, { revision: 2 }));
+const jsonl = (...rows) => rows.map(item => typeof item === 'string' ? item : JSON.stringify(item)).join('\n');
+const beat = (dialogue, requires) => ({ ...manuscriptBody.scenes[0].beats[0], dialogue, requires });
+const source = (...beats) => ({ body: { scenes: [{ id: 'Scene 01', beats: beats.map((b, i) => ({ ...b, id: `Beat 0${i+1}` })) }] } });
+const sent = { characterId: 'lin', text: '在吗？', delivery: 'sent' };
+const incoming = { op: 'qq.incoming', from: 'lin', text: sent.text };
+
+test('novel delivery selects prose for both solo and writer, not an exploratory genre discussion', async () => {
+  assert.equal(creativeMode(input), 'write');
+  for (const text of ['我想写一个青春恋爱小说的剧本', '先聊聊，别写小说。', '帮我写个小说大纲']) assert.equal(wantsProse(text), false);
+  assert.equal(creativeMode({ ...input, messages: [{ role: 'user', text: '你好，我想写一个青春恋爱小说的剧本' }] }), 'explore');
+  const schema = capabilitiesFor('writer', input).tools.find(t => t.function.name === 'save_manuscript').function.parameters;
+  assert.ok(schema.required.includes('markdown'));
+  assert.equal(schema.properties.scenes.maxItems, 0);
+  assert.ok(proseManuscriptSchema.safeParse({ title: '日落', markdown: '天色还早。', scenes: [], idempotencyKey: id(92) }).success);
+  assert.ok(!proseManuscriptSchema.safeParse({ ...manuscriptBody, idempotencyKey: id(92) }).success);
+  const writer = await memberContext(input, { ...envelope([]), targetRole: 'writer' }, { purpose: 'produce' }, 'mock');
+  assert.ok(writer.dynamic.content.includes(story));
+});
+
+test('script context includes the confirmed manuscript only for a full assignment', async () => {
+  const request = { ...input, episode: { sceneIds: ['Scene 01','Scene 02'], manuscript: { artifact: first, text: '只在全稿显示的正文' } } };
+  const partial = envelope([first]);
+  const read = async task => (await memberContext(request, task, { purpose: 'produce' }, 'mock')).dynamic.content;
+  assert.doesNotMatch(await read(partial), /只在全稿/);
+  assert.match(await read({ ...partial, sceneScope: request.episode.sceneIds }), /只在全稿/);
+});
+
+test('server resolves model selectors to exact catalogue versions and never borrows another project', () => {
+  const history = { ...first, episodeId: id(97), id: `ms:${id(98)}` };
+  const read = raw => resolveArtifactRead(raw, scope, [first, second], [history], first, second);
+  assert.deepEqual(read({ kind: 'manuscript' }), first);
+  assert.deepEqual(read({ kind: 'manuscript', version: 'latest' }), second);
+  assert.deepEqual(read({ id: history.id, revision: 1 }), history);
+  assert.throws(() => read({ id: first.id, revision: 8 }), /未找到/);
+  assert.throws(() => read({ id: second.id, kind: 'manuscript' }));
+  assert.throws(() => resolveArtifactRead({ id: first.id }, scope, [], [{ ...first, projectId: id(93) }]), /未找到/);
+  assert.throws(() => resolveArtifactRead({ kind: 'manuscript' }, scope, [], [], history), /未选定/);
+});
+
+test('stage inspection batches apps and operations and keeps duplicate suppression local to the task', () => {
+  const seen = new Set(), args = { apps: ['ie6', 'qq'], ops: ['type', 'qq.incoming', 'type'] };
+  const { output } = inspectStage(args, seen, false);
+  assert.deepEqual(output.operations.map(op => op.op), ['type','qq.incoming']);
+  assert.match(output.apps[0].example, /ie.search.submit/);
+  assert.match(inspectStage(args, seen, false).output.note, /已经返回/);
+  assert.deepEqual(inspectStage(args, new Set(), false).output, output);
+  assert.throws(() => inspectStage({ ops: ['unknown'] }, seen, false));
+});
+
+test('collects wrong beat, missing text, speaker and delivery defects even when all words occur somewhere', () => {
+  const locked = source(beat([sent]), beat([{ ...sent, text: '明天见。' }, { ...sent, characterId: 'me', text: '等我。', delivery: 'deleted_draft' }]));
+  const wrong = jsonl('// Scene 01 / Beat 01', { ...incoming, from: 'li' }, { ...incoming, text: '明天见。' }, '// Beat 02', incoming,
+    { op: 'type', target: 'notepad.textarea', text: '等我。', submit: true });
+  assert.throws(() => validateCoreDialogue(wrong, locked), error => {
+    assert.deepEqual(error.issues.map(item => [item.scene.beatId, item.path.at(-1)]), [['Beat 01','sent'],['Beat 02','sent'],['Beat 02','deleted_draft']]);
+    return true;
+  });
+  validateCoreDialogue(jsonl('// Scene 01 / Beat 01', incoming, '// Beat 02', { ...incoming, text: '明天见。' },
+    { op: 'type', target: 'qq.chat.input:lin', draft: '等我。', text: '' }), locked);
+  assert.throws(() => validateCoreDialogue(jsonl({ op: 'type', target: 'qq.chat.input:lin', text: '在吗？' }), source(beat([sent]))), /已发送/);
+  validateCoreDialogue(jsonl({ op: 'type', target: 'qq.chat.input:lin', text: '在吗？', submit: true }), source(beat([{ ...sent, characterId: 'me' }])));
+});
+
+test('action notes cannot replace media, searches, renaming or dialogue in a candidate', () => {
+  const note = '[视频画面中两个人在海边骑车]';
+  const body = structuredClone(manuscriptBody);
+  body.scenes[0].beats[0].dialogue[0].text = note;
+  assert.ok(!saveManuscriptSchema.safeParse({ ...body, idempotencyKey: id(93) }).success);
+  assert.throws(() => validateCoreDialogue(jsonl({ op: 'subtitle', text: note }), { body: { scenes: [], markdown: '日落' } }), /文字说明/);
+  const required = source(beat([{ ...sent, text: '[图片]在吗？' }], ['video','audio','rename','search']));
+  assert.throws(() => validateCoreDialogue(jsonl(incoming), required), error => error.issues.length === 5);
+  const file = { op: 'os.desktop.addFile', id: 'diary', label: '今天.txt', content: '日落' };
+  assert.throws(() => validateCoreDialogue(jsonl({ ...file, content: note }), source(beat([]))), /文字说明/);
+  const ding = jsonl({ op: 'audio.play', src: '/sounds/win7/ding.wav' });
+  assert.throws(() => validateCoreDialogue(ding, source(beat([], ['audio']))), /录音/);
+  validateCoreDialogue(ding, source(beat([], ['sound_effect'])));
+  const action = jsonl(file, { ...file, label: '明天.txt' }, { ...incoming, imageUrl: './assets/bike.jpg' },
+    { op: 'type', target: 'ie.search', text: '沿海公路' }, { op: 'parallel', steps: [
+      { op: 'video.play', id: 'v', src: './assets/sunset.mp4' }, { op: 'audio.play', src: './assets/bike.wav' }] });
+  validateCoreDialogue(action, required);
+  assert.throws(() => validateCoreDialogue(action.replace('在吗？','在。'), required), /对白/);
+  assert.throws(() => validateCoreDialogue(action.replace('明天.txt','今天.txt'), required), /文件名/);
+  assert.throws(() => validateCoreDialogue(action.replace('"audio.play"','"audio.play","volume":0'), required), /录音/);
+});
+
+test('back-to-back nonblocking subtitles need reading time', () => {
+  const sub = { op: 'subtitle', text: '照片还在吗？' };
+  assert.throws(() => validateCoreDialogue(jsonl(sub, sub), source(beat([]))), /立即被覆盖/);
+  validateCoreDialogue(jsonl({ ...sub, blocking: true }, sub), source(beat([])));
+  validateCoreDialogue(jsonl(sub, { op: 'wait', ms: 2300 }, sub), source(beat([])));
+});
+
+test('only unchanged failure sets stall, moving to the next beat and successful trials reset progress', () => {
+  const monitor = new TrialProgress();
+  const observe = (...targets) => monitor.observe({ status: 'failed', issues: targets.map((target,i) => ({ code: 'stage', line: i + 2, target, message: `第 ${i+2} 行缺少画面` })) });
+  assert.equal(observe('a','b'), undefined);
+  assert.equal(observe('b','a').stalled, false);
+  assert.equal(observe('a'), undefined);
+  assert.equal(observe('c'), undefined);
+  assert.equal(observe('c').stalled, false);
+  assert.equal(observe('c').stalled, true);
+  monitor.observe({ status: 'passed', issues: [] });
+  assert.equal(observe('c'), undefined);
+  for (let i=0; i<50; i++) assert.equal(observe(String(i)), undefined);
+});
+
+test('director receives a bounded cut and its real evidence, not the unfiltered tool history', () => {
+  const messages = cutReviewMessages(input, { cut: { script: '开头' + '中'.repeat(25000) + '片尾', checkReport: { checkedSteps: 130,
+    evidence: { mode: 'validation', limitations: ['audio_not_observed'] }, audit: { verdict: 'REVISE', issues: [{ severity: 'P1', message: '停留过短', evidenceIds: ['internal'] }] } } } });
+  const result = JSON.parse(messages.at(-1).content);
+  assert.ok(result.script.length < 17000 && result.script.startsWith('开头') && result.script.endsWith('片尾'));
+  assert.deepEqual(result.limitations, ['audio_not_observed']);
+  assert.equal(result.verdict, 'REVISE');
+  assert.deepEqual(result.findings, [{ severity: 'P1', message: '停留过短' }]);
+  assert.match(messages[0].content, /不能声称亲眼看过/);
+});

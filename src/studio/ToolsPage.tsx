@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Check, FileCode2, Globe2, ImagePlus, RotateCcw, Settings2, Trash2, Users, UsersRound, Wrench, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { ConfigInput } from './ConfigInput';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -52,7 +52,7 @@ function ServiceDialog({ tool, settings, update, onClose }: {
         <DialogTitle>{search ? '配置搜索服务' : tool === 'generate_media' ? '配置 APIMart 媒体生成' : '配置 APIMart 生图'}</DialogTitle>
         <DialogDescription>{search ? '每家服务的地址和密钥独立保存。' : tool === 'generate_media' ? '音频、视频和图片生成共用 APIMart 地址与密钥。' : '指定生成图片时使用的模型、线路和分辨率。'}</DialogDescription>
       </DialogHeader>
-      <form className="studio-dialog-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+      <form className="studio-dialog-form" autoComplete="off" onSubmit={event => { event.preventDefault(); void save(); }}>
         {search ? <>
           <Label htmlFor="studio-search-config-provider">搜索服务</Label>
           <Select value={service} disabled={saving} onValueChange={value => {
@@ -65,9 +65,9 @@ function ServiceDialog({ tool, settings, update, onClose }: {
             </SelectItem>)}</SelectContent>
           </Select>
           <Label htmlFor="studio-search-url">API 地址</Label>
-          <Input id="studio-search-url" type="url" maxLength={2048} value={searchUrl} required={service === 'searxng'}
+          <ConfigInput id="studio-search-url" type="url" maxLength={2048} value={searchUrl} required={service === 'searxng'}
             placeholder={service === 'searxng' ? 'https://searx.example.com' : '留空使用默认地址'} disabled={saving}
-            onChange={event => setSearchUrl(event.target.value)} />
+            onValueChange={setSearchUrl} />
           {service === 'searxng' && <p className="studio-config-help">SearXNG 实例需要启用 JSON 搜索格式。代理使用 Bearer 鉴权时可填写密钥。</p>}
         </> : <>
           <Label htmlFor="studio-image-url">API 地址</Label>
@@ -100,9 +100,9 @@ function ServiceDialog({ tool, settings, update, onClose }: {
         </>}
         <Label htmlFor="studio-service-key">API Key</Label>
         <div className="studio-key-field">
-          <Input id="studio-service-key" type="password" autoComplete="off" maxLength={4096} value={key} disabled={saving || clearKey}
+          <ConfigInput id="studio-service-key" type="password" maxLength={4096} value={key} disabled={saving || clearKey}
             placeholder={clearKey ? '保存后移除密钥' : hasKey ? '留空沿用已保存的密钥' : '输入此服务的 API Key'}
-            onChange={event => setKey(event.target.value)} />
+            onValueChange={setKey} />
           {hasKey && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setClearKey(!clearKey); setKey(''); }}>{clearKey ? <><RotateCcw size={13} /> 撤销移除</> : <><Trash2 size={13} /> 移除密钥</>}</Button>}
         </div>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}

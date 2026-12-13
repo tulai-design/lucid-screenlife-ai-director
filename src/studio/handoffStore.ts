@@ -1,6 +1,8 @@
+import { selectedMaterials } from '../director/productionContext.ts';
+import { creativeBrief, sameBrief } from '../director/creativeBrief.ts';
 import { assertRunFence } from './runFence.ts';
 import { reserveRepair, cancelRepairs } from './repairStore.ts';
-import { artifactRef, sameArtifact, type ProductionArtifact } from '../director/artifactProtocol.ts';
+import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { artifactFailure } from '../director/artifactValidation.ts';
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from '../director/productionProtocol.ts';
 import { missingPrerequisite, handoffRecordSchema, type HandoffRecord } from '../director/handoffProtocol.ts';
@@ -9,7 +11,7 @@ import { result, write } from './workspaceDatabase.ts';
 
 export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
   const record = handoffRecordSchema.parse(raw), envelope = handoffEnvelopeSchema.parse(record.envelope);
-  if (envelope.targetRole !== scope.actor || envelope.taskId !== scope.taskId || envelope.runId !== scope.runId || envelope.projectId !== scope.projectId || envelope.episodeId !== scope.episodeId || record.projectId !== scope.projectId || record.id !== envelope.taskId) artifactFailure('SCOPE_MISMATCH', '派工来源或作用域不一致');
+  if (envelope.chatId !== scope.chatId || envelope.targetRole !== scope.actor || envelope.taskId !== scope.taskId || envelope.runId !== scope.runId || envelope.projectId !== scope.projectId || envelope.episodeId !== scope.episodeId || record.projectId !== scope.projectId || record.id !== envelope.taskId) artifactFailure('SCOPE_MISMATCH', '派工来源或作用域不一致');
   return write(ARTIFACT_STORES, async tx => {
     if(scope.fence)await assertRunFence(tx,scope.fence);
     const episode = await result(tx.objectStore('episodes').get(scope.episodeId));
@@ -18,6 +20,26 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     if (record.bible) await currentArtifact(tx, record.bible);
     const sources: ProductionArtifact[] = [];
     for (const ref of envelope.inputArtifacts) sources.push(await currentArtifact(tx, ref));
+    const sheets = sources.filter(source => source.kind === 'design_sheet');
+    const run = await result(tx.objectStore('productionRuns').get(scope.runId));
+    const snapshot = run?.snapshot as import('../director/agentProtocol').AgentInput | undefined;
+    if (snapshot && scope.actor !== 'qc_reviewer') {
+      const expected = creativeBrief(snapshot.creativeBrief, envelope);
+      if (!sameBrief(expected, envelope)) artifactFailure('INVALID_CONTRACT', '派工遗漏了作者的创作要求');
+    }
+    if (sources.some(item => item.kind === 'script_candidate' && item.body.originChatId && item.body.originChatId !== scope.chatId)) {
+      artifactFailure('SCOPE_MISMATCH', '候选不属于本次派工会话');
+    }
+    if (scope.actor === 'script_engineer' && snapshot && selectedMaterials(snapshot).some(ref => !sources.some(item => sameArtifact(item, ref)))) {
+      artifactFailure('SCOPE_MISMATCH', '脚本派工遗漏了作者选定的拍摄材料');
+    }
+    if (sheets.length || scope.actor === 'script_engineer' && snapshot?.designDecision) {
+      const selected = run?.snapshot?.designDecision?.sheets;
+      if (scope.actor !== 'script_engineer' || run?.chatId !== scope.chatId || selected?.length !== sheets.length ||
+          sheets.some(sheet => sheet.body.originChatId !== scope.chatId || !selected.some((item: { ref: ArtifactRef }) => sameArtifact(item.ref, sheet)))) {
+        artifactFailure('SCOPE_MISMATCH', '本次派工未选择这些设计单');
+      }
+    }
     if (record.purpose === 'produce' && scope.actor !== 'writer') {
       const manuscript = sources.find(source => source.kind === 'manuscript');
       if (manuscript?.kind !== 'manuscript' || manuscript.body.scenes.length && envelope.sceneScope.some(scene => !manuscript.body.scenes.some(item => item.id === scene))) artifactFailure('INVALID_CONTRACT', '派工场次不属于锁定原稿', ['sceneScope']);
@@ -35,15 +57,22 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     for (const source of sources) {
       if (manuscript && 'manuscript' in source.body && !sameArtifact(source.body.manuscript, manuscript)) artifactFailure('STALE_ARTIFACT', '候选或设计与本次拍摄依据不同');
     }
+    // Compare the persisted inputs too. A stale or colliding key alone cannot authorize reuse.
+    const matches = (row: HandoffRecord) => row.key === record.key && row.permissionHash === record.permissionHash &&
+      row.envelope.chatId === scope.chatId && row.envelope.targetRole === scope.actor && row.envelope.episodeId === scope.episodeId &&
+      sameBrief(row.envelope, envelope) &&
+      row.envelope.inputArtifacts.length === envelope.inputArtifacts.length &&
+      row.envelope.inputArtifacts.every(ref => envelope.inputArtifacts.some(item => sameArtifact(item, ref)));
     const resumed = await result<HandoffRecord|undefined>(tx.objectStore('taskAttempts').get(scope.taskId));
-    if(resumed?.envelope && resumed.key===record.key && resumed.state!=='running') {
+    if (resumed && (!matches(resumed) || resumed.envelope.runId !== scope.runId)) artifactFailure('INVALID_CONTRACT', '恢复派工的来源、取舍或授权已变化');
+    if (resumed && resumed.state !== 'running') {
       for(const ref of resumed.outputArtifacts)await currentArtifact(tx,ref);
       if(resumed.state==='completed'&&resumed.outcome)return {record:resumed,reused:true};
       const next=handoffRecordSchema.parse({...resumed,state:'running',outcome:undefined,envelope:{...resumed.envelope,attempt:resumed.envelope.attempt+1},updatedAt:Date.now()});
       await result(tx.objectStore('taskAttempts').put(next));return {record:next,reused:false,resumed:true};
     }
     const rows = await result(tx.objectStore('taskAttempts').index('projectId').getAll(scope.projectId));
-    const previous = rows.filter(row => row.envelope && row.key === record.key).sort((a,b) => b.updatedAt-a.updatedAt)[0] as HandoffRecord | undefined;
+    const previous = rows.filter(row => row.envelope && matches(row)).sort((a,b) => b.updatedAt-a.updatedAt)[0] as HandoffRecord | undefined;
     if (previous?.state === 'completed' && previous.outcome) {
       for (const ref of previous.outcome.outputArtifacts) await currentArtifact(tx, ref);
       return { record: previous, reused: true };

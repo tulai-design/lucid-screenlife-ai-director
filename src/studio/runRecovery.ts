@@ -1,3 +1,5 @@
+import { selectedMaterials } from '../director/productionContext.ts';
+import { sameBrief } from '../director/creativeBrief.ts';
 import { recoveryRunSchema, type RecoveryRun, type RunFence } from '../director/recoveryProtocol.ts';
 import { PRODUCTION_PROTOCOL, hashContract } from '../director/productionContract.ts';
 import { templateFor } from '../director/handoffProtocol.ts';
@@ -8,6 +10,7 @@ import { ARTIFACT_STORES, currentArtifact, requireManuscriptApproval } from './a
 import { database, result, write } from './workspaceDatabase.ts';
 import { assertRunFence, backgroundLeaseId, announceRun, LEASE_MS, runLeaseId } from './runFence.ts';
 import { hasQueueApproval } from './messageQueue.ts';
+import { requireDesignPick } from './designPlanStore.ts';
 
 export async function listRecoveryRuns(projectId: string, chatId?: string) {
   const db=await database(),tx=db.transaction(['productionRuns','chats','episodes','runLeases']);
@@ -27,12 +30,27 @@ export async function listRecoveryRuns(projectId: string, chatId?: string) {
 export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: boolean, resumeId?: string) {
   const {projectId,episodeId,runId}=input.artifactScope;
   const scriptHash=await hashContract(input.script);
+  if (input.chatId !== chatId || resumeId && resumeId !== runId) throw Error('本轮创作要求不属于当前对话或运行');
+  const materials = selectedMaterials(input);
+  const lockedInputs = [...materials, ...(input.reviewDraft && !materials.some(ref => sameArtifact(ref, input.reviewDraft!)) ? [input.reviewDraft] : []), ...input.artifacts.filter(({ ref }) => ref.kind === 'project_bible').map(item => item.ref)];
   const saved=await write(ARTIFACT_STORES,async tx=>{
     const episode=await result<StudioEpisode>(tx.objectStore('episodes').get(episodeId));
     const chat=await result<StudioChat>(tx.objectStore('chats').get(chatId));
     if(!episode||episode.projectId!==projectId||chat?.episodeId!==episodeId)throw Error('恢复目标项目或剧集已不存在');
     if(resumeId&&(hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending')||message.proposal?.status==='applied'&&message.roundId===resumeId||message.videoExport&&['submitting','submitted'].includes(message.videoExport.status)&&message.roundId===resumeId)))throw Error('当前仍有待确认操作，请先处理原确认卡；恢复不会重放审批');
     if(episode.script!==input.script || input.episode?.baseRevision !== undefined && input.episode.baseRevision !== episode.revision)throw Error('正式剧本在启动期间已变化');
+    if (input.reviewDraft) await currentArtifact(tx, input.reviewDraft);
+    for (const ref of materials) {
+      const artifact = await currentArtifact(tx, ref);
+      if (ref.projectId !== projectId || ref.episodeId && ref.episodeId !== episodeId ||
+          artifact.kind === 'script_candidate' && (artifact.body.originChatId !== chatId || artifact.body.baseRevision !== episode.revision)) {
+        throw Error('所选材料与当前会话、剧集或正式剧本不一致');
+      }
+    }
+    if (input.designDecision) {
+      if (input.designDecision.chatId !== chatId || !sameBrief(input.designDecision.creativeBrief, input.creativeBrief)) throw Error('方案与当前对话或已选取舍不符');
+      await requireDesignPick(tx, chat, episode, input.designDecision, runId);
+    }
     if (input.manuscriptDecision) {
       const { approvalId, artifact } = input.manuscriptDecision;
       if (episode.manuscriptApprovalId !== approvalId || !input.episode?.manuscript || !sameArtifact(input.episode.manuscript.artifact, artifact)) {
@@ -49,6 +67,10 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     if(resumeId&&(!previous||previous.projectId!==projectId||previous.episodeId!==episodeId||previous.chatId!==chatId))throw Error('找不到本会话可恢复的运行');
     if(previous&&['background','completed','superseded'].includes(previous.status))throw Error('本轮已经结束，无需恢复');
     if(previous) {
+      if (!previous.snapshot || !sameBrief(previous.snapshot.creativeBrief, input.creativeBrief) ||
+          previous.lockedInputs.length !== lockedInputs.length || previous.lockedInputs.some(ref => !lockedInputs.some(current => sameArtifact(ref, current)))) {
+        throw Error('创作要求或已选材料有变化，请单独发起新任务');
+      }
       if(previous.snapshot?.profileId!==input.profileId)throw Error('恢复必须使用原任务模型配置');
       if(JSON.stringify(previous.snapshot?.team?.roles)!==JSON.stringify(input.team?.roles)||JSON.stringify(previous.snapshot?.skills??[])!==JSON.stringify(input.skills??[]))throw Error('角色授权、技能或模型分配已变化，请明确发起新任务');
       if(previous.scriptHash!==scriptHash||previous.episodeRevision!==episode.revision||previous.manuscriptApprovalId!==(episode.manuscriptApprovalId??null)||previous.manuscript?.id!==(input.episode?.manuscript?.artifact.id??undefined))throw Error('原稿审批或正式剧本已变化，请明确发起新制作任务');
@@ -69,7 +91,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
       : input.scriptCandidates?.length ? 'SCRIPT_CHECKED' : input.episode?.manuscript || input.episode?.source ? 'MANUSCRIPT_SAVED' : 'INIT';
     const next=recoveryRunSchema.parse({protocolVersion:PRODUCTION_PROTOCOL,id,projectId,episodeId,chatId,attempt,revision:(previous?.revision??0)+1,token,updatedAt:Date.now(),
       status:'running',reason:'',stage:previous?.stage??initialStage,lastCompletedStage:previous?.lastCompletedStage??initialStage,template:previous?.template??templateFor(input.team?.members??[]),
-      outputs:previous?.outputs??[],lockedInputs:previous?.lockedInputs??input.artifacts.filter(({ ref }) => ref.kind === 'project_bible' || ref.id === input.episode?.manuscript?.artifact.id || ref.id === input.episode?.source?.artifact.id).map(item => item.ref),manuscript:input.episode?.manuscript?.artifact??null,manuscriptApprovalId:episode.manuscriptApprovalId??null,
+      outputs:previous?.outputs??[],lockedInputs:previous?.lockedInputs??lockedInputs,manuscript:input.episode?.manuscript?.artifact??null,manuscriptApprovalId:episode.manuscriptApprovalId??null,
       episodeRevision:episode.revision,scriptHash,framing:{preset:input.stageFraming?.preset??'16:9',stageScale:input.stageFraming?.stageScale??'normal'},snapshot:previous?.snapshot??input});
     await result(store.put(next));
     await result(leaseStore.put({id:leaseId,projectId,episodeId,runId:id,attempt,token,expiresAt:Date.now()+LEASE_MS}));

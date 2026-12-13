@@ -12,11 +12,11 @@ import type { RunFence } from '../director/recoveryProtocol';
 import { repairStatus } from './repairStore';
 import { beginHandoff, checkpointHandoff } from './handoffStore';
 import { artifactRef } from '../director/artifactProtocol';
-import { listArtifacts, readArtifact, saveArtifact } from './artifactStore';
+import { inspectArtifact, listArtifacts, readArtifact, saveArtifact } from './artifactStore';
 import { validateCandidateReview } from '../director/candidateReview';
 import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation';
 import { SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleSettings, type StudioRole } from '../director/agentProtocol';
-import { DIRECTOR_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
+import { DIRECTOR_TOOLS, PROJECT_READ_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
 import { isLocalProject, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
 import { episodeLabel } from './EpisodeLibrary';
 import { publicationImages } from './publicationImages';
@@ -27,6 +27,7 @@ import type { useStudioProjects } from './useStudioProjects';
 import { readEpisode, searchProjectResources } from './seriesActions';
 import { publicationReplay } from './publicationReplay';
 
+export type ChargeTarget = { projectId: string; chatId: string; taskId: string };
 export type WorkspaceAction = (scope: ChatScope & { runId: string; taskId: string; fence?: RunFence }, command: WorkspaceCommand, signal: AbortSignal,
   proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>, actor: StudioRole) => Promise<WorkspaceResult>;
 
@@ -42,7 +43,7 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
 
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
   readRoles: () => RoleSettings, framing: StageFraming,
-  authorize?: (charge: import('../director/workspaceTools').MediaCharge, signal: AbortSignal) => Promise<boolean>): WorkspaceAction {
+  authorize?: (charge: import('../director/workspaceTools').MediaCharge, signal: AbortSignal, target: ChargeTarget) => Promise<boolean>): WorkspaceAction {
   return async ({ projectId, episodeId, id: chatId, runId, taskId, fence }, command, signal, proposeDeletion, actor) => {
     const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
     signal.throwIfAborted();
@@ -57,7 +58,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
     }
     if (command.name === 'confirm_media_charge') {
-      const approved = Boolean(await authorize?.(command, signal));
+      const approved = Boolean(await authorize?.(command, signal, { projectId, chatId, taskId }));
       signal.throwIfAborted();
       if (fence) await checkRunFence(fence);
       return { detail: approved ? '已允许本次生成' : '未授权生成，请复用现有素材', output: { approved, hash: command.hash } };
@@ -115,7 +116,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       return { detail: asset.name, output: { artifact: ref } };
     }
     if (command.name === 'read_artifact') {
-      const artifact = await readArtifact(artifactScope, command.data.ref);
+      const artifact = await inspectArtifact(projectId, command.data.ref);
       return { detail: artifact.summary, output: { artifact } };
     }
     if (command.name === 'save_storyboard' || command.name === 'save_audio_cue' || command.name === 'submit_qc_report') {
@@ -172,7 +173,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       return { detail: `已保存资料 · ${saved.title}`, output: { id: saved.id, title: saved.title, kind: saved.kind } };
     }
     if (command.name === 'search_project_resources') {
-      return { detail: '已查找项目资料', output: await searchProjectResources(projectId, command.data.query, command.data.offset) };
+      return { detail: '已查找项目资料', output: await searchProjectResources(projectId, command.data, episodes) };
     }
     if (command.name === 'inspect_workspace') {
       const effective = chatRoles(roles, chat);
@@ -208,6 +209,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
 
     if (command.name === 'configure_member') {
       const { member, addSkills, removeSkills, addTools, removeTools, duties, constraints } = command;
+      if (removeTools?.some(id => PROJECT_READ_TOOLS.includes(id))) throw new Error('项目资料为全员共享，不能单独移除成员的读取能力');
       if (addSkills?.some(id => !enabledSkills.some(skill => skill.id === id))) throw new Error('只能分配技能库中已启用的技能');
       if (addTools?.some(id => capabilities.settings?.disabled.includes(id))) throw new Error('全局停用的工具需由群主在工具设置中启用');
       const saved = await projects.commitChat(projectId, chatId, stored => {

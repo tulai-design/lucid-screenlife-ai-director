@@ -29,6 +29,7 @@ test('an explicit stop takes precedence, while a mixed discussion and shoot can 
   assert.equal(creativeMode(input), 'cut');
   assert.equal(creativeMode(request('她终于上线了，屏幕上有一条游戏邀请。照这个拍。')), 'cut');
   assert.equal(creativeMode(request('不要生成新素材，帮我拍出来。')), 'cut');
+  assert.equal(creativeMode(request('帮我拍出来，不要拍成惊悚片。')), 'cut');
   const crew = capabilitiesFor('director', input);
   assert.ok(crew.names.has('delegate_to_member') && !crew.names.has('test_scene'));
   input.team.roles.director = { toolIds: selectedRoleTools('director').filter(id => id !== 'delegate_to_member') };

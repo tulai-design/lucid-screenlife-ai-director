@@ -54,7 +54,7 @@ export async function finalFixture() {
 
 export function envelope(inputArtifacts) {
   return { protocolVersion: PRODUCTION_PROTOCOL, ...scope, taskId: id(10), attempt: 1, targetRole: 'script_engineer',
-    stage: 'STORYBOARD_READY', sceneScope: ['Scene 01'], objective: '编译锁定原稿',
+    chatId: id(12), creativeIntent: '', doNotDo: [], stage: 'STORYBOARD_READY', sceneScope: ['Scene 01'], objective: '编译锁定原稿',
     inputArtifacts: inputArtifacts.map(ref => ({ ...ref, summary: '已确认的本场原稿' })), constraints: ['不增加字幕'],
     expectedOutput: 'artifact_ref', outputSchemaVersion: ARTIFACT_SCHEMA_VERSION, idempotencyKey: id(11), permissionRevision: 1, execution,
   };

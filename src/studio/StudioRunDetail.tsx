@@ -57,9 +57,17 @@ function stepsFor(message: ProjectMessage, running: boolean): RunStep[] {
       stack: item.trace?.error?.stack, upstream: item.trace?.upstream,
     })),
   ];
+  const handoff = message.handoff;
+  const envelope = handoff?.envelope;
   return [{
     id: message.id, label: member, kind: 'reply', state, start: message.startedAt, end: message.endedAt,
-    input: message.handoff ? JSON.stringify({ objective: message.handoff.envelope.objective, sceneScope: message.handoff.envelope.sceneScope, stage: message.handoff.envelope.stage, attempt: message.handoff.envelope.attempt, toolRounds: message.handoff.toolRounds, outcome: message.handoff.outcome?.status, inputArtifacts: message.handoff.envelope.inputArtifacts }, null, 2) : message.task, output: message.failure || message.internalText || message.text, tokens, cost: summary.priced ? `≈ ${costLabel(summary.usd)}${summary.unknownCosts ? ` + ${summary.unknownCosts} 项未知` : ''}` : '未知', error: message.failure,
+    input: handoff && envelope ? JSON.stringify({
+      objective: envelope.objective, creativeIntent: envelope.creativeIntent, doNotDo: envelope.doNotDo,
+      constraints: envelope.constraints, sceneScope: envelope.sceneScope, stage: envelope.stage, attempt: envelope.attempt,
+      toolRounds: handoff.toolRounds, outcome: handoff.outcome?.status, inputArtifacts: envelope.inputArtifacts,
+    }, null, 2) : message.task,
+    output: message.failure || message.internalText || message.text, tokens,
+    cost: summary.priced ? `≈ ${costLabel(summary.usd)}${summary.unknownCosts ? ` + ${summary.unknownCosts} 项未知` : ''}` : '未知', error: message.failure,
   }, ...children.sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity))];
 }
 

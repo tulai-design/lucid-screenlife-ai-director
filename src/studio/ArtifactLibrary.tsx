@@ -10,6 +10,7 @@ import { ARTIFACTS_CHANGED, inspectArtifact, listArtifacts, type ArtifactListing
 import MessageMarkdown from './MessageMarkdown';
 
 function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
+  if (artifact.kind === 'design_sheet') return <MessageMarkdown text={artifact.body.blocks.map(block => block.markdown).join('\n\n')} />;
   if (artifact.kind === 'manuscript') return <MessageMarkdown text={manuscriptMarkdown(artifact.body)} />;
   if (artifact.kind === 'script_candidate') return <pre>{artifact.body.script}</pre>;
   if (artifact.kind === 'storyboard') return <>{artifact.body.scenes.map(scene => <section key={scene.sceneId}>

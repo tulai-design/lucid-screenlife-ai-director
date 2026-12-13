@@ -1,5 +1,5 @@
-import { sameArtifact } from '../director/artifactProtocol.ts';
-import { artifactFailure, artifactIssues, manuscriptMarkdown } from '../director/artifactValidation.ts';
+import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
+import { ARTIFACT_LABELS, artifactFailure, artifactIssues, manuscriptMarkdown } from '../director/artifactValidation.ts';
 import type { HandoffRecord } from '../director/handoffProtocol.ts';
 import { hashContract } from '../director/productionContract.ts';
 import { parseDirectorScript } from '../director/parser.ts';
@@ -101,7 +101,7 @@ export async function readEpisode(project: StudioProject, episode: StudioEpisode
     if (!manuscript) return { ...overview, status: 'no_approved_manuscript' };
     const scenes = manuscript.body.scenes.map(({ id, title }) => ({ id, title }));
     const selected = data.scene ? manuscript.body.scenes.filter(row => row.id === data.scene) : manuscript.body.scenes;
-    if (!selected.length) return { ...overview, status: 'scene_not_found', scenes };
+    if (!selected.length && (data.scene || !manuscript.body.markdown)) return { ...overview, status: 'scene_not_found', scenes };
     return { ...overview, status: 'approved', artifact: manuscript.ref, scenes,
       ...contentPage(manuscriptMarkdown({ ...manuscript.body, scenes: selected }), data.offset) };
   }
@@ -136,17 +136,50 @@ export async function readEpisode(project: StudioProject, episode: StudioEpisode
     ...review };
 }
 
-export async function searchProjectResources(projectId: string, query: string, offset = 0) {
+export async function searchProjectResources(projectId: string, data: Extract<SeriesCommand, { name: 'search_project_resources' }>['data'], episodes: StudioEpisode[]) {
+  const { query = '', offset = 0, episodeNumber, history } = data;
   const terms = query.normalize('NFKC').toLowerCase().split(/\s+/);
-  const entries = (await listResources(projectId)).flatMap(resource => {
-    if (resource.kind === 'manuscript') return [];
+  const matches = (text: string) => {
+    const normalized = text.normalize('NFKC').toLowerCase();
+    return terms.every(term => normalized.includes(term));
+  };
+  const entries: { id: string; title: string; type: string; createdAt: number; text?: string; url?: string; ref?: ReturnType<typeof artifactRef>; episodeNumber?: number; status?: string; authorRole?: string; approved?: boolean }[] = [];
+  const resources = await listResources(projectId);
+  for (const resource of resources) {
+    if (resource.kind === 'manuscript') continue;
     const { id, title, createdAt } = resource;
-    return [resource.kind === 'research'
-      ? { id, type: 'link', title, text: resource.snippet, url: resource.url, createdAt }
-      : { id, type: 'note', title, text: resource.text, url: undefined, createdAt }];
-  }).filter(entry => {
-    const source = [entry.title, entry.url, entry.text].join('\n').normalize('NFKC').toLowerCase();
-    return terms.every(term => source.includes(term));
-  });
+    const item = resource.kind === 'research' ? { id, type: 'link', title, text: resource.snippet, url: resource.url, createdAt }
+      : { id, type: 'note', title, text: resource.text, url: undefined, createdAt };
+    if (matches([title, item.url, item.text].join('\n'))) entries.push(item);
+  }
+  const rows = await listArtifacts(projectId);
+  const heads = new Map(rows.map(row => [row.ref.id, row]));
+  const versions = history ? await result<ProductionArtifact[]>((await database()).transaction('artifacts').objectStore('artifacts').index('projectId').getAll(projectId)) : [];
+  const catalog = history ? versions.map(item => ({ ref: artifactRef(item), summary: item.summary, createdAt: item.createdAt, authorRole: item.authorRole })) : rows;
+  const numbers = new Map(episodes.map(item => [item.id, item.number]));
+  const approvedDrafts = new Map<string, ArtifactRef>();
+  const approvals = (await database()).transaction('approvals').objectStore('approvals');
+  await Promise.all(episodes.map(async episode => {
+    if (!episode.manuscriptApprovalId || !episode.selectedManuscriptId) return;
+    const approval = await result(approvals.get(episode.manuscriptApprovalId));
+    if (approval?.action === 'manuscript' && approval.status === 'approved' && approval.target.id === episode.selectedManuscriptId) {
+      approvedDrafts.set(episode.id, approval.target);
+    }
+  }));
+  const historicalText = new Map(versions.flatMap(item => item.kind === 'manuscript' ? [[item.contentHash, manuscriptMarkdown(item.body)] as const] : []));
+  const manuscripts = new Map(resources.flatMap(item => item.kind === 'manuscript' ? [[item.id, item.text] as const] : []));
+  for (const { ref, summary, createdAt, authorRole } of catalog) {
+    const head = heads.get(ref.id), number = ref.episodeId ? numbers.get(ref.episodeId) : undefined;
+    if (!head || ref.episodeId && (!number || episodeNumber && number !== episodeNumber) || ref.kind === 'manuscript' && !manuscripts.has(ref.id)) continue;
+    const status = sameArtifact(head.ref, ref) ? head.status : 'historical';
+    if (!history && status !== 'current') continue;
+    const text = history ? historicalText.get(ref.contentHash) : manuscripts.get(ref.id);
+    if (matches([ref.id, ref.kind, ARTIFACT_LABELS[ref.kind], summary, text].join('\n'))) {
+      const selected = ref.episodeId && approvedDrafts.get(ref.episodeId);
+      const approved = ref.kind === 'manuscript' ? status === 'current' && !!selected && sameArtifact(selected, ref) : undefined;
+      entries.push({ id: ref.id, type: ref.kind, title: summary, ref, episodeNumber: number, status, createdAt, authorRole, approved });
+    }
+  }
+  entries.sort((a, b) => b.createdAt - a.createdAt);
   return { results: entries.slice(offset, offset + 8), total: entries.length, nextOffset: offset + 8 < entries.length ? offset + 8 : null };
 }

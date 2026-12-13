@@ -1,3 +1,8 @@
+import { reviewState, reviewTarget } from './manuscriptReview';
+import { authorBrief, creativeBrief, revisionBrief } from '../director/creativeBrief';
+import { selectedMaterials } from '../director/productionContext';
+import { designRequest } from '../director/designPlan';
+import { loadDesignDecision } from './designPlanStore';
 import { durableReceipt } from './workspaceReceipts';
 import { claimRun, releaseRoughCut, settleRun, fenceFor, listRecoveryRuns, resumeHandoffs } from './runRecovery';
 import { announceRun, checkRunFence, maintainRunLease, withProductionLock } from './runFence';
@@ -7,7 +12,7 @@ import { prepareProjectBible } from './projectBible';
 import { cancelHandoffs } from './handoffStore';
 import { artifactIssues, manuscriptMarkdown } from '../director/artifactValidation';
 import { bibleProposalSchema, episodeLinkSchema, publicationLinkSchema } from '../director/seriesWorkspace';
-import { creativeMode, roughCutSource } from '../director/creationIntent';
+import { creativeMode, draftViewRequest, roughCutSource, writingMode } from '../director/creationIntent';
 import { listArtifacts, readArtifact, saveArtifact } from './artifactStore';
 import { artifactCandidates, persistCandidate, persistTrial } from './productionArtifacts';
 import type { WorkspaceResult } from '../director/workspaceTools';
@@ -15,7 +20,7 @@ import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import type { ComposerMessage } from '@/components/kokonutui/ai-composer';
 import {
   MANUSCRIPT_REASON_LIMIT, STUDIO_ROLES, isSpecialistRole,
-  type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult, type SpecialistRole, type StudioRole,
+  type GeneratedImage, type ManuscriptDraft, type ManuscriptSaveResult, type ScriptProposal, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol';
 import type { ContextUsage } from '../director/contextProtocol';
 import { bundledAssetType } from '../director/projectAssets';
@@ -25,7 +30,7 @@ import type { StageFraming } from '../director/stageApi';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitWorkspaceReceipt, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
-import type { StageCheckReport } from '../director/stageCheckProtocol';
+import { STAGE_CHECK_MAX_ISSUES, type StageCheckReport } from '../director/stageCheckProtocol';
 import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol';
 import {
   MAX_CHAT_TITLE_LENGTH, NEW_CHAT_TITLE, type ManuscriptResource, type ProjectAsset, type ProjectMessage, type ProjectVideoExport,
@@ -85,7 +90,13 @@ export function attachImage(message: ProjectMessage, asset: ProjectAsset) {
 export function mergeMessages(stored: ProjectMessage[], live: ReadonlyMap<string, ProjectMessage>) {
   const known = new Set(stored.map(message => message.id));
   const invited = new Set(invitedMembers(stored));
-  const messages = stored.map(message => {const incoming=live.get(message.id);return incoming && (message.replyStatus==='streaming'||(incoming.runFence?.attempt??0)>(message.runFence?.attempt??0))?incoming:message;});
+  const messages = stored.map(message => {
+    const incoming = live.get(message.id);
+    if (!incoming || message.replyStatus !== 'streaming' && (incoming.runFence?.attempt ?? 0) <= (message.runFence?.attempt ?? 0)) return message;
+    // A background review may finish after the author has applied or rejected this cut.
+    return { ...incoming, proposal: message.proposal ?? incoming.proposal,
+      manuscriptProposal: incoming.manuscriptProposal ?? message.manuscriptProposal };
+  });
   for (const message of live.values()) {
     if (known.has(message.id)) continue;
     if (message.role === 'system' && isSpecialistRole(message.member)) {
@@ -129,8 +140,12 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   const base = episode;
   const roundId = context.resumeId ?? queued?.entry.id ?? crypto.randomUUID();
   let fence:RunFence|undefined;
+  let planAnchors: string[] | undefined;
+  let planRequest = '';
   let lockedSource: ArtifactRef | undefined;
-  let lockedAssets: ArtifactRef[] = [];
+  let lockedMaterials: ArtifactRef[] = [];
+  let planAttachments: ArtifactRef[] = [];
+  let selectedBrief = creativeBrief();
   let releaseLease:(()=>void)|undefined;
   let recoveryRecord:Awaited<ReturnType<typeof claimRun>>|undefined;
   let sent = false;
@@ -154,12 +169,17 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       if(fence && (stored.runControl?.token!==fence.token||stored.runControl.attempt!==fence.attempt))throw new Error('旧运行不能覆盖新执行记录');
       return {
         ...stored,
-        messages: mergeMessages(stored.messages, snapshot),
+        messages: reviewState(mergeMessages(stored.messages, snapshot)),
         previewedCutId: [...snapshot.values()].some(message => message.proposal?.roughCut) ? undefined : stored.previewedCutId,
         members: [...new Set([...stored.members, ...invitedMembers(snapshot.values())])].filter(member => !stored.removedMembers?.includes(member)),
         contextUsage: { ...stored.contextUsage, ...usageSnapshot },
       };
     });
+  }
+
+  function pendingProposal(proposal: ScriptProposal): NonNullable<ProjectMessage['proposal']> {
+    return { ...proposal, before: base.script, baseRevision: base.revision, episodeId: base.id,
+      manuscriptId: base.selectedManuscriptId ?? null, status: 'pending' };
   }
 
   function receive(update: DirectorUpdate) {
@@ -171,7 +191,20 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         break;
       case 'message-start':
         run.set(update.id, { id: update.id, member: update.member, role: 'assistant', modelLabel: update.modelLabel, task: update.task,
+          ...(update.roughCut && { proposal: pendingProposal({ ...update.roughCut, roughCut: true }) }),
           assignedBy: update.assignedBy, receives: update.receives, roundId, runFence:fence, startedAt: Date.now(), text: '', replyStatus: 'streaming' });
+        if (update.roughCut && fence && !background) {
+          const activeFence = fence;
+          return (async () => {
+            cancelTimers();
+            paintTimer = saveTimer = undefined;
+            await persist();
+            await releaseRoughCut(activeFence);
+            background = true;
+            publish({ roundId });
+            onPlayable();
+          })();
+        }
         break;
       case 'context-usage':
         contextUsage[update.usage.member] = update.usage;
@@ -187,14 +220,25 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       case 'member-text':
         if (current) run.set(update.id, { ...current, internalText: (current.internalText ?? '') + update.delta });
         break;
-      case 'handoff':
-        if (current) run.set(update.id, { ...current, handoff: update.record });
+      case 'handoff': {
+        if (!current) break;
+        const restored = context.resumeId && update.record.outputArtifacts.find(ref => ref.kind === 'manuscript');
+        run.set(update.id, { ...current, handoff: update.record, manuscriptProposal: current.manuscriptProposal ?? (restored ? {
+          artifact: restored, resourceId: restored.id, automatic: true, reason: '', creativeBrief: selectedBrief,
+          model: message.model, reasoningEffort: context.reasoningEffort, episodeId: base.id,
+          previousId: base.selectedManuscriptId ?? null, status: 'pending',
+        } : undefined) });
         announceRun();
         break;
+      }
       case 'artifact-saved': {
         if (!current) break;
         const deliveries = current.artifactDeliveries ?? [];
         if (deliveries.some(({ ref }) => ref.id === update.artifact.id && ref.revision >= update.artifact.revision)) break;
+        // A solo director can generate and use a new asset within the same run.
+        if (update.artifact.kind === 'asset' && !lockedMaterials.some(ref => ref.id === update.artifact.id)) {
+          lockedMaterials.push(update.artifact);
+        }
         run.set(update.id, { ...current, artifactDeliveries: [
           ...deliveries.filter(({ ref }) => ref.id !== update.artifact.id), { ref: update.artifact, summary: update.summary },
         ] });
@@ -305,6 +349,13 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
             await persist();
             signal.throwIfAborted();
             const resource = await durableReceipt(update.binding!,update.draft,()=>onSaveManuscript(update.id, update.saveId, update.draft));
+            const reply = run.get(update.id)!;
+            run.set(update.id, { ...reply, manuscriptProposal: {
+              resourceId: resource.id, artifact: resource.artifact, automatic: true, reason: '', creativeBrief: selectedBrief,
+              model: message.model, reasoningEffort: context.reasoningEffort, episodeId: base.id,
+              previousId: base.selectedManuscriptId ?? null, status: 'pending',
+            } });
+            await persist();
             outcome = { saved: true, id: resource.id, title: resource.title, artifact: resource.artifact, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT), episodeNumber: base.number };
           } catch (failure) {
             signal.throwIfAborted();
@@ -314,9 +365,11 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         })();
       case 'manuscript-proposal':
         if (current?.member === 'director') {
+          const supplied = [...run.values()].find(item => item.manuscriptProposal && sameArtifact(item.manuscriptProposal.artifact, update.proposal.artifact));
+          if (supplied && supplied.id !== current.id) break;
           run.set(update.id, { ...current, manuscriptProposal: {
-            ...update.proposal, model: message.model, reasoningEffort: context.reasoningEffort,
-            episodeId: base.id, previousId: base.selectedManuscriptId ?? null, status: 'pending',
+            ...update.proposal, creativeBrief: selectedBrief, model: message.model, reasoningEffort: context.reasoningEffort,
+            episodeId: base.id, previousId: base.selectedManuscriptId ?? null, status: base.selectedManuscriptId === update.proposal.resourceId ? 'applied' : 'pending',
           } });
         }
         break;
@@ -335,7 +388,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
               if (!current?.member) throw Error('找不到本次试跑的发起成员');
               const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: update.id, actor: current.member, fence };
               let source: Extract<ProductionArtifact, { kind: 'manuscript' }> | undefined;
-              const dependencies = current.handoff?.envelope.inputArtifacts.map(({ summary: _summary, ...ref }) => ref) ?? lockedAssets;
+              const dependencies = current.handoff?.envelope.inputArtifacts.map(({ summary: _summary, ...ref }) => ref) ?? lockedMaterials;
               let candidate = update.check.candidateArtifact;
               if (!probe) {
                 const sourceRef = dependencies.find(ref => ref.kind === 'manuscript') ?? lockedSource;
@@ -343,7 +396,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
                 const locked = await readArtifact(scope, sourceRef);
                 if (locked.kind !== 'manuscript') throw Error('拍摄依据类型无效');
                 source = locked;
-                candidate ??= await persistCandidate(scope, script, checkId, checkedFraming, sourceRef, dependencies, base.revision);
+                candidate ??= await persistCandidate(scope, script, checkId, checkedFraming, sourceRef, dependencies, base.revision, selectedBrief);
               }
               const trial = new AbortController();
               const checked = await checkStagePlayback(update.check, {
@@ -369,7 +422,10 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
             });
           } catch(error) {
             signal.throwIfAborted();
-            report={status:'unavailable',checkedSteps:0,issues:[{line:0,code:'stage',message:artifactIssues(error)[0]?.message ?? '试跑工件保存失败'}]};
+            const problems = artifactIssues(error).slice(0, STAGE_CHECK_MAX_ISSUES);
+            report = { status: problems.some(item => item.path[0] === 'candidate') ? 'failed' : 'unavailable', checkedSteps: 0,
+              issues: problems.map(item => ({ line: item.lines?.start ?? 0, code: item.code === 'ASSET_MISSING' ? 'asset' : 'stage',
+                target: item.path.join('.').slice(0, 250), message: item.message })) };
           }
           await submitStageCheck(checkId,report,signal,update.binding);
         })();
@@ -414,22 +470,13 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       }
       case 'message-end':
         if (current) run.set(update.id, { ...current, endedAt: Date.now(), replyStatus: undefined, text: update.text ?? current.text, failure: update.failure,
-          proposal: update.proposal && {
-            ...update.proposal, before: base.script, baseRevision: base.revision, episodeId: base.id,
-            manuscriptId: base.selectedManuscriptId ?? null, status: 'pending', exportAfterApply: update.exportAfterApply,
-          } });
-        if (current && update.proposal?.roughCut && fence && !background) {
-          const activeFence = fence;
-          return (async () => {
-            cancelTimers();
-            paintTimer = saveTimer = undefined;
-            await persist();
-            await releaseRoughCut(activeFence);
-            background = true;
-            publish({ roundId });
-            onPlayable();
-          })();
-        }
+          ...(update.designDraft && { designPlan: {
+            baseRevision: base.revision, selectedManuscriptId: base.selectedManuscriptId, approvalId: base.manuscriptApprovalId,
+            model: message.model, reasoningEffort: context.reasoningEffort, request: planRequest, manuscript: lockedSource, anchors: planAnchors,
+            creativeBrief: creativeBrief(selectedBrief, update.designBrief),
+            attachments: planAttachments, assets: lockedMaterials.filter(ref => ref.kind === 'asset'), sections: update.designDraft, versions: [],
+          } }),
+          ...(update.proposal && { proposal: { ...pendingProposal(update.proposal), exportAfterApply: update.exportAfterApply } }) });
         break;
     }
     if (paintTimer === undefined) paintTimer = window.setTimeout(() => {
@@ -485,7 +532,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     let preparedAssets = references;
     const user: ProjectMessage = {
       id: roundId, roundId, startedAt: Date.now(), role: 'user', text: message.text.trim() || '请查看我引用的资源。',
-      manuscriptDecision: queued?.entry.manuscriptDecision,
+      manuscriptDecision: queued?.entry.manuscriptDecision, designPick: queued?.entry.designPick,
     };
     const firstLine = user.text.trim().split(/\r?\n/, 1)[0];
     const title = [...firstLine].slice(0, MAX_CHAT_TITLE_LENGTH).join('');
@@ -521,37 +568,124 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const version = /(?:^|按|改|在|用|基于|粗剪|\s)v\s*(\d+)(?![\d.])/i.exec(history.at(-1)?.text ?? '');
     const target = version ? cuts[Number(version[1]) - 1] : cuts.find(item => item.id === saved.previewedCutId);
     const preferred = target?.proposal?.artifacts?.candidate.id;
-    const available = await artifactCandidates(project.id, episode.id, episode.revision, chatId, { preferred, rejected });
+    const available = snapshot?.scriptCandidates ?? await artifactCandidates(project.id, episode.id, episode.revision, chatId, { preferred, rejected });
     const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history,
       preparedAssets, research, mentions.filter(member => saved.members.includes(member)), available);
     if (snapshot?.manuscriptDecision) input.contextSummary = snapshot.contextSummary;
     input.manuscriptDecision = snapshot?.manuscriptDecision ?? user.manuscriptDecision;
-    const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing);
-    if (version && creativeMode(input) === 'cut') {
+    input.designDecision = snapshot?.designDecision ?? (user.designPick && await loadDesignDecision(saved, user.designPick));
+    if (input.designDecision) {
+      input.scriptCandidates = [];
+      input.messages = history.slice(-1);
+    }
+    if (snapshot) input.reviewDraft = snapshot.reviewDraft;
+    const mode = creativeMode(input);
+    const targetDraft = reviewTarget(saved.messages, resources, episode, user.text);
+    const viewingDraft = draftViewRequest(user.text) && (!available.length || /稿|编剧|正文/.test(user.text));
+    const missingDraft = mode === 'revise' || mode === 'rewrite' && targetDraft.explicit && /原稿|稿子|编剧/.test(user.text) ||
+      viewingDraft && (targetDraft.versions.length || /原稿|稿子/.test(user.text));
+    const ambiguousEdit = targetDraft.available.length > 1 && (mode === 'rewrite' ||
+      !available.length && mode !== 'cut' && /修改|换成|改成|试试用/.test(user.text));
+    if (!snapshot && !input.manuscriptDecision && !input.designDecision && !input.reviewDraft && (missingDraft || ambiguousEdit)) {
+      const choices = targetDraft.versions.map((ref, i) => {
+        const draft = targetDraft.available.find(item => sameArtifact(item.artifact, ref));
+        return draft && `第 ${i + 1} 版《${draft.title}》`;
+      }).filter(Boolean);
+      const text = choices.length ? `需要看或修改哪份原稿？可以指定${choices.join('、')}。` : targetDraft.available.length ? '本集有多份原稿，请告诉我原稿标题或从原稿卡选择「提出修改」。' : '本集还没有可以打开的原稿。可以先聊聊想写的故事。';
+      await onCommit(stored => ({ ...stored, messages: [...stored.messages, { id: crypto.randomUUID(), role: 'assistant', member: 'director', roundId, text }] }));
+      finished = true;
+      return { sent: true, status: 'completed' };
+    }
+    const reviewSource = input.reviewDraft;
+    const reviewed = reviewSource && saved.messages.slice().reverse().find(item => item.manuscriptProposal && sameArtifact(item.manuscriptProposal.artifact, reviewSource))?.manuscriptProposal;
+    if (!writingMode(mode) && mode !== 'review' && mode !== 'explore') input.reviewDraft = undefined;
+    if (mode === 'plan') planRequest = designRequest(snapshot?.messages ?? saved.messages);
+    if (snapshot) input.creativeBrief = snapshot.creativeBrief;
+    else if (input.designDecision) input.creativeBrief = input.designDecision.creativeBrief;
+    else if (mode === 'review' && reviewed?.creativeBrief) input.creativeBrief = reviewed.creativeBrief;
+    else if (input.manuscriptDecision) {
+      const pick = input.manuscriptDecision;
+      const proposal = saved.messages.slice().reverse().find(item => item.manuscriptProposal?.status === 'applied' && sameArtifact(item.manuscriptProposal.artifact, pick.artifact));
+      const request = proposal?.roundId && saved.messages.find(item => item.id === proposal.roundId && item.role === 'user');
+      if (proposal?.manuscriptProposal?.creativeBrief) input.creativeBrief = proposal.manuscriptProposal.creativeBrief;
+      else if (request) input.creativeBrief = authorBrief(request.text);
+    } else if (planRequest && planRequest !== user.text) input.creativeBrief = authorBrief(planRequest);
+    const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing, ['plan', 'review', 'explore'].includes(mode));
+    if (!snapshot && version && mode === 'cut' && !input.designDecision) {
       const ref = target?.proposal?.artifacts?.candidate;
       const selected = available.find(item => ref && item.artifacts && sameArtifact(ref, item.artifacts.candidate));
       if (!selected) throw new Error('指定的粗剪已过期或不可用，请选择当前版本。');
       input.scriptCandidates = [selected];
     }
-    if (input.episode && !confirmed?.approved && (snapshot?.episode?.source || creativeMode(input) === 'cut')) {
+    if (input.episode && (snapshot?.episode?.source || mode === 'cut')) {
       const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: roundId, actor: 'owner' as const };
       const prior = input.scriptCandidates?.[0]?.artifacts?.candidate;
       const { reuse, text } = roughCutSource(saved.messages.flatMap(item => item.role === 'system' ? [] :
         [{ role: item.role, member: item.member, text: item.text }]), Boolean(prior));
-      const parent = prior && (reuse || version) ? await readArtifact(scope, prior) : undefined;
-      const pinned = snapshot?.episode?.source?.artifact ?? (parent?.kind === 'script_candidate' ? parent.body.manuscript : undefined);
-      const title = `拍摄依据 · 第 ${episode.number} 集`;
-      const source = pinned ? await readArtifact(scope, pinned) : await saveArtifact(scope, {
-        kind: 'manuscript', summary: title, idempotencyKey: `${roundId}:source`, body: { title, markdown: text, scenes: [] },
-      }, signal);
-      if (source.kind !== 'manuscript') throw new Error('无法锁定拍摄原文');
-      input.episode.source = { title: source.body.title, text: manuscriptMarkdown(source.body), artifact: artifactRef(source) };
-      if (!parent && !snapshot) input.scriptCandidates = [];
+      input.parentCandidate = snapshot ? snapshot.parentCandidate : !input.manuscriptDecision && (reuse || version) ? prior : undefined;
+      const parent = input.parentCandidate && await readArtifact(scope, input.parentCandidate);
+      if (parent && (parent.kind !== 'script_candidate' || parent.body.originChatId !== chatId || parent.body.baseRevision !== episode.revision ||
+          confirmed?.approved && (!input.episode.manuscript || !sameArtifact(input.episode.manuscript.artifact, parent.body.manuscript)))) {
+        throw Error('选定的粗剪与当前会话或原稿不一致');
+      }
+      if (parent) {
+        input.scriptCandidates = input.scriptCandidates?.filter(item => item.artifacts && sameArtifact(item.artifacts.candidate, parent));
+        if (!snapshot) input.creativeBrief = revisionBrief(parent.body.creativeBrief, input.creativeBrief, user.text);
+      } else input.scriptCandidates = [];
+      if (!confirmed?.approved) {
+        const pinned = input.designDecision?.manuscript ?? snapshot?.episode?.source?.artifact ?? parent?.body.manuscript ??
+          (reviewed && reviewed.status !== 'rejected' && text !== user.text ? reviewSource : undefined);
+        if (pinned && reviewed?.creativeBrief && sameArtifact(pinned, reviewed.artifact) && !snapshot && !parent) {
+          input.creativeBrief = creativeBrief(reviewed.creativeBrief, input.creativeBrief);
+        }
+        const title = `拍摄依据 · 第 ${episode.number} 集`;
+        const source = pinned ? await readArtifact(scope, pinned) : await saveArtifact(scope, {
+          kind: 'manuscript', shootingSource: true, summary: title, idempotencyKey: `${roundId}:source`, body: { title, markdown: text, scenes: [] },
+        }, signal);
+        if (source.kind !== 'manuscript') throw new Error('无法锁定拍摄原文');
+        input.episode.source = { title: source.body.title, text: manuscriptMarkdown(source.body), artifact: artifactRef(source) };
+        if (!pinned && text !== user.text && saved.messages.some(item => item.role === 'user' && item.text === text)) {
+          input.creativeBrief = creativeBrief(authorBrief(text), input.creativeBrief);
+        }
+      }
     }
-    const prepared={ ...input, projectBible: confirmed?.bible, episode: input.episode && { ...input.episode, manuscript: confirmed?.approved ? input.episode.manuscript : undefined, sceneIds: confirmed?.sceneIds }, artifactScope: { projectId: project.id, episodeId: episode.id, runId: roundId }, artifacts: (await listArtifacts(project.id)).filter(item => item.status === 'current' && (!item.ref.episodeId || item.ref.episodeId === episode.id)).map(({ ref, summary, authorRole }) => ({ ref, summary, authorRole })), workspaceTools: true };
-    if(snapshot){prepared.assets=snapshot.assets;prepared.team={...prepared.team!,mentions:[]};}
+    // Keep this run's own completed checks available on resume without changing its editing baseline.
+    if (snapshot && recoveryRecord?.outputs.some(ref => ref.kind === 'script_check')) {
+      const restored = await artifactCandidates(project.id, episode.id, episode.revision, chatId, { rejected, outputs: recoveryRecord.outputs });
+      const prior = input.scriptCandidates ?? [];
+      const ordered = input.parentCandidate ? [...prior, ...restored] : [...restored, ...prior];
+      input.scriptCandidates = [...new Map(ordered.map(item => [item.checkId, item])).values()].slice(0, 4);
+    }
+    const availableMedia = snapshot && [...snapshot.artifacts.map(item => item.ref), ...(recoveryRecord?.outputs ?? [])]
+      .filter(ref => ref.kind === 'asset');
+    const artifacts = (await listArtifacts(project.id))
+      .filter(({ status, ref }) => status === 'current' && (!ref.episodeId || ref.episodeId === episode.id) &&
+        (ref.kind !== 'asset' || !availableMedia || availableMedia.some(item => sameArtifact(item, ref))) &&
+        (ref.kind !== 'script_candidate' || input.scriptCandidates?.some(item => item.artifacts?.candidate && sameArtifact(item.artifacts.candidate, ref))) &&
+        (ref.kind !== 'design_sheet' || input.designDecision?.sheets.some(sheet => sameArtifact(sheet.ref, ref))))
+      .map(({ ref, summary, authorRole }) => ({ ref, summary, authorRole }));
+    const prepared = {
+      ...input, projectBible: confirmed?.bible, artifacts, workspaceTools: true,
+      episode: input.episode && { ...input.episode, manuscript: confirmed?.approved ? input.episode.manuscript : undefined, sceneIds: confirmed?.sceneIds },
+      artifactScope: { projectId: project.id, episodeId: episode.id, runId: roundId },
+    };
+    if (snapshot) {
+      prepared.assets = snapshot.assets;
+      prepared.assetCatalog = snapshot.assetCatalog?.filter(item => !item.ref.startsWith('asset:') || artifacts.some(({ref}) => ref.id === item.ref));
+      prepared.team = { ...prepared.team!, mentions: [] };
+    }
     lockedSource = prepared.episode?.manuscript?.artifact ?? prepared.episode?.source?.artifact;
-    lockedAssets = prepared.artifacts.filter(item => item.ref.kind === 'asset').map(item => item.ref);
+    selectedBrief = prepared.creativeBrief;
+    const materials = selectedMaterials(prepared);
+    if (planRequest) planAttachments = materials.filter(ref => ref.kind === 'asset');
+    lockedMaterials = [...materials.filter(ref => ref.kind !== 'asset'),
+      ...prepared.artifacts.filter(item => item.ref.kind === 'asset').map(item => item.ref)];
+    if (planRequest && lockedSource) {
+      const source = await readArtifact({ projectId: project.id, episodeId: episode.id, actor: 'owner' }, lockedSource);
+      if (source.kind === 'manuscript' && source.body.scenes.length) {
+        planAnchors = source.body.scenes.flatMap(scene => [scene.id, ...scene.beats.map(beat => `${scene.id} / ${beat.id}`)]);
+      }
+    }
     const claimed=await claimRun(prepared,chatId,ownedWebLock,context.resumeId);
     fence=fenceFor(claimed);releaseLease=maintainRunLease(fence,error=>browserTools.abort(error));
     await onCommit(stored=>stored);
@@ -562,7 +696,17 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     await persist();
     finished = true;
     const directorReply = [...run.values()].reverse().find(message => message.member === 'director' && message.role === 'assistant');
-    const blocked=[...run.values()].find(message=>message.failure||message.handoff?.outcome&&message.handoff.outcome.status!=='DONE' && !(message.member === 'qc_reviewer' && message.handoff.outcome.status === 'REVISE'));
+    const replies = [...run.values()];
+    const blocked = directorReply?.designPlan ? undefined : replies.find((reply, index) => {
+      const outcome = reply.handoff?.outcome;
+      if (!reply.failure && (!outcome || outcome.status === 'DONE' || reply.member === 'qc_reviewer' && outcome.status === 'REVISE')) return false;
+      const task = reply.handoff?.envelope;
+      return !task || !replies.slice(index + 1).some(later => later.member === reply.member && later.handoff?.outcome?.status === 'DONE' &&
+        later.handoff.envelope.expectedOutput === task.expectedOutput && later.handoff.envelope.objective === task.objective &&
+        later.handoff.envelope.inputArtifacts.length === task.inputArtifacts.length &&
+        task.inputArtifacts.every(ref => later.handoff!.envelope.inputArtifacts.some(input => sameArtifact(input, ref))) &&
+        later.handoff.envelope.sceneScope.join() === task.sceneScope.join());
+    });
     if (directorReply?.failure||blocked) status = 'failed';
     if(fence)await settleRun(fence,status==='failed'?'failed':'completed',directorReply?.failure??blocked?.failure??blocked?.handoff?.outcome?.summary??'');
   } catch (failure) {

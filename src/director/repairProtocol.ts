@@ -1,3 +1,5 @@
+import { validateCoreDialogue } from './candidateContent.ts';
+export { validateCoreDialogue } from './candidateContent.ts';
 import { z } from 'zod';
 import { artifactRefSchema, type ProductionArtifact } from './artifactProtocol.ts';
 import { qcIssueSchema } from './qcProtocol.ts';
@@ -28,18 +30,4 @@ export function validateRepairSource(original: string, next: string, assignment:
     if (!allowed.has(key) && canonicalJson(before.get(key) ?? []) !== canonicalJson(after.get(key) ?? [])) throw new Error(`返工修改了未指派的 ${key}，请仅修复报告定位的 Beat`);
   }
   validateCoreDialogue(next, manuscript);
-}
-export function validateCoreDialogue(script: string, manuscript: Extract<ProductionArtifact, { kind: 'manuscript' }>) {
-  const strings: string[] = [];
-  const collect = (value: unknown): void => {
-    if (Array.isArray(value)) value.forEach(collect);
-    else if (value && typeof value === 'object') for (const [key, entry] of Object.entries(value)) {
-      if (['text','draft','content'].includes(key) && typeof entry === 'string') strings.push(entry);
-      else if (entry && typeof entry === 'object') collect(entry);
-    }
-  };
-  parseDirectorScript(script).steps.forEach(row => collect(row.step));
-  for (const scene of manuscript.body.scenes) for (const beat of scene.beats) for (const dialogue of beat.dialogue) {
-    if (!strings.some(text => text.includes(dialogue.text))) throw new Error(`候选丢失了 ${scene.id}/${beat.id} 的已确认对白，请退回编剧确认`);
-  }
 }

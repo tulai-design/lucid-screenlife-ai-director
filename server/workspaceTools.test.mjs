@@ -15,7 +15,8 @@ test('workspace tools require browser support and director permissions', () => {
   assert.equal(director.names.has('update_workspace_info'), true);
   assert.equal(director.names.has('delete_workspace_item'), false);
   assert.equal(director.names.has('set_publication_artwork'), true);
-  assert.deepEqual([...capabilitiesFor('art_director', supported).names].filter(name => name !== 'read_skill'), []);
+  assert.deepEqual([...capabilitiesFor('art_director', supported).names].filter(name => name !== 'read_skill').sort(),
+    ['list_assets', 'read_artifact', 'read_episode', 'read_script', 'search_project_resources']);
 });
 
 test('workspace updates can clear a summary and reject ambiguous targets or model changes', () => {

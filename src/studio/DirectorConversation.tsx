@@ -1,4 +1,9 @@
-import ChatMedia, { chatMediaFiles } from './ChatMedia';
+import { reviewVersions } from './manuscriptReview';
+import DesignPlanCard from './DesignPlanCard';
+import type { DesignChange } from './designPlanStore';
+import ChatMedia from './ChatMedia';
+import { mediaPreviewMessage } from './chatMediaAttachments';
+import MediaChargeCard, { type PendingCharge } from './MediaChargeCard';
 import RunRecovery, { useRecoveryRuns } from './RunRecoveryNotice';
 import DiagnosticDetails from './DiagnosticDetails';
 import { diagnosticSummary, stageFailureSummary, toolDiagnosticSections } from './diagnosticPresentation';
@@ -16,7 +21,7 @@ import { decideVisualApproval } from './visualApprovalStore';
 import { visualDecisionText, type VisualApproval } from '../director/visualApproval';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpRight, Bookmark, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, Music2, Paperclip, Play, Plug, Settings2, Sparkles, Users, X,
+  Activity, ArrowUpRight, Bookmark, BookOpen, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileDiff, FileText, Globe, Image as ImageIcon, Music2, Paperclip, PenLine, Play, Plug, Settings2, Sparkles, Users, X,
 } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
@@ -66,6 +71,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   test_scene: ['正在后台静音试跑', '场次试跑通过'],
   propose_script_edits: ['正在校验改动', '已校验剧本改动'],
   save_manuscript: ['正在保存项目原稿', '已保存项目原稿'],
+  propose_design: ['正在整理拍摄方案', '已整理拍摄方案'],
   propose_manuscript: ['正在评估定稿', '已提出定稿建议'],
   invite_member: ['正在邀请成员', '已邀请成员'],
   delegate_to_member: ['成员正在处理任务', '成员已交付'],
@@ -122,6 +128,7 @@ interface Props {
   onAssets(): void;
   onImportImage(url: string): void;
   onWorkspace: WorkspaceAction;
+  charges: PendingCharge[];
   workspaceEpisodes: StudioEpisode[];
   onDeleteWorkspace(proposal: WorkspaceDeletion): Promise<unknown>;
   onBibleDecision(messageId: string, proposalId: string, approved: boolean): Promise<unknown>;
@@ -135,6 +142,7 @@ interface Props {
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
   onDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
+  onSaveDesign(id: string, change: DesignChange): Promise<StudioChat>;
   onManuscriptDecision(id: string, status: 'applied' | 'rejected'): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
   onPreview(script: string, framing?: StageFraming): void;
   onViewScript(): void;
@@ -142,6 +150,26 @@ interface Props {
   previewBusy: boolean;
   projectPicker: ReactNode;
   authoring: ReactNode;
+}
+
+function manuscriptDiff(before: string, after: string): DiffHunk[] {
+  const old = before.split('\n'), current = after.split('\n');
+  const hunks: DiffHunk[] = [];
+  let first = 0;
+  while (first < old.length && old[first] === current[first]) first++;
+  if (old.length === current.length) {
+    for (let i = first; i < old.length; i++) if (old[i] !== current[i]) {
+      hunks.push({ start: i + 1, lines: [{ type: 'remove', text: old[i] }, { type: 'add', text: current[i] }] });
+    }
+  } else {
+    let end = 0;
+    while (end < Math.min(old.length, current.length) - first && old.at(-1 - end) === current.at(-1 - end)) end++;
+    hunks.push({ start: first + 1, lines: [
+      ...old.slice(first, old.length - end).map(text => ({ type: 'remove' as const, text })),
+      ...current.slice(first, current.length - end).map(text => ({ type: 'add' as const, text })),
+    ] });
+  }
+  return hunks;
 }
 
 function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[] {
@@ -262,10 +290,10 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
 }
 
 export default function DirectorConversation({
-  runs, messageQueues, project, episode, chat, recentChats, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
+  runs, messageQueues, project, episode, chat, charges, recentChats, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onBibleDecision, onSaveResearch, onChatList, onRename, onDeleteChat,
-  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
+  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
   const liveMessages = runs.current?.liveMessages;
@@ -328,6 +356,8 @@ export default function DirectorConversation({
   const [compareCutId, setCompareCutId] = useState<string>();
   const recoveryRuns = useRecoveryRuns(project.id, chat.id, active, chat.updatedAt);
   const backgroundRuns = new Set(recoveryRuns.filter(row => row.status === 'background').map(row => row.id));
+  const drafts = useMemo(() => reviewVersions(conversation, resources, episode), [conversation, resources, episode]);
+  const [draftView, setDraftView] = useState<Record<string, 'read' | 'compare' | 'closed'>>({});
   const cutVersions = useMemo(() => new Map(conversation.filter(item => item.proposal?.roughCut).map((item, i) => [item.id, i + 1])), [conversation]);
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(liveMessages?.values() ?? [])])]
@@ -558,7 +588,7 @@ export default function DirectorConversation({
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
   const isEmpty = !conversation.some(message => message.role !== 'system');
   const transcript = useMemo(() => (isEmpty ? [] : conversation).map(message => {
-    if (message.manuscriptDecision) return { id: message.id, role: 'system' as const, text: message.text };
+    if (message.manuscriptDecision || message.designPick) return { id: message.id, role: 'system' as const, text: message.text };
     if (message.role === 'assistant' && isSpecialistRole(message.member)) return { id: message.id, role: 'assistant' as const, text: '' };
     return message;
   }), [conversation, isEmpty]);
@@ -618,7 +648,7 @@ export default function DirectorConversation({
           task: messages.get(delivery.id)?.task,
           onOpen: () => openWork(delivery.id) }} />)}</div> : null}
       {item.thoughts?.length ? <ReasoningPanel thoughts={item.thoughts} streaming={streaming} /> : null}
-      {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && <p className="studio-review-state" role="status">正在接收回复…</p>}
+      {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && !charges.some(request => request.taskId === item.id) && <p className="studio-review-state" role="status">正在接收回复…</p>}
     </>;
   }
 
@@ -649,9 +679,10 @@ export default function DirectorConversation({
 
   function renderMedia(item: ProjectMessage) {
     const streaming = isStreaming(item);
+    const preview = mediaPreviewMessage(item, assets);
     return <>
-      <ChatImages message={item} assets={assets} streaming={streaming} onAssets={onAssets} projectId={project.id} />
-      <ChatMedia message={item} assets={assets} streaming={streaming} projectId={project.id} />
+      <ChatImages message={preview} assets={assets} streaming={streaming} onAssets={onAssets} projectId={project.id} />
+      <ChatMedia message={preview} assets={assets} streaming={streaming} projectId={project.id} />
     </>;
   }
 
@@ -663,12 +694,53 @@ export default function DirectorConversation({
     return { rest: all.filter(delivery => !mediaRefs.has(delivery.ref.id)) };
   }
 
+  function renderDraft(item: ProjectMessage) {
+    const card = item.manuscriptProposal;
+    if (!card) return null;
+    const draft = resources.find((resource): resource is ManuscriptResource => resource.kind === 'manuscript' && sameArtifact(resource.artifact, card.artifact));
+    const parent = draft?.parent && resources.find((resource): resource is ManuscriptResource => resource.kind === 'manuscript' && sameArtifact(resource.artifact, draft.parent!));
+    const version = drafts.findIndex(ref => sameArtifact(ref, card.artifact)) + 1;
+    const parentVersion = parent && drafts.findIndex(ref => sameArtifact(ref, parent.artifact)) + 1;
+    const compareLabel = parentVersion ? `对比底稿 V${parentVersion}` : '对比底稿';
+    const status = card.status;
+    const stale = episode.id !== card.episodeId || (episode.selectedManuscriptId ?? null) !== card.previousId && episode.selectedManuscriptId !== card.resourceId;
+    const view = draftView[item.id] ?? (card.expanded ? 'read' : 'closed');
+    const toggle = (part: 'read' | 'compare') => setDraftView(state => ({ ...state, [item.id]: view === part ? 'closed' : part }));
+    const applied = episode.selectedManuscriptId === card.resourceId;
+    const label = applied ? '已定稿' : status === 'pending' && !stale ? '待审阅' : status === 'rejected' ? '未采用' : '历史原稿';
+    return <section className="studio-finalization-card" aria-label="定稿建议">
+      <div className="studio-proposal-head">
+        <span className="studio-proposal-icon"><FileText size={16} /></span>
+        <div><p className="studio-episode-kicker">第 {episode.number} 集 · 原稿 V{version}</p><h3>{draft?.title ?? '原稿已变更或移除'}</h3></div>
+        <span className="studio-profile-state" data-connected={applied}>{label}</span>
+      </div>
+      {card.reason && !card.expanded && <p className="studio-episode-summary">{card.reason}</p>}
+      {draft && <>
+        <div className="studio-draft-links" role="group" aria-label={`原稿 V${version} 操作`}>
+          <Button variant="outline" size="sm" aria-expanded={view === 'read'} title={view === 'read' ? '收起原稿' : '阅读完整原稿'} onClick={() => toggle('read')}>
+            <BookOpen aria-hidden="true" /><span>阅读<span className="studio-draft-extra">原稿</span></span>
+          </Button>
+          {parent && <Button variant="outline" size="sm" aria-expanded={view === 'compare'} title={view === 'compare' ? '收起对比' : compareLabel} onClick={() => toggle('compare')}>
+            <FileDiff aria-hidden="true" /><span>对比{parentVersion ? ` V${parentVersion}` : '底稿'}</span>
+          </Button>}
+          <Button variant="outline" size="sm" disabled={active || applying} onClick={() => void startWithMember(`请修改第 ${version} 版原稿，`)}>
+            <PenLine aria-hidden="true" /><span><span className="studio-draft-extra">提出</span>修改</span>
+          </Button>
+        </div>
+        {view === 'read' && <div className="studio-draft-reader studio-resource-text"><MessageMarkdown text={draft.text} /></div>}
+        {view === 'compare' && parent && <div className="studio-draft-reader">
+          <AIDiffReview readOnly files={[{ path: `${parent.title} → ${draft.title}`, hunks: manuscriptDiff(parent.text, draft.text) }]} />
+        </div>}
+      </>}
+      {status === 'pending' && !applied && !stale && <div className="studio-proposal-actions">
+        <Button size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'applied')}><Check size={14} /> 确认定稿并继续制作</Button>
+        <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}><X size={14} /> 暂不采用</Button>
+      </div>}
+    </section>;
+  }
+
   function renderDetails(item: ProjectMessage, inThread = false) {
     const proposal = item.proposal;
-    const finalization = item.manuscriptProposal;
-    const draftResource = finalization && resources.find(resource => resource.kind === 'manuscript' && sameArtifact(resource.artifact, finalization.artifact));
-    const staleFinalization = finalization && ((episode.selectedManuscriptId ?? null) !== finalization.previousId &&
-      episode.selectedManuscriptId !== finalization.resourceId || episode.id !== finalization.episodeId);
     const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
     const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
     const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
@@ -738,26 +810,8 @@ export default function DirectorConversation({
       </div>}
       {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
       {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
-      {finalization && <section className="studio-finalization-card" aria-label="定稿建议">
-        <div className="studio-proposal-head">
-          <span className="studio-proposal-icon"><FileText size={16} /></span>
-          <div><p className="studio-episode-kicker">定稿建议 · {episode.title} · 第 {finalization.artifact.revision} 版</p><h3>{draftResource?.title ?? (finalization.status === 'pending' ? '这份原稿已变更或移除' : '历史原稿')}</h3></div>
-          <span className="studio-profile-state" data-connected={finalization.status === 'applied'}>
-            {finalization.status === 'applied' ? '已定稿' : finalization.status === 'rejected' ? '未采用' : '待确认'}
-          </span>
-        </div>
-        <p className="studio-episode-summary">{finalization.reason}</p>
-        {draftResource?.kind === 'manuscript' && <details className="studio-finalization-preview">
-          <summary>预览原稿</summary>
-          <div className="studio-resource-text"><MessageMarkdown text={draftResource.text} /></div>
-        </details>}
-        {finalization.status === 'pending' ? <div className="studio-proposal-actions">
-          <Button size="sm" disabled={active || applying || !draftResource || Boolean(staleFinalization)}
-            onClick={() => void decideManuscript(item, 'applied')}><Check size={14} /> 确认定稿并继续制作</Button>
-          <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}><X size={14} /> 暂不采用</Button>
-          {staleFinalization && <p>本集定稿已有变化，请让导演重新建议。</p>}
-        </div> : <p className="studio-review-state">{finalization.status === 'applied' ? '已确认定稿' : '未采用这份建议'}</p>}
-      </section>}
+      {item.designPlan && <DesignPlanCard key={item.id} plan={item.designPlan} busy={active || applying}
+        onSave={async change => (await onSaveDesign(item.id, change)).messages.find(entry => entry.id === item.id)!.designPlan!} />}
       {proposal && <section className="studio-proposal" aria-label="剧本候选">
         <div className="studio-proposal-head">
           <span className="studio-proposal-icon"><CodeXml size={16} /></span>
@@ -814,7 +868,7 @@ export default function DirectorConversation({
       isMessageStreaming={message => isStreaming(messages.get(message.id))}
       beforeMessage={message => {
         const item = messages.get(message.id);
-        if (item?.manuscriptDecision) return null;
+        if (item?.manuscriptDecision || item?.designPick) return null;
         if (item?.role === 'user') return <p className="studio-owner-name">你 <span>群主</span><MemberIcon member="owner" /></p>;
         if (item?.role !== 'assistant') return null;
         return isSpecialistRole(item.member) ? renderMemberMessage(item, item.member) : renderIdentity(item);
@@ -837,7 +891,9 @@ export default function DirectorConversation({
       afterMessage={message => {
         const item = messages.get(message.id);
         return item && <>
+          {charges.filter(request => request.taskId === item.id).map(request => <MediaChargeCard key={request.id} request={request} />)}
           {renderMedia(item)}
+          {renderDraft(item)}
           {!isSpecialistRole(item.member) && renderDetails(item, true)}
         </>;
       }}

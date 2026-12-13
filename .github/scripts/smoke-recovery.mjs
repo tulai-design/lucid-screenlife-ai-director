@@ -29,7 +29,7 @@ try {
     const {PRODUCTION_PROTOCOL}=await import('/src/director/productionContract.ts');
     const projectId='local-recovery-checkpoints';await db.createProject({id:projectId,title:'恢复验收',description:'',baseUrl:null,bundledAssets:[],updatedAt:Date.now()});
     const [episode]=await db.listEpisodes(projectId),[chat]=await db.listChats(projectId);
-    const runId=crypto.randomUUID();const input={protocolVersion:PRODUCTION_PROTOCOL,artifactScope:{projectId,episodeId:episode.id,runId},profileId:'fixture',title:'恢复验收',script:'',assets:[],artifacts:[],messages:[{role:'user',text:'制作片段'}],stageFraming:{preset:'16:9',stageScale:'normal'},episode:{number:1,title:episode.title,summary:''},team:{members:['writer'],mentions:[],roles:{}}};
+    const runId=crypto.randomUUID();const input={chatId:chat.id,creativeBrief:{creativeIntent:'留出停顿',doNotDo:['不要配乐']},protocolVersion:PRODUCTION_PROTOCOL,artifactScope:{projectId,episodeId:episode.id,runId},profileId:'fixture',title:'恢复验收',script:'',assets:[],artifacts:[],messages:[{role:'user',text:'制作片段'}],stageFraming:{preset:'16:9',stageScale:'normal'},episode:{number:1,title:episode.title,summary:''},team:{members:['writer'],mentions:[],roles:{}}};
     const manuscriptBody={title:'静默',scenes:[{id:'Scene 01',title:'等待',timeAnchor:'深夜',objective:'保持静默',hook:'结束',beats:[{id:'Beat 01',windowIntent:'桌面',emotion:'平静',screenAction:'等待',dialogue:[],subtext:'静默',triggers:['开场'],pacing:'两秒'}]}]};
     return withProductionLock(projectId,episode.id,new AbortController().signal,async owned=>{
       const run=await claimRun(input,chat.id,owned),fence=fenceFor(run),taskId=crypto.randomUUID();
@@ -49,7 +49,11 @@ try {
     const {withProductionLock}=await import('/src/studio/runFence.ts');
     const art=await import('/src/studio/artifactStore.ts');const db=await import('/src/studio/projectStore.ts');
     return withProductionLock(state.projectId,state.episodeId,new AbortController().signal,async owned=>{
+      const changed = { ...state.input, creativeBrief: { ...state.input.creativeBrief, doNotDo: ['不要提示音'] } };
+      const blocked = await claimRun(changed,state.chatId,owned,state.runId).then(() => false, error => /创作要求/.test(error.message));
+      if (!blocked) throw Error('Resume silently changed the creative brief');
       const run=await claimRun(state.input,state.chatId,owned,state.runId),fence=fenceFor(run);
+      if (run.snapshot.creativeBrief.doNotDo.join() !== '不要配乐') throw Error('Lost original exclusions');
       if(run.attempt!==2)throw Error('Attempt did not advance');
       let late=false;try{await art.saveArtifact(state.scope,state.request);}catch{late=true;}if(!late)throw Error('Old epoch wrote after recovery');
       const retry=await art.saveArtifact({...state.scope,fence},state.request);
@@ -112,7 +116,7 @@ try {
   const fallback=await page.evaluate(async state=>{
     const {claimRun,fenceFor,settleRun}=await import('/src/studio/runRecovery.ts');const db=await import('/src/studio/projectStore.ts');
     const other=await db.createEpisode(state.projectId,'fallback','');
-    const input={...state.input,artifactScope:{projectId:state.projectId,episodeId:other.episode.id,runId:crypto.randomUUID()}};
+    const input={...state.input,chatId:other.chat.id,artifactScope:{projectId:state.projectId,episodeId:other.episode.id,runId:crypto.randomUUID()}};
     const first=await claimRun(input,other.chat.id,false);let rejected=false;
     try{await claimRun({...input,artifactScope:{...input.artifactScope,runId:crypto.randomUUID()}},other.chat.id,false);}catch{rejected=true;}
     await settleRun(fenceFor(first),'paused');return rejected;

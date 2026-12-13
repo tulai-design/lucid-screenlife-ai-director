@@ -51,6 +51,7 @@ export interface ToolCall {
   input: string | Record<string, string | number | boolean>;
   /** Why the agent wants this, shown under the input. */
   reason?: string;
+  details?: ReactNode;
   /** Destructive calls need a press and hold, and are never auto-approved. */
   destructive?: boolean;
   state: ToolCallState;
@@ -426,6 +427,7 @@ function ApprovalCard({
         )}
       </header>
       <ToolInput input={call.input} />
+      {call.details}
       {call.reason && (
         <p className="mt-2 text-xs text-zinc-500 leading-relaxed dark:text-zinc-400">
           {call.reason}

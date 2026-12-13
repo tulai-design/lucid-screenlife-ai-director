@@ -124,6 +124,79 @@ try {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.setViewport({ width: 1280, height: 950 });
+
+  await page.goto(origin + '/studio/settings');
+  await page.waitForSelector('.studio-provider-presets button:not(:disabled)');
+  await page.evaluate(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+      if (url !== '/api/director/agent/models') return fetch(url, options);
+      const { apiKey } = JSON.parse(options.body);
+      const id = apiKey === 'fixture-a' ? 'demo-one' : apiKey === 'fixture-b' ? 'demo-two' : 'wrong-key';
+      return Response.json({ models: [{ id }, { id: 'other' }] });
+    };
+    [...document.querySelectorAll('.studio-provider-presets button')].find(button => button.textContent.includes('APIMart')).click();
+  });
+  const keyField = '#director-model-key';
+  const loadModels = '.studio-model-dialog .studio-key-field > button';
+  const catalogState = () => page.evaluate(() => [
+    document.querySelector('#director-model-key').value, document.querySelector('#director-model-id').value,
+    document.querySelector('#director-context-window').value, document.querySelector('.studio-catalog-search input')?.value,
+    document.querySelector('.studio-catalog-info')?.textContent,
+  ]);
+  await page.waitForSelector(keyField);
+  await page.type(keyField, 'fixture-a');
+  await page.click(loadModels);
+  const firstModel = '.studio-catalog-results button[title="demo-one"]';
+  await page.waitForSelector(firstModel);
+  await page.click(firstModel);
+  await page.type('#director-context-window', '8192');
+  await page.type('.studio-catalog-search input', 'demo');
+  const expected = ['fixture-a', 'demo-one', '8192', 'demo', '1 / 2 个模型'];
+  assert.deepEqual(await catalogState(), expected);
+  await page.focus(keyField);
+  // Exercise the browser's autofill pseudo-class even for a trusted input event.
+  const devtools = await page.createCDPSession();
+  await devtools.send('DOM.enable');
+  await devtools.send('CSS.enable');
+  const { root } = await devtools.send('DOM.getDocument');
+  const { nodeId } = await devtools.send('DOM.querySelector', { nodeId: root.nodeId, selector: keyField });
+  await devtools.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['autofill'] });
+  await page.keyboard.sendCharacter('unwanted-fill');
+  await devtools.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+  await devtools.detach();
+  assert.deepEqual(await catalogState(), expected);
+  await page.evaluate(() => {
+    // Simulate an extension replacing the focused key and the adjacent model ID together.
+    for (const id of ['director-model-key', 'director-model-id']) {
+      const field = document.getElementById(id);
+      field.value = 'unwanted-fill';
+      field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  assert.deepEqual(await catalogState(), expected);
+  await page.$eval(keyField, input => input.select());
+  await page.keyboard.sendCharacter('fixture-b');
+  assert.deepEqual(await catalogState(), ['fixture-b', 'demo-one', '8192', 'demo', '1 / 2 个模型 · 密钥已更改，请重新拉取列表']);
+  await page.click(loadModels);
+  await page.waitForSelector('.studio-catalog-results button[title="demo-two"]');
+  assert.deepEqual(await catalogState(), ['fixture-b', ...expected.slice(1)]);
+  await page.click('#director-model-provider');
+  await page.waitForSelector('[role="option"]');
+  await page.$$eval('[role="option"]', options => options.find(item => item.textContent.includes('AIHubMix')).click());
+  await page.waitForSelector('.studio-model-catalog', { hidden: true });
+  assert.equal(await page.$eval(keyField, input => input.value), '');
+  await page.goto(origin + '/studio/tools');
+  const configureService = '.studio-service-card:first-child .studio-capability-footer button:not(:disabled)';
+  await page.waitForSelector(configureService);
+  await page.click(configureService);
+  await page.waitForSelector('#studio-service-key');
+  await page.$eval('#studio-service-key', input => { input.value = 'silent-fill'; });
+  await page.type('#studio-service-key', 'manual');
+  assert.equal(await page.$eval('#studio-service-key', input => input.value), 'manual');
+  console.log('PASS: model settings ignore autofill and retain filtered results while changing a key.');
+
   await page.goto(origin + '/studio');
   await page.waitForSelector('.studio-composer textarea');
   const project = await page.evaluate(async body => {
@@ -181,7 +254,7 @@ try {
       messages: chat.messages.length, notes: (await store.getProject(id)).continuity.text, kinds: (await store.listResources(id)).map(row => row.kind).sort() };
   }, project.id);
   assert.deepEqual(stored, { count: 2, script: '', framing: { preset: '9:16', stageScale: 'normal' },
-    tools: ['read_artifact', 'read_script', 'list_assets', 'save_manuscript', 'web_search'], messages: 0, notes, kinds: ['manuscript', 'note', 'research'] });
+    tools: ['read_artifact', 'read_script', 'list_assets', 'save_manuscript', 'read_episode', 'search_project_resources', 'web_search'], messages: 0, notes, kinds: ['manuscript', 'note', 'research'] });
   await send('SERIES_FOLLOWUP 请查看上集制作进度、这集的发布准备，以及项目资料里的旧号。');
 
   const manual = await page.evaluate(async () => {

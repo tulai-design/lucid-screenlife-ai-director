@@ -18,7 +18,7 @@ export const DIRECTOR_TOOLS = {
   estimate_media_cost: { name: '估算媒体费用', description: '按模型、时长、参考素材估算 APIMart 费用。', group: 'project' },
   inspect_media_generation: { name: '查询媒体生成能力', description: '查看此角色的实际生成权限、连接状态、模型和调用参数。', group: 'project' },
   request_visual_approval: { name: '送审关键图片', description: '将关键道具或封面交给群主确认。', group: 'project' },
-  read_artifact: { name: '读取制作工件', description: '按角色和版本读取当前制作工件。', group: 'project' },
+  read_artifact: { name: '读取制作工件', description: '按 ID 和版本读取本项目任意剧集的制作工件和历史版本。', group: 'project' },
   save_storyboard: { name: '保存分镜表', description: '保存首帧布局与逐 Beat 分镜。', group: 'project' },
   save_audio_cue: { name: '保存声音表', description: '保存合法音源和事件节拍。', group: 'project' },
   submit_qc_report: { name: '提交审片报告', description: '保存针对同一候选与凭证的审片结论。', group: 'project' },
@@ -37,7 +37,7 @@ export const DIRECTOR_TOOLS = {
   read_episode: { name: '查询剧集', description: '按集号查看当前项目内的制作进度、已确认原稿、正式剧本或发布准备情况。可按场次或分页读取正文。', group: 'project' },
   propose_project_bible: { name: '提议更新全剧设定', description: '提交人物关系、时间线、伏笔和固定道具等全剧设定的完整更新提案，由群主确认。', group: 'project' },
   save_project_resource: { name: '保存项目资料', description: '按群主要求保存项目参考链接或创作笔记。链接只保存来源和摘要，不请求网页。', group: 'project' },
-  search_project_resources: { name: '查找项目资料', description: '按标题、链接或正文查找当前项目里已保存的参考资料与创作笔记。', group: 'project' },
+  search_project_resources: { name: '查找项目资料', description: '按关键词查全项目原稿、分镜、声音、素材、剧本、审片和笔记。省略关键词列出目录，返回集号和 read_artifact 可用的 ID 与版本。', group: 'project' },
   update_workspace_info: { name: '修改项目或剧集信息', description: '修改当前项目或指定剧集的标题、简介。', group: 'project' },
   set_publication_artwork: { name: '设置发布封面和图片标题', description: '为指定剧集选择素材库图片及封面裁剪，保存到发布草稿。', group: 'project' },
   delete_workspace_item: { name: '提议删除项目或剧集', description: '在群聊提交本地项目或剧集删除提案，由群主确认。', group: 'project' },
@@ -131,8 +131,10 @@ export function toolsForRole(role: StudioRole) {
   return TOOL_IDS.filter(id => ROLE_PRESETS[role]?.allowedTools.includes(id));
 }
 
+export const PROJECT_READ_TOOLS: readonly DirectorToolId[] = ['read_artifact', 'read_episode', 'read_script', 'search_project_resources', 'list_assets'];
+
 export function selectedRoleTools(role: StudioRole, selected?: readonly DirectorToolId[]) {
-  return toolsForRole(role).filter(id => selected ? selected.includes(id) : ROLE_PRESETS[role].defaultTools.includes(id));
+  return toolsForRole(role).filter(id => selected ? PROJECT_READ_TOOLS.includes(id) || selected.includes(id) : ROLE_PRESETS[role].defaultTools.includes(id));
 }
 
 export function selectedRoleSkills(role: StudioRole, selected?: string[]) {

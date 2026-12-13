@@ -133,7 +133,7 @@ export const SCRIPT_OPERATIONS = {
     autoRebootMs: '蓝屏转储走完后再等待多少毫秒重启，省略不自动重启。',
   } },
   'os.bsod.clear': { summary: '关闭蓝屏覆盖层。', parameters: {} },
-  'os.desktop.addFile': { summary: '添加可打开的桌面文本文档。', parameters: {
+  'os.desktop.addFile': { summary: '添加或更新桌面文本文件。再次传入同一 id 和新的 label 可改名，需同时传入完整 content。', parameters: {
     id: '必填。桌面图标 ID，可用 desktop.icon:<ID> 定位。', label: '必填。可见文件名。', content: '必填。文件正文，可用 JSON 转义换行。',
     col: '桌面图标列索引，0 起。', row: '桌面图标行索引，0 起。',
   } },
@@ -312,7 +312,7 @@ const openPayload = {
   common: { instant: '可选。true 跳过应用启动等待。' },
   'my-computer': { initialPath: '打开时显示的系统路径，省略打开计算机。' },
   'my-documents': { initialPath: '打开时显示的文档路径。' },
-  ie6: { url: '初始地址字符串。使用模拟器已实现的页面。' },
+  ie6: { url: '编排搜索时省略此字段。从模拟首页向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。' },
   notepad: { title: '窗口标题。', content: '初始正文，支持换行。' },
   'qq-chat': {
     targetId: '已配置的好友或群 ID。建议必填，也用于定位 qq.chat.input:<ID>。',

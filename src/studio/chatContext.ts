@@ -1,3 +1,6 @@
+import { reviewTarget } from './manuscriptReview.ts';
+import { creativeMode, writingMode } from '../director/creationIntent.ts';
+import { authorBrief, creativeBrief, creativeBriefSchema } from '../director/creativeBrief.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import { AGENT_ASSET_CATALOG_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
   isSpecialistRole, type AgentAsset, type AgentInput, type AgentMessage, type RoleSettings, type SpecialistRole,
@@ -42,8 +45,9 @@ function messageContext(message: ProjectMessage): AgentMessage | undefined {
   if (message.role === 'assistant' && message.member && message.member !== 'director') {
     const outcome = message.handoff?.outcome;
     const refs = message.artifactDeliveries?.map(item => item.ref) ?? [];
-    if (!outcome && !refs.length) return;
-    return { role: 'assistant', member: message.member, text: JSON.stringify({ role: message.member, status: outcome?.status ?? '交付已保存', summary: outcome?.summary, artifacts: outcome?.outputArtifacts ?? refs, issues: outcome?.issues ?? [] }) };
+    const card = message.manuscriptProposal;
+    if (!outcome && !refs.length && !card) return;
+    return { role: 'assistant', member: message.member, text: JSON.stringify({ role: message.member, status: outcome?.status ?? '交付已保存', summary: outcome?.summary, artifacts: outcome?.outputArtifacts ?? refs, manuscript: card && { artifact: card.artifact, status: card.status }, issues: outcome?.issues ?? [] }) };
   }
   if (message.role === 'system' || !message.text.trim() && !message.attachments?.length && !message.tools?.length &&
       !message.proposal && !message.manuscriptProposal && !message.failure && !message.videoExport) return;
@@ -54,6 +58,7 @@ function messageContext(message: ProjectMessage): AgentMessage | undefined {
     message.tools?.length ? `工具回执：${JSON.stringify(message.tools.map(({ name, state }) => ({
       name, state,
     })))}` : '',
+    message.designPlan ? `拍摄方案 v${message.designPlan.versions.length}（${Object.keys(message.designPlan.sections).join('、')}）` : '',
     message.proposal ? `剧本提案：${message.proposal.summary}（${message.proposal.status}）` : '',
     message.manuscriptProposal ? `定稿建议：${JSON.stringify({ resourceId: message.manuscriptProposal.resourceId, artifact: message.manuscriptProposal.artifact,
       status: message.manuscriptProposal.status, reason: message.manuscriptProposal.reason })}` : '',
@@ -154,7 +159,10 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
     ...context.assets.map(({ id, name, type }) => ({ ref: `asset:${id}`, name: name.slice(0, 255), type })),
   ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
   const request = history.at(-1)?.text ?? '';
-  return {
+  const target = reviewTarget(chat.messages, resources, episode, request);
+  const input: AgentInput = {
+    reviewDraft: target.selected?.artifact,
+    chatId: chat.id, creativeBrief: authorBrief(request),
     protocolVersion: PRODUCTION_PROTOCOL, artifacts: [], artifactScope: { projectId: project.id, episodeId: episode.id, runId: crypto.randomUUID() }, profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
     contextSummary: activeSummary(chat)?.text,
     scriptCandidates,
@@ -169,6 +177,22 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
     team: { members: chat.members, removedMembers: chat.removedMembers, mentions: mentions.filter(isSpecialistRole), roles: activeRoles },
     skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
   };
+  const mode = creativeMode(input);
+  if (mode === 'explore' || writingMode(mode)) {
+    // Keep author choices across compaction, excluding assistant suggestions, dialogue and transient commands.
+    const prior = chat.messages.filter(item => item.role === 'user' && !item.manuscriptDecision && !item.designPick);
+    let brief = input.creativeBrief;
+    if (prior.at(-1)?.text === request) prior.pop();
+    if (/^(?:新故事|换个故事|另起一个故事|忘掉之前的要求)/.test(request.trim())) return input;
+    for (const item of prior.reverse()) {
+      if (/^(?:请)?(?:忘掉|取消|清除|忽略)(?:之前|原来|原有)的?(?:要求|限制|禁区|取舍)|^(?:新故事|换个故事|另起一个故事)/.test(item.text.trim())) break;
+      const part = authorBrief(item.text);
+      const combined = creativeBriefSchema.safeParse({ creativeIntent: [...new Set([part.creativeIntent, brief.creativeIntent].filter(Boolean))].join('\n'), doNotDo: [...new Set([...part.doNotDo, ...brief.doNotDo])] });
+      if (combined.success) brief = creativeBrief(combined.data);
+    }
+    input.creativeBrief = brief;
+  }
+  return input;
 }
 
 export async function compactChat(chat: StudioChat, profileId: string, contextWindow: number | undefined,

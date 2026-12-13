@@ -361,10 +361,11 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
                 className="xp-input"
                 style={{ flex: 1, height: 24 }}
                 placeholder="输入搜索词，如：周杰伦烟花易冷、QQ2010皮肤、QQ农场攻略..."
+                data-director-id="ie.search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
-              <button className="xp-btn" onClick={() => navigateActiveTab('http://www.baidu.com/')}>
+              <button data-director-id="ie.search.submit" className="xp-btn" onClick={() => navigateActiveTab('http://www.baidu.com/')}>
                 百度搜索
               </button>
             </div>
@@ -422,6 +423,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
               <input
                 className="xp-input"
                 style={{ flex: 1, height: 26, fontSize: 13 }}
+                data-director-id="ie.search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Windows 7 旗舰版 / QQ 2010 下载"

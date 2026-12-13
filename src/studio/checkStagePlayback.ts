@@ -19,6 +19,12 @@ function parseMedia(step: unknown, callback: (record: Record<string, unknown>, k
     return;
   }
   const record = step as Record<string, unknown>;
+  // A simulated browser address is navigation, never an image to fetch.
+  if (record.op === 'os.open' && record.appId === 'ie6') {
+    const url = (record.payload as { url?: unknown } | undefined)?.url;
+    if (typeof url === 'string' && url.trim()) callback(record, 'payload.url', url);
+    return;
+  }
   for (const [key, value] of Object.entries(record)) {
     if (typeof value === 'string' && (SCRIPT_MEDIA_FIELDS as readonly string[]).includes(key) && value.trim()) {
       callback(record, key, value.trim());
@@ -102,7 +108,7 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
   const parsed = parseDirectorScript(check.script);
   const steps = parsed.steps.filter(step => step.line <= (check.throughLine ?? Infinity));
   const errors = parsed.errors.filter(error => error.line <= (check.throughLine ?? Infinity));
-  const urlChecks = new Map<string, { line: number; ref: string }>();
+  const urlChecks = new Map<string, { line: number; ref: string; relative: string; kind: string }>();
 
   function issue(line: number, ref: string, message: string) {
     if (issues.length < STAGE_CHECK_MAX_ISSUES) issues.push({ line, code: 'asset', target: ref.slice(0, 250), message: message.slice(0, 500) });
@@ -132,12 +138,18 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
     const lines = check.script.trimStart().startsWith('[') ? Array.from({ length: steps.length }, () => '') : check.script.split(/\r?\n/);
     for (const { line, step } of steps) {
       parseMedia(step, (record, key, ref) => {
+        if (key === 'payload.url') {
+          issues.push({ code: 'stage', line, target: 'ie.search', message: '舞台只提供模拟搜索，无法访问真实地图或外部网页。请省略 payload.url，从首页向 ie.search 输入关键词，再点击 ie.search.submit。' });
+          return;
+        }
+        const kind = record.op === 'audio.play' ? 'audio' : record.op === 'video.play' ? 'video' : 'image';
         if (ref.startsWith('asset:')) {
           const id = ref.slice(6);
+          const asset = ASSET_ID.test(id) && context.library.get(id);
+          if (!asset) { issue(line, ref, '浏览器项目库缺少此素材'); return; }
+          if (!asset.file.type.startsWith(kind + '/')) { issue(line, ref, `此处需要 ${kind} 素材，实际为 ${asset.file.type || '未知类型'}`); return; }
           let url = objectUrls.get(id);
           if (!url) {
-            const asset = ASSET_ID.test(id) && context.library.get(id);
-            if (!asset) { issue(line, ref, '浏览器项目库缺少此素材'); return; }
             url = URL.createObjectURL(asset.file);
             objectUrls.set(id, url);
           }
@@ -153,21 +165,22 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
           return;
         }
         const relative = url.pathname + url.search;
-        if (!urlChecks.has(relative)) urlChecks.set(relative, { line, ref });
+        const identity = `${kind}:${relative}`;
+        if (!urlChecks.has(identity)) urlChecks.set(identity, { line, ref, relative, kind });
         record[key] = relative;
       });
       lines[line - 1] = JSON.stringify(step);
       if (issues.length >= STAGE_CHECK_MAX_ISSUES) break;
     }
     if (issues.length) return failed(issues);
-    const media = [...urlChecks];
+    const media = [...urlChecks.values()];
     for (let offset = 0; offset < media.length; offset += 8) {
-      const checks = await Promise.all(media.slice(offset, offset + 8).map(async ([url, source]) => {
-        const response = await fetch(url, { method: 'HEAD', mode: 'same-origin', credentials: 'omit', redirect: 'error', signal: lifetime }).catch(() => undefined);
+      const checks = await Promise.all(media.slice(offset, offset + 8).map(async source => {
+        const response = await fetch(source.relative, { method: 'HEAD', mode: 'same-origin', credentials: 'omit', redirect: 'error', signal: lifetime }).catch(() => undefined);
         lifetime.throwIfAborted();
-        return { ...source, exists: Boolean(response?.ok && /^(image|audio|video)\//i.test(response.headers.get('content-type') || '')) };
+        return { ...source, exists: Boolean(response?.ok && response.headers.get('content-type')?.toLowerCase().startsWith(source.kind + '/')) };
       }));
-      for (const { line, ref, exists } of checks) if (!exists) issue(line, ref, '舞台地址没有返回可用的图片、音频或视频');
+      for (const { line, ref, kind, exists } of checks) if (!exists) issue(line, ref, `舞台地址没有返回所需的 ${kind} 素材`);
       if (issues.length >= STAGE_CHECK_MAX_ISSUES) break;
     }
     if (issues.length) return failed(issues);

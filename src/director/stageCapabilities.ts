@@ -29,7 +29,7 @@ export const STAGE_CAPABILITIES = {
   },
   desktop: {
     name: 'Windows 7 桌面', windows: [],
-    actions: '可设置时间、桌面背景、通知和窗口状态。os.layout 使用实际窗口 instanceId 设置 x/y/width/height，可设 focus；instanceId 来自试跑场末快照。支持鼠标点击、拖动、键盘、字幕和镜头。壁纸可由 os.wallpaper 使用已存在的素材引用。',
+    actions: '可设置时间、桌面背景、通知和窗口状态。os.desktop.addFile 再次传同一 id 和新 label 可重命名桌面文件，保留原 content。os.layout 使用实际窗口 instanceId 设置 x/y/width/height，可设 focus；instanceId 来自试跑场末快照。支持鼠标点击、拖动、键盘、字幕和镜头。壁纸可由 os.wallpaper 使用已存在的素材引用。',
     anchors: ['desktop.surface', 'desktop.notification', 'taskbar.clock', 'window:<appId>'],
     limits: '能表现插卡、弹窗或磁盘界面。真实 SD 卡、底层数据恢复和操作系统功能不会在舞台中执行。',
   },
@@ -81,6 +81,12 @@ export const STAGE_CAPABILITIES = {
     actions: '可以打开软件管家，展示分类、安装进度、安装和卸载的模拟状态。',
     anchors: ['window:360-softmgr'],
     limits: '已确认窗口锚点。具体软件行和安装按钮还没有稳定导演锚点。',
+  },
+  ie6: {
+    name: 'Internet Explorer', windows: ['ie6'], anchors: ['ie.search', 'ie.search.submit', 'window:ie6'],
+    actions: '在模拟搜索页输入关键词，页面随输入更新。',
+    limits: '只显示模拟结果，不能访问真实网络。省略 url，在首页输入后点击 ie.search.submit 切到模拟百度结果页。',
+    example: '{"op":"os.open","appId":"ie6"}\n{"op":"type","target":"ie.search","text":"沿海公路 日落"}\n{"op":"cursor.click","target":"ie.search.submit"}',
   },
   notepad: {
     name: '记事本', windows: ['notepad'],

@@ -20,9 +20,28 @@ const names = ['编剧', '美术', '摄影', '音效', '脚本', '审片'];
 const completed = new Set();
 const waitingCrew = new Set();
 let releaseCrew;
+let storyRequests = 0, writingAttempts = 0;
 const delayedCrew = new Promise(resolve => { releaseCrew = resolve; });
-const cutScript = '// Scene 01 / Beat 01\n{"op":"camera.creep","deltaZoom":0.1,"duration":600}\n{"op":"audio.play","src":"/sounds/qq2010/msg.wav"}\n{"op":"wait","ms":900}';
+// Both scenes wait 900 ms. Only the message beat in the second scene may change.
+const messageCut = (volume, pauseMs) => `// ===== Scene 01 =====
+// Beat 01
+{"op":"camera.creep","deltaZoom":0.1,"duration":600}
+{"op":"wait","ms":900}
+// ===== Scene 02 =====
+// Beat 01
+{"op":"audio.play","id":"message","src":"/sounds/qq2010/msg.wav","volume":${volume}}
+{"op":"wait","ms":${pauseMs}}
+// Beat 02
+{"op":"wait","ms":200}`;
+const cutScript = messageCut(0.35, 900);
+const messageEdit = {
+  startLine: 7, deleteCount: 2,
+  replacement: '{"op":"audio.play","id":"message","src":"/sounds/qq2010/msg.wav","volume":0.55}\n{"op":"wait","ms":1400}',
+};
 let longTaskBatches = 0;
+let designTrials = 0;
+let interruptedDesign = false;
+const assignedBriefs = [];
 const proofScript = fixture.candidate.body.script;
 const proofId = fixture.check.body.checkId;
 const lockedManuscript = { title: fixture.manuscript.body.title, text: manuscriptMarkdown(fixture.manuscript.body), artifact: artifactRef(fixture.manuscript) };
@@ -44,7 +63,125 @@ const provider = createServer(async (req, res) => {
   const role = roles[index] ?? 'director';
   const last = body.messages.at(-1);
   const tools = body.tools ?? [];
+  if (system.includes('粗剪创作复核')) {
+    assert.equal(tools.length, 0);
+    const result = JSON.parse(last.content);
+    if (!result.obstacle) {
+      assert.match(result.script, /"op"/);
+      assert.ok(result.steps > 0 && result.mode);
+      if (result.request.includes('ROUGH_CUT_PROBE')) {
+        waitingCrew.add('director-review');
+        await delayedCrew;
+      }
+    }
+    const content = result.obstacle ? '这次没有完成粗剪，请核对原稿节拍。' : '我建议保留消息前的停顿，看片时留意提示音是否抢戏。';
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+  }
   let call;
+  if (JSON.stringify(body.messages).includes('出一个小说类似的稿子')) {
+    const tool = (name, data) => ({ tool_calls: [{ id: name, type: 'function', function: { name, arguments: JSON.stringify(data) } }] });
+    const markdown = '她骑得很慢，怕先到海边。';
+    let message;
+    if (role === 'writer' && last.role === 'user') {
+      assert.match(last.content, /出一个小说类似的稿子/);
+      assert.equal(tools.find(item => item.function.name === 'save_manuscript').function.parameters.properties.scenes.maxItems, 0);
+      message = tool('save_manuscript', { title: '日落', markdown, scenes: [], idempotencyKey: crypto.randomUUID() });
+    } else if (role === 'writer') {
+      assert.ok(!JSON.parse(last.content).error, last.content);
+      message = { content: '已保存。' };
+    } else if (last.role === 'user') {
+      message = tool('delegate_to_member', { member: 'writer', objective: '写出日落时告别的那一刻' });
+    } else if (last.tool_call_id === 'delegate_to_member') {
+      assert.equal(JSON.parse(last.content).manuscriptText, markdown);
+      message = tool('read_artifact', { kind: 'manuscript', version: 'latest' });
+    } else {
+      assert.equal(last.tool_call_id, 'read_artifact');
+      assert.equal(JSON.parse(last.content).artifact.body.markdown, markdown);
+      message = { content: '她骑得慢，是舍不得和他告别。' };
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }));
+  }
+  if (JSON.stringify(body.messages).includes('DRAFT_REVIEW_PROBE')) {
+    storyRequests++;
+    const tool = (name, data) => ({ tool_calls: [{ id: name, type: 'function', function: { name, arguments: JSON.stringify(data) } }] });
+    const has = name => tools.find(item => item.function.name === name)?.function;
+    let message = { content: '已交付新稿。' };
+    if (role === 'director' && last.role === 'user') {
+      assert.ok(!has('invite_member') && !has('test_scene'));
+      if (!has('delegate_to_member')) {
+        assert.ok(!has('save_manuscript'));
+        assert.match(system, /创作伙伴/);
+        message = { content: '日记里可以缺一天，偏偏那天他们一起看了日落。你想拍成一集还是几集？' };
+      } else {
+        const schema = has('delegate_to_member').parameters.properties;
+        assert.deepEqual(schema.member.enum, ['writer']);
+        assert.ok(!schema.includeEpisodeScript);
+        // Even an inappropriate flag or a guessed draft ID should not derail a revision.
+        const edit = last.content.includes('颜文字'), blocked = last.content.includes('测试缺少材料');
+        const objective = `DRAFT_REVIEW_PROBE ${blocked ? '缺少材料' : edit ? '改动' : last.content.includes('重写') ? '第二稿' : '第一稿'}`;
+        message = tool('delegate_to_member', { member: 'writer', objective, includeEpisodeScript: true,
+          ...(edit && { inputIds: ['guessed-draft-id'] }) });
+        if (blocked) message.tool_calls.push({ ...tool('delegate_to_member', { member: 'writer', objective: 'DRAFT_REVIEW_PROBE 换措辞重复派工' }).tool_calls[0], id: 'duplicate' });
+      }
+    } else if (role === 'writer' && last.role === 'user') {
+      writingAttempts++;
+      const prompt = JSON.stringify(body.messages);
+      assert.match(prompt, /三集/);
+      if (prompt.includes('缺少材料')) {
+        message = { content: JSON.stringify({ status: 'NEED_UPSTREAM_FIX', summary: '需要补充结尾的台词。', issues: ['缺少结尾'] }) };
+      } else if (has('save_manuscript').parameters.properties.edits) {
+        assert.match(last.content, /自制表情包/);
+        assert.match(last.content, /场末留白/);
+        message = tool('save_manuscript', { edits: [{ sceneId: 'Scene 01', beatId: 'Beat 01', field: 'screenAction', before: '自制表情包', after: '大型颜文字' }] });
+      } else {
+        const draft = structuredClone(manuscriptBody);
+        draft.title = prompt.includes('第二稿') ? '日记的空白页' : '少年日记';
+        draft.scenes[0].hook = '场末留白';
+        draft.scenes[0].beats[0].screenAction = `在聊天窗口发送自制表情包。${draft.title}`;
+        message = tool('save_manuscript', { ...draft, idempotencyKey: crypto.randomUUID() });
+      }
+    } else if (role === 'writer' && last.role === 'tool') {
+      assert.ok(!JSON.parse(last.content).error, last.content);
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }));
+  }
+  if (JSON.stringify(body.messages).includes('先给我看方案，别开拍。')) {
+    const names = tools.map(tool => tool.function.name);
+    const tool = (name, args) => ({ tool_calls: [{ id: name, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+    let message = { content: '已完成。' };
+    if (names.includes('propose_design')) {
+      assert.ok(!names.some(name => ['delegate_to_member', 'test_scene', 'generate_media', 'generate_image', 'save_manuscript', 'prepare_episode_publication'].includes(name)));
+      const sections = { creativeIntent: '让观众看见她的犹豫', doNotDo: [], events: '## Scene 01 / Beat 01\n她收到了一条消息。\n\n## Scene 02 / Beat 01\n她打出「我也」，又删掉了。',
+        camera: '## Scene 02 / Beat 01\n镜头停在输入框，删完后留 900 毫秒。', visual: '## Scene 02\n保持原桌面。', sound: '## Scene 02\n只响一次消息音。' };
+      message = tool('propose_design', role === 'art_director' ? { visual: '美术成员的桌面' } : role === 'sound_designer' ? { sound: '音效成员的提示音' } : sections);
+    } else if (last.role === 'user') {
+      const request = body.messages.find(item => item.role === 'user').content;
+      assert.match(request, /1400 毫秒/);
+      assert.match(request, /"attachments":\["asset:/);
+      assert.match(request, /方案参考音.wav/);
+      assert.match(request, /"creativeIntent":"让观众看见她的犹豫，因为这场没有对白"/);
+      assert.match(request, /"doNotDo":\["别拍成惊悚片"\]/);
+      assert.doesNotMatch(request, /900 毫秒/);
+      if (role === 'director') message = tool('delegate_to_member', { member: 'script_engineer', objective: '按选定设计开拍', purpose: 'produce' });
+      else {
+        assert.equal(role, 'script_engineer');
+        if (!interruptedDesign) {
+          interruptedDesign = true;
+          // Interrupt after the browser has persisted the assignment but before any trial.
+          return;
+        }
+        assert.ok(last.content.includes('中断检查点'));
+        designTrials++;
+        message = tool('test_scene', { candidate: messageCut(0.35, 1400) });
+      }
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }));
+    return;
+  }
   if (JSON.stringify(body.messages).includes('SOLO_CUT_PROBE')) {
     assert.equal(role, 'director');
     assert.ok(!tools.some(item => item.function.name === 'delegate_to_member'));
@@ -64,11 +201,15 @@ const provider = createServer(async (req, res) => {
       if (!revision) waitingCrew.add('started');
       assert.ok(!tools.some(item => item.function.name === 'test_scene'));
       calls = (revision ? ['script_engineer'] : ['cinematographer', 'script_engineer', 'qc_reviewer']).map(member =>
-        tool(member, 'delegate_to_member', { member, objective: `ROUGH_CUT_PROBE ${revision ? '慢半秒' : '开拍'}`, purpose: member === 'cinematographer' ? 'consult' : 'produce' }));
+        tool(member, 'delegate_to_member', { member, objective: `ROUGH_CUT_PROBE ${revision ? '提示音响一点，停顿慢半秒' : '开拍'}`,
+          ...(revision && { sceneScope: ['Scene 02'] }), purpose: member === 'cinematographer' ? 'consult' : 'produce' }));
     } else if (role === 'script_engineer' && last.role === 'user') {
       assert.ok(last.content.includes('骑车去看日落'));
-      if (revision) assert.ok(tools.some(tool => tool.function.name === 'read_script'));
-      calls = [tool('trial', 'test_scene', revision ? { edits: [{ startLine: 4, deleteCount: 1, replacement: '{"op":"wait","ms":1400}' }] } : { candidate: cutScript })];
+      if (revision) {
+        assert.ok(tools.some(tool => tool.function.name === 'read_script'));
+        assert.match(last.content, /"sceneScope"\s*:\s*\[\s*"Scene 02"\s*\]/);
+      }
+      calls = [tool('trial', 'test_scene', revision ? { edits: [messageEdit] } : { candidate: cutScript })];
     } else if (role === 'cinematographer' || role === 'qc_reviewer') {
       waitingCrew.add(role);
       await delayedCrew;
@@ -85,7 +226,7 @@ const provider = createServer(async (req, res) => {
     if (last.role !== 'tool') call = { id: 'replay', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ checkId: proofId }) } };
     if (last.tool_call_id === 'replay') call = { id: 'replay-review', type: 'function', function: { name: 'submit_qc_report', arguments: JSON.stringify({ explanation: '复验已执行，请补充连续采样。' }) } };
   } else if (last.role !== 'tool' && role === 'director' && JSON.stringify(body.messages).includes('SUBMIT_GATED')) {
-    call = { id: 'proposal', type: 'function', function: { name: 'propose_script_edits', arguments: JSON.stringify({ summary: '送审等待片段', checkId: proofId }) } };
+    call = { id: 'proposal', type: 'function', function: { name: 'propose_script_edits', arguments: JSON.stringify({ summary: '送审等待片段', checkId: JSON.stringify(last.content).includes('USE_RECEIPT') ? proofCandidate.artifacts.check.id : proofId }) } };
   } else if (last.role !== 'tool' && role === 'qc_reviewer' && JSON.stringify(body.messages).includes('CHECK_READ_ONLY_BOUNDARY')) {
     call = { id: 'forbidden-qc', type: 'function', function: { name: 'test_scene', arguments: JSON.stringify({ checkId: proofId, candidate: '{"op":"wait","ms":1}' }) } };
   } else if (last.role !== 'tool') {
@@ -133,6 +274,7 @@ const provider = createServer(async (req, res) => {
       call = tool('compile', 'delegate_to_member', { member: 'script_engineer', template: 'dialogue', sceneScope: ['Scene 01'],
         includeEpisodeScript: true, objective: 'APPROVAL_PROBE 全稿编译' });
     } else if (role === 'script_engineer' && last.role === 'user') {
+      assert.match(last.content, /"doNotDo":\["不要配乐"\]/);
       assert.ok(tools.some(item => item.function.name === 'read_script'));
       call = tool('inspect', 'inspect_stage', {});
     } else if (previous === 'inspect-8') {
@@ -156,8 +298,15 @@ const provider = createServer(async (req, res) => {
       }) } };
     } else if (role === 'writer') {
       assert.ok(tools.some(tool => tool.function.name === 'read_script'));
+      assignedBriefs.push(body.messages.find(item => item.role === 'user').content);
       call = { id: 'read-locked-script', type: 'function', function: { name: 'read_script', arguments: '{"startLine":2,"endLine":2}' } };
     }
+  }
+  if (role === 'script_engineer' && serialized.includes('STALL_PROBE')) {
+    const rounds = body.messages.filter(m => m.role === 'tool').length;
+    assert.ok(rounds < 3, 'Repeated failure was not returned to the director');
+    if (rounds === 2) assert.match(JSON.parse(last.content).note, /连续两次/);
+    call = { id: `try-${rounds}`, type: 'function', function: { name: 'test_scene', arguments: '{"edits":[],"mode":"validation"}' } };
   }
   if (role === 'script_engineer' && serialized.includes('EMPTY_EDIT_PROBE') && last.role !== 'tool') {
     call = { id: 'check-current', type: 'function', function: { name: 'test_scene', arguments: '{"edits":[],"mode":"validation"}' } };
@@ -210,7 +359,7 @@ try {
   }
   const configuration = await (await fetch(`${origin}/api/director/agent/config`)).json();
   assert.equal(configuration.protocolVersion, protocol);
-  const base = { protocolVersion: protocol, runFence:{projectId:fixture.projectId,episodeId:fixture.episodeId,runId:fixture.runId,attempt:1,token:'10000000-0000-4000-8000-000000000099'}, artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId }, artifacts: fixtures.map(artifact => ({ ref: artifactRef(artifact), summary: artifact.summary })), profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
+  const base = { chatId: '10000000-0000-4000-8000-000000000088', creativeBrief: { creativeIntent: '', doNotDo: [] }, protocolVersion: protocol, runFence:{projectId:fixture.projectId,episodeId:fixture.episodeId,runId:fixture.runId,attempt:1,token:'10000000-0000-4000-8000-000000000099'}, artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId }, artifacts: fixtures.map(artifact => ({ ref: artifactRef(artifact), summary: artifact.summary })), profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
     episode: { number: 1, title: '第一集', summary: '', manuscript: lockedManuscript }, scriptCandidates: [proofCandidate],
     team: { members: roles, mentions: roles, roles: {} }, workspaceTools: true, stageCheck: true, stageFraming: proof.evidence.framing };
   async function request(payload) {
@@ -276,6 +425,14 @@ try {
   const savedReview = events.find(event => event.type === 'workspace-request' && event.command.name === 'submit_qc_report').command.data.body;
   assert.equal(savedReview.review.auditHash, proofReview.auditHash);
   assert.deepEqual(savedReview.check, artifactRef(fixture.check));
+  const teamPlan = await collect(await request({ ...base,
+    messages: [{ role: 'user', text: '先给我看方案，别开拍。' }],
+    team: { members: ['art_director', 'sound_designer'], mentions: ['art_director', 'sound_designer'], roles: {} },
+  }));
+  const teamDraft = teamPlan.find(event => event.designDraft)?.designDraft;
+  assert.equal(teamDraft?.visual, '美术成员的桌面');
+  assert.equal(teamDraft?.sound, '音效成员的提示音');
+  assert.ok(teamDraft?.events && teamDraft.camera);
   const replayEvents = await collect(await request({ ...base,
     messages: [{ role: 'user', text: 'QC_REPLAY_PROBE' }],
     team: { members: ['qc_reviewer'], mentions: [], roles: { qc_reviewer: { responsibilities: 'QC_REPLAY_PROBE' } } },
@@ -287,13 +444,26 @@ try {
   const replayRoute = replayEvents.find(event => event.type === 'tool' && event.tool.name === 'delegate_to_member' && event.tool.state === 'done');
   assert.equal(JSON.parse(replayRoute.tool.trace.output).route.action, 'review_notes');
   console.log('PASS: QC replays the same candidate, binds the new receipt and reports missing samples without blocking playback.');
-  const sourceEvents = await collect(await request({ ...base, script: proofScript, manuscriptStorage: true,
+  const shootRequest = doNotDo => ({ ...base, script: proofScript, manuscriptStorage: true,
+    creativeBrief: { creativeIntent: '让观众看见她的犹豫', doNotDo },
     messages: [{ role: 'user', text: 'LOCKED_SOURCE_PROBE 让编剧核对当前剧本。' }],
     team: { members: ['writer'], mentions: [], roles: {} },
-  }));
+  });
+  const sourceEvents = await collect(await request(shootRequest(['不要配乐'])));
+  const changed = await collect(await request(shootRequest(['不要提示音'])));
+  const changedTask = changed.find(event => event.type === 'handoff' && event.record.outcome)?.record;
   const sourceHandoff = sourceEvents.find(event => event.type === 'handoff' && event.record.outcome)?.record;
   assert.match(sourceHandoff?.envelope.episodeScriptHash ?? '', /^sha256:/);
   assert.equal(sourceHandoff?.outcome.status, 'DONE');
+  assert.equal(changedTask?.outcome.status, 'DONE');
+  assert.deepEqual(sourceHandoff.envelope.inputArtifacts, changedTask.envelope.inputArtifacts);
+  assert.equal(sourceHandoff.envelope.objective, changedTask.envelope.objective);
+  assert.notEqual(sourceHandoff.key, changedTask.key);
+  assert.deepEqual(sourceHandoff.envelope.doNotDo, ['不要配乐']);
+  assert.deepEqual(changedTask.envelope.doNotDo, ['不要提示音']);
+  assert.match(assignedBriefs[0], /不要配乐/);
+  assert.match(assignedBriefs[1], /不要提示音/);
+  assert.doesNotMatch(assignedBriefs[1], /不要配乐/);
   const lockedRead = sourceEvents.find(event => event.type === 'tool' && event.tool.name === 'read_script' && event.tool.state === 'done');
   assert.equal(JSON.parse(lockedRead?.tool.trace.output).lines, `2: ${proofScript.split('\n')[1]}`);
   const resumed = await collect(await request({ ...base, script: proofScript, manuscriptStorage: true,
@@ -301,7 +471,9 @@ try {
     recovery: { tasks: [sourceHandoff], outputs: [] },
   }));
   assert.ok(resumed.some(event => event.type === 'handoff' && event.record.id === sourceHandoff.id && event.record.outcome?.status === 'DONE'));
-  console.log('PASS: writer can read the explicitly locked episode script by original line number.');
+  assert.match(assignedBriefs[2], /不要配乐/);
+  assert.match(assignedBriefs[2], /让观众看见她的犹豫/);
+  console.log('PASS: same source and objective with different exclusions run separately. Resume retains the first brief and formal script.');
 
   const duplicateEvents = await collect(await request({ ...base, messages: [{ role: 'user', text: 'DUPLICATE_TOOL_PROBE' }],
     team: { members: ['script_engineer'], mentions: [], roles: {} },
@@ -332,11 +504,22 @@ try {
   assert.deepEqual(failedOutcome.issues, [{ code: 'INVALID_CONTRACT', path: ['lineMap'], message: '定稿缺少对应 Beat', lines: { start: 2, end: 2 } }]);
   console.log('PASS: empty edits run the current script and mapping issues reach the handoff with line numbers.');
 
+  const stopped = await collect(await request({ ...base, script: proofScript,
+    messages: [{ role: 'user', text: 'STALL_PROBE 请交付 JSONL。' }],
+    team: { members: ['script_engineer'], mentions: ['script_engineer'], roles: {} },
+  }));
+  assert.equal(stopped.filter(event => event.type === 'stage-check').length, 3);
+  assert.equal(stopped.some(event => event.proposal || event.roughCut), false);
+  assert.ok(stopped.some(event => event.record?.outcome?.summary.includes('连续三次')));
+  assert.ok(stopped.some(event => event.type === 'message-end' && event.text?.includes('请核对原稿节拍')));
+  console.log('PASS: repeated unchanged trials return to the director without a fake cut.');
+
   for (const reviewed of [false, true]) {
-    const proposalResponse = await request({ ...base, messages: [{ role: 'user', text: 'SUBMIT_GATED 请提交候选' }], team: { members: [], mentions: [], roles: {} },
+    const proposalResponse = await request({ ...base, messages: [{ role: 'user', text: reviewed ? 'SUBMIT_GATED 请提交候选' : 'SUBMIT_GATED USE_RECEIPT 请提交候选' }], team: { members: [], mentions: [], roles: {} },
       scriptCandidates: [{ ...proofCandidate, ...(reviewed ? { qcReview: proofReview, artifacts: { ...proofCandidate.artifacts, qc: artifactRef(fixture.qc) } } : {}) }] });
     const result = await collect(proposalResponse);
-    assert.equal(result.some(event => event.type === 'message-end' && event.proposal), true, JSON.stringify(result));
+    assert.equal(result.some(event => event.type === 'tool' && event.tool.name === 'propose_script_edits' && event.tool.state === 'done'), true);
+    assert.equal(result.find(event => event.type === 'message-end' && event.proposal)?.proposal.checkId, proofId);
   }
 
   browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
@@ -426,6 +609,240 @@ try {
     await page.waitForFunction(() => Boolean(document.querySelector('button[aria-label="停止回复"]')));
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'), { timeout: 25000 });
   };
+  const draftProject = await page.evaluate(async () => {
+    const store = await import('/src/studio/projectStore.ts');
+    const id = 'local-story-review';
+    await store.createProject({ id, title: '日记', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    const [chat] = await store.listChats(id);
+    return { id, chat: chat.id, episode: chat.episodeId };
+  });
+  await page.goto(`${origin}/studio?story=${draftProject.id}&chat=${draftProject.chat}`);
+  await page.waitForSelector('.studio-composer textarea');
+  const storyState = () => page.evaluate(async data => {
+    const store = await import('/src/studio/projectStore.ts');
+    const chat = await store.getChat(data.id, data.chat);
+    const drafts = (await store.listResources(data.id)).filter(item => item.kind === 'manuscript').sort((a,b) => a.createdAt - b.createdAt);
+    const [episode] = await store.listEpisodes(data.id);
+    const runs = await (await import('/src/studio/runRecovery.ts')).listRecoveryRuns(data.id, data.chat);
+    return { members: chat.members, selected: episode.selectedManuscriptId, drafts, latestRun: runs[0]?.status,
+      cards: chat.messages.flatMap(item => item.manuscriptProposal ?? []),
+      problems: chat.messages.flatMap(item => item.failure ?? []),
+      envelopes: chat.messages.flatMap(item => item.handoff?.envelope ?? []) };
+  }, draftProject);
+  await send('DRAFT_REVIEW_PROBE 想打磨一个青春故事，男主写日记。');
+  assert.deepEqual((await storyState()).members, []);
+  assert.equal((await storyState()).drafts.length, 0);
+  await send('三集，请写第一版原稿。');
+  const firstDraft = await storyState();
+  assert.deepEqual(firstDraft.problems, []);
+  assert.deepEqual(firstDraft.members, ['writer']);
+  assert.equal(firstDraft.cards.length, 1);
+  assert.equal(firstDraft.cards[0].status, 'pending');
+  await page.click('.studio-finalization-card .studio-proposal-actions button:last-child');
+  await page.waitForFunction(() => !document.querySelector('.studio-finalization-card .studio-proposal-actions'));
+  await send('让编辑重写一个吧');
+  const rewritten = await storyState();
+  assert.deepEqual(rewritten.problems, []);
+  assert.deepEqual(rewritten.cards.map(card => card.status), ['rejected', 'pending']);
+  assert.equal(rewritten.drafts[1].title, '日记的空白页');
+  assert.deepEqual(rewritten.drafts[1].parent, rewritten.drafts[0].artifact);
+  assert.equal(rewritten.selected, undefined);
+  const beforeView = storyRequests;
+  await send('让我看看呢');
+  await page.waitForSelector('.studio-draft-reader');
+  assert.match(await page.$eval('.studio-draft-reader', el => el.textContent), /场末留白/);
+  assert.match(await page.$eval('.studio-draft-reader', el => el.textContent), /日记的空白页/);
+  assert.equal(storyRequests, beforeView, 'Displaying the stored draft should not prompt a model');
+  await send('可以试试用大型颜文字');
+  const revision = await storyState();
+  assert.deepEqual(revision.problems, []);
+  assert.equal(revision.drafts.length, 3);
+  assert.equal(revision.drafts[2].text, rewritten.drafts[1].text.replace('自制表情包', '大型颜文字'));
+  assert.deepEqual(revision.drafts[2].parent, rewritten.drafts[1].artifact);
+  assert.ok(revision.envelopes.every(task => !task.episodeScriptHash));
+  assert.equal(revision.envelopes[2].inputArtifacts[0].id, rewritten.drafts[1].id);
+  await page.reload();
+  await page.waitForSelector('.studio-finalization-card .studio-proposal-actions');
+  assert.equal(await page.$$eval('.studio-finalization-card .studio-proposal-actions', els => els.length), 1);
+  const latestCard = (await page.$$('.studio-finalization-card')).at(-1);
+  const readDraft = await latestCard.$('.studio-draft-links button:first-child');
+  await readDraft.click();
+  assert.equal(await readDraft.evaluate(button => button.getAttribute('aria-expanded')), 'true');
+  assert.match(await latestCard.$eval('.studio-draft-reader', el => el.textContent), /大型颜文字/);
+  await (await latestCard.$('.studio-draft-links button:nth-child(2)')).click();
+  await page.waitForFunction(() => document.querySelectorAll('.studio-draft-reader').length >= 2);
+  assert.equal(await readDraft.evaluate(button => button.getAttribute('aria-expanded')), 'false');
+  assert.match(await latestCard.evaluate(card => card.innerText), /大型颜文字/);
+  for (const width of [320, 390, 1440]) {
+    await page.setViewport({ width, height: width === 1440 ? 960 : 844 });
+    const bar = await latestCard.$('.studio-draft-links');
+    await page.waitForFunction(bar => {
+      const buttons = [...bar.querySelectorAll('button')];
+      return buttons.length === 3 && buttons.every(button => button.querySelector('svg') &&
+        button.offsetTop === buttons[0].offsetTop && button.scrollWidth <= button.clientWidth + 1) &&
+        bar.scrollWidth <= bar.clientWidth + 1 && bar.getBoundingClientRect().right <= innerWidth;
+    }, { timeout: 3000 }, bar);
+    if (screenshots) {
+      await latestCard.screenshot({ path: join(screenshots, width === 1440 ? 'draft-diff.png' : `draft-diff-${width}.png`) });
+      await page.screenshot({ path: join(screenshots, `draft-page-${width}.png`) });
+    }
+  }
+  await (await latestCard.$('.studio-draft-links button:nth-child(3)')).click();
+  await page.waitForFunction(() => document.querySelector('.studio-composer textarea').value.includes('第 3 版原稿'));
+  await page.$eval('.studio-composer textarea', el => { el.focus(); el.select(); });
+  await page.keyboard.press('Backspace');
+  await send('让我看看第一版原稿');
+  assert.equal((await storyState()).cards.at(-1).artifact.id, rewritten.drafts[0].id);
+  assert.equal(writingAttempts, 3);
+  await send('请修改原稿，测试缺少材料');
+  const blocked = await storyState();
+  assert.equal(writingAttempts, 4);
+  assert.equal(blocked.latestRun, 'failed');
+  assert.match(blocked.problems.at(-1), /补充结尾/);
+  assert.equal(blocked.drafts.length, 3);
+  console.log('PASS: discussion, writer-only first draft, rejection and rewrite, stored review, targeted edit, diff, version selection and blocked dispatch.');
+  const novel = await page.evaluate(async () => {
+    const store = await import('/src/studio/projectStore.ts');
+    const id = 'local-novel-probe';
+    await store.createProject({ id, title: '骑车去看日落吧', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    const [chat] = await store.listChats(id);
+    return { id, chat: chat.id };
+  });
+  await page.goto(`${origin}/studio?story=${novel.id}&chat=${novel.chat}`);
+  await page.waitForSelector('.studio-composer textarea');
+  await send('我想让你帮我想，或者你让编剧想想，出一个小说类似的稿子');
+  const prose = await page.evaluate(async data => {
+    const store = await import('/src/studio/projectStore.ts');
+    const chat = await store.getChat(data.id, data.chat);
+    const drafts = (await store.listResources(data.id)).filter(item => item.kind === 'manuscript');
+    return { members: chat.members, cards: chat.messages.filter(item => item.manuscriptProposal?.status === 'pending').length,
+      text: drafts.map(item => item.text), comment: chat.messages.at(-1).text };
+  }, novel);
+  assert.deepEqual(prose, { members: ['writer'], cards: 1, text: ['她骑得很慢，怕先到海边。'], comment: '她骑得慢，是舍不得和他告别。' });
+  console.log('PASS: novel request reaches writer, saves prose, gives the director the actual text and opens one review card.');
+  const design = await page.evaluate(async () => {
+    const store = await import('/src/studio/projectStore.ts');
+    const id = 'local-design';
+    await store.createProject({ id, title: '方案试拍', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    const [chat] = await store.listChats(id);
+    return { id, chat: chat.id, episode: chat.episodeId };
+  });
+  await page.goto(`${origin}/studio?story=${design.id}&chat=${design.chat}`);
+  await page.waitForSelector('.studio-composer textarea');
+  await page.$eval('.studio-composer textarea', async composer => {
+    const audio = await (await fetch('/sounds/qq2010/msg.wav')).blob();
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([audio], '方案参考音.wav', { type: 'audio/wav' }));
+    composer.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }));
+  });
+  await send('先给我看方案，别开拍。她收到消息，想回又忍住。别拍成惊悚片。');
+  const card = '.studio-design-card';
+  const savePlan = `${card} .studio-design-actions button:first-child`;
+  const shootPlan = `${card} .studio-design-actions button:last-child`;
+  const checkPlan = async (predicate, timeout = 7000) => {
+    try { await page.waitForFunction(predicate, { timeout }); }
+    catch (error) { console.error(await page.evaluate(() => document.body.innerText.slice(-1600)), errors); throw error; }
+  };
+  await checkPlan(() => document.querySelector('.studio-design-card'));
+  assert.equal(await page.evaluate(async id => (await (await import('/src/studio/artifactStore.ts')).listArtifacts(id)).filter(item => item.ref.kind === 'design_sheet').length, design.id), 0);
+  await page.click(`${card} [role=tab]:nth-child(2)`);
+  if (screenshots) {
+    await page.waitForFunction(() => document.querySelector('.studio-design-card')?.innerText.includes('900 毫秒'));
+    await page.screenshot({ path: join(screenshots, 'design.png') });
+  }
+  await page.click(`${card} .studio-design-head button:last-child`);
+  await page.focus(`${card} textarea`);
+  await page.$eval('.studio-design-card textarea', element => element.select());
+  await page.keyboard.sendCharacter('## Scene 02 / Beat 01\n镜头停在输入框，删完后留 1400 毫秒。');
+  await page.click(`${card} [role=tab]:nth-child(4)`);
+  await page.$eval(`${card} textarea[aria-label="想保留的效果和原因"]`, el => { el.focus(); el.select(); });
+  await page.keyboard.sendCharacter('让观众看见她的犹豫，因为这场没有对白');
+  await page.click(`${card} [role=tab]:nth-child(3)`);
+  await page.click(`${card} .studio-design-head button:last-child`);
+  assert.match(await page.$eval(`${card} .studio-design-cues`, el => el.innerText), /保持原桌面[\s\S]*只响一次消息音/);
+  await page.click(savePlan);
+  await checkPlan(() => document.querySelector('.studio-design-head')?.textContent.includes('已保存'));
+  await page.setViewport({ width: 390, height: 844 });
+  await page.reload();
+  await page.waitForSelector(`${card} [aria-expanded=false]`);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'design-mobile.png') });
+  assert.ok(await page.$eval(card, el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+  await page.click(`${card} [aria-expanded=false]`);
+  await page.click(`${card} [role=tab]:nth-child(4)`);
+  assert.match(await page.$eval(card, el => el.innerText), /让观众看见她的犹豫，因为这场没有对白[\s\S]*别拍成惊悚片/);
+  assert.ok(await page.$eval(`${card} [role=tablist]`, el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'design-brief-mobile.png') });
+  await page.click(`${card} [role=tab]:nth-child(2)`);
+  assert.match(await page.$eval(card, el => el.innerText), /1400 毫秒/);
+  assert.equal(designTrials, 0);
+  assert.ok(await page.evaluate(async data => {
+    const chat = await (await import('/src/studio/projectStore.ts')).getChat(data.id, data.chat);
+    return !chat.messageQueue?.items.length && chat.messages.find(item => item.designPlan).designPlan.versions.length === 1;
+  }, design));
+  await page.click(shootPlan);
+  for (let n = 0; !interruptedDesign && n < 100; n++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(interruptedDesign, 'The first design assignment never started');
+  await page.reload();
+  const resumeDesign = '.studio-run-recovery button[aria-label="继续任务"]';
+  await page.waitForSelector(resumeDesign);
+  await page.click(resumeDesign);
+  await checkPlan(() => document.querySelector('.studio-proposal'), 18000);
+  await page.click(`${card} [aria-expanded=false]`);
+  await page.click(`${card} [role=tab]:nth-child(2)`);
+  await checkPlan(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.equal(designTrials, 1);
+  await page.click(`${card} .studio-design-head button:last-child`);
+  await page.$eval(`${card} textarea`, el => { el.focus(); el.select(); });
+  await page.keyboard.sendCharacter('## Scene 02 / Beat 01\n停顿。\n## Scene 02 / Beat 01\n慢推。');
+  await page.click(`${card} [aria-label="第 2 段的位置"]`);
+  await page.waitForSelector('[role=option]');
+  await page.$$eval('[role=option]', options => options.find(option => option.textContent === 'Scene 01 / Beat 01').click());
+  await checkPlan(() => !document.querySelector('.studio-design-location'));
+  assert.match(await page.$eval(`${card} textarea`, el => el.value), /Scene 01 \/ Beat 01\n慢推/);
+  const result = await page.evaluate(async data => {
+    const store = await import('/src/studio/projectStore.ts');
+    const { saveDesignPlan, loadDesignDecision } = await import('/src/studio/designPlanStore.ts');
+    const { readArtifact } = await import('/src/studio/artifactStore.ts');
+    const chat = await store.getChat(data.id, data.chat);
+    const id = chat.messages.find(item => item.designPlan).id;
+    const save = (edits, shoot = false) => saveDesignPlan(data.id, data.chat, id, { revision: 1, edits, shoot });
+    await save({}, true);
+    await Promise.all([save({ visual: '全片暖色' }), save({ sound: '只保留一声提示' })]);
+    const collision = await save({ visual: '冷色' }).then(() => false, error => error.conflicts?.includes('visual'));
+    const staleShoot = await save({}, true).then(() => false, error => error.conflicts?.includes('sound'));
+    const updated = await store.getChat(data.id, data.chat);
+    const plan = updated.messages.find(item => item.id === id).designPlan;
+    const candidate = await readArtifact({ projectId: data.id, episodeId: data.episode, actor: 'owner' }, chat.messages.find(item => item.proposal?.roughCut).proposal.artifacts.candidate);
+    // Drop one section without writing any replacement, then race two explicit shoots with unsaved edits.
+    const write = (revision, edits, shoot) => saveDesignPlan(data.id, data.chat, id, { revision, edits, shoot });
+    const removed = await write(3, { visual: '' }, false);
+    const deleted = removed.messages.find(item => item.id === id).designPlan;
+    if (plan.attachments.length !== 1 || plan.assets.length !== 1 || plan.attachments[0].id !== plan.assets[0].id) throw Error('方案未锁定唯一附件');
+    if (candidate.body.creativeBrief.creativeIntent !== '让观众看见她的犹豫，因为这场没有对白' || candidate.body.creativeBrief.doNotDo.join() !== '别拍成惊悚片') throw Error('恢复后作者取舍丢失');
+    if (deleted.versions.length !== 4 || deleted.versions[3].refs.visual) throw Error('移除分区未保存');
+    await Promise.all([write(4, { visual: '恢复原桌面' }, true), write(4, { visual: '恢复原桌面' }, true)]);
+    const afterRace = await store.getChat(data.id, data.chat);
+    if (afterRace.messageQueue.items.length !== 1 || afterRace.messageQueue.items[0].designPick.revision !== 5) throw Error('并发开拍未去重');
+    const adjusted = await write(5, { doNotDo: '不要提示音' }, false);
+    const latest = adjusted.messages.find(item => item.id === id).designPlan.versions;
+    if (latest[5].creativeBrief.doNotDo.join() !== '不要提示音' || JSON.stringify(latest[5].refs) !== JSON.stringify(latest[4].refs)) throw Error('仅修改禁区时未保留设计单');
+    const conflict = await write(5, { doNotDo: '不要配乐' }, false).then(() => false, error => error.conflicts?.includes('doNotDo'));
+    if (!conflict) throw Error('并发编辑覆盖了禁区');
+    const cleared = await write(6, { doNotDo: '' }, false);
+    const pick = revision => loadDesignDecision(cleared, { planId: id, revision });
+    if ((await pick(1)).creativeBrief.doNotDo.join() !== '别拍成惊悚片' || (await pick(7)).creativeBrief.doNotDo.length) throw Error('清空禁区影响了其他版本');
+    await store.updateEpisode(data.id, data.episode, episode => ({ ...episode, revision: episode.revision + 1 }));
+    const blocked = await write(7, { sound: '剧本已过期' }, true).then(() => false, error => /剧本或定稿已变化/.test(error.message));
+    if (!blocked) throw Error('剧本变更后仍允许开拍');
+    await store.updateChat(data.id, data.chat, current => ({ ...current, messageQueue: { items: [] } }));
+    return { versions: plan.versions.length, visual: plan.sections.visual, sound: plan.sections.sound, collision, staleShoot,
+      once: !updated.messageQueue?.items.length && updated.messages.filter(item => item.designPick).length === 1,
+      locked: candidate.body.designSheets.length === 4 && candidate.body.designSheets.every(ref => Object.values(plan.versions[0].refs).some(saved => saved.id === ref.id)),
+      reused: plan.versions[0].refs.camera.id === plan.versions[2].refs.camera.id };
+  }, design);
+  assert.deepEqual(result, { versions: 3, visual: '全片暖色', sound: '只保留一声提示', collision: true, staleShoot: true, once: true, locked: true, reused: true });
+  await page.setViewport({ width: 1440, height: 960 });
+  console.log('PASS: design-only collaboration, editable plans, mobile reopen, pinned single continuation and concurrent saves.');
   const solo = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
@@ -439,7 +856,7 @@ try {
   });
   await page.goto(`${origin}/studio?story=${solo.id}&chat=${solo.chat}`);
   await page.waitForSelector('.studio-composer textarea');
-  const story = 'SOLO_CUT_PROBE 她离开站台时收到了一条消息。';
+  const story = 'SOLO_CUT_PROBE 她离开站台时收到了一条消息。不要配乐。';
   await send(story);
   await send('开拍。');
   await page.waitForSelector('.studio-proposal');
@@ -453,6 +870,7 @@ try {
     const { messages } = await store.getChat(data.id, data.chat);
     const cut = messages.find(item => item.proposal?.roughCut);
     const candidate = await readArtifact(scope, cut.proposal.artifacts.candidate);
+    if (candidate.body.creativeBrief.doNotDo.join() !== '不要配乐' || candidate.body.parentCandidate) throw Error('单人拍摄取舍错误');
     return (await readArtifact(scope, candidate.body.manuscript)).body.markdown;
   }, solo);
   assert.equal(sourceText, story);
@@ -465,40 +883,53 @@ try {
     return { id, chat: chat.id, episode: chat.episodeId };
   });
   const roughUrl = `${origin}/studio?story=${rough.id}&chat=${rough.chat}`;
-  let playedCutAudio = false;
-  await page.exposeFunction('recordCutAudio', () => { playedCutAudio = true; });
+  let playedTrack;
+  await page.exposeFunction('recordCutAudio', track => { playedTrack = track; });
   await page.evaluateOnNewDocument(() => {
+    if (window.frameElement?.title !== 'Win7 舞台预览') return;
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       const result = start.apply(this, args);
-      if (this.context.state === 'running' && this.buffer?.duration > 0) window.recordCutAudio();
+      if (this.context.state === 'running' && this.buffer?.duration > 0) {
+        import('/src/utils/sound.ts').then(({ soundEngine }) => {
+          const track = soundEngine.getStoryTracks().find(item => item.trackId === 'message');
+          if (track && !soundEngine.outputMuted) window.recordCutAudio(track);
+        });
+      }
       return result;
     };
   });
   await page.goto(roughUrl);
   await page.waitForSelector('.studio-composer textarea');
-  await send('ROUGH_CUT_PROBE 骑车去看日落。她收到一条消息。照这个拍出来。');
+  await send('ROUGH_CUT_PROBE 骑车去看日落。她收到一条消息。不要配乐。照这个拍出来。');
   const cuts = () => page.evaluate(async data => {
     const store = await import('/src/studio/projectStore.ts');
     return (await store.getChat(data.id, data.chat)).messages.filter(message => message.proposal?.roughCut).map(item => item.proposal.script);
   }, rough);
   assert.deepEqual(await cuts(), [cutScript]);
   assert.match(await page.$eval('.studio-proposal', element => element.innerText), /播放粗剪/);
-  playedCutAudio = false;
-  await page.click('.studio-proposal .studio-proposal-actions button');
-  await page.waitForSelector('.studio-workbench-back', { visible: true });
-  for (let i = 0; i < 80 && !playedCutAudio; i++) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.ok(playedCutAudio, 'Playing a rough cut should start unmuted audio');
-  await page.click('.studio-workbench-back');
-  await page.waitForSelector('.studio-composer textarea', { visible: true });
-  await page.waitForFunction(async data => {
-    const { getChat } = await import('/src/studio/projectStore.ts');
-    return Boolean((await getChat(data.id, data.chat)).previewedCutId);
-  }, {}, rough);
-  await send('停顿再慢半秒。');
-  const second = cutScript.replace('900', '1400');
+  const playCut = async (version, volume) => {
+    playedTrack = undefined;
+    const buttons = await page.$$('.studio-proposal .studio-proposal-actions button:first-child');
+    await buttons[version - 1].click();
+    await page.waitForSelector('.studio-workbench-back', { visible: true });
+    for (let i = 0; i < 80 && !playedTrack; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(playedTrack, `No unmuted message track in rough cut v${version}`);
+    assert.match(playedTrack.sourceRef, /\/sounds\/qq2010\/msg\.wav$/);
+    assert.ok(Math.abs(playedTrack.volume - volume) < 0.001, `Unexpected v${version} volume ${playedTrack.volume}`);
+    await page.click('.studio-workbench-back');
+    await page.waitForSelector('.studio-composer textarea', { visible: true });
+    await page.waitForFunction(async (data, version) => {
+      const { getChat } = await import('/src/studio/projectStore.ts');
+      const chat = await getChat(data.id, data.chat);
+      return chat.previewedCutId === chat.messages.filter(item => item.proposal?.roughCut)[version - 1].id;
+    }, {}, rough, version);
+  };
+  await playCut(1, 0.35);
+  await send('第二场提示音响一点，停顿再慢半秒。');
+  const second = messageCut(0.55, 1400);
   assert.deepEqual(await cuts(), [cutScript, second]);
-  assert.ok(waitingCrew.has('cinematographer') && waitingCrew.has('qc_reviewer'), 'Slow specialists did not start');
+  assert.ok(waitingCrew.has('cinematographer') && waitingCrew.has('qc_reviewer') && waitingCrew.has('director-review'), 'Slow specialists or director review did not start');
   releaseCrew();
   await page.waitForFunction(async data => {
     const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
@@ -508,16 +939,31 @@ try {
   await page.reload();
   await page.waitForSelector('.studio-proposal');
   assert.deepEqual(await cuts(), [cutScript, second]);
+  const timelines = await page.evaluate(async data => {
+    const { getChat } = await import('/src/studio/projectStore.ts');
+    const chat = await getChat(data.id, data.chat);
+    if (chat.messages.some(item => item.replyStatus || item.tools?.some(tool => tool.state === 'running'))) throw Error('交付后仍有中断或未完成消息');
+    if (chat.messages.filter(item => item.proposal?.roughCut && item.text.includes('消息前的停顿')).length !== 2) throw Error('导演没有复核两个版本');
+    if (chat.previewedCutId) throw Error('A new cut must supersede the preceding playback selection');
+    return chat.messages.filter(item => item.proposal?.roughCut).map(({ proposal }) =>
+      proposal.checkReport.evidence.steps.filter(step => step.op === 'wait').map(step =>
+        [step.sceneId, step.beatId, step.endMs - step.startMs]));
+  }, rough);
+  assert.deepEqual(timelines, [900, 1400].map(ms => [
+    ['Scene 01', 'Beat 01', 900], ['Scene 02', 'Beat 01', ms], ['Scene 02', 'Beat 02', 200],
+  ]));
+  await playCut(2, 0.55);
   await page.evaluate(async data => {
     const store = await import('/src/studio/projectStore.ts');
     const chat = await store.getChat(data.id, data.chat);
     const [first, second] = chat.messages.filter(message => message.proposal?.roughCut);
     const episode = await store.getEpisodeForExport(data.id, data.episode);
-    if (chat.previewedCutId) throw Error('A new cut must supersede the preceding playback selection');
     if (episode.script || episode.selectedManuscriptId) throw Error('A preview overwrote the episode');
     const { readArtifact } = await import('/src/studio/artifactStore.ts');
     const scope = { projectId: data.id, episodeId: data.episode, actor: 'owner' };
     const a = await readArtifact(scope, first.proposal.artifacts.candidate), b = await readArtifact(scope, second.proposal.artifacts.candidate);
+    if (a.body.parentCandidate || b.body.parentCandidate?.contentHash !== a.contentHash || b.body.parentCandidate.id !== a.id ||
+        b.body.creativeBrief.doNotDo.join() !== '不要配乐') throw Error('父候选或创作意图丢失');
     if (a.body.manuscript.id !== b.body.manuscript.id) throw Error('Revision lost its story');
     const result = await store.applyChatProposal(data.id, data.chat, second.id, 'applied');
     if (result.episode.script !== second.proposal.script) throw Error('Applied the wrong cut');
@@ -525,7 +971,7 @@ try {
     try { await store.applyChatProposal(data.id, data.chat, first.id, 'applied'); } catch { stale = true; }
     if (!stale) throw Error('Old base was applied');
   }, rough);
-  console.log('PASS: unapproved story to v1 and a 500ms v2 while both camera and QC are blocked, then refresh, apply v2 and reject stale v1.');
+  console.log('PASS: v2 changes only Scene 02 / Beat 01 while camera and QC are blocked. Both previews play the same track at 0.35 and 0.55, with a 500ms longer wait. Refresh, apply v2 and reject stale v1.');
   await page.goto(url); await page.waitForSelector('.studio-composer textarea');
   await page.type('.studio-composer textarea','@编剧 WRITER_PROBE SAVE_INTERRUPT 请保存原稿。');await page.click('button[aria-label="发送消息"]');
   await page.waitForFunction(async data=>(await (await import('/src/studio/projectStore.ts')).listResources(data.id)).some(item=>item.kind==='manuscript'),{},created);
@@ -537,6 +983,8 @@ try {
     const store = await import('/src/studio/projectStore.ts');
     const manuscript = (await store.listResources(data.id)).find(item => item.kind === 'manuscript');
     if (!manuscript) throw Error('Writer did not save structured manuscript');
+    const cards = (await store.getChat(data.id, data.chat)).messages.filter(item => item.manuscriptProposal?.resourceId === manuscript.id);
+    if (cards.length !== 1) throw Error('Expected a single recovered review card');
     await store.selectEpisodeManuscript(data.id, data.episode, manuscript.id);
   }, created);
   await page.goto(url); await page.waitForSelector('.studio-composer textarea');
@@ -662,7 +1110,7 @@ try {
     }, `local-manuscript-approval-${reload ? 'reload' : 'direct'}`);
     await page.goto(`${origin}/studio?story=${approval.id}&chat=${approval.chat}`);
     await page.waitForSelector('.studio-composer textarea');
-    await send('APPROVAL_PROBE 帮我扩写本集。');
+    await send('APPROVAL_PROBE 帮我扩写本集。不要配乐。');
     const confirm = '.studio-finalization-card .studio-proposal-actions button';
     await page.waitForSelector(confirm);
     assert.match(await page.$eval(confirm, element => element.innerText), /确认定稿并继续制作/);
@@ -712,7 +1160,11 @@ try {
   }
   console.log('PASS: seven server role loops, read_skill, permission rejection, UI invites, manuscript and Bible delivery, durable tool round tracking, cancellation and mobile roster.');
 } catch (error) {
-  console.error(logs.slice(-2000)); if(browser)for(const page of await browser.pages())console.error((await page.evaluate(()=>document.body.innerText)).slice(-9000)); throw error;
+  console.error(logs.slice(-2000));
+  for (const page of await browser?.pages().catch(() => []) ?? []) {
+    console.error(await page.evaluate(() => document.body.innerText.slice(-9000)).catch(() => 'Page unavailable'));
+  }
+  throw error;
 } finally {
   releaseCrew();
   await browser?.close();

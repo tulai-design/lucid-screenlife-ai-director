@@ -1,3 +1,5 @@
+import { SCREEN_ACTIONS } from './screenDirections.ts';
+import { creativeBriefSchema } from './creativeBrief.ts';
 import { isStageCheckReport, type StageCheckReport } from './stageCheckProtocol.ts';
 import { candidateReviewSchema } from './candidateReview.ts';
 import { z } from 'zod';
@@ -6,8 +8,8 @@ import { ARTIFACT_SCHEMA_VERSION, beatIdSchema, beatRefSchema, contentHashSchema
   revisionSchema, sceneIdSchema, scopeSchema, textSchema, timestampSchema, uuidSchema } from './productionContract.ts';
 import { executionStampSchema, sceneStateSchema } from './qcProtocol.ts';
 
-export const ARTIFACT_PREFIX = { project_bible: 'bible', manuscript: 'ms', storyboard: 'sb', audio_cue: 'ac', asset: 'asset', script_candidate: 'sc', script_check: 'chk', qc_report: 'qc' } as const;
-export const artifactKindSchema = z.enum(['project_bible', 'manuscript', 'storyboard', 'audio_cue', 'asset', 'script_candidate', 'script_check', 'qc_report']);
+export const ARTIFACT_PREFIX = { project_bible: 'bible', manuscript: 'ms', design_sheet: 'ds', storyboard: 'sb', audio_cue: 'ac', asset: 'asset', script_candidate: 'sc', script_check: 'chk', qc_report: 'qc' } as const;
+export const artifactKindSchema = z.enum(['project_bible', 'manuscript', 'design_sheet', 'storyboard', 'audio_cue', 'asset', 'script_candidate', 'script_check', 'qc_report']);
 export const artifactIdSchema = z.string().refine(value => {
   const [prefix, id, extra] = value.split(':');
   return extra === undefined && (Object.values(ARTIFACT_PREFIX) as string[]).includes(prefix) && uuidSchema.safeParse(id).success;
@@ -18,12 +20,29 @@ export const artifactRefSchema = z.strictObject({
 export type ArtifactRef = z.infer<typeof artifactRefSchema>;
 const typedRef = (kind: ArtifactRef['kind']) => artifactRefSchema.refine(ref => ref.kind === kind, `需要 ${kind} 工件引用`);
 const refs = z.array(artifactRefSchema).max(200);
-const dialogueSchema = z.strictObject({ characterId: textSchema(80), text: z.string().min(1).max(6000).refine(value => Boolean(value.trim()), '对白不能为空'), delivery: z.enum(['sent', 'draft', 'deleted_draft', 'onscreen']) });
+export const designSectionSchema = z.enum(['events', 'camera', 'visual', 'sound']);
+export const DESIGN_AUTHOR = { events: 'writer', camera: 'cinematographer', visual: 'art_director', sound: 'sound_designer' } as const;
+export function designAssetIds(markdown: string) {
+  return [...new Set(markdown.match(/asset:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/g))];
+}
+export const designSheetBodySchema = z.strictObject({
+  planId: uuidSchema, originChatId: uuidSchema, manuscript: typedRef('manuscript'), section: designSectionSchema,
+  blocks: z.array(z.strictObject({
+    id: uuidSchema, sceneId: sceneIdSchema.optional(), beatId: beatIdSchema.optional(), pending: z.literal(true).optional(),
+    markdown: textSchema(12000), assets: z.array(typedRef('asset')).max(100),
+  }).refine(block => {
+    const ids = designAssetIds(block.markdown);
+    return ids.length === block.assets.length && ids.every(id => block.assets.some(asset => asset.id === id));
+  }, '请锁定段落实际引用的素材')).min(1).max(200),
+}).refine(({ blocks }) => new Set(blocks.map(block => block.id)).size === blocks.length && blocks.every(block => !block.beatId || block.sceneId), '段落标识必须唯一，节拍必须属于场次');
+const dialogueSchema = z.strictObject({ characterId: textSchema(80), text: z.string().min(1).max(6000).refine(value => Boolean(value.trim()), '对白不能为空'), delivery: z.enum(['sent', 'draft', 'deleted_draft', 'onscreen']).describe('仅逐字呈现的正文。sent 发出的聊天，draft 保留的草稿，deleted_draft 逐字删除的草稿，onscreen 屏幕上可读的原文。动作、媒体和括号说明写入 screenAction。') });
 export const manuscriptBodySchema = z.strictObject({
   title: textSchema(120), scenes: z.array(z.strictObject({
     id: sceneIdSchema, title: textSchema(120), timeAnchor: textSchema(120), objective: textSchema(1000), hook: textSchema(1000),
     beats: z.array(z.strictObject({ id: beatIdSchema, windowIntent: textSchema(200), emotion: textSchema(200),
-      screenAction: textSchema(6000), dialogue: z.array(dialogueSchema).max(100), subtext: textSchema(2000),
+      screenAction: textSchema(6000),
+      requires: z.array(z.enum(SCREEN_ACTIONS)).max(SCREEN_ACTIONS.length).optional().describe('本拍必须实际执行的动作。audio 为真实录音或音乐，sound_effect 可用内置音效。可选设想留在画面说明中。'),
+      dialogue: z.array(dialogueSchema).max(100), subtext: textSchema(2000),
       triggers: z.array(textSchema(500)).max(20), pacing: textSchema(2000),
     })).min(1).max(200),
   })).max(200),
@@ -77,10 +96,12 @@ export const audioCueBodySchema = z.strictObject({
   silence: z.array(z.strictObject({ beat: beatRefSchema, triggerEventId: textSchema(120), durationMs: msSchema, intent: textSchema(500) })).max(200),
 }).refine(body => body.cues.length + body.silence.length > 0, '必须有声音安排或明确静默');
 export const candidateBodySchema = z.strictObject({
-  originChatId: uuidSchema.optional(),
+  originChatId: uuidSchema.optional(), creativeBrief: creativeBriefSchema.optional(),
+  parentCandidate: typedRef('script_candidate').optional(),
   baseRevision: z.number().int().nonnegative().optional(),
   repairOf: typedRef('qc_report').optional(), repairScenes: z.array(sceneIdSchema).max(200).optional(),
   assets: z.array(typedRef('asset')).max(200),
+  designSheets: z.array(typedRef('design_sheet')).min(1).max(4).optional(),
   manuscript: typedRef('manuscript'), storyboard: typedRef('storyboard').optional(), audioCue: typedRef('audio_cue').optional(),
   script: z.string().min(1).max(140000).refine(value => Boolean(value.trim()), '候选正文不能为空'), execution: executionStampSchema,
   lineMap: z.array(z.strictObject({ beat: beatRefSchema, lines: lineRangeSchema })).min(1).max(2000),
@@ -125,6 +146,7 @@ const metadata = {
 const variants = [
   z.strictObject({ ...metadata, kind: z.literal('project_bible'), body: projectBibleBodySchema }),
   z.strictObject({ ...metadata, kind: z.literal('manuscript'), body: manuscriptBodySchema }),
+  z.strictObject({ ...metadata, kind: z.literal('design_sheet'), body: designSheetBodySchema }),
   z.strictObject({ ...metadata, kind: z.literal('storyboard'), body: storyboardBodySchema }),
   z.strictObject({ ...metadata, kind: z.literal('audio_cue'), body: audioCueBodySchema }),
   z.strictObject({ ...metadata, kind: z.literal('asset'), body: assetBodySchema }),
@@ -135,6 +157,7 @@ const variants = [
 export const artifactSchema = z.discriminatedUnion('kind', variants).superRefine((artifact, ctx) => {
   if (!artifact.id.startsWith(`${ARTIFACT_PREFIX[artifact.kind]}:`)) ctx.addIssue({ code: 'custom', path: ['id'], message: '工件种类与 ID 前缀不一致' });
   const writers: Record<typeof artifact.kind, readonly string[]> = {
+    design_sheet: ['owner', 'director', ...(artifact.kind === 'design_sheet' ? [DESIGN_AUTHOR[artifact.body.section]] : [])],
     project_bible: ['director', 'owner'], manuscript: ['director', 'writer', 'owner'], storyboard: ['cinematographer'],
     audio_cue: ['sound_designer'], asset: ['director', 'art_director', 'sound_designer', 'owner'], script_candidate: ['director', 'script_engineer', 'owner'],
     script_check: ['stage'], qc_report: ['qc_reviewer'],

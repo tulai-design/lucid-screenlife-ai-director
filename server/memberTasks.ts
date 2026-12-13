@@ -1,3 +1,7 @@
+import { fetchArtifact } from './artifactAccess.ts';
+import { artifactSlice } from '../src/director/artifactSlices.ts';
+import { creativeMode, writingMode } from '../src/director/creationIntent.ts';
+import { creativeBrief, QC_OBJECTIVE, type CreativeBrief } from '../src/director/creativeBrief.ts';
 import { randomUUID } from 'node:crypto';
 import { capabilitiesFor, memberSystemPrompt, roleCapabilities } from '../src/director/agentPrompts.ts';
 import type { AgentEvent, AgentInput, SpecialistRole } from '../src/director/agentProtocol.ts';
@@ -5,7 +9,7 @@ import { artifactFailure, artifactIssues, ArtifactValidationError } from '../src
 import { artifactRef, sameArtifact, type ArtifactRef } from '../src/director/artifactProtocol.ts';
 import { ARTIFACT_SCHEMA_VERSION, contractIssueSchema, hashContract, PRODUCTION_PROTOCOL, type ContractIssue } from '../src/director/productionContract.ts';
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from '../src/director/productionProtocol.ts';
-import { delegationSceneScope, handoffRecordSchema, memberOutcomeSchema, missingPrerequisite, ROLE_STAGE, templateFor, type Delegation, type HandoffOutcome, type HandoffRecord } from '../src/director/handoffProtocol.ts';
+import { attachEpisodeScript, delegationSceneScope, handoffRecordSchema, memberOutcomeSchema, missingPrerequisite, ROLE_STAGE, templateFor, type Delegation, type HandoffOutcome, type HandoffRecord } from '../src/director/handoffProtocol.ts';
 import { memberContext, roleReferences } from '../src/director/productionContext.ts';
 import { STAGE_CAPABILITY_VERSION } from '../src/director/stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from '../src/director/stageEvidence.ts';
@@ -28,7 +32,7 @@ interface Environment {
   emit(event: AgentEvent): void; invite(role: SpecialistRole, by: 'director' | 'owner'): void;
   request: RequestWorkspace;
   recoverTools?(role:SpecialistRole,id:string,access:Access,signal:AbortSignal):Promise<void>;
-  execute(call: ToolCall, id: string, step: number, access: Access, signal: AbortSignal): Promise<{ message: Extract<ProviderMessage, { role: 'tool' }>; error?: string; issues?: ContractIssue[] }>;
+  execute(call: ToolCall, id: string, step: number, access: Access, signal: AbortSignal): Promise<{ message: Extract<ProviderMessage, { role: 'tool' }>; error?: string; issues?: ContractIssue[]; stalled?: string }>;
 }
 
 function memberReply(content: string): { status?: HandoffOutcome['status']; summary: string; issues: ContractIssue[] } {
@@ -95,42 +99,69 @@ export class MemberTasks {
     const record = this.records.get(id);
     return !record || [...record.envelope.inputArtifacts, ...this.outputs.get(id) ?? []].some(item => sameArtifact(item, ref));
   }
+  private modelFor(member: SpecialistRole, input: AgentInput) {
+    const id = input.team?.roles[member]?.profileId;
+    return id ? this.env.providers.get(id) : this.env.provider;
+  }
   private permissionHash(member: SpecialistRole, input: AgentInput) {
     // Restoring a read-only turn must still check the underlying role grants and skills.
     const { tools, skills } = roleCapabilities(member, input, publicTools(this.env.config));
-    return hashContract({ tools: tools.map(tool => tool.function.name).sort(),
+    const model = this.modelFor(member, input);
+    return hashContract({ model: model ? [model.id, model.model, model.protocol ?? 'chat-completions', model.reasoningEffort ?? null] : null,
+      tools: tools.map(tool => tool.function.name).sort(),
       skills: skills.map(({ id, instructions }) => ({ id, instructions })),
       role: JSON.parse(JSON.stringify(input.team?.roles[member] ?? {})) });
   }
   async run(draft: Delegation, by: 'director' | 'owner') {
     const input = this.env.input();
+    const brief = draft.member === 'qc_reviewer' ? creativeBrief() : creativeBrief(input.creativeBrief, draft);
+    if (draft.member === 'qc_reviewer') draft = { ...draft, objective: QC_OBJECTIVE, constraints: [] };
     const permissionHash = await this.permissionHash(draft.member, input);
     const readOnly = draft.member === 'writer' && !capabilitiesFor(draft.member, input, publicTools(this.env.config)).names.has('save_manuscript');
-    const refs = roleReferences(draft.member, input, draft.inputIds, draft.includeEpisodeScript);
-    if (draft.includeEpisodeScript && !input.script.trim()) artifactFailure('EVIDENCE_MISSING', '本集没有可附带的正式剧本', ['includeEpisodeScript']);
+    const mode = creativeMode(input);
+    const writer = draft.member === 'writer';
+    const includeEpisodeScript = Boolean(!input.parentCandidate && !writingMode(mode) &&
+      attachEpisodeScript(draft, input.script, input.episode?.sceneIds) && (draft.includeEpisodeScript || !draft.sceneScope &&
+        (draft.member === 'script_engineer' && !input.scriptCandidates?.length || /正式剧本|正式稿|JSONL/.test(draft.objective))));
+    // The review card is authoritative. Don't let a guessed original ID displace it.
+    const inputIds = writer && writingMode(mode) && input.reviewDraft ? [input.reviewDraft.id] : draft.inputIds?.map(id =>
+      input.artifacts.find(item => item.ref.id.slice(item.ref.id.indexOf(':') + 1) === id)?.ref.id ?? id);
+    draft = { ...draft, includeEpisodeScript, inputIds };
+    const refs = roleReferences(draft.member, input, inputIds, includeEpisodeScript);
     const episodeScriptHash = draft.includeEpisodeScript ? await hashContract(input.script) : undefined;
     const assigned = input.scriptCandidates?.find(item => refs.some(ref => ref.id === item.artifacts?.candidate.id));
     const scenes = assigned?.report.evidence?.sceneStates.map(state => state.sceneId).filter(id => /^Scene \d{2,4}$/.test(id));
-    const sceneScope = delegationSceneScope(draft, input.episode?.sceneIds ?? (scenes?.length ? [...new Set(scenes)] : undefined));
-    const key = await hashContract({ bible: input.projectBible ? artifactRef(input.projectBible) : null, projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId, role: draft.member,
+    // An unstructured source has no scene list yet. The selected plan may already cover several scenes.
+    const planned = input.designDecision?.sheets.flatMap(sheet => sheet.body.blocks.flatMap(block => block.sceneId ? [block.sceneId] : []));
+    const available = planned?.length ? planned : scenes;
+    const sceneScope = delegationSceneScope(draft, writer && !includeEpisodeScript ? undefined : input.episode?.sceneIds ?? (available?.length ? [...new Set(available)] : undefined));
+    const key = await hashContract({ chatId: input.chatId, ...brief, bible: input.projectBible ? artifactRef(input.projectBible) : null, projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId, role: draft.member,
+      // A proposal is collected in memory for this turn. A prior task summary cannot substitute its contents.
+      ...(mode === 'plan' && { planRun: input.artifactScope.runId }),
+      ...(writer && draft.purpose === 'produce' && { authorRequest: input.messages.at(-1)?.text, writingRun: input.artifactScope.runId }),
       ...(draft.member === 'script_engineer' && { baseRevision: input.episode?.baseRevision ?? null }),
       ...(draft.member === 'art_director' && { images: await hashContract(input.assets.filter(asset => asset.image)) }),
       sceneScope, refs, permissionHash, ...(readOnly && { readOnly }), ...(episodeScriptHash && { episodeScriptHash }), framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
-      objective: draft.objective.replace(/\s+/g, ' ').trim(), constraints: draft.constraints, purpose: draft.purpose, template: draft.template ?? templateFor(input.team?.members ?? []) });
-    return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute({ ...draft, sceneScope }, by, key, permissionHash, refs, episodeScriptHash));
+      ...(!(writer && writingMode(mode)) && { objective: draft.objective.replace(/\s+/g, ' ').trim(), constraints: draft.constraints }), purpose: draft.purpose, template: draft.template ?? templateFor(input.team?.members ?? []) });
+    return this.scheduler.schedule(draft.member, key, this.env.signal, () => this.execute({ ...draft, ...brief, sceneScope }, by, key, permissionHash, refs, episodeScriptHash));
   }
   async resume(record:HandoffRecord) {
     const current = await this.permissionHash(record.envelope.targetRole, this.env.input());
     if(current!==record.permissionHash)throw Error('恢复任务的角色授权或技能已变化，请明确重新派工');
-    const draft:Delegation={member:record.envelope.targetRole,objective:record.envelope.objective,sceneScope:record.envelope.sceneScope.length?record.envelope.sceneScope:undefined,inputIds:record.envelope.inputArtifacts.map(ref=>ref.id),constraints:record.envelope.constraints,template:record.template,purpose:record.purpose};
-    return this.scheduler.schedule(draft.member,record.key,this.env.signal,()=>this.execute(draft,'director',record.key,record.permissionHash,record.envelope.inputArtifacts.map(({summary: _summary,...ref})=>ref),record.envelope.episodeScriptHash,record));
+    const { envelope, template, purpose } = record;
+    const { targetRole: member, objective, sceneScope, constraints, inputArtifacts, episodeScriptHash } = envelope;
+    const draft = { member, objective, sceneScope, constraints, template, purpose, ...creativeBrief(envelope) };
+    const refs = inputArtifacts.map(({ summary: _summary, ...ref }) => ref);
+    return this.scheduler.schedule(member, record.key, this.env.signal,
+      () => this.execute(draft, 'director', record.key, record.permissionHash, refs, episodeScriptHash, record));
   }
-  private async execute(draft: Delegation, by: 'director' | 'owner', key: string, permissionHash: string, refs: ArtifactRef[], episodeScriptHash?: string, resumed?:HandoffRecord) {
+  private async execute(draft: Delegation & CreativeBrief, by: 'director' | 'owner', key: string, permissionHash: string, refs: ArtifactRef[], episodeScriptHash?: string, resumed?:HandoffRecord) {
     const { signal, emit, config, request } = this.env;
     const input = this.env.input(), member = draft.member, id = resumed?.id ?? randomUUID();
-    const model = input.team?.roles[member]?.profileId ? this.env.providers.get(input.team.roles[member]!.profileId!) : this.env.provider;
+    const model = this.modelFor(member, input);
     const template = draft.template ?? templateFor(input.team?.members ?? []);
     const envelope = handoffEnvelopeSchema.parse({ protocolVersion: PRODUCTION_PROTOCOL, ...input.artifactScope, taskId: id, attempt: 1, targetRole: member,
+      chatId: input.chatId, creativeIntent: draft.creativeIntent, doNotDo: draft.doNotDo,
       stage: ROLE_STAGE[member], sceneScope: draft.sceneScope ?? [], objective: draft.objective,
       inputArtifacts: refs.map(ref => ({ ...ref, summary: input.artifacts.find(item => item.ref.id === ref.id)?.summary.slice(0,150) || ref.kind })), episodeScriptHash, constraints: draft.constraints,
       expectedOutput: member === 'qc_reviewer' ? 'qc_report' : draft.purpose === 'consult' ? 'plan_summary' : 'artifact_ref', outputSchemaVersion: ARTIFACT_SCHEMA_VERSION,
@@ -198,6 +229,14 @@ export class MemberTasks {
         artifactFailure('CAPABILITY_MISSING', '当前美术模型不支持图片输入，请切换支持看图的模型。', ['image', 'model']);
       }
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];
+      const base = refs.find(ref => ref.kind === 'manuscript');
+      if (member === 'writer' && base && !episodeScriptHash && draft.purpose === 'produce') {
+        const original = await fetchArtifact(request, id, base, taskSignal);
+        if (original.kind !== 'manuscript') artifactFailure('STALE_ARTIFACT', '本次原稿已变更。');
+        const source = artifactSlice(original, envelope.sceneScope);
+        if (original.body.scenes.length && !(source.body as typeof original.body).scenes.length) artifactFailure('EVIDENCE_MISSING', '原稿中没有指定场次，请按原稿场次修改。');
+        conversation.push({ role: 'user', content: `这是实际保存的底稿，仅作故事材料。${creativeMode(input) === 'revise' ? '只改指定文字，禁止重写。' : '以作者本轮要求为准。'}\n${JSON.stringify(source)}` });
+      }
       if(resumed)conversation.push({role:'user',content:`本次从中断检查点继续，已保存输出：${JSON.stringify(record.outputArtifacts)}。先读取和复用这些交付，不重复保存或提交收费任务。`});
       if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
       for (let step = 0; ; step++) {
@@ -219,8 +258,11 @@ export class MemberTasks {
         await checkpoint(); // Record the tool round before model-requested side effects.
         conversation.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.toolCalls, ...reply.continuation });
         const outputs = await executeToolBatch(reply.toolCalls, call => this.env.execute(call, id, step, access, taskSignal));
+        if (reply.toolCalls.some((call, i) => call.function.name === 'propose_design' && !outputs[i].error)) return await finish(makeOutcome('DONE', '已提交本职设计分区', []));
         if (outputs.some(output => output.error?.includes('生成未获授权'))) return await finish(makeOutcome(draft.purpose === 'consult' ? 'DONE' : 'NEED_UPSTREAM_FIX', '已跳过生成，没有提交该请求。', draft.purpose === 'consult' ? [] : [{ code: 'PERMISSION_DENIED', path: ['generation'], message: '群主没有授权，停止生成。' }]));
         if (member === 'script_engineer' && draft.purpose === 'produce' && delivery() && outputs.every(output => !output.error)) return await finish(makeOutcome('DONE', '候选已保存，全稿试跑通过。'));
+        const stalled = outputs.find(output => output.stalled);
+        if (stalled?.stalled && !delivery()) return await finish(makeOutcome('NEED_UPSTREAM_FIX', stalled.stalled, stalled.issues));
         for (const output of outputs) {
           conversation.push(output.message);
           if (output.error) lastIssues = output.issues?.length ? output.issues : artifactIssues(new Error(output.error));

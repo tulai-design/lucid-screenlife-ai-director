@@ -15,7 +15,7 @@ const video = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color
 const image = await readFile('public/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg');
 const screenshots = process.env.MEDIA_SCREENSHOT_DIR;
 if (screenshots) await mkdir(screenshots, { recursive: true });
-let mediaPosts = 0, uploadPosts = 0, voicePosts = 0;
+let imagePosts = 0, mediaPosts = 0, uploadPosts = 0, voicePosts = 0;
 let sourceAssets;
 let voiceDeleted = false;
 let savedAssetRefs;
@@ -28,6 +28,7 @@ const provider = createServer(async (request, response) => {
   if (request.url === '/fixture.wav') { response.writeHead(200, { 'Content-Type': 'audio/wav' }); response.end(wave); return; }
   if (request.url === '/fixture.jpg') { response.writeHead(200, { 'Content-Type': 'image/jpeg' }); response.end(image); return; }
   if (request.url === '/v1/images/generations') {
+    imagePosts++;
     request.resume();
     response.end(JSON.stringify({ data: [{ task_id: 'task_fixture_image' }] })); return;
   }
@@ -115,7 +116,9 @@ const provider = createServer(async (request, response) => {
   }
   if (prompt.includes('IMAGE_PREVIEW_PROBE')) {
     if (!lastTool) return replyWithTool('generate_image', { prompt: '夜景照片', size: '16:9' });
-    assert.match(lastTool.asset.ref, /^asset:/);
+    const generated = JSON.parse(body.messages.find(message => message.role === 'tool').content).asset;
+    if (lastTool.asset) return replyWithTool('save_asset', { source: generated.ref, purpose: '本集封面', idempotencyKey: '20000000-0000-4000-8000-000000000003' });
+    assert.equal(lastTool.ref, generated.ref, 'Saving a just-generated image must return the original asset');
     response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '图片已保存。' }, finish_reason: 'stop' }] }));
     return;
   }
@@ -248,9 +251,30 @@ try {
   await page.waitForSelector('.studio-composer textarea');
   const confirmGeneration = async (allow = true) => {
     const name = allow ? '允许本次生成' : '跳过生成';
-    await page.waitForFunction(name => [...document.querySelectorAll('[role="dialog"] button')].some(button => button.innerText === name), {}, name);
-    await page.evaluate(name => [...document.querySelectorAll('[role="dialog"] button')].find(button => button.innerText === name).click(), name);
-    await page.waitForFunction(name => ![...document.querySelectorAll('[role="dialog"] button')].some(button => button.innerText === name), {}, name);
+    const selector = '.studio-thread [data-chat-message="assistant"] .studio-media-charge';
+    await page.waitForSelector(selector, { visible: true });
+    assert.equal(await page.$('[role="dialog"]'), null, 'Approvals must not take over the page');
+    assert.equal(await page.$('[data-generation-kind]'), null, 'Do not show a generation animation before a decision');
+    if (!allow) {
+      await page.setViewport({ width: 360, height: 740 });
+      await page.click(`${selector} [aria-expanded="false"]`);
+      assert.match(await page.$eval(`${selector} pre`, node => node.innerText), /suno/);
+      assert.ok(await page.$eval(selector, card => {
+        const bounds = card.getBoundingClientRect();
+        return bounds.left >= 0 && bounds.right <= innerWidth && card.scrollWidth <= card.clientWidth + 1 &&
+          [...card.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= bounds.right + 1);
+      }), 'Expanded generation details and actions must fit the mobile conversation');
+      if (screenshots) await (await page.$(selector)).screenshot({ path: join(screenshots, 'media-approval-mobile.png') });
+      await page.setViewport({ width: 1440, height: 900 });
+      await page.click('.studio-main [aria-label="舞台"]');
+      await page.waitForSelector(selector, { hidden: true });
+      assert.equal(await page.$('[role="dialog"]'), null);
+      await page.click('.studio-workbench-back');
+      await page.waitForSelector(selector, { visible: true });
+    }
+    if (screenshots) await (await page.$(selector)).screenshot({ path: join(screenshots, 'media-approval.png') });
+    await page.$eval(selector, (card, name) => [...card.querySelectorAll('button')].find(button => button.innerText === name).click(), name);
+    await page.waitForSelector(selector, { hidden: true });
   };
   await page.type('.studio-composer textarea', '生成纯音乐配乐');
   await page.click('button[aria-label="发送消息"]');
@@ -398,6 +422,14 @@ try {
   await page.waitForSelector('.studio-chat-image-open[aria-label^="放大查看 生图-"] img');
   await page.waitForSelector('.studio-chat-image-fx', { hidden: true });
   await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.equal(imagePosts, 1);
+  assert.equal(await page.$$eval('.studio-thread .studio-chat-image-open[aria-label^="放大查看 生图-"]', nodes => nodes.length), 1);
+  assert.deepEqual(await page.evaluate(async ({ projectId, chatId }) => {
+    const { getChat, listAssets } = await import('/src/studio/projectStore.ts');
+    const reply = (await getChat(projectId, chatId)).messages.findLast(item => item.tools?.some(tool => tool.name === 'generate_image'));
+    return [reply.attachments.length, reply.artifactDeliveries.length, (await listAssets(projectId)).filter(asset => asset.name.startsWith('生图-')).length,
+      reply.tools.find(tool => tool.name === 'save_asset')?.state];
+  }, fixture), [1, 1, 1, 'done']);
 
   await page.click('.studio-roster-trigger');
   await page.waitForSelector('[data-remove-member="sound_designer"]');

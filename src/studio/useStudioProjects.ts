@@ -1,4 +1,5 @@
 import type { PublicationArtwork } from '../portfolio/publicationArtwork';
+import { saveDesignPlan, type DesignChange } from './designPlanStore';
 import { useEffect, useRef, useState } from 'react';
 import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '../director/storyLoader';
 import {
@@ -174,6 +175,10 @@ export function useStudioProjects(report: (message: string) => void) {
       if (status === 'applied') showEpisode(episode);
       showChat(chat);
     });
+  }
+
+  function saveDesign(projectId: string, chatId: string, id: string, change: DesignChange) {
+    return save(projectId, () => saveDesignPlan(projectId, chatId, id, change), showChat);
   }
 
   function decideManuscript(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
@@ -364,7 +369,7 @@ export function useStudioProjects(report: (message: string) => void) {
     }),
     project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode, removeChat, removeResource, removeAsset,
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
-    selectManuscript, saveManuscript, saveResearch, saveNote, decideManuscript,
+    selectManuscript, saveManuscript, saveResearch, saveNote, decideManuscript, saveDesign,
     updateEpisodeFraming: (projectId: string, episodeId: string, framing: StageFraming) => save(projectId,
       () => updateEpisode(projectId, episodeId, episode => ({ ...episode, framing })), showEpisode),
     decideBible: (projectId: string, chatId: string, messageId: string, proposalId: string, approved: boolean) =>

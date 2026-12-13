@@ -70,6 +70,9 @@ test('Claude routes through native Messages and keeps adaptive, manual and alway
   assert.equal(opus.body.system, '规则');
   assert.deepEqual(opus.body.tool_choice, { type: 'auto' });
   const legacy = buildModelRequest(profile('https://api.apimart.ai/v1', 'claude-sonnet-4-5-20250929', 'medium'), history, tools);
+  const haiku = buildModelRequest(profile('https://api.apimart.ai/v1', 'claude-haiku-5-5'), history, tools);
+  assert.equal(haiku.url, 'https://api.apimart.ai/v1/messages');
+  assert.equal(haiku.headers['anthropic-version'], '2023-06-01');
   assert.equal(legacy.body.thinking.budget_tokens, 8192);
   assert.ok(legacy.body.max_tokens > legacy.body.thinking.budget_tokens);
   assert.equal(Object.hasOwn(legacy.body, 'output_config'), false);

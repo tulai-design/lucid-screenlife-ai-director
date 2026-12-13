@@ -74,6 +74,7 @@ export interface AIToolCallsProps {
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const FOLD_DELAY = 650;
+const MAX_PREVIEW_ICONS = 3;
 const DEMO_DURATION = 1000;
 const SEARCH_TOOL = /search/;
 const READ_TOOL = /read|fetch|page|file/;
@@ -263,7 +264,7 @@ function summarize(
   const failedNote = failures > 0 ? `，${failures} 次失败` : "";
   return {
     finished,
-    summary: `调用了 ${calls.length} 个工具${failedNote}`,
+    summary: `${calls.length} 次工具调用${failedNote}`,
     total: timed
       ? durations.reduce<number>((sum, d) => sum + (d ?? 0), 0)
       : undefined,
@@ -318,7 +319,7 @@ export default function AIToolCalls({
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className={cn("flex w-full max-w-md flex-col gap-4", className)}
+        className={cn("flex w-full min-w-0 max-w-md flex-col gap-4", className)}
         data-state={finished ? "done" : "running"}
       >
         {shownPrompt ? (
@@ -331,7 +332,7 @@ export default function AIToolCalls({
           <button
             aria-controls={listId}
             aria-expanded={open}
-            className="group flex h-7 items-center gap-2 rounded-md text-[13px] outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-400/50"
+            className="group flex min-h-7 max-w-full items-center gap-2 rounded-md text-left text-[13px] outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-400/50"
             disabled={!finished}
             onClick={() => setOpen((o) => !o)}
             type="button"
@@ -340,12 +341,13 @@ export default function AIToolCalls({
               {finished ? (
                 <motion.span
                   animate={{ opacity: 1 }}
-                  className="flex items-center"
+                  aria-hidden="true"
+                  className="flex shrink-0 items-center"
                   initial={{ opacity: 0 }}
                   key="stack"
                   transition={{ duration: 0.2 }}
                 >
-                  <IconStack calls={calls} still={doneAtMount} />
+                  <IconStack calls={calls.slice(-MAX_PREVIEW_ICONS)} still={doneAtMount} />
                 </motion.span>
               ) : (
                 <motion.span
@@ -361,7 +363,7 @@ export default function AIToolCalls({
               <motion.span
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                 className={cn(
-                  "font-medium transition-colors duration-150",
+                  "min-w-0 text-balance font-medium transition-colors duration-150",
                   finished
                     ? "text-zinc-600 group-hover:text-zinc-900 dark:text-zinc-400 dark:group-hover:text-zinc-100"
                     : "text-zinc-900 dark:text-zinc-100"
@@ -375,7 +377,7 @@ export default function AIToolCalls({
               </motion.span>
             </AnimatePresence>
             {total === undefined ? null : (
-              <span className="font-mono text-[11.5px] text-zinc-400 tabular-nums dark:text-zinc-500">
+              <span className="shrink-0 font-mono text-[11.5px] text-zinc-400 tabular-nums dark:text-zinc-500">
                 {seconds(total)}
               </span>
             )}
@@ -383,7 +385,7 @@ export default function AIToolCalls({
               <ChevronRight
                 aria-hidden="true"
                 className={cn(
-                  "size-3.5 text-zinc-400 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] dark:text-zinc-500",
+                  "size-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] dark:text-zinc-500",
                   open && "rotate-90"
                 )}
               />

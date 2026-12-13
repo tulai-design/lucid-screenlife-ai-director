@@ -229,6 +229,10 @@ try {
         handoff: { envelope: { taskId, attempt, objective: '重试配图' } },
         text: `配图尝试记录 ${attempt}`,
       }));
+      attempts[0].tools = Array.from({ length: 60 }, (_, index) => ({
+        id: `member-call-${index}`, name: ['search_project_resources', 'read_artifact', 'inspect_stage'][index % 3],
+        state: index === 5 ? 'error' : 'done', detail: `第 ${index + 1} 次调用`,
+      }));
       return { ...chat, messages: [...chat.messages, ...tasks, ...attempts, {
         id: crypto.randomUUID(), role: 'assistant', member: 'director', roundId, text: '步骤记录',
         tools: Array.from({ length: 80 }, (_, index) => ({
@@ -258,6 +262,23 @@ try {
     await page.click('.studio-lane-attempts > li:last-child button');
     await page.waitForSelector('.studio-work-details', { visible: true });
     assert.match(await read('.studio-work-details'), /配图尝试记录 1/);
+    const trace = '.studio-work-details .studio-tool-trace';
+    const toggle = `${trace} button[aria-expanded]`;
+    assert.match(await read(toggle), /60 次工具调用，1 次失败/);
+    assert.ok(await page.$eval(toggle, button => {
+      const panel = button.closest('.studio-work-details');
+      return button.scrollWidth <= button.clientWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1 &&
+        button.getBoundingClientRect().right <= panel.getBoundingClientRect().right + 1;
+    }), `Tool summary overflowed at ${viewport.width}px`);
+    if (process.env.RUN_DETAIL_SCREENSHOTS) {
+      await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, `tool-summary-${viewport.width}.png`) });
+    }
+    await page.click(toggle);
+    await page.waitForSelector(`${trace} ol`, { visible: true });
+    assert.equal(await page.$$eval(`${trace} li`, rows => rows.length), 60);
+    assert.match(await read(`${trace} li:last-child`), /第 60 次调用/);
+    assert.ok(await page.$eval(`${trace} ol`, list => list.scrollHeight > list.clientHeight && list.scrollWidth <= list.clientWidth + 1));
+    await page.click(toggle);
     await page.click('.studio-work-back');
     await page.waitForSelector('.studio-lane-tasks', { visible: true });
     assert.equal(await page.$eval('[data-agent-lane="art_director"]', element => element.getAttribute('aria-pressed')), 'true');

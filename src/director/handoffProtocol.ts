@@ -1,3 +1,4 @@
+import { delegationBrief } from './creativeBrief.ts';
 import { repairAssignmentSchema } from './repairProtocol.ts';
 import { z } from 'zod';
 import { artifactRefSchema, type ArtifactRef } from './artifactProtocol.ts';
@@ -7,19 +8,25 @@ import { handoffEnvelopeSchema, handoffOutcomeSchema } from './productionProtoco
 import { contentHashSchema, sceneIdSchema, textSchema } from './productionContract.ts';
 
 export const delegationSchema = z.strictObject({
-  member: specialistCrewRoleSchema, objective: textSchema(2000),
+  ...delegationBrief, member: specialistCrewRoleSchema, objective: textSchema(2000),
   sceneScope: z.array(sceneIdSchema).min(1).max(200).optional().describe('全稿任务省略，系统自动使用本集全部场次。局部任务只列所需场次。'),
   inputIds: z.array(z.string().min(1).max(100)).max(200).optional(),
-  includeEpisodeScript: z.boolean().optional().describe('仅编剧或脚本的全稿任务使用。设为 true 时省略 sceneScope，授权只读本集本轮正式剧本。'),
+  includeEpisodeScript: z.boolean().optional().describe('改编现有正式 JSONL 全稿时才需要，系统会自动检查是否适用。'),
   constraints: z.array(textSchema(1000)).max(30).default([]),
   template: z.enum(['dialogue', 'suspense', 'multimedia']).optional(),
   purpose: z.enum(['produce', 'consult']).default('produce'),
-}).superRefine((draft, ctx) => {
-  if (draft.includeEpisodeScript && !['writer', 'script_engineer'].includes(draft.member)) {
-    ctx.addIssue({ code: 'custom', path: ['includeEpisodeScript'], message: '只有编剧或脚本可以附带正式剧本，其他角色请移除 includeEpisodeScript' });
-  }
 });
 export type Delegation = z.infer<typeof delegationSchema>;
+
+// A model may attach the script flag to any task. It is meaningful only for
+// whole-episode work on an existing script, never for a draft or a candidate.
+export function attachEpisodeScript(draft: Delegation, script: string, episodeScenes?: string[]) {
+  if (!script.trim() || !['writer', 'script_engineer'].includes(draft.member)) return false;
+  if (!draft.sceneScope) return true;
+  const selected = new Set(draft.sceneScope);
+  return Boolean(episodeScenes?.length && selected.size === draft.sceneScope.length &&
+    selected.size === episodeScenes.length && episodeScenes.every(scene => selected.has(scene)));
+}
 
 export function delegationSceneScope(draft: Delegation, episodeScenes?: string[]) {
   const requested = draft.sceneScope;
@@ -55,13 +62,6 @@ export type ProductionTemplate = keyof typeof CREW_TEMPLATES;
 export function templateFor(_members: readonly string[]): ProductionTemplate {
   return 'dialogue';
 }
-export const ROLE_INPUTS: Record<SpecialistCrewRole, readonly ArtifactRef['kind'][]> = {
-  writer: ['project_bible', 'manuscript'], art_director: ['project_bible', 'manuscript', 'asset'],
-  sound_designer: ['project_bible', 'manuscript', 'asset', 'audio_cue'],
-  cinematographer: ['project_bible', 'manuscript', 'asset', 'audio_cue', 'storyboard', 'script_check'],
-  script_engineer: ['project_bible', 'manuscript', 'asset', 'storyboard', 'audio_cue', 'script_candidate', 'script_check', 'qc_report'],
-  qc_reviewer: ['manuscript', 'script_candidate', 'script_check', 'qc_report'],
-};
 export const ROLE_STAGE = { writer: 'INIT', art_director: 'MANUSCRIPT_SAVED', sound_designer: 'MANUSCRIPT_SAVED', cinematographer: 'ASSETS_READY', script_engineer: 'STORYBOARD_READY', qc_reviewer: 'SCRIPT_CHECKED' } as const;
 export function missingPrerequisite(role: SpecialistCrewRole, refs: readonly ArtifactRef[], _template: ProductionTemplate) {
   const required: ArtifactRef['kind'][] = role === 'writer' ? [] : ['manuscript'];

@@ -73,7 +73,11 @@ try {
     await rejects(() => store.readArtifact(cameraScope, artifactRef(first)), 'STALE_ARTIFACT');
     await rejects(() => store.readArtifact({ ...cameraScope, projectId: 'local-another-project' }, artifactRef(latest)), 'SCOPE_MISMATCH');
     await rejects(() => store.saveArtifact({ ...cameraScope, projectId: 'local-another-project' }, { ...revised, previous: artifactRef(latest) }), 'SCOPE_MISMATCH');
-    await rejects(() => store.readArtifact({ ...cameraScope, actor: 'writer' }, artifactRef(latest)), 'PERMISSION_DENIED');
+    const readBack = await store.readArtifact({ ...cameraScope, actor: 'writer' }, artifactRef(latest));
+    assert(readBack.contentHash === latest.contentHash, 'Writer cannot read the shared storyboard');
+    assert((await store.inspectArtifact(projectId, artifactRef(first))).revision === first.revision, 'Cannot review an earlier revision');
+    await rejects(() => store.inspectArtifact('local-another-project', artifactRef(first)), 'SCOPE_MISMATCH');
+    await rejects(() => store.inspectArtifact(projectId, { ...artifactRef(first), contentHash: '0'.repeat(64) }), 'STALE_ARTIFACT');
     const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
     const [photo] = await db.addProjectFiles(projectId, [new File([image], '雨夜.jpg', { type: 'image/jpeg' })]);
     const media = (await store.listArtifacts(projectId)).find(item => item.ref.id === `asset:${photo.id}`).ref;
@@ -132,9 +136,28 @@ try {
     const sameBible = await prepareProjectBible(project, currentEpisode, chat.id, crypto.randomUUID(), execution.framing);
     assert(bible.bible.id === sameBible.bible.id && bible.bible.revision === sameBible.bible.revision, 'Unchanged facts created another Bible version');
     const revisionScope = { ...scope, runId: crypto.randomUUID(), taskId: crypto.randomUUID() };
-    const envelope = { protocolVersion: PRODUCTION_PROTOCOL, projectId, episodeId: episode.id, runId: revisionScope.runId, taskId: revisionScope.taskId, attempt: 1, targetRole: 'writer',
+    const envelope = { protocolVersion: PRODUCTION_PROTOCOL, chatId: chat.id, creativeIntent: '', doNotDo: [], projectId, episodeId: episode.id, runId: revisionScope.runId, taskId: revisionScope.taskId, attempt: 1, targetRole: 'writer',
       stage: 'INIT', sceneScope: ['Scene 01'], objective: '修订已保存原稿', inputArtifacts: [artifactRef(next), artifactRef(bible.bible)].map(ref => ({ ...ref, summary: ref.kind })), constraints: [], expectedOutput: 'artifact_ref', outputSchemaVersion: ARTIFACT_SCHEMA_VERSION, idempotencyKey: crypto.randomUUID(), permissionRevision: 1, execution };
     const record = { id: revisionScope.taskId, projectId, key: await hashContract({ task: 'revision' }), permissionHash: await hashContract({ writer: true }), bible: artifactRef(bible.bible), envelope, purpose: 'produce', template: 'dialogue', state: 'running', toolRounds: 0, softReminderIssued: false, outputArtifacts: [], updatedAt: Date.now() };
+    // Intentionally reuse the raw key. The local store must compare the actual assignment too.
+    const consultKey = await hashContract('creative-brief-test');
+    const consult = async (doNotDo, chatId = chat.id, creativeIntent = '给观众看犹豫') => {
+      const next = { ...revisionScope, chatId, taskId: crypto.randomUUID(), runId: crypto.randomUUID() };
+      const input = { ...record, key: consultKey, id: next.taskId, purpose: 'consult', envelope: { ...envelope,
+        taskId: next.taskId, runId: next.runId, chatId, creativeIntent, doNotDo, expectedOutput: 'plan_summary' } };
+      const started = await beginHandoff(next, input);
+      if (!started.reused) await checkpointHandoff(next, { toolRounds: 0, outcome: { protocolVersion: PRODUCTION_PROTOCOL,
+        projectId, episodeId: episode.id, runId: next.runId, taskId: next.taskId, attempt: started.record.envelope.attempt,
+        targetRole: 'writer', status: 'DONE', summary: '已记录', outputArtifacts: [], issues: [] } });
+      return started;
+    };
+    const firstBrief = await consult(['不要配乐']);
+    assert(!firstBrief.reused && !(await consult(['不要提示音'])).reused, 'Changing exclusions reused old delivery');
+    const replayBrief = await consult([' 不要配乐 ', '不要配乐']);
+    assert(replayBrief.reused && replayBrief.record.id === firstBrief.record.id, 'Normalized brief missed matching result');
+    assert(!(await consult(['不要配乐'], chat.id, '保持轻松')).reused, 'Different creative intent reused delivery');
+    const separateChat = await db.createChat(projectId, episode.id);
+    assert(!(await consult(['不要配乐'], separateChat.id)).reused, 'Other chat inherited delivery');
     await beginHandoff(revisionScope, record);
     await checkpointHandoff(revisionScope, { toolRounds: 1, softReminderIssued: false });
     const revisedManuscript = await store.saveArtifact(revisionScope, { ...manuscriptWrite, previous: artifactRef(next), body: { ...manuscriptBody, title: '继续修订' }, idempotencyKey: crypto.randomUUID() });
@@ -142,14 +165,31 @@ try {
     const completed = await checkpointHandoff(revisionScope, { toolRounds: 1, softReminderIssued: false, outcome });
     assert(completed.state === 'completed', 'An intentional revision invalidated its own task receipt');
     const pendingBible = await prepareProjectBible(project, currentEpisode, chat.id, crypto.randomUUID(), execution.framing);
+    const { searchProjectResources } = await import('/src/studio/seriesActions.ts');
+    const pending = await searchProjectResources(projectId, { query: '继续修订', history: true }, await db.listEpisodes(projectId));
+    assert(pending.total === 1 && pending.results[0].approved === false, 'An earlier approval or a later text leaked across revisions');
     assert(!pendingBible.approved && !pendingBible.bible.body.facts.some(fact => fact.source.episodeId === episode.id), 'Unconfirmed or outdated revision entered L1');
     await db.selectEpisodeManuscript(projectId, episode.id, revisedManuscript.id);
     const refreshed = await prepareProjectBible(project, await db.getEpisodeForExport(projectId, episode.id), chat.id, crypto.randomUUID(), execution.framing);
     // Removing obsolete facts while approval is pending is itself a revision.
     assert(refreshed.approved && refreshed.bible.revision === pendingBible.bible.revision + 1 &&
       refreshed.bible.body.facts.some(fact => sameArtifact(fact.source, revisedManuscript)), 'Confirmed revision did not update Bible');
+    const confirmed = await searchProjectResources(projectId, { query: '继续修订' }, await db.listEpisodes(projectId));
+    assert(confirmed.results[0].approved === true, 'The confirmed revision was not labeled');
+    const alternative = await store.saveArtifact(scope, { ...manuscriptWrite, manuscriptParent: artifactRef(revisedManuscript),
+      body: { ...manuscriptBody, title: '未确认的另稿' }, idempotencyKey: crypto.randomUUID() });
+    assert(alternative.id !== revisedManuscript.id && alternative.revision === revisedManuscript.revision + 1, 'Revision overwrote the approved manuscript');
+    const retained = await db.getEpisodeForExport(projectId, episode.id);
+    assert(retained.selectedManuscriptId === revisedManuscript.id && (await prepareProjectBible(project, retained, chat.id, crypto.randomUUID(), execution.framing, true)).approved, 'Trial edit invalidated approval');
     const second = await db.createEpisode(projectId, '第二集', '');
     const secondScope = { ...scope, episodeId: second.episode.id, chatId: second.chat.id, runId: crypto.randomUUID(), taskId: crypto.randomUUID() };
+    const listing = await searchProjectResources(projectId, { query: '未确认的另稿', episodeNumber: 1 }, await db.listEpisodes(projectId));
+    assert(listing.total === 1 && listing.results[0].ref.id === alternative.id && listing.results[0].approved === false, 'Unapproved draft not discoverable');
+    const crossRead = await store.readArtifact({ ...secondScope, actor: 'sound_designer' }, listing.results[0].ref);
+    assert(crossRead.body.title === '未确认的另稿', 'Shared cross-episode read failed');
+    const archive = await searchProjectResources(projectId, { history: true, query: '分镜' }, await db.listEpisodes(projectId));
+    assert(archive.results.some(row => row.status === 'historical' && sameArtifact(row.ref, first)), 'Historical ref absent from catalog');
+    await rejects(() => store.saveArtifact(secondScope, { ...manuscriptWrite, manuscriptParent: artifactRef(alternative), idempotencyKey: crypto.randomUUID() }), 'SCOPE_MISMATCH');
     const secondMs = await store.saveArtifact(secondScope, { ...manuscriptWrite, idempotencyKey: crypto.randomUUID() });
     const propose = async () => {
       const id = crypto.randomUUID();

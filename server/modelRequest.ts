@@ -124,7 +124,7 @@ export function buildModelRequest(provider: ModelConnection, messages: ProviderM
       delete headers.Authorization;
       headers['x-api-key'] = provider.apiKey;
     }
-    headers['anthropic-version'] = gateway === 'apimart' ? '2025-10-01' : '2023-06-01';
+    headers['anthropic-version'] = '2023-06-01';
     const apiBase = url.hostname === 'api.anthropic.com' && url.pathname === '/' ? `${url.origin}/v1` : base;
     return { protocol, effort, headers, url: `${apiBase}/messages`, body: {
       model: provider.model, stream: true, ...claudeInput(messages, url.hostname === 'api.anthropic.com'), ...parameters,

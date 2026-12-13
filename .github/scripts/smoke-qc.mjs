@@ -76,7 +76,7 @@ try {
     let refs=await review({...scope,taskId:crypto.randomUUID(),actor:'script_engineer'},badScript,bad);
     const startRepair=async (index, locked=manuscript, priorRefs=refs)=>{
       const taskScope={...scope,runId:crypto.randomUUID(),taskId:crypto.randomUUID(),actor:'script_engineer'};
-      const record={id:taskScope.taskId,projectId,key:await hashContract({repair:index,task:taskScope.taskId}),permissionHash:await hashContract({engineer:true}),template:'dialogue',purpose:'produce',state:'running',toolRounds:0,softReminderIssued:false,outputArtifacts:[],updatedAt:Date.now(),envelope:{protocolVersion:PRODUCTION_PROTOCOL,projectId,episodeId:ep.id,runId:taskScope.runId,taskId:taskScope.taskId,attempt:1,targetRole:'script_engineer',stage:'STORYBOARD_READY',sceneScope:['Scene 01'],objective:`修复第 ${index} 轮`,inputArtifacts:[locked,priorRefs.candidate,priorRefs.check,priorRefs.qc].map(ref=>({...ref,summary:ref.kind})),constraints:[],expectedOutput:'artifact_ref',outputSchemaVersion:ARTIFACT_SCHEMA_VERSION,idempotencyKey:crypto.randomUUID(),permissionRevision:1,execution:{framing:bad.evidence.framing,engineVersion:bad.evidence.engineVersion,capabilityVersion:'win7-capabilities/2',seed:0}}};
+      const record={id:taskScope.taskId,projectId,key:await hashContract({repair:index,task:taskScope.taskId}),permissionHash:await hashContract({engineer:true}),template:'dialogue',purpose:'produce',state:'running',toolRounds:0,softReminderIssued:false,outputArtifacts:[],updatedAt:Date.now(),envelope:{protocolVersion:PRODUCTION_PROTOCOL,chatId:scope.chatId,creativeIntent:'',doNotDo:[],projectId,episodeId:ep.id,runId:taskScope.runId,taskId:taskScope.taskId,attempt:1,targetRole:'script_engineer',stage:'STORYBOARD_READY',sceneScope:['Scene 01'],objective:`修复第 ${index} 轮`,inputArtifacts:[locked,priorRefs.candidate,priorRefs.check,priorRefs.qc].map(ref=>({...ref,summary:ref.kind})),constraints:[],expectedOutput:'artifact_ref',outputSchemaVersion:ARTIFACT_SCHEMA_VERSION,idempotencyKey:crypto.randomUUID(),permissionRevision:1,execution:{framing:bad.evidence.framing,engineVersion:bad.evidence.engineVersion,capabilityVersion:'win7-capabilities/2',seed:0}}};
       const started=await beginHandoff(taskScope,record); return {taskScope,started};
     };
     for(let index=1;index<=2;index++){
@@ -108,7 +108,7 @@ try {
     const reviewScope={...trialScope,actor:'qc_reviewer',taskId:crypto.randomUUID()};
     const { record: startedQc } = await beginHandoff(reviewScope, {
       ...repairTask.record, id: reviewScope.taskId, key: await hashContract({ review: reviewScope.taskId }), repair: undefined,
-      envelope: { ...repairTask.record.envelope, targetRole: 'qc_reviewer', taskId: reviewScope.taskId, idempotencyKey: reviewScope.taskId, stage:'SCRIPT_CHECKED',
+      envelope: { ...repairTask.record.envelope, targetRole: 'qc_reviewer', objective: (await import('/src/director/creativeBrief.ts')).QC_OBJECTIVE, taskId: reviewScope.taskId, idempotencyKey: reviewScope.taskId, stage:'SCRIPT_CHECKED',
         inputArtifacts: [artifactRef(updated), finalRefs.candidate, finalRefs.check].map(ref => ({ ...ref, summary: ref.kind })), expectedOutput: 'qc_report' },
     });
     const replayId=crypto.randomUUID();

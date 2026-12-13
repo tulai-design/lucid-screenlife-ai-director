@@ -1,9 +1,9 @@
 import StudioActivity from './StudioActivity';
 import { useStudioNotices } from './useStudioNotices';
 import type { IslandTask } from '@/components/kokonutui/status-island';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { PendingCharge } from './MediaChargeCard';
 import type { MediaCharge, WorkspaceDeletion } from '../director/workspaceTools';
-import { createWorkspaceAction } from './workspaceActions';
+import { createWorkspaceAction, type ChargeTarget } from './workspaceActions';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   RiArrowLeftLine, RiCloseLine, RiCodeBoxLine,
@@ -262,21 +262,24 @@ export default function StudioPage() {
   const video = useVideoExport();
   const latestRoles = useRef(models.roles);
   latestRoles.current = models.roles;
-  const [charges, setCharges] = useState<{ charge: MediaCharge; decide: (approved: boolean) => void }[]>([]);
-  const pendingCharge = charges[0];
-  function confirmCharge(charge: MediaCharge, signal: AbortSignal) {
+  const [charges, setCharges] = useState<PendingCharge[]>([]);
+  function confirmCharge(charge: MediaCharge, signal: AbortSignal, target: ChargeTarget) {
     if (signal.aborted) return Promise.resolve(false);
     return new Promise<boolean>(resolve => {
+      let settled = false;
+      const id = crypto.randomUUID();
       const cancel = () => decide(false);
       const timer = window.setTimeout(cancel, 120_000);
       function decide(approved: boolean) {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
         setCharges(items => items.filter(item => item.decide !== decide));
         resolve(approved && !signal.aborted);
       }
       signal.addEventListener('abort', cancel, { once: true });
-      setCharges(items => [...items, { charge, decide }]);
+      setCharges(items => [...items, { ...target, id, charge, decide }]);
     });
   }
   const onWorkspace = createWorkspaceAction(projects, capabilities, () => latestRoles.current, framing, confirmCharge);
@@ -785,6 +788,12 @@ export default function StudioPage() {
     const name = conversation?.title;
     const runId = `conversation:${id}:${startedAt ?? ''}`;
     if (run.active) {
+      const waiting = charges.find(item => item.chatId === id);
+      if (waiting) {
+        activityTasks.push({ id: runId, status: 'running', label: '媒体生成待确认', detail: name,
+          action: { label: '查看', onClick: () => void chooseProject(waiting.projectId, 'create', id) } });
+        continue;
+      }
       const tools = [...(liveMessages?.values() ?? [])].flatMap(message => message.tools ?? []).filter(tool => tool.state === 'running');
       activityTasks.push({ id: runId, status: 'running',
         label: compacting ? '正在整理上下文' : tools.some(tool => tool.name === 'test_scene') ? '正在后台静音试跑'
@@ -863,6 +872,7 @@ export default function StudioPage() {
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
               runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
+              charges={charges.filter(item => item.projectId === project.id && item.chatId === chat.id)}
               recentChats={projects.chats.filter(item => item.id !== chat.id).slice(0, 4)}
               onSelectChat={chooseChat}
               onOpenCreatedEpisode={(episodeId, chatId) => chooseEpisode(episodeId, 'create', chatId)}
@@ -901,6 +911,7 @@ export default function StudioPage() {
                 else navigate('settings');
               }}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status) => projects.decide(project.id, chat.id, id, status)}
+              onSaveDesign={(id, change) => projects.saveDesign(project.id, chat.id, id, change)}
               onManuscriptDecision={(id, status) => projects.decideManuscript(project.id, chat.id, id, status)}
               onPreview={(script, checked) => play(undefined, script, checked)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>
@@ -1061,21 +1072,6 @@ export default function StudioPage() {
       <ChatPicker open={chatListOpen} projectTitle={exportTitle} chats={episodeChats} chatId={chat?.id} loading={loadingProject || creatingChat}
         activeChats={runs.activeChats} opener={chatListOpener} onSelect={chooseChat} onCreate={() => void createConversation()}
         onDelete={item => { setChatListOpen(false); setDeletingChat(item); }} onClose={() => setChatListOpen(false)} />
-      {pendingCharge && <Dialog open onOpenChange={open => { if (!open) pendingCharge.decide(false); }}>
-        <DialogContent className="studio-dialog studio-capability-dialog">
-          <DialogHeader>
-            <DialogTitle>确认生成{{ image: '图片', sound: '音频', music: '音乐', video: '视频' }[pendingCharge.charge.kind]} · 1 次请求</DialogTitle>
-            <DialogDescription>{pendingCharge.charge.model} · {pendingCharge.charge.provider}</DialogDescription>
-          </DialogHeader>
-          <strong>{pendingCharge.charge.quote}</strong>
-          <p>以供应商实际结算为准。引用的本地素材将上传，可能产生额外费用。跳过后可沿用现有素材或内置声音。</p>
-          <pre className="max-h-[30dvh] overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(JSON.parse(pendingCharge.charge.params), null, 2)}</pre>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => pendingCharge.decide(false)}>跳过生成</Button>
-            <Button onClick={() => pendingCharge.decide(true)}>允许本次生成</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>}
       {deletingChat && <WorkspaceDeleteDialog label={deletingChat.title} kind="chat" onDelete={() => deleteChat(deletingChat)} onClose={() => setDeletingChat(undefined)} />}
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
       {publicationEpisode && <PublishEpisodeDialog key={publicationEpisode.id} project={project} episode={publicationEpisode}

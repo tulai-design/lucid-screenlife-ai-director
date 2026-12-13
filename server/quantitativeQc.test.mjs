@@ -109,7 +109,8 @@ test('core dialogue must occur in actual script text fields, not comments or app
   const fixture = await finalFixture(); const manuscript=structuredClone(fixture.manuscript);
   manuscript.body.scenes[0].beats[0].dialogue=[{characterId:'lin',text:'notepad',delivery:'sent'}];
   assert.throws(()=>validateCoreDialogue('// notepad\n{"op":"os.open","appId":"notepad"}',manuscript),/对白/);
-  assert.doesNotThrow(()=>validateCoreDialogue('{"op":"type","text":"notepad"}',manuscript));
+  assert.throws(()=>validateCoreDialogue('{"op":"type","text":"notepad"}',manuscript),/对白/);
+  assert.doesNotThrow(()=>validateCoreDialogue('{"op":"qq.incoming","from":"lin","text":"notepad"}',manuscript));
 });
 
 test('a visibility gap is not counted as readable exposure even when the same text returns', async () => {

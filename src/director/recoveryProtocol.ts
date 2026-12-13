@@ -1,3 +1,4 @@
+import { creativeBriefSchema } from './creativeBrief.ts';
 import { z } from 'zod';
 import { artifactRefSchema } from './artifactProtocol.ts';
 import { PRODUCTION_PROTOCOL, contentHashSchema, revisionSchema, timestampSchema, uuidSchema, workspaceIdSchema, framingSchema } from './productionContract.ts';
@@ -16,7 +17,8 @@ export const recoveryRunSchema = z.strictObject({
   stage: z.enum(RUN_STAGES), lastCompletedStage: z.enum(RUN_STAGES), template: z.enum(['dialogue','suspense','multimedia']),
   outputs: z.array(artifactRefSchema).max(500), lockedInputs: z.array(artifactRefSchema).max(500),
   manuscript: artifactRefSchema.nullable(), manuscriptApprovalId: uuidSchema.nullable(), episodeRevision: z.number().int().nonnegative(), scriptHash: contentHashSchema,
-  framing: framingSchema, snapshot: z.custom<AgentInput>(value => Boolean(value && typeof value === 'object')).optional(),
+  framing: framingSchema, snapshot: z.custom<AgentInput>(value => Boolean(value && typeof value === 'object' &&
+    'creativeBrief' in value && creativeBriefSchema.safeParse(value.creativeBrief).success)).optional(),
 });
 export type RecoveryRun = z.infer<typeof recoveryRunSchema>;
 export const providerOperationSchema = z.strictObject({

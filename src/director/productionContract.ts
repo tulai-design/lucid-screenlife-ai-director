@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 /** One protocol and storage namespace for browser, server and production fixtures. */
-export const PRODUCTION_PROTOCOL = 'lucid-production/5' as const;
-export const ARTIFACT_SCHEMA_VERSION = 5 as const;
-export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v5', version: 1 } as const;
-export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:5:';
+export const PRODUCTION_PROTOCOL = 'lucid-production/7' as const;
+export const ARTIFACT_SCHEMA_VERSION = 7 as const;
+export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v7', version: 1 } as const;
+export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:7:';
 export const PRODUCTION_BUDGET = { maxSceneRepairs: 2, bibleTokens: 1500 } as const;
 
 export const uuidSchema = z.uuid();

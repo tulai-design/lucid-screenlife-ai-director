@@ -1,3 +1,4 @@
+import type { CreativeBrief } from '../director/creativeBrief.ts';
 import { database, result } from './workspaceDatabase.ts';
 import { quantitativeQc } from '../director/quantitativeQc.ts';
 import { STAGE_CAPABILITY_VERSION } from '../director/stageCapabilities.ts';
@@ -9,11 +10,11 @@ import type { StageCheckReport } from '../director/stageCheckProtocol.ts';
 import { parseDirectorScript } from '../director/parser.ts';
 import type { CandidateReview } from '../director/candidateReview.ts';
 import { validateCandidateReview } from '../director/candidateReview.ts';
-import { manuscriptMarkdown } from '../director/artifactValidation.ts';
+import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation.ts';
 import { sameStageFraming, type StageFraming } from '../director/stageApi.ts';
 import { listArtifacts, saveArtifact, readArtifact, type ArtifactScope } from './artifactStore.ts';
 
-export async function persistCandidate(scope: ArtifactScope, script: string, checkId: string, framing: StageFraming, manuscript: ArtifactRef, dependencies: ArtifactRef[], baseRevision?: number) {
+export async function persistCandidate(scope: ArtifactScope, script: string, checkId: string, framing: StageFraming, manuscript: ArtifactRef, dependencies: ArtifactRef[], baseRevision?: number, creativeBrief?: CreativeBrief) {
   if (scope.actor === 'qc_reviewer') throw new Error('审片只能复验既有候选工件');
   for (const kind of ['storyboard', 'audio_cue']) {
     const refs = dependencies.filter(ref => ref.kind === kind);
@@ -27,9 +28,9 @@ export async function persistCandidate(scope: ArtifactScope, script: string, che
   const available = await listArtifacts(scope.projectId);
   const assets = referencedAssets(script).map(id => {
     const item = available.find(item => item.status === 'current' && item.ref.id === `asset:${id}`);
-    if (!item) throw new Error(`候选引用的媒体不存在：${id}`);
+    if (!item) artifactFailure('ASSET_MISSING', `候选引用的媒体不存在：${id}`, ['candidate', 'asset', id]);
     const locked = dependencies.find(ref => ref.id === item.ref.id);
-    if (baseRevision !== undefined && !locked) throw new Error(`本次拍摄未锁定素材：${id}`);
+    if (baseRevision !== undefined && !locked) artifactFailure('ASSET_MISSING', `本次拍摄未锁定素材：${id}`, ['candidate', 'asset', id]);
     if (locked && !sameArtifact(locked, item.ref)) throw new Error('候选素材版本已变化');
     return item.ref;
   });
@@ -40,8 +41,11 @@ export async function persistCandidate(scope: ArtifactScope, script: string, che
   const db = await database();
   const task = await result(db.transaction('taskAttempts').objectStore('taskAttempts').get(scope.taskId));
   const repair = task?.repair;
+  const parentCandidate = dependencies.find(ref => ref.kind === 'script_candidate');
   const candidate = await saveArtifact(scope, { kind: 'script_candidate', summary: `候选稿 · ${steps.length} 步`, idempotencyKey: `${checkId}:candidate`, body: {
     ...(baseRevision !== undefined && { baseRevision, originChatId: scope.chatId }),
+    ...(creativeBrief && { creativeBrief }), ...(parentCandidate && { parentCandidate }),
+    ...(dependencies.some(ref => ref.kind === 'design_sheet') && { designSheets: dependencies.filter(ref => ref.kind === 'design_sheet') }),
     manuscript, assets, script, execution, lineMap, ...(repair && { repairOf: repair.review, repairScenes: repair.sceneScope }),
     ...(dependencies.find(ref => ref.kind === 'storyboard') && { storyboard: dependencies.find(ref => ref.kind === 'storyboard') }),
     ...(dependencies.find(ref => ref.kind === 'audio_cue') && { audioCue: dependencies.find(ref => ref.kind === 'audio_cue') }),
@@ -80,7 +84,7 @@ export async function persistReview(scope: ArtifactScope, review: CandidateRevie
   return saveArtifact(scope, { kind: 'qc_report', summary: `${review.verdict} · ${review.explanation.slice(0, 100)}`, idempotencyKey: `qc:${review.checkId}`, body: { candidate: refs.candidate, check: refs.check, review } });
 }
 
-export async function artifactCandidates(projectId: string, episodeId: string, baseRevision?: number, chatId?: string, options?: { preferred?: string; rejected: Set<string | undefined> }) {
+export async function artifactCandidates(projectId: string, episodeId: string, baseRevision?: number, chatId?: string, options?: { preferred?: string; rejected: Set<string | undefined>; outputs?: ArtifactRef[] }) {
   const entries = (await listArtifacts(projectId)).filter(item => item.status === 'current' && item.ref.episodeId === episodeId);
   const candidates: import('../director/scriptDelivery').ScriptCandidate[] = [];
   const reviews = entries.filter(item => item.ref.kind === 'qc_report').sort((a, b) => b.createdAt - a.createdAt);
@@ -90,7 +94,8 @@ export async function artifactCandidates(projectId: string, episodeId: string, b
     if (!id) return 0;
     return id === options?.preferred ? Number.MAX_SAFE_INTEGER : created.get(id) ?? 0;
   };
-  for (const entry of entries.filter(item => item.ref.kind === 'script_check').sort((a, b) => candidateTime(b) - candidateTime(a) || b.createdAt - a.createdAt)) {
+  for (const entry of entries.filter(item => item.ref.kind === 'script_check' &&
+      (!options?.outputs || options.outputs.some(ref => sameArtifact(item.ref, ref)))).sort((a, b) => candidateTime(b) - candidateTime(a) || b.createdAt - a.createdAt)) {
     const check = await readArtifact({ projectId, episodeId, actor: 'owner' }, entry.ref);
     if (check.kind !== 'script_check' || check.body.status !== 'passed' || check.body.coverage !== 'full') continue;
     const candidate = await readArtifact({ projectId, episodeId, actor: 'owner' }, check.body.candidate);

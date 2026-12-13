@@ -54,6 +54,17 @@ try {
       { op: 'wait', ms: 800 },
     ].map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n');
     const context = { baseUrl: null, library, preset: '16:9', stageScale: 'large' };
+    const { STAGE_CAPABILITIES } = await import('/src/director/stageCapabilities.ts');
+    const search = ['{"op":"scene","phase":"desktop","clearWindows":true}',
+      '{"op":"os.desktop.addFile","id":"diary","label":"今天.txt","content":"日落"}',
+      '{"op":"os.desktop.addFile","id":"diary","label":"明天.txt","content":"日落"}',
+      STAGE_CAPABILITIES.ie6.example].join('\n');
+    const actions = await checkStagePlayback({ checkId: crypto.randomUUID(), script: search }, context, AbortSignal.timeout(50000));
+    if (actions.status !== 'passed') throw Error(JSON.stringify(actions.issues));
+    const map = await checkStagePlayback({ checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'os.open', appId: 'ie6', payload: { url: 'https://map.baidu.com/' } }) }, context, AbortSignal.timeout(50000));
+    if (!map.issues.some(issue => issue.code === 'stage' && issue.message.includes('ie.search'))) throw Error('外部网页应提示模拟搜索能力限制');
+    const mismatch = await checkStagePlayback({ checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'video.play', id: 'video', src: `asset:${imageId}` }) }, context, AbortSignal.timeout(50000));
+    if (!mismatch.issues.some(issue => issue.code === 'asset' && issue.message.includes('video'))) throw Error('图片被当成了视频');
     const check = { checkId: crypto.randomUUID(), script };
     const full = await checkStagePlayback(check, context, AbortSignal.timeout(50000));
     const partial = await checkStagePlayback({ ...check, checkId: crypto.randomUUID(), throughLine: 9 }, context, AbortSignal.timeout(50000));

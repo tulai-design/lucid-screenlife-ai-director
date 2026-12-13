@@ -1,3 +1,4 @@
+import type { ProductionArtifact } from '../director/artifactProtocol';
 import { artifactFailure } from '../director/artifactValidation';
 import { ASSET_ID, bundledAssetType, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../director/projectAssets';
 import { SOUND_URLS } from '../director/soundCatalog';
@@ -13,16 +14,16 @@ export async function saveProjectAsset(project: StudioProject, { data, sourceArt
   let file: Blob;
   let name: string;
   let type: string;
-  let fileHash: string | undefined;
+  let originalSource: { artifact: Extract<ProductionArtifact, { kind: 'asset' }>; asset: ProjectAsset } | undefined;
   if (source.startsWith('asset:')) {
     if (!ASSET_ID.test(source.slice(6)) || sourceArtifact?.id !== source || sourceArtifact.kind !== 'asset') {
       artifactFailure('ASSET_MISSING', '需要当前任务目录中的素材工件', ['source']);
     }
     const original = await readArtifact(scope, sourceArtifact);
     if (original.kind !== 'asset') artifactFailure('ASSET_MISSING', '源工件必须是媒体素材', ['source']);
-    fileHash = original.body.fileHash;
     const existing = (await listAssets(project.id)).find(asset => `asset:${asset.id}` === source);
     if (!existing) artifactFailure('ASSET_MISSING', '素材文件已不存在', ['source']);
+    originalSource = { artifact: original, asset: existing };
     ({ file, name, type } = existing);
   } else {
     const builtInSound = Object.values(SOUND_URLS).some(path => path === source);
@@ -46,7 +47,16 @@ export async function saveProjectAsset(project: StudioProject, { data, sourceArt
   const entry: ProjectAsset = { id: crypto.randomUUID(), projectId: project.id, name, type, file, addedAt: Date.now() };
   const template = await mediaArtifact(entry);
   if (template?.kind !== 'asset') artifactFailure('ASSET_MISSING', '无法创建素材工件', ['source']);
-  if (fileHash && template.body.fileHash !== fileHash) artifactFailure('STALE_ARTIFACT', '源媒体文件与已锁定版本不符', ['source']);
+  if (originalSource) {
+    const { artifact } = originalSource;
+    if (template.body.fileHash !== artifact.body.fileHash) artifactFailure('STALE_ARTIFACT', '源媒体文件与已锁定版本不符', ['source']);
+    // Generation already saved the file and registered its handoff in this task.
+    if (artifact.body.origin.kind === 'generated' && artifact.runId === scope.runId &&
+        artifact.taskId === scope.taskId && artifact.authorRole === scope.actor) {
+      signal.throwIfAborted();
+      return originalSource;
+    }
+  }
   const artifact = await saveArtifact(scope, {
     kind: 'asset', idempotencyKey, summary: name, media: entry,
     body: { ...template.body, purpose, origin: sourceArtifact ? { kind: 'reference', ref: sourceArtifact } : { kind: 'builtin', path: source } },

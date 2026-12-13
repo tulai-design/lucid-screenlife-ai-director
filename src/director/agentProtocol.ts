@@ -152,6 +152,8 @@ export interface ManuscriptProposal {
   resourceId: string;
   artifact: ArtifactRef;
   reason: string;
+  automatic?: boolean;
+  expanded?: boolean;
 }
 
 export interface ManuscriptDecision {
@@ -196,8 +198,12 @@ export interface AgentAsset {
 }
 
 export interface AgentInput {
+  chatId: string;
+  creativeBrief: import('./creativeBrief.ts').CreativeBrief;
   runFence?: RunFence;
+  reviewDraft?: ArtifactRef;
   manuscriptDecision?: ManuscriptDecision;
+  designDecision?: import('./designPlan.ts').DesignDecision;
   recovery?: { tasks: import('./handoffProtocol').HandoffRecord[]; outputs: ArtifactRef[] };
 
   protocolVersion: typeof PRODUCTION_PROTOCOL;
@@ -220,6 +226,7 @@ export interface AgentInput {
   skills?: DirectorSkill[];
   messages: AgentMessage[];
   contextSummary?: string;
+  parentCandidate?: ArtifactRef;
   scriptCandidates?: ScriptCandidate[];
   assets: AgentAsset[];
   assetCatalog?: Omit<AgentAsset, 'image'>[];
@@ -236,7 +243,7 @@ export type AgentEvent =
   | { type: 'handoff'; id: string; record: import('./handoffProtocol').HandoffRecord }
   | { type: 'member-text'; id: string; delta: string }
   | { type: 'artifact-saved'; id: string; artifact: ArtifactRef; summary: string }
-  | { type: 'message-start'; id: string; member: StudioRole; modelLabel: string; task?: string; assignedBy?: 'director' | 'owner'; receives?: AgentDelivery[] }
+  | { type: 'message-start'; id: string; member: StudioRole; modelLabel: string; roughCut?: ScriptProposal; task?: string; assignedBy?: 'director' | 'owner'; receives?: AgentDelivery[] }
   | { type: 'member-joined'; id: string; member: SpecialistRole; invitedBy: 'director' | 'owner' }
   | { id: string; type: 'text-delta'; delta: string }
   | { id: string; type: 'reasoning-delta'; step: number; delta: string }
@@ -251,6 +258,6 @@ export type AgentEvent =
   | { id: string; type: 'stage-check'; binding?: ReceiptBinding; check: StageCheckRequest }
   | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string; framing?: StageFraming; purpose?: StageCheckRequest['purpose'] }
   | { type: 'video-export'; binding?: ReceiptBinding; id: string; requestId: string; options: VideoExportOptions; autoStart: boolean }
-  | { type: 'message-end'; id: string; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: VideoExportOptions }
+  | { type: 'message-end'; id: string; designDraft?: import('./designPlan.ts').DesignDraft; designBrief?: import('./creativeBrief.ts').CreativeBrief; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: VideoExportOptions }
   | { type: 'done' }
   | { type: 'error'; message: string };

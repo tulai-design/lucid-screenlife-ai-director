@@ -45,10 +45,10 @@ export const CREW_TOOL_MATRIX = {
   inspect_media_generation: [E, D, E, D, E, D, D],
   inspect_workspace:      [E, D, D, D, D, D, D],
   create_episode:         [E, D, D, D, D, D, D],
-  read_episode:           [E, D, D, D, D, D, D],
+  read_episode:           [E, E, E, E, E, E, E],
   propose_project_bible:  [E, D, D, D, D, D, D],
   save_project_resource:  [E, D, D, D, D, D, D],
-  search_project_resources:[E, D, D, D, D, D, D],
+  search_project_resources:[E, E, E, E, E, E, E],
   update_workspace_info:  [E, D, D, D, D, D, D],
   delete_workspace_item:  [E, D, D, D, D, D, D],
   invite_member:          [E, D, D, D, D, D, D],
@@ -83,11 +83,11 @@ export interface RolePreset {
 }
 const definitions: Omit<RolePreset, 'alwaysInGroup' | 'defaultTools' | 'allowedTools'>[] = [
   { id: 'director', shortName: '导演', displayName: '总导演', recommendedModelTier: 'reasoning',
-    defaultResponsibilities: ['按题材组建剧组并编排阶段', '维护跨集事实，整合工件并提交群主提案'],
+    defaultResponsibilities: ['陪作者打磨故事和人物，按当前任务邀请必要成员', '维护跨集事实，整合工件并提交群主提案'],
     defaultConstraints: ['原稿定稿与最终应用必须由群主确认', '同一候选全稿试跑通过即可提案，审片提供建议'],
     defaultSkills: ['crew-orchestration', 'skill-creator'], portrait: { seed: 'Scene Director', color: '#5479cf', colors: ['#9fbdf1', '#3860ab', '#d3e2fa', '#5479cf', '#b6cde8'], icon: 'clapperboard' } },
   { id: 'writer', shortName: '编剧', displayName: '主笔编剧', recommendedModelTier: 'creative',
-    defaultResponsibilities: ['设计场次、人物、信息差和戏剧目标', '交付 Scene/Beat 双轨原稿'],
+    defaultResponsibilities: ['设计场次、人物、信息差和戏剧目标', '按作者选择交付小说正文或 Scene/Beat 双轨原稿'],
     defaultConstraints: ['以画面微动作和对白共同表达情绪', '禁止写像素坐标和 JSONL 语法'],
     defaultSkills: ['screenlife-beats', 'chat-dialogue'], portrait: { seed: 'Dialogue Writer', color: '#916eb7', colors: ['#b98ee6', '#ece0f9', '#7854a1', '#e2c3f1', '#916eb7'], icon: 'pen' } },
   { id: 'art_director', shortName: '美术', displayName: '美术与资产指导', recommendedModelTier: 'multimodal',
@@ -108,7 +108,7 @@ const definitions: Omit<RolePreset, 'alwaysInGroup' | 'defaultTools' | 'allowedT
     defaultSkills: ['jsonl-review'], portrait: { seed: 'Script Engineer', color: '#c38b46', colors: ['#f3c385', '#fae3c7', '#ac6727', '#edaa66', '#e28a41'], icon: 'code' } },
   { id: 'qc_reviewer', shortName: '审片', displayName: '审片与节奏监制', recommendedModelTier: 'reasoning',
     defaultResponsibilities: ['盲审候选的阅读、镜头、遮挡和音画同步', '输出有证据的 PASS/REVISE 与保留项'],
-    defaultConstraints: ['只读指定候选，不提交修改提案', '不接收编译者辩解，未测得不等于通过'],
+    defaultConstraints: ['只为指定候选提交审片结论，不提交修改提案', '不接收编译者辩解，未测得不等于通过'],
     defaultSkills: ['qc-pacing-audit'], portrait: { seed: 'QC Reviewer', color: '#738878', colors: ['#a9c6b2', '#dceee3', '#507761', '#829c8a', '#bbd5c2'], icon: 'check' } },
 ];
 export const ROLE_PRESETS = definitions.reduce((roles, role) => {

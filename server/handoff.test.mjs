@@ -44,7 +44,7 @@ test('QC excludes director instructions but can reference its own previous QC re
   const ctx = await memberContext(input, task, { purpose: 'produce' }, 'model');
   assert.doesNotMatch(ctx.dynamic.content, /SECRET/);
   assert.match(ctx.dynamic.content, /qc:/);
-  assert.throws(() => roleReferences('writer', input, [refs[1].id]), /白名单/);
+  assert.ok(roleReferences('writer', input, [refs[1].id]).some(ref => ref.id === refs[1].id));
 });
 test('QC pins one complete candidate/check pair even when several receipts share a candidate', () => {
   const latest = { ...refs[2], id: `chk:${id(80)}` };
@@ -106,7 +106,7 @@ test('official script reads can only be attached to whole-episode writing or scr
   const draft = { objective: '核对现有剧本', includeEpisodeScript: true };
   assert.equal(delegationSchema.safeParse({ ...draft, member: 'writer' }).success, true);
   assert.equal(delegationSchema.safeParse({ ...draft, member: 'script_engineer' }).success, true);
-  assert.equal(delegationSchema.safeParse({ ...draft, member: 'qc_reviewer' }).success, false);
+  assert.equal(delegationSchema.safeParse({ ...draft, member: 'qc_reviewer' }).success, true);
   const all = Array.from({ length: 6 }, (_, index) => `Scene 00${index + 1}`);
   for (const member of ['writer', 'script_engineer']) {
     const scope = (sceneScope, scenes = all) => delegationSceneScope(delegationSchema.parse({ ...draft, member, sceneScope }), scenes);
@@ -184,7 +184,7 @@ test('art receives the selected image on the first turn across all provider prot
     assert.match(missing.dynamic.content, /没有可读取的附图/);
   }
   const foreign = { ...selected, projectId: 'other-project' };
-  assert.throws(() => roleReferences('art_director', { ...photo, artifacts: [{ ref: foreign }] }, [foreign.id]), /白名单/);
+  assert.throws(() => roleReferences('art_director', { ...photo, artifacts: [{ ref: foreign }] }, [foreign.id]), /未找到指定的本集材料/);
   const script = await memberContext(photo, { ...task, targetRole: 'script_engineer' }, { purpose: 'produce' }, 'script');
   assert.equal(typeof script.dynamic.content, 'string');
 });

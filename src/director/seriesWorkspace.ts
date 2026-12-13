@@ -31,7 +31,7 @@ export const seriesCommands = {
     url: z.string().trim().max(RESOURCE_URL_LIMIT).refine(value => Boolean(normalizeSourceUrl(value)), '需使用有效的 HTTP 或 HTTPS 链接').optional(),
   }).refine(value => Boolean(value.url || value.text), '请提供链接或笔记正文')
     .refine(value => !value.url || (value.text?.length ?? 0) <= RESEARCH_TEXT_LIMIT, { path: ['text'], message: `链接摘要最多 ${RESEARCH_TEXT_LIMIT} 字符` }),
-  search_project_resources: z.strictObject({ query: textSchema(120), offset: page.optional() }),
+  search_project_resources: z.strictObject({ query: textSchema(120).optional(), offset: page.optional(), episodeNumber: episodeNumber.optional(), history: z.boolean().optional().describe('包含旧版本和已被后续修改取代的工件。') }),
 };
 
 export type SeriesTool = keyof typeof seriesCommands;

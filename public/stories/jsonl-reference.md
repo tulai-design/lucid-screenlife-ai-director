@@ -33,7 +33,7 @@
   - `my-documents`
     - `initialPath` — 打开时显示的文档路径。
   - `ie6`
-    - `url` — 初始地址字符串。使用模拟器已实现的页面。
+    - `url` — 编排搜索时省略此字段。从模拟首页向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。
   - `notepad`
     - `title` — 窗口标题。
     - `content` — 初始正文，支持换行。
@@ -185,7 +185,7 @@
 
 ## `os.desktop.addFile`
 
-添加可打开的桌面文本文档。
+添加或更新桌面文本文件。再次传入同一 id 和新的 label 可改名，需同时传入完整 content。
 
 - `id` — 必填。桌面图标 ID，可用 desktop.icon:<ID> 定位。
 - `label` — 必填。可见文件名。
