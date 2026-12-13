@@ -94,6 +94,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
     before: string;
     episodeId?: string;
     manuscriptId?: string | null;
+    kept?: boolean;
     exportAfterApply?: VideoExportOptions;
     status: 'pending' | 'applied' | 'rejected';
   };
@@ -477,7 +478,9 @@ export function settleQueuedMessage(projectId: string, id: string, entryId: stri
   });
 }
 
-export async function applyChatProposal(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
+export type CutAction = 'applied' | 'rejected' | 'keep';
+export async function applyChatProposal(projectId: string, chatId: string, messageId: string, status: CutAction,
+  expected?: NonNullable<ProjectMessage['proposal']>) {
   let source: ArtifactRef | undefined;
   let verifiedProposal: NonNullable<ProjectMessage['proposal']> | undefined;
   if (status === 'applied') {
@@ -490,7 +493,7 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check' || !sameArtifact(check.body.candidate, artifactRef(candidate)) ||
         candidate.body.originChatId !== undefined && candidate.body.originChatId !== chatId ||
         candidate.body.script !== proposal.script || check.body.checkId !== proposal.checkId ||
-        candidate.body.baseRevision !== undefined && candidate.body.baseRevision !== episode.revision) throw new Error('提案与已保存的候选或剧本版本不一致');
+        candidate.body.baseRevision !== undefined && candidate.body.baseRevision !== proposal.baseRevision) throw new Error('提案与已保存的候选或剧本版本不一致');
     source = candidate.body.manuscript;
     const manuscript = await readArtifact(scope, source);
     if (manuscript.kind !== 'manuscript') throw Error('找不到该候选的拍摄依据');
@@ -507,7 +510,20 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
     if (!chat || chat.projectId !== projectId) throw new Error('找不到这条对话');
     const episode = await ownedEpisode(tx, projectId, chat.episodeId);
     const proposal = chat.messages.find(message => message.id === messageId)?.proposal;
-    if (!proposal || proposal.status !== 'pending') return { episode, chat };
+    if (!proposal || expected && (expected.script !== proposal.script || expected.checkId !== proposal.checkId ||
+        JSON.stringify(expected.artifacts) !== JSON.stringify(proposal.artifacts))) throw Error('候选版本已变化，请刷新查看');
+    if (proposal.status !== 'pending') {
+      if (proposal.status === status && (status !== 'applied' || episode.revision === proposal.baseRevision + 1 && episode.script === proposal.script)) return { episode, chat };
+      throw Error('该候选已处理，请刷新查看');
+    }
+    if (status === 'keep') {
+      if (!proposal.roughCut || isProposalStale(episode, proposal)) throw Error('请从当前粗剪中选择');
+      if (proposal.kept) return { episode, chat };
+      const next: StudioChat = { ...chat, updatedAt: Date.now(), messages: chat.messages.map(item =>
+        item.id === messageId ? { ...item, proposal: { ...proposal, kept: true } } : item) };
+      await result(chats.put(next));
+      return { episode, chat: next };
+    }
     const applied = status === 'applied';
     if (applied) {
       if (!source || !proposal.artifacts || JSON.stringify(proposal) !== JSON.stringify(verifiedProposal)) throw new Error('提案已变化，请重新查看');

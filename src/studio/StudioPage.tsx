@@ -914,7 +914,7 @@ export default function StudioPage() {
                 if (models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);
                 else navigate('settings');
               }}
-              onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status) => projects.decide(project.id, chat.id, id, status)}
+              onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status, proposal) => projects.decide(project.id, chat.id, id, status, proposal)}
               onSaveDesign={(id, change) => projects.saveDesign(project.id, chat.id, id, change)}
               onManuscriptDecision={(id, action, card) => projects.decideManuscript(project.id, chat.id, id, action, card)}
               onPreview={(script, checked) => play(undefined, script, checked)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}

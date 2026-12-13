@@ -52,7 +52,7 @@ import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
   isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
-  type DraftAction, type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
+  type CutAction, type DraftAction, type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
 import StudioWelcome, { WelcomeCrew } from './StudioWelcome';
@@ -140,7 +140,7 @@ interface Props {
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
-  onDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
+  onDecision(id: string, status: CutAction, expected: NonNullable<ProjectMessage['proposal']>): Promise<unknown>;
   onSaveDesign(id: string, change: DesignChange): Promise<StudioChat>;
   onManuscriptDecision(id: string, action: DraftAction, card: NonNullable<ProjectMessage['manuscriptProposal']>): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
   onPreview(script: string, framing?: StageFraming): void;
@@ -556,13 +556,14 @@ export default function DirectorConversation({
     }
   }
 
-  async function decide(message: ProjectMessage, status: 'applied' | 'rejected') {
+  async function decide(message: ProjectMessage, status: CutAction | 'preview') {
     const proposal = message.proposal;
     if (proposal?.status !== 'pending' || applying) return;
     setApplying(true);
     setError('');
     try {
-      await onDecision(message.id, status);
+      await onDecision(message.id, status === 'preview' ? 'applied' : status, proposal);
+      if (status === 'preview') onOpenPublication(episode.id);
     } catch (failure) { setError(failure instanceof Error ? failure.message : '无法应用剧本改动'); }
     finally { setApplying(false); }
   }
@@ -817,7 +818,7 @@ export default function DirectorConversation({
             <p className="studio-episode-kicker">{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'}</p>
           </div>
           <span className="studio-profile-state" data-connected={proposal.status === 'applied'}>
-            {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : '待审阅'}
+            {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : proposal.kept ? '已保留' : '待审阅'}
           </span>
         </div>
         {proposal.roughCut && <Button size="sm" variant="ghost" aria-expanded={compareCutId === item.id}
@@ -829,6 +830,10 @@ export default function DirectorConversation({
           <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => preview(item)}><Play size={14} /> {proposal.roughCut ? `播放粗剪 v${cutVersions.get(item.id)}` : '预览改动'}</Button>
           <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}><X size={14} /> 舍弃</Button>
           <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}><Check size={14} /> 应用到本集剧本</Button>
+          {proposal.roughCut && <>
+            {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
+            <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>
+          </>}
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
           {stale && <p>本集定稿、剧本或画幅已更新，请按当前版本重新试跑。</p>}
         </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>

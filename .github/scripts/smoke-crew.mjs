@@ -966,12 +966,41 @@ try {
     if (a.body.parentCandidate || b.body.parentCandidate?.contentHash !== a.contentHash || b.body.parentCandidate.id !== a.id ||
         b.body.creativeBrief.doNotDo.join() !== '不要配乐') throw Error('父候选或创作意图丢失');
     if (a.body.manuscript.id !== b.body.manuscript.id) throw Error('Revision lost its story');
+  }, rough);
+  const writes = [];
+  const recordWrite = req => { if (req.method() !== 'GET' && req.url().includes('/api/')) writes.push(req.url()); };
+  page.on('request', recordWrite);
+  const clickSecond = label => page.evaluate(label => {
+    const card = document.querySelectorAll('.studio-proposal')[1];
+    [...card.querySelectorAll('button')].find(button => button.innerText.includes(label)).click();
+  }, label);
+  await clickSecond('保留粗剪');
+  await page.waitForFunction(() => document.querySelectorAll('.studio-proposal')[1]?.innerText.includes('已保留'));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.studio-proposal')[1]?.innerText.includes('已保留'));
+  await page.evaluate(async data => {
+    const store = await import('/src/studio/projectStore.ts');
+    if ((await store.getEpisodeForExport(data.id, data.episode)).script) throw Error('Keeping a cut changed the episode');
+  }, rough);
+  writes.length = 0;
+  await clickSecond('应用并打开发布预览');
+  await page.waitForSelector('.studio-publish-dialog');
+  await page.evaluate(async data => {
+    const store = await import('/src/studio/projectStore.ts');
+    const chat = await store.getChat(data.id, data.chat);
+    const [first, second] = chat.messages.filter(message => message.proposal?.roughCut);
+    const episode = await store.getEpisodeForExport(data.id, data.episode);
+    if (episode.script !== second.proposal.script || second.proposal.status !== 'applied' || second.videoExport ||
+        chat.messageQueue?.items.length) throw Error('Applied the wrong cut or started another task');
     const result = await store.applyChatProposal(data.id, data.chat, second.id, 'applied');
-    if (result.episode.script !== second.proposal.script) throw Error('Applied the wrong cut');
+    if (result.episode.revision !== episode.revision) throw Error('Repeated apply changed revision');
     let stale = false;
     try { await store.applyChatProposal(data.id, data.chat, first.id, 'applied'); } catch { stale = true; }
     if (!stale) throw Error('Old base was applied');
   }, rough);
+  page.off('request', recordWrite);
+  assert.deepEqual(writes, []);
+  console.log('PASS: keep v2, reopen it and apply with local publication preview without API writes.');
   console.log('PASS: v2 changes only Scene 02 / Beat 01 while camera and QC are blocked. Both previews play the same track at 0.35 and 0.55, with a 500ms longer wait. Refresh, apply v2 and reject stale v1.');
   await page.goto(url); await page.waitForSelector('.studio-composer textarea');
   await page.type('.studio-composer textarea','@编剧 WRITER_PROBE SAVE_INTERRUPT 请保存原稿。');await page.click('button[aria-label="发送消息"]');
