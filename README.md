@@ -9,7 +9,7 @@
 
 官网为 [lucid.tulai.design](https://lucid.tulai.design)，源代码位于 [tulai-design/lucid-screenlife-ai-director](https://github.com/tulai-design/lucid-screenlife-ai-director)。
 
-首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 后在 `/simulator/win7` 自由操作桌面。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
+首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 可在 `/simulator/win7` 自由操作桌面，选择 Galgame 可在 `/simulator/galgame` 游玩[原创互动短篇《末班车》](docs/galgame.md)。当前导演台的创作与发布功能面向 Windows 7。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
 
 **工作区版本**　创作协议已切换至 `lucid-production/8`。浏览器会打开独立的新工作区，旧数据留在原位置。新版不读取旧项目或缺少舞台身份的回放。前后端请同步更新。详见[创作系统与舞台解耦记录](docs/plans/stage-independent-production.md)。
 

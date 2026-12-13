@@ -1,0 +1,6 @@
+{"op":"label","id":"start"}
+{"op":"say","id":"read","text":"来自{{from}}的明信片还有 {{days}} 天送到。"}
+{"op":"add","id":"day","variable":"days","value":-1}
+{"op":"wait","id":"pause","ms":500}
+{"op":"jump","id":"loop","target":"read","when":{"variable":"days","test":"gt","value":0}}
+{"op":"end","id":"delivered","text":"已送达"}

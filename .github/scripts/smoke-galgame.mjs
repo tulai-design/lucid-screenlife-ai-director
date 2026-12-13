@@ -1,0 +1,282 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { launch } from 'puppeteer-core';
+import { createServer } from 'vite';
+
+const temp = await mkdtemp(join(tmpdir(), 'lucid-galgame-'));
+process.env.DIRECTOR_AI_CONFIG_DIR = temp;
+const screenshots = process.env.CREW_SCREENSHOT_DIR;
+const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null }, cacheDir: join(temp, 'vite') });
+let browser;
+try {
+  await server.listen();
+  const origin = server.resolvedUrls.local[0];
+  browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  await page.evaluateOnNewDocument(() => {
+    const play = HTMLMediaElement.prototype.play;
+    window.buses = [];
+    const AudioBus = window.AudioContext;
+    window.AudioContext = class extends AudioBus {
+      constructor(...args) { super(...args); window.buses.push(this); }
+    };
+    window.played = [];
+    HTMLMediaElement.prototype.play = function () {
+      window.played.push(this);
+      return play.call(this);
+    };
+  });
+  const at = node => page.waitForSelector(`.vn[data-node="${node}"]`);
+  const click = label => page.click(`.vn [aria-label="${label}"]`);
+  const pick = id => page.click(`[data-option="${id}"]`);
+  const next = () => page.click('.vn-forward');
+  const shot = async file => {
+    if (!screenshots) return;
+    await mkdir(screenshots, { recursive: true });
+    await page.evaluate(() => Promise.all([...document.images].map(image => image.decode())));
+    await page.screenshot({ path: join(screenshots, `galgame-${file}.png`) });
+  };
+  await page.setViewport({ width: 1366, height: 768 });
+  await page.goto(origin + 'simulator');
+  await page.waitForSelector('a[href="/simulator/galgame"]');
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('GalgameStage.tsx'))), false);
+  await Promise.all([page.waitForNavigation(), page.click('a[href="/simulator/galgame"]')]);
+  await at('title');
+  assert.equal(await page.evaluate(() => !!window.__SIM_DIRECTOR__), false);
+  await page.waitForFunction(() => document.getAnimations().every(a => a.effect.getTiming().iterations === Infinity || a.playState === 'finished'));
+  await shot('title');
+  await click('演出鉴赏');
+  await shot('gallery');
+  assert.equal(await page.$$eval('[data-clip]', els => els.length), 11);
+  await click('番外试映'); await at('reel.title');
+  assert.equal(await page.$eval('[aria-label=连播]', el => el.getAttribute('aria-pressed')), 'true');
+  await click('连播');
+  for (const node of ['message','ask','static','tock','minute','promise','reply','letter']) {
+    await click('下一幕'); await at(`reel.${node}`);
+  }
+  await click('返回鉴赏');
+  await page.evaluate(() => { window.played = []; });
+  await click('特效图鉴');
+  assert.equal(await page.$$eval('[data-group]', nodes => nodes.length), 9);
+  const audition = async (group, code) => {
+    await page.click(`[data-group="${group}"]`);
+    await page.click(`[data-preset="${code}"]`);
+    await at(`preview.${code}`);
+  };
+  const painted = () => page.waitForFunction(() => {
+    const canvas = document.querySelector('.vn-surface');
+    return canvas && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(x => x);
+  });
+  await shot('atlas');
+  await audition('环境', 'particle.petals'); await painted(); await shot('petals');
+  await click('重播'); await painted(); await click('返回鉴赏');
+  assert.ok(await page.$('[data-group=环境][aria-pressed=true]'));
+  await audition('转场', 'transition.rule'); await painted();
+  await click('显示完整台词');
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.vn-surface');
+    return document.querySelector('[data-snap=true]') && !canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some(x=>x);
+  });
+  await click('返回鉴赏');
+  await audition('文字', 'cue.sync');
+  await page.waitForSelector('.vn-scene[data-shock] .vn-actor[src*=smile]');
+  assert.equal(await page.evaluate(() => window.played.filter(el => !el.loop).length), 1);
+  await click('重播'); await click('显示完整台词');
+  assert.ok(await page.$('.vn-actor[src*=smile]'));
+  assert.equal(await page.evaluate(() => window.played.filter(el => !el.loop).length), 1);
+  await click('返回鉴赏');
+  await audition('声音', 'audio.radio');
+  await page.waitForFunction(() => window.buses.length === 1 && window.buses[0].state === 'running');
+  await click('设置'); await page.waitForFunction(() => window.buses[0].state === 'suspended');
+  await click('关闭面板'); await page.waitForFunction(() => window.buses[0].state === 'running');
+  await click('返回鉴赏');
+  await audition('声音', 'audio.tape');
+  await page.waitForFunction(() => window.played.some(a => a.loop && !a.paused && a.playbackRate < .5));
+  await click('返回鉴赏');
+  await audition('界面', 'choice.timer');
+  assert.ok(await page.$('[data-option=locked]:disabled'));
+  await pick('board'); await at('preview.choice.timer.board');
+  await click('重播'); await at('preview.choice.timer'); await click('设置');
+  await new Promise(resolve => setTimeout(resolve, 350));
+  await click('关闭面板'); await at('preview.choice.timer.stay');
+  await click('返回鉴赏');
+  assert.ok(await page.$eval('[data-preset="choice.timer"][aria-current=true]', el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  }));
+  await page.click('.vn-play-all [data-slot=button]');
+  await click('全部连播'); await at('ticket');
+  await page.waitForFunction(() => window.buses[0].state === 'running');
+  await at('intro'); await click('连播');
+  assert.equal(await page.$eval('[aria-label=连播]', el => el.getAttribute('aria-pressed')), 'false');
+  await page.waitForSelector('.vn-scene[data-effect=headlights]');
+  await click('显示完整台词');
+  await page.waitForSelector('.vn-dialogue rt');
+  await shot('novel');
+  await click('下一幕'); await at('promise');
+  await page.keyboard.press('Escape'); await click('关闭面板');
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.includes('galgame'))), false);
+  assert.ok(await page.evaluate(() => window.played.every(source => source.paused)));
+  await page.evaluate(() => { window.played = []; });
+  await page.click('.vn-primary');
+  await at('ticket');
+  await click('显示完整台词');
+  assert.equal(await page.$eval('.vn-dialogue p', el => el.textContent), '你还留着那张票吗？');
+  await page.waitForFunction(() => new Set(window.played.filter(audio => audio.loop && !audio.paused && audio.currentTime > 0)).size === 2);
+  await shot('dialogue');
+  await click('快进'); await at('ticket');
+  await page.waitForFunction(() => document.querySelector('.vn-notice')?.textContent.includes('尚未读过'));
+  await click('快速存档');
+  assert.ok(await page.$('[data-file=quick][aria-pressed=true]'));
+  await page.click('.vn-confirm');
+  await click('隐藏界面'); await click('显示界面'); await at('ticket');
+  await click('静音');
+  assert.ok(await page.evaluate(() => window.played.every(audio => audio.muted)));
+  await click('开启声音');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await page.keyboard.press('ArrowRight');
+  await at('intro');
+  await click('快速读档'); await at('intro');
+  await page.click('.vn-confirm'); await at('ticket');
+  await click('快进'); await at('intro');
+  assert.equal(await page.$eval('[aria-label=快进]', el => el.getAttribute('aria-pressed')), 'false');
+  await next(); await next();
+  await at('office');
+  await click('存档');
+  await page.click('[data-file="01"]');
+  await shot('save');
+  await page.click('.vn-confirm');
+  await click('读档'); await page.click('[data-file="01"]');
+  await click('锁定存档');
+  await click('关闭面板'); await click('存档'); await page.click('[data-file="01"]');
+  assert.ok(await page.$eval('.vn-confirm', button => button.disabled));
+  await click('关闭面板');
+  await pick('give');
+  await at('thanks');
+  await next(); await next(); await next();
+  await at('departure');
+  assert.ok(await page.$eval('[data-option="board"]', button => button.disabled && button.textContent.includes('车票已交给夏澄')));
+  await shot('locked');
+  await pick('stay'); await next();
+  await at('remain');
+  // Return from ending A to the common decision. Restoring the platform line must not ring the bell again.
+  await click('回退'); await page.click('[data-history=office]');
+  await at('remain'); await shot('history');
+  await page.click('.vn-confirm');
+  await at('office');
+  assert.match(await page.$eval('[data-option="give"]', el => el.textContent), /已选过/);
+  assert.equal(await page.evaluate(() => new Set(window.played.filter(audio => !audio.loop)).size), 1);
+  await page.keyboard.press('2'); await at('keep');
+  await next(); await next();
+  await at('departure');
+  assert.equal(await page.$eval('[data-option="board"]', button => button.disabled), false);
+  await pick('board'); await next(); await next();
+  await at('away');
+  await click('路线图');
+  await page.click('[data-route="office/give|departure"]');
+  await shot('routes'); await page.click('.vn-confirm'); await at('departure');
+  assert.ok(await page.$eval('[data-option=board]', el => el.disabled));
+  await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
+  await page.reload(); await at('title');
+  await shot('phone-title');
+  await page.tap('[aria-label=演出鉴赏]'); await page.tap('[aria-label=特效图鉴]');
+  await page.tap('[data-group=文字]'); await shot('phone-atlas');
+  await page.tap('[data-preset="lettering.cipher"]'); await at('preview.lettering.cipher');
+  assert.ok(await page.$('.vn[data-snap=true] [aria-label=下一句]'));
+  await page.tap('[aria-label=返回鉴赏]'); await page.tap('[aria-label=关闭面板]');
+  await page.tap('[aria-label=读取存档]');
+  await page.tap('[data-file="01"]');
+  await shot('phone-load');
+  await page.tap('.vn-confirm'); await at('office');
+  await page.waitForFunction(() => new Set(window.played.filter(audio => audio.loop && !audio.paused && audio.currentTime > 0)).size === 2);
+  assert.equal(await page.evaluate(() => window.played.some(audio => !audio.loop)), false);
+  await shot('phone');
+  await page.tap('[data-option="keep"]'); await at('keep');
+  await page.tap('.vn-forward'); await page.tap('.vn-forward');
+  await at('departure');
+  await page.tap('[data-option="stay"]'); await at('invite');
+  await page.tap('.vn-forward'); await at('remain');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('lucid:galgame:1:last-train:endings'))), ['remain', 'away']);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.tap('.vn-primary'); await at('ticket');
+  await shot('phone-dialogue');
+  await page.tap('.vn-tools [aria-label=读档]'); await page.tap('[data-file="01"]');
+  await at('ticket'); await page.tap('.vn-confirm'); await at('office');
+  await page.tap('[aria-label=路线图]');
+  assert.equal(await page.$$eval('[data-route$=remain]', els => els.length), 2);
+  await page.tap('[data-route="office/keep|departure/stay|remain"]');
+  await shot('phone-routes');
+  await page.tap('.vn-confirm'); await at('remain');
+  await page.setViewport({ width: 820, height: 390, hasTouch: true, isMobile: true });
+  await page.tap('[aria-label=设置]'); await shot('landscape-settings');
+  await page.tap('[aria-label=降低背景音乐]');
+  assert.equal(await page.$eval('.vn-settings output', el => el.textContent), '45%');
+  await page.tap('[aria-label=关闭面板]');
+  await page.tap('[aria-label=读档]'); await page.tap('[data-file=auto]');
+  await shot('landscape-load'); await page.tap('.vn-confirm'); await at('departure');
+  await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
+  await page.setCacheEnabled(false);
+  await page.setRequestInterception(true);
+  // Exercise voice interruption and overlapping effects with an alternate, local-only script.
+  const alternateManifest = JSON.parse(await readFile(new URL('../../public/galgame/last-train/manifest.json', import.meta.url), 'utf8'));
+  delete alternateManifest.afterEnding;
+  delete alternateManifest.reel;
+  alternateManifest.theme = { accent: '#aabbcc', ink: '#372134', paper: '#fefefe', font: 'sans', corners: 'soft', dialogue: 'full' };
+  let alternate = true;
+  page.on('request', req => {
+    if (alternate && req.url().endsWith('/manifest.json')) return req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(alternateManifest) });
+    if (alternate && req.url().endsWith('/main.jsonl')) return req.respond({ status: 200, contentType: 'text/plain', body: [
+      { id: 'station', op: 'audio.play', asset: 'piano', track: 'bgm' },
+      { id: 'rain', op: 'audio.play', asset: 'rain', track: 'bgs' },
+      { id: 'bell1', op: 'audio.play', asset: 'bell', track: 'se' },
+      { id: 'bell2', op: 'audio.play', asset: 'bell', track: 'se' },
+      { id: 'line', op: 'say', text: '试音', voice: 'piano' },
+      { id: 'stop', op: 'audio.stop', track: 'bgm' },
+      { id: 'done', op: 'end', text: '已结束' },
+    ].map(step => JSON.stringify(step)).join('\n') });
+    if (req.url().includes('/xia.webp')) return req.abort();
+    return req.continue();
+  });
+  await page.reload(); await at('title');
+  await page.tap('[aria-label=读取存档]'); await page.tap('[data-file="01"]');
+  await page.waitForFunction(() => document.querySelector('.vn-preview')?.textContent.includes('版本不匹配'));
+  assert.ok(await page.$eval('.vn-confirm', button => button.disabled));
+  await page.tap('[aria-label=关闭面板]');
+  await at('title');
+  await page.tap('.vn-primary'); await at('line');
+  assert.equal(await page.$eval('.vn[data-box=full]', el => getComputedStyle(el).getPropertyValue('--gold')), '#aabbcc');
+  assert.equal(await page.$eval('.vn-dialogue', el => el.offsetWidth === el.parentElement.offsetWidth), true);
+  await page.waitForFunction(() => window.played.filter(el => !el.paused && el.currentTime > 0).length === 5);
+  assert.ok(await page.evaluate(() => Math.abs(window.played[0].volume - .45 * .42) < .001));
+  await page.tap('[aria-label=自动]');
+  await page.waitForFunction(() => window.played[4].currentTime > 1.7);
+  await at('line');
+  await page.tap('.vn-forward'); await at('done');
+  assert.ok(await page.evaluate(() => window.played[0].paused && !window.played[1].paused && window.played[4].paused));
+  alternate = false;
+  await page.reload(); await at('title');
+  assert.ok(await page.$('.vn-bg[src*=platform]'));
+  assert.equal(await page.$('.vn-actor'), null);
+  await page.tap('.vn-primary'); await at('ticket');
+  await page.waitForSelector('.vn-missing');
+  await page.tap('.vn-forward'); await at('intro');
+  await page.tap('.vn-home'); await page.tap('.vn-primary'); await at('intro');
+  await page.tap('.vn-home');
+  await Promise.all([page.waitForNavigation(), page.tap('.vn-back')]);
+  await page.waitForSelector('a[href="/simulator/win7"]');
+  assert.deepEqual(errors, []);
+  console.log('PASS: atlas, transitions, cues, timed choices, Web Audio, gallery, typewriter, four audio channels, single bell, A → rewind → B → reload → C, touch, missing artwork and exit.');
+} finally {
+  // Edge's updater can inherit the test browser's pipes after the browser exits.
+  const child = browser?.process();
+  await browser?.close();
+  child?.stdout?.destroy();
+  child?.stderr?.destroy();
+  await server.close();
+  await rm(temp, { recursive: true, force: true });
+}

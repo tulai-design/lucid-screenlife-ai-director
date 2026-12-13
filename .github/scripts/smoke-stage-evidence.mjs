@@ -247,4 +247,13 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: simulator navigation, bundled playback, desktop shortcut and file launches, real stage evidence, silent playback with observed audio nodes, Scene/Beat preflight and manual trial preview.');
 } catch (error) { console.error(logs.slice(-3000)); throw error; }
-finally { await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {}); await rm(temp, { force: true, recursive: true }); }
+finally {
+  // Edge's updater can inherit the test browser's pipes after the browser exits.
+  const child = browser?.process();
+  await browser?.close();
+  child?.stdout?.destroy();
+  child?.stderr?.destroy();
+  vite.kill('SIGTERM');
+  await once(vite, 'exit').catch(() => {});
+  await rm(temp, { force: true, recursive: true });
+}

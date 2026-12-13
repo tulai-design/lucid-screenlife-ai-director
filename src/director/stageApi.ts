@@ -1,5 +1,5 @@
 import type { StageEvidence, EvidenceRunInput } from './stageEvidence';
-import type { StageId, StageBinding } from '../stages/registry.ts';
+import type { ProductionStageId, StageBinding } from '../stages/registry.ts';
 import type { StageCheckIssue } from './stageCheckProtocol';
 import { APP_NAME } from '../branding.ts';
 
@@ -133,7 +133,7 @@ export interface StageRunOptions {
 }
 
 export interface DirectorStageApi {
-  readonly stageId: StageId;
+  readonly stageId: ProductionStageId;
   readonly engineVersion: string;
   readonly capabilityVersion: string;
   run(script: string, options?: StageRunOptions): Promise<DirectorRunResult>;

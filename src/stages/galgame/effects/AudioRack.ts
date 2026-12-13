@@ -1,0 +1,130 @@
+import type { Direction } from '../engine/protocol';
+
+/** A shared Web Audio bus, allocated only when a scene requests sound design. */
+export class AudioRack {
+  private context?: AudioContext;
+  private input?: GainNode;
+  private output?: GainNode;
+  private synth?: GainNode;
+  private graph: AudioNode[] = [];
+  private sources = new Map<HTMLAudioElement, MediaElementAudioSourceNode>();
+  private tones: OscillatorNode[] = [];
+  private tape?: number;
+  private music?: HTMLAudioElement;
+  private musicMuted = false;
+  private paused = false;
+  private effect?: Direction['audio'];
+
+  connect(audio: HTMLAudioElement) {
+    if (!this.input || !this.context || this.sources.has(audio)) return;
+    const node = this.context.createMediaElementSource(audio);
+    node.connect(this.input); this.sources.set(audio, node);
+  }
+  release(audio: HTMLAudioElement) {
+    this.sources.get(audio)?.disconnect(); this.sources.delete(audio);
+  }
+  mix(mute: boolean, se: number) {
+    if (this.output) this.output.gain.value = mute ? 0 : 1;
+    if (this.synth) this.synth.gain.value = se;
+    if (this.music && this.musicMuted) this.music.muted = true;
+  }
+  pause(value: boolean) {
+    if (this.paused === value && this.context?.state === (value ? 'suspended' : 'running')) return;
+    this.paused = value;
+    if (this.context && this.context.state !== 'closed') {
+      const task = value ? this.context.suspend() : this.context.resume();
+      void task.catch(() => {});
+    }
+  }
+  reset() {
+    clearInterval(this.tape);
+    if (this.music && this.effect) {
+      this.music.playbackRate = 1; this.music.preservesPitch = true;
+      if (this.musicMuted) this.music.muted = false;
+    }
+    this.music = undefined; this.musicMuted = false; this.effect = undefined;
+    for (const tone of this.tones) { tone.stop(); tone.disconnect(); }
+    this.tones = [];
+    this.input?.disconnect();
+    for (const node of this.graph) node.disconnect();
+    this.graph = [];
+    if (this.output) this.input?.connect(this.output);
+  }
+  dispose() {
+    this.reset();
+    if (this.context) void this.context.close().catch(() => {});
+    this.context = undefined; this.input = this.output = this.synth = undefined;
+    this.sources.clear();
+  }
+  apply(effect: Direction['audio'], music: HTMLAudioElement | undefined, sources: HTMLAudioElement[], instant: boolean) {
+    this.reset(); this.effect = effect;
+    if (!effect) return;
+    this.music = music;
+    if (music && ['tape','slow','stop'].includes(effect)) {
+      music.preservesPitch = false;
+      if (effect === 'slow') music.playbackRate = .73;
+      else if (instant || effect === 'stop') this.musicMuted = music.muted = true;
+      else this.tape = window.setInterval(() => {
+        if (this.paused) return;
+        music.playbackRate = Math.max(.3, music.playbackRate - .045);
+        if (music.playbackRate <= .3) { this.musicMuted = music.muted = true; clearInterval(this.tape); }
+      }, 60);
+      return;
+    }
+    if (!window.AudioContext) return;
+    if (!this.context) {
+      const ctx = this.context = new AudioContext();
+      this.input = ctx.createGain(); this.output = ctx.createGain(); this.synth = ctx.createGain();
+      this.synth.connect(this.output); this.output.connect(ctx.destination);
+    }
+    const ctx = this.context, input = this.input!, output = this.output!, now = ctx.currentTime;
+    this.pause(false);
+    for (const source of sources) this.connect(source);
+    input.disconnect();
+    if (effect === 'lowpass' || effect === 'radio') {
+      const filter = ctx.createBiquadFilter();
+      filter.type = effect === 'radio' ? 'bandpass' : 'lowpass'; filter.frequency.value = effect === 'radio' ? 1450 : 380;
+      filter.Q.value = effect === 'radio' ? 1.35 : .65;
+      input.connect(filter); this.graph.push(filter);
+      if (effect === 'radio') {
+        const shape = ctx.createWaveShaper();
+        shape.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i-128)/40)*.68);
+        filter.connect(shape).connect(output); this.graph.push(shape);
+      } else filter.connect(output);
+    } else if (effect === 'pan') {
+      const pan = ctx.createStereoPanner();
+      pan.pan.setValueAtTime(-.95,now).linearRampToValueAtTime(.95,now+1.8).linearRampToValueAtTime(0,now+3.3);
+      input.connect(pan).connect(output); this.graph.push(pan);
+    } else {
+      input.connect(output);
+      if (effect === 'echo') {
+        for (let i=1;i<=3;i++) {
+          const delay = ctx.createDelay(2), gain = ctx.createGain();
+          delay.delayTime.value = .32 * i; gain.gain.value = .52 ** i;
+          input.connect(delay).connect(gain).connect(output); this.graph.push(delay,gain);
+        }
+      } else if (effect === 'hall') {
+        const reverb = ctx.createConvolver(), gain = ctx.createGain(); gain.gain.value = .48;
+        const tail = ctx.createBuffer(2, Math.floor(ctx.sampleRate*1.7),ctx.sampleRate);
+        for (let n=0;n<2;n++) {
+          const data = tail.getChannelData(n);
+          for (let i=0;i<data.length;i++) data[i] = (Math.random()*2-1)*(1-i/data.length)**3;
+        }
+        reverb.buffer = tail; input.connect(reverb).connect(gain).connect(output); this.graph.push(reverb,gain);
+      } else if (!instant && (effect === 'heartbeat' || effect === 'ringing')) {
+        const pulse = (offset: number, hz: number, volume: number, duration: number) => {
+          const tone = ctx.createOscillator(), gain = ctx.createGain(), start = now+offset;
+          tone.frequency.value = hz; gain.gain.setValueAtTime(0,start).linearRampToValueAtTime(volume,start+.025)
+            .exponentialRampToValueAtTime(.0001,start+duration);
+          tone.connect(gain).connect(this.synth!); tone.start(start); tone.stop(start+duration);
+          this.tones.push(tone); this.graph.push(gain);
+        };
+        if (effect === 'ringing') pulse(0,2100,.038,2.1);
+        else for (let i=0;i<5;i++) {
+          const beat = .83*i-.042*i*i;
+          pulse(beat,73,.19+.045*i,.28); pulse(beat+.19,56,.15+.035*i,.24);
+        }
+      }
+    }
+  }
+}

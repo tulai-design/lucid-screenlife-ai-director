@@ -1,0 +1,5 @@
+[
+  {"name":"A","choices":[{"node":"office","option":"give"},{"node":"departure","option":"stay"}],"ending":"remain"},
+  {"name":"B","choices":[{"node":"office","option":"keep"},{"node":"departure","option":"board"}],"ending":"away"},
+  {"name":"C","choices":[{"node":"office","option":"keep"},{"node":"departure","option":"stay"}],"ending":"remain"}
+]

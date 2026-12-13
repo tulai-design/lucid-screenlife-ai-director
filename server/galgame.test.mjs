@@ -1,0 +1,226 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { compileStory } from '../src/stages/galgame/engine/compile.ts';
+import { advance, replay, rollback, snapshot, restore, startRun } from '../src/stages/galgame/engine/run.ts';
+import { checkRoute, coverage } from '../src/stages/galgame/engine/routes.ts';
+
+const root = new URL('../public/galgame/last-train/', import.meta.url);
+const other = new URL('./fixtures/galgame/', import.meta.url);
+const json = async url => JSON.parse(await readFile(url, 'utf8'));
+const manifest = await json(new URL('manifest.json', root));
+const source = await readFile(new URL(manifest.script, root), 'utf8');
+const train = await compileStory(manifest, source);
+const routes = await json(new URL('routes.json', other));
+const postcard = await compileStory(await json(new URL('manifest.json', other)), await readFile(new URL('postcard.jsonl', other), 'utf8'));
+const next = (story, run, option, elapsed = 10) => advance(story, run, { node: run.frame.node, elapsed, ...(option ? { option } : {}) });
+const at = (node, route = routes[0]) => {
+  const run = checkRoute(train, route);
+  const pos = run.inputs.findIndex(input => input.node === node);
+  assert.ok(pos >= 0);
+  return replay(train, run.inputs.slice(0, pos));
+};
+const tinyManifest = { ...manifest };
+delete tinyManifest.afterEnding;
+const tiny = (...steps) => compileStory({ ...tinyManifest, entry: steps[0].id }, steps.map(step => JSON.stringify(step)).join('\n'));
+const end = { op: 'end', id: 'end', text: '完' };
+const code = name => error => error.issues?.some(issue => issue.code === name && issue.line >= 1 && issue.file);
+
+test('routes are explicit and independent of edge and ending coverage', () => {
+  assert.deepEqual(train.warnings, []);
+  const part = coverage(train, routes, ['A', 'B']);
+  assert.deepEqual(part.missingEdges, []);
+  assert.deepEqual(part.missingEndings, []);
+  assert.deepEqual(part.missingRoutes, ['C']);
+  const all = coverage(train, routes);
+  assert.deepEqual(all.passed, ['A', 'B', 'C']);
+  assert.deepEqual(all.runs.map(run => run.variables.hasTicket), [false, true, true]);
+  assert.deepEqual(all.runs.map(run => run.ending), ['remain', 'away', 'remain']);
+  assert.equal(checkRoute(train, routes[0], 3).status, 'unverified');
+  assert.equal(checkRoute(train, { ...routes[0], choices: [] }).status, 'failed');
+  assert.equal(checkRoute(train, { ...routes[0], ending: 'away' }).status, 'failed');
+  assert.equal(checkRoute(train, { ...routes[0], choices: [routes[0].choices[0], routes[1].choices[1]] }).at.node, 'departure');
+});
+
+test('merging routes preserve ticket state, locks, loop tracks and a single bell event', () => {
+  const a = at('departure'), b = at('departure', routes[1]);
+  assert.ok(a.frame.prompt.options[0].locked);
+  assert.throws(() => next(train, a, 'board'), code('OPTION'));
+  assert.equal(next(train, b, 'board').frame.node, 'bye');
+  assert.equal(a.frame.world.background, 'platform.night');
+  assert.deepEqual(Object.keys(a.frame.world.loops), ['bgs', 'bgm']);
+  assert.deepEqual(a.frame.sounds, []);
+  assert.deepEqual(rollback(train, a).frame.sounds, ['bell']);
+  assert.throws(() => advance(train, a, { node: 'office', elapsed: 1, option: 'give' }), code('INPUT'));
+});
+
+test('rollback truncates the old route and loading verifies both the package and the legal state', async () => {
+  let run = at('departure');
+  for (let i = 0; i < 4; i++) run = rollback(train, run);
+  assert.equal(run.frame.node, 'office');
+  assert.equal(run.frame.world.variables.hasTicket, true);
+  assert.equal(next(train, run, 'keep').frame.node, 'keep');
+  const raw = JSON.parse(JSON.stringify(snapshot(train, run, 507)));
+  assert.deepEqual(restore(train, raw), { run, elapsed: 507 });
+  assert.throws(() => restore(postcard, raw), /版本/);
+  assert.throws(() => snapshot(postcard, run), /版本/);
+  assert.throws(() => rollback(postcard, run), /版本/);
+  assert.throws(() => next(postcard, run), /版本/);
+  assert.throws(() => snapshot(train, run, -1), /时间/);
+  const changed = await compileStory(manifest, source.replace('你还留着', '你可还留着'));
+  assert.throws(() => restore(changed, raw), /版本/);
+  const changedAssets = structuredClone(manifest);
+  changedAssets.assets.piano.sha256 = 'f'.repeat(64);
+  const revised = await compileStory(changedAssets, source);
+  assert.throws(() => restore(revised, raw), /版本/);
+  raw.world.variables.hasTicket = false;
+  assert.throws(() => restore(train, raw), /路线/);
+});
+
+test('a second work uses the same VM with repeated nodes, text interpolation, time waits and numeric conditions', () => {
+  const initial = startRun(postcard);
+  assert.match(initial.frame.prompt.text, /北海.*2/);
+  const waiting = next(postcard, initial);
+  assert.throws(() => next(postcard, waiting), code('INPUT'));
+  const again = next(postcard, waiting, undefined, 500);
+  assert.equal(again.frame.time, 510);
+  assert.match(again.frame.prompt.text, /北海.*1/);
+  assert.deepEqual(rollback(postcard, again), initial);
+  const run = checkRoute(postcard, { name: 'post', choices: [], ending: 'delivered' });
+  assert.equal(run.status, 'passed');
+  assert.equal(run.trace.filter(node => node === 'read').length, 2);
+  assert.equal(replay(postcard, run.inputs).frame.time, 1000);
+});
+
+test('invalid control flow, assets and variables have structured diagnostics with source lines', async () => {
+  await assert.rejects(compileStory(manifest, '\n// comment\n{'), e => e.issues[0].line === 3 && e.issues[0].file === manifest.script);
+  await assert.rejects(tiny(end, end), code('DUPLICATE'));
+  await assert.rejects(tiny({ id: 'a', op: 'jump', target: 'missing' }), code('TARGET'));
+  await assert.rejects(tiny({ id: 'a', op: 'jump', target: 'a' }), code('NO_EXIT'));
+  await assert.rejects(tiny({ id: 'a', op: 'bg.show', asset: 'piano' }, end), code('ASSET'));
+  await assert.rejects(tiny({ id: 'a', op: 'add', variable: 'hasTicket', value: 1 }, end), code('TYPE'));
+  await assert.rejects(tiny({ id: 'a', op: 'say', text: '{{name}}' }, end), code('VARIABLE'));
+  await assert.rejects(tiny({ id: 'a', op: 'say', text: '完' }), code('FALLTHROUGH'));
+  await assert.rejects(tiny({ ...end, script: 'extra' }), code('INSTRUCTION'));
+  assert.equal((await tiny(end, { ...end, id: 'lost' })).warnings[0].code, 'UNREACHABLE');
+});
+
+test('runtime bounds conditional loops and refuses choices with no possible input', async () => {
+  const when = { variable: 'hasTicket', test: 'eq', value: true };
+  const loop = await tiny({ id: 'a', op: 'jump', target: 'a', when }, end);
+  assert.equal(checkRoute(loop, { name: 'loop', choices: [], ending: 'end' }).status, 'unverified');
+  const dead = await tiny({ id: 'a', op: 'choice', text: '走吗', options: [{ id: 'go', target: 'end', text: '走', when: { ...when, value: false } }] }, end);
+  assert.throws(() => startRun(dead), code('NO_CHOICE'));
+});
+
+test('actor fallback and audio events preserve instruction order without retaining one-shots', async () => {
+  const story = await tiny({ id: 'a', op: 'actor.show', actor: 'xia', expression: 'absent', slot: 'left' },
+    { id: 'b', op: 'audio.play', asset: 'rain', track: 'se' }, { id: 'c', op: 'audio.play', asset: 'bell', track: 'se' },
+    { id: 'd', op: 'say', text: '风停了。', voice: 'bell' }, end);
+  assert.equal(story.warnings[0].code, 'EXPRESSION');
+  const first = startRun(story);
+  assert.deepEqual(first.frame.sounds, ['rain', 'bell']);
+  assert.equal(first.frame.prompt.voice, 'bell');
+  assert.equal(first.frame.world.actors.left.image, 'xia.quiet');
+  assert.deepEqual(next(story, first).frame.sounds, []);
+});
+
+test('every published sample asset matches its declared digest', async () => {
+  for (const { file, sha256 } of Object.values(manifest.assets)) {
+    const content = await readFile(new URL(file, root));
+    assert.equal(createHash('sha256').update(content).digest('hex'), sha256, file);
+  }
+});
+
+test('all demo dialogue is available for isolated playback with validated effects', async () => {
+  const { showcase } = await import('../src/stages/galgame/progress.ts');
+  const clips = showcase(train);
+  assert.deepEqual(clips.map(run => run.frame.node), train.steps.filter(step => step.op === 'say').map(step => step.id));
+  assert.deepEqual(showcase(postcard), []);
+  assert.equal(clips.find(run => run.frame.node === 'intro').frame.prompt.direction.layout, 'novel');
+  const say = { op: 'say', id: 'a', text: '风停了。' };
+  await assert.rejects(tiny({ ...say, direction: { cues: [{ phrase: '雨', style: 'gold' }] } }, end), code('CUE'));
+  await assert.rejects(tiny({ ...say, direction: { camera: 'other' } }, end), code('INSTRUCTION'));
+  await assert.rejects(compileStory({ ...manifest, theme: { ...manifest.theme, accent: 'url(file)' } }, source), code('MANIFEST'));
+});
+
+test('history preserves exact inputs and the route map distinguishes branches with the same ending', async () => {
+  const { history, milestone, pathLabels } = await import('../src/stages/galgame/progress.ts');
+  const [a, b, c] = routes.map(route => replay(train, checkRoute(train, route).inputs));
+  assert.equal(new Set([a,b,c].map(milestone)).size, 3);
+  assert.deepEqual(pathLabels(train, c.inputs), ['把车票留在手心', '留下']);
+  const lines = history(train, a);
+  assert.equal(lines.find(line => line.frame.node === 'office').selected, '把车票交给夏澄');
+  for (const { frame, index } of lines) assert.deepEqual(replay(train, a.inputs.slice(0, index)).frame, frame);
+});
+
+test('the nine audition groups cover every preset once and keep story frames isolated', async () => {
+  const { presets, slots } = await import('../src/stages/galgame/engine/effects.ts');
+  const { samples, groups, effectsOf } = await import('../src/stages/galgame/effects/catalog.ts');
+  const { showcase } = await import('../src/stages/galgame/progress.ts');
+  const { directionSchema } = await import('../src/stages/galgame/engine/protocol.ts');
+  assert.equal(groups.length, 9);
+  assert.equal(Object.keys(slots).length, 8);
+  assert.deepEqual(Object.values(slots).flat().sort(), Object.keys(presets).sort());
+  const clips = showcase(train), copy = structuredClone(clips);
+  const examples = groups.flatMap(group => samples(train, clips, group));
+  const codes = new Set(examples.map(example => example.code));
+  assert.equal(codes.size, examples.length);
+  for (const [field, entries] of Object.entries(presets)) {
+    for (const id of Object.keys(entries)) assert.ok(codes.has(`${field}.${id}`), `${field}.${id}`);
+  }
+  for (const { code, name, run } of examples) {
+    const { prompt, node } = run.frame;
+    assert.equal(node, `preview.${code}`);
+    assert.equal(train.index.has(node), false);
+    if (code === 'choice.timer') { assert.equal(prompt.kind, 'choice'); continue; }
+    const d = directionSchema.parse(prompt.direction);
+    assert.ok(effectsOf(d).length);
+    if (!code.startsWith('cue.') && code !== 'draft') assert.ok(effectsOf(d).includes(name), code);
+    await tiny({ id: 'line', op: 'say', actor: prompt.speaker, text: prompt.text, direction: d }, end);
+  }
+  assert.deepEqual(clips, copy);
+});
+
+test('effect references, masks, ending variants and ordered cues fail at their source', async () => {
+  const line = { id: 'line', op: 'say', actor: 'xia', text: '海风停了。' };
+  for (const [direction, issue] of [
+    [{ target: 'absent', movement: 'nod' }, 'ACTOR'],
+    [{ cues: [{ phrase: '风', sound: 'xia.quiet' }] }, 'ASSET'],
+    [{ cues: [{ phrase: '风', expression: 'absent' }] }, 'CUE'],
+    [{ cues: [{ phrase: '风' }, { phrase: '海' }] }, 'CUE'],
+    [{ transition: 'rule' }, 'MASK'], [{ mask: 'mask.ripple' }, 'MASK'],
+    [{ transition: 'rule', mask: 'rain' }, 'ASSET'], [{ particle: 'absent' }, 'INSTRUCTION'],
+  ]) await assert.rejects(tiny({ ...line, direction }, end), e => e.issues.some(item => item.line === 1 && item.code === issue));
+  await assert.rejects(compileStory({ ...manifest, afterEnding: { ...manifest.afterEnding, ending: 'intro' } }, source), code('ENDING'));
+});
+
+test('timed choices enforce a legal fallback on the logical clock and retain saved time', async () => {
+  const choice = { op: 'choice', id: 'pick', text: '走吗？', timer: { ms: 4000, fallback: 'stay' },
+    options: [{ id: 'go', text: '走', target: 'go' }, { id: 'stay', text: '留', target: 'end' }] };
+  const go = { ...end, id: 'go' };
+  const story = await tiny(choice, go, end);
+  const initial = startRun(story);
+  assert.deepEqual(initial.frame.prompt.timer, choice.timer);
+  assert.equal(next(story, initial, 'go', 3999).frame.node, 'go');
+  const timeout = next(story, initial, undefined, 4000);
+  assert.equal(timeout.frame.node, 'end');
+  assert.equal(timeout.inputs[0].option, 'stay');
+  assert.deepEqual(replay(story, timeout.inputs), timeout);
+  assert.deepEqual(restore(story, snapshot(story, initial, 1234)), { run: initial, elapsed: 1234 });
+  assert.throws(() => next(story, initial, 'go', 4000), code('TIMER'));
+  const when = { variable: 'hasTicket', test: 'eq', value: true };
+  await assert.rejects(tiny({ ...choice, options: [choice.options[0], { ...choice.options[1], when }] }, go, end), code('TIMER'));
+  await assert.rejects(tiny({ ...choice, timer: { ms: 1100, fallback: 'missing' } }, go, end), code('TIMER'));
+});
+
+test('the bonus short uses the same compiler, nine reachable scenes and its own ending', async () => {
+  const { showcase } = await import('../src/stages/galgame/progress.ts');
+  const { afterEnding, reel, ...shared } = manifest;
+  const bonus = await compileStory({ ...shared, ...reel }, await readFile(new URL(reel.script, root), 'utf8'));
+  assert.deepEqual(bonus.warnings, []);
+  assert.equal(showcase(bonus).length, 9);
+  assert.equal(checkRoute(bonus, { name: 'reel', choices: [], ending: 'reel.end' }).status, 'passed');
+  assert.equal(train.index.has(reel.entry), false);
+});

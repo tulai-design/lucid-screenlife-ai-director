@@ -1,0 +1,20 @@
+{"id":"reel.start","op":"bg.show","asset":"station.night"}
+{"id":"reel.rain","op":"audio.play","track":"bgs","asset":"rain"}
+{"id":"reel.music","op":"audio.play","track":"bgm","asset":"piano"}
+{"id":"reel.title","op":"say","text":"第零站","direction":{"layout":"chapter","lettering":"ink","camera":"pull","particle":"rain","audio":"lowpass"}}
+{"id":"reel.message","op":"say","text":"二十三点五十九分，十年前的我发来一条短信。","direction":{"camera":"handheld","atmosphere":"night","framing":"drops","prop":{"type":"message","title":"我　·　十年前","body":"她问你几点的时候，千万别看钟。"},"cues":[{"phrase":"十年前的我","style":"glow","pause":420,"sound":"bell"}]}}
+{"id":"reel.enter","op":"actor.show","actor":"xia","slot":"right"}
+{"id":"reel.ask","op":"say","actor":"xia","text":"借我一分钟，好吗？","direction":{"movement":"walk","camera":"push","particle":"petals","box":"name","cues":[{"phrase":"一分钟","style":"wave","pause":300},{"phrase":"好吗","expression":"smile","style":"gold","pause":460}]}}
+{"id":"reel.static","op":"say","text":"监控画面里，只有我一个人。","direction":{"atmosphere":"crt","framing":"camera","transition":"shutter","material":"black","movement":"leave","lettering":"cipher","box":"terminal","audio":"radio","cues":[{"phrase":"一个人","style":"glitch","shake":true,"pause":450}]}}
+{"id":"reel.tock","op":"say","text":"咔哒——","direction":{"camera":"crash","impact":"crack","audio":"tape","layout":"sfx","lettering":"stamp","effect":"shake"}}
+{"id":"reel.train","op":"bg.show","asset":"platform.night"}
+{"id":"reel.gone","op":"actor.hide","actor":"xia"}
+{"id":"reel.bell","op":"audio.play","track":"se","asset":"bell"}
+{"id":"reel.minute","op":"say","text":"秒针倒退了一格。站牌上，凭空多出一个站名。","direction":{"transition":"rule","mask":"mask.ripple","particle":"stars","impact":"circle","audio":"echo","layout":"novel","cues":[{"phrase":"倒退","style":"tremble"},{"phrase":"一个站名","style":"gold","ruby":"第零站","pause":380}]}}
+{"id":"reel.see","op":"actor.show","actor":"xia","slot":"right","expression":"smile"}
+{"id":"reel.promise","op":"say","actor":"xia","text":"这次，换我在未来等你。","direction":{"material":"hologram","movement":"enter","particle":"fireflies","audio":"hall","cues":[{"phrase":"未来","style":"gradient","speed":"slow"},{"phrase":"等你","style":"vanish","pause":360}]}}
+{"id":"reel.exit","op":"actor.hide","actor":"xia"}
+{"id":"reel.reply","op":"say","text":"好。","direction":{"draft":"可是我还没来得及……","transition":"white","atmosphere":"memory","particle":"feathers","box":"memory","cues":[{"phrase":"好。","style":"glow","pause":460}]}}
+{"id":"reel.home","op":"bg.show","asset":"station.night"}
+{"id":"reel.letter","op":"say","text":"后来，每到这一分钟，雾港就会下起樱花。","direction":{"layout":"center","camera":"pan","atmosphere":"sunset","particle":"petals","transition":"page","lettering":"soft","cues":[{"phrase":"樱花","style":"gold","pause":550}]}}
+{"id":"reel.end","op":"end","text":"第零站"}

@@ -3,14 +3,14 @@ import ReactDOM from 'react-dom/client';
 import { STUDIO_PATH } from './director/stageApi';
 import { STUDIO_LOGIN_PATH } from './director/studioAuth';
 import { REPLAY_PATH, WORK_PATH } from './portfolio/publication';
-import { isStoryPlayback, resolveStage, SIMULATOR_PATH } from './stages/registry';
+import { BUNDLED_STORY_STAGE, isStoryPlayback, resolveStage, SIMULATOR_PATH } from './stages/registry';
 import { runtimes } from './stages/runtime';
 import { initUmamiAnalytics } from './utils/umami';
 
 const path = window.location.pathname.replace(/\/+$/, '');
 const params = new URLSearchParams(location.search);
 const stage = resolveStage(path, params);
-const standaloneStory = stage?.mode === 'simulator' && window.parent === window && isStoryPlayback(params);
+const standaloneStory = stage?.mode === 'simulator' && stage.id === BUNDLED_STORY_STAGE.id && window.parent === window && isStoryPlayback(params);
 const SimulatorList = lazy(() => import('./stages/SimulatorList'));
 const Login = lazy(() => import('./studio/StudioLogin'));
 const Studio = lazy(() => import('./studio/StudioPage'));

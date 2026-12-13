@@ -56,7 +56,10 @@ test('production stages have consistent authoring, renderer and Agent versions a
   const { agentProfiles } = await import('../src/stages/installed/agents.ts');
   const { productionAdapters } = await import('../src/stages/installed/adapters.ts');
   const ids = entries => entries.map(item => item.id).sort();
-  assert.deepEqual(ids(STAGES), ['win7']);
+  assert.deepEqual(ids(STAGES), ['galgame', 'win7']);
+  assert.deepEqual(ids(PRODUCTION_MANIFESTS), ['win7']);
+  assert.deepEqual(route('/simulator/galgame'), { id: 'galgame', mode: 'simulator' });
+  assert.equal(route('/stage/galgame'), undefined);
   for (const entries of [stageContracts, agentProfiles, productionAdapters]) assert.deepEqual(ids(entries), ids(PRODUCTION_MANIFESTS));
   for (const stage of PRODUCTION_MANIFESTS) {
     const binding = stageBinding(stage.id);
@@ -73,7 +76,7 @@ test('production stages have consistent authoring, renderer and Agent versions a
     }
     assert.ok(supportsExport(stage.id, 'browser') && supportsExport(stage.id, 'server'));
   }
-  for (const id of [undefined, '', 'test-text', '__proto__']) {
+  for (const id of [undefined, '', 'test-text', 'galgame', '__proto__']) {
     for (const lookup of [stageBinding, productionStageFor, contractsFor, agentStageFor]) assert.throws(() => lookup(id));
     assert.throws(() => studioStagePath('check', id));
   }

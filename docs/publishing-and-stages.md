@@ -7,6 +7,7 @@
 | 路径 | 用途 |
 | --- | --- |
 | `/simulator` | 显示已注册的模拟器列表。列表只加载封面和介绍。 |
+| `/simulator/galgame` | 游玩[互动短篇《末班车》](galgame.md)，支持分支、回退与本地存档。 |
 | `/simulator/win7` | 自由体验 Windows 7，从开机开始。右上角可返回列表或进入导演台。 |
 | `/simulator/win7?story=autumn-camera-2010&autoplay=1&hud=0` | 内置作品直达播放。独立打开时按画幅包装一次，嵌入播放器时直接运行。 |
 | `/stage/win7` | 导演台预览和服务端录制。`/stage` 只用于单独打开默认舞台。 |
@@ -16,7 +17,7 @@
 
 ## 如何增加一个舞台
 
-当前对外开放 Windows 7。自由体验和剧集制作分开注册，列表顺序不会影响作品使用的舞台。
+模拟器提供 Windows 7 和 Galgame。导演台只开放 Windows 7 制作。自由体验和剧集制作分开注册，列表顺序不会影响作品使用的舞台。
 
 1. 在 `src/stages/<id>/` 放入独立入口、样式、状态和素材说明。参考 [Win7 清单](../src/stages/win7/manifest.ts)，在 [manifests.ts](../src/stages/installed/manifests.ts) 的 `listings` 声明稳定 ID、名称、类别、简介和封面。在[浏览器入口表](../src/stages/runtime.ts) 按 ID 注册懒加载组件。做到这里即可独立体验。视觉小说可以自行管理背景、立绘和对白。
 2. 要接入制作，先定义 `engineVersion`、`capabilityVersion`、默认发布封面和可用的 `exports`。在同一份清单的 `productions` 注册。`defaultStage` 只用于新项目和单独打开的入口，`bundledStoryStage` 绑定站内示例。开放第二个制作舞台时，需要在创建项目界面增加选择步骤。
@@ -31,7 +32,7 @@
 
 创作协议为 `lucid-production/8`，工件版本为 `8`，试跑证据为 `lucid-stage-evidence/3`。浏览器使用 `lucid-production-workspace-v8` 和 `lucid:production:8:`。旧命名空间原样保留，新版不读取或迁移其中的数据。缺少舞台信息的旧剧本回放无法在新版播放。前后端需同步构建、发布和回滚。
 
-[文字舞台](../server/fixtures/textStage/) 仅用于隔离测试。它使用真实浏览器存储和 iframe，支持段落显示、原稿修改、分镜、试跑和回放脚本准备。它没有公开入口、真实模型接入或视频导出。当前未实现 Galgame、互动分支、跨设备时间线或同一项目切换舞台。详见[实施记录](plans/stage-independent-production.md)。
+[文字舞台](../server/fixtures/textStage/) 仅用于隔离测试。它使用真实浏览器存储和 iframe，支持段落显示、原稿修改、分镜、试跑和回放脚本准备。它没有公开入口、真实模型接入或视频导出。Galgame 目前仅供自由体验。跨设备时间线和同一项目切换舞台尚未实现。详见[实施记录](plans/stage-independent-production.md)。
 
 ## 发布工作流
 
