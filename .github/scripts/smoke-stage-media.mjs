@@ -95,14 +95,23 @@ try {
   await page.goto(origin + '/stage');
   await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
   const recall = await page.evaluate(async () => window.__SIM_DIRECTOR__.run([
-    { op: 'os.config', autoStartQQ: false, autoLoginQQ: false },
+    { op: 'os.config', autoStartQQ: false, autoLoginQQ: false, clockTime: '21:35' },
     { op: 'scene', phase: 'desktop', clearWindows: true },
     { op: 'qq.friends', mode: 'replace', friends: [{ id: 'friend', nickname: '测试好友' }] },
     { op: 'qq.login' },
     { op: 'os.open', appId: 'qq-chat', payload: { targetId: 'friend' } },
-    { op: 'qq.history', targetId: 'friend', messages: [{ id: 'keep', sender: 'friend', text: '保留消息' }, { id: 'remove', sender: 'friend', text: '即将撤回' }] },
+    { op: 'qq.history', targetId: 'friend', messages: [
+      { id: 'earlier', sender: 'friend', text: '上一条', time: '21:34:58' },
+      { id: 'keep', sender: 'friend', text: '保留消息' }, { id: 'remove', sender: 'friend', text: '即将撤回' },
+    ] },
     { op: 'wait', ms: 100 },
     { op: 'qq.recall', friendId: 'friend', messageId: 'remove' },
+    { op: 'qq.incoming', from: 'friend', text: '在吗', instant: true },
+    { op: 'type', target: 'qq.chat.input:friend', text: '在', ime: false, submit: true },
+    { op: 'os.config', clockTime: '21:36' },
+    { op: 'qq.incoming', from: 'friend', text: '好', instant: true },
+    { op: 'os.config', clockTime: null },
+    { op: 'qq.incoming', from: 'friend', text: '再见', instant: true },
     { op: 'os.balloon', title: '通知', message: '真实锚点' },
     { op: 'wait', ms: 100 },
   ].map(step => JSON.stringify(step)).join('\n')));
@@ -110,6 +119,9 @@ try {
   assert.match(await page.$eval('.qq-chat-messages', element => element.innerText), /保留消息/);
   assert.match(await page.$eval('.qq-chat-messages', element => element.innerText), /撤回了一条消息/);
   assert.doesNotMatch(await page.$eval('.qq-chat-messages', element => element.innerText), /即将撤回/);
+  const times = await page.$$eval('.qq-chat-messages .qq-msg-header', nodes => nodes.map(node => node.innerText.trim().split(/\s+/).at(-1)));
+  assert.deepEqual(times.slice(0, -1), ['21:34:58', '21:35', '21:35', '21:35', '21:36']);
+  assert.match(times.at(-1), /^\d\d:\d\d:\d\d$/);
   await page.waitForSelector('[data-director-id="desktop.notification"]');
   const invalidRecall = await page.evaluate(() => window.__SIM_DIRECTOR__.run('{"op":"qq.recall","friendId":"friend","messageId":"missing"}'));
   assert.equal(invalidRecall.status, 'failed');

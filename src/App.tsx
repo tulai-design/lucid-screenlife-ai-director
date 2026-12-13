@@ -198,15 +198,8 @@ export const App: React.FC = () => {
   const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
   const [clockTimeOverride, setClockTimeOverride] = useState<string | null>(null);
   const clockTimeRef = useRef<string | null>(null);
-  clockTimeRef.current = clockTimeOverride;
-  const formatStoryTimeNow = () => {
-    const ov = clockTimeRef.current;
-    if (ov && /^\d{1,2}:\d{2}$/.test(ov.trim())) {
-      const sec = String(new Date().getSeconds()).padStart(2, '0');
-      return `${ov.trim()}:${sec}`;
-    }
-    return formatTimeNow();
-  };
+  // A scripted minute is fixed. Appending wall-clock seconds can put a reply before its question.
+  const formatStoryTimeNow = () => clockTimeRef.current?.trim() || formatTimeNow();
   const [clockDateOverride, setClockDateOverride] = useState<string | null>(null);
   const [bootSubPhasePref, setBootSubPhasePref] = useState<'bios' | 'video'>('bios');
   const [bootNonce, setBootNonce] = useState(0);
@@ -1125,7 +1118,7 @@ export const App: React.FC = () => {
         senderId: friendId,
         senderName: friend.nickname,
         content: '兄弟终于上线了！[呲牙] Win7 旗舰版配 QQ 2010 太帅了！快双击我聊天，点右上角画板还能切换“飘雪/山水”官方皮肤！[酷]',
-        timestamp: formatTimeNow(),
+        timestamp: formatStoryTimeNow(),
         type: 'text',
       };
 
@@ -1308,7 +1301,7 @@ export const App: React.FC = () => {
                 senderId: 'system',
                 senderName: '系统',
                 content: `对方当前处于离线状态，您发送的消息将在 ${friend.nickname} 下次上线时收到。`,
-                timestamp: formatTimeNow(),
+                timestamp: formatStoryTimeNow(),
                 type: 'system',
               },
             ],
@@ -1330,7 +1323,7 @@ export const App: React.FC = () => {
           senderId: friend.id,
           senderName: friend.nickname,
           content: reply.text,
-          timestamp: formatTimeNow(),
+          timestamp: formatStoryTimeNow(),
           type: 'text',
         };
         soundEngine.playQQMessage();
@@ -1359,7 +1352,7 @@ export const App: React.FC = () => {
               senderId: rep.senderId,
               senderName: rep.senderName,
               content: rep.text,
-              timestamp: formatTimeNow(),
+              timestamp: formatStoryTimeNow(),
               type: 'text',
             },
           ],
@@ -1382,7 +1375,7 @@ export const App: React.FC = () => {
           senderId: 'system',
           senderName: '系统',
           content: '您发送了一个窗口抖动。',
-          timestamp: formatTimeNow(),
+          timestamp: formatStoryTimeNow(),
           type: 'nudge',
         },
       ],
@@ -1404,7 +1397,7 @@ export const App: React.FC = () => {
                 senderId: 'system',
                 senderName: '系统',
                 content: `${friend.nickname} 给您回了一个窗口抖动！`,
-                timestamp: formatTimeNow(),
+                timestamp: formatStoryTimeNow(),
                 type: 'nudge',
               },
             ],
@@ -1421,7 +1414,7 @@ export const App: React.FC = () => {
               senderId: friend.id,
               senderName: friend.nickname,
               content: reply.text,
-              timestamp: formatTimeNow(),
+              timestamp: formatStoryTimeNow(),
               type: 'text',
             },
           ],
@@ -1718,7 +1711,11 @@ export const App: React.FC = () => {
     setOsConfig: (cfg) => {
       if (cfg.username !== undefined) setOsUsername(cfg.username || 'Administrator');
       if (cfg.userAvatarUrl !== undefined) setOsUserAvatarUrl(cfg.userAvatarUrl || undefined);
-      if (cfg.clockTime !== undefined) setClockTimeOverride(cfg.clockTime);
+      if (cfg.clockTime !== undefined) {
+        // The next script command can send a message before React renders the new time.
+        clockTimeRef.current = cfg.clockTime;
+        setClockTimeOverride(cfg.clockTime);
+      }
       if (cfg.clockDate !== undefined) setClockDateOverride(cfg.clockDate);
       if (cfg.autoStartQQ !== undefined) setQqAutoStart(Boolean(cfg.autoStartQQ));
       if (cfg.autoLoginQQ !== undefined) setQqAutoLogin(Boolean(cfg.autoLoginQQ));
@@ -1913,7 +1910,7 @@ export const App: React.FC = () => {
           m.senderName ||
           (m.sender === 'me' ? curProfile.nickname : m.sender === 'system' ? '系统' : friend?.nickname || '好友'),
         content: m.text,
-        timestamp: m.time || formatTimeNow(),
+        timestamp: m.time || formatStoryTimeNow(),
         type: m.type || (m.sender === 'system' ? 'system' : 'text'),
       }));
       setMessagesMap((prev) => ({
@@ -2019,7 +2016,7 @@ export const App: React.FC = () => {
               senderId: 'system',
               senderName: '系统',
               content: `${friend.nickname.trim() || '对方'} 给您发送了一个窗口抖动。`,
-              timestamp: formatTimeNow(),
+              timestamp: formatStoryTimeNow(),
               type: 'nudge',
             },
           ],
