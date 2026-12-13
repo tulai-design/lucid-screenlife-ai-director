@@ -43,6 +43,37 @@ test('routes are explicit and independent of edge and ending coverage', () => {
   assert.equal(checkRoute(train, { ...routes[0], choices: [routes[0].choices[0], routes[1].choices[1]] }).at.node, 'departure');
 });
 
+test('a route-local dialogue revision changes only the invitation on C and preserves its inline cues', async () => {
+  const invitation = train.steps.find(step => step.id === 'invite');
+  const revise = text => compileStory(manifest, source.replace(JSON.stringify(invitation.text), JSON.stringify(text)));
+  await assert.rejects(revise('明天要不要去挑个风铃？'), error =>
+    error.issues.some(issue => issue.code === 'CUE' && issue.node === 'invite' && issue.file === manifest.script));
+
+  const text = '明天一起去挑个风铃吧。我们家门口，还空着呢。';
+  const revised = await revise(text);
+  assert.notEqual(revised.digest, train.digest);
+  const changes = [];
+  for (const route of routes) {
+    const before = checkRoute(train, route), after = checkRoute(revised, route);
+    assert.equal(after.status, 'passed');
+    assert.deepEqual(after, { ...before, digest: revised.digest });
+    let original = startRun(train), current = startRun(revised);
+    for (const input of after.inputs) {
+      const expected = structuredClone(original.frame);
+      if (expected.node === 'invite') {
+        changes.push(route.name);
+        assert.notEqual(expected.prompt.text, text);
+        expected.prompt.text = text;
+      }
+      assert.deepEqual(current.frame, expected, `${route.name} / ${input.node}`);
+      original = advance(train, original, input);
+      current = advance(revised, current, input);
+    }
+    assert.deepEqual(current.frame, original.frame);
+  }
+  assert.deepEqual(changes, ['C']);
+});
+
 test('merging routes preserve ticket state, locks, loop tracks and a single bell event', () => {
   const a = at('departure'), b = at('departure', routes[1]);
   assert.ok(a.frame.prompt.options[0].locked);
