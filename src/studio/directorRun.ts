@@ -181,7 +181,12 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   }
 
   function pendingProposal(proposal: ScriptProposal): NonNullable<ProjectMessage['proposal']> {
-    return { ...proposal, before: base.script, baseRevision: base.revision, episodeId: base.id,
+    const result = localEdit && checkBeatResult(localEdit.script, proposal.script, localEdit.range);
+    const comparison = localEdit && result && {
+      parent: localEdit.ref, scene: Number(localEdit.range.sceneId.slice(6)), beat: Number(localEdit.range.beatId.slice(5)),
+      beforeEnd: localEdit.range.end, afterEnd: result.end, changes: result.changes,
+    };
+    return { ...proposal, comparison, before: base.script, baseRevision: base.revision, episodeId: base.id,
       manuscriptId: base.selectedManuscriptId ?? null, status: 'pending' };
   }
 

@@ -220,7 +220,7 @@ export default function StudioPage() {
   }
   const [section, setSection] = useState(readSection);
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
-  const [previewingProposal, setPreviewingProposal] = useState<{ script: string; framing: StageFraming }>();
+  const [previewingProposal, setPreviewingProposal] = useState<{ script: string; framing: StageFraming; throughLine?: number }>();
   const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
   const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing }), [videoDefaults, episode?.framing]);
   const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
@@ -578,7 +578,7 @@ export default function StudioPage() {
       if (view !== 'script' || matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
       resetStage({ script, options: { baseUrl: project.baseUrl, throughLine } });
       previewUrls.current = [...nextUrls.values()];
-      if (proposal !== undefined) setPreviewingProposal({ script: proposal, framing: proposalFraming });
+      if (proposal !== undefined) setPreviewingProposal({ script: proposal, framing: proposalFraming, throughLine });
       setStageOpen(true);
     } catch (failure) {
       for (const url of nextUrls.values()) URL.revokeObjectURL(url);
@@ -917,7 +917,7 @@ export default function StudioPage() {
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status, proposal) => projects.decide(project.id, chat.id, id, status, proposal)}
               onSaveDesign={(id, change) => projects.saveDesign(project.id, chat.id, id, change)}
               onManuscriptDecision={(id, action, card) => projects.decideManuscript(project.id, chat.id, id, action, card)}
-              onPreview={(script, checked) => play(undefined, script, checked)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
+              onPreview={(script, checked, throughLine) => play(throughLine, script, checked)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>
 
           {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>
@@ -950,7 +950,7 @@ export default function StudioPage() {
                 <Button size="sm" className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid && !previewingProposal || startingPreview)} onClick={() => {
                   if (progress.status === 'playing') stageRef.current?.pause();
                   else if (progress.status === 'paused') stageRef.current?.resume();
-                  else play(undefined, previewingProposal?.script, previewingProposal?.framing);
+                  else play(previewingProposal?.throughLine, previewingProposal?.script, previewingProposal?.framing);
                 }}>
                   {progress.status === 'playing' ? <><RiPauseFill size={17} /> 暂停</> : <><RiPlayFill size={17} /> {progress.status === 'paused' ? '继续' : '播放'}</>}
                 </Button>

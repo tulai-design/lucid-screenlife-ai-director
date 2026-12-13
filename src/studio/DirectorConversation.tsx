@@ -10,6 +10,7 @@ import { diagnosticSummary, stageFailureSummary, toolDiagnosticSections } from '
 import type { RecoveryRun } from '../director/recoveryProtocol';
 import { ArtifactDeliveries } from './ArtifactLibrary';
 import { artifactCandidates } from './productionArtifacts';
+import { readArtifact } from './artifactStore';
 import { sameArtifact } from '../director/artifactProtocol';
 import { StudioModelIcon } from './StudioModelIcon';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
@@ -143,7 +144,7 @@ interface Props {
   onDecision(id: string, status: CutAction, expected: NonNullable<ProjectMessage['proposal']>): Promise<unknown>;
   onSaveDesign(id: string, change: DesignChange): Promise<StudioChat>;
   onManuscriptDecision(id: string, action: DraftAction, card: NonNullable<ProjectMessage['manuscriptProposal']>): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
-  onPreview(script: string, framing?: StageFraming): void;
+  onPreview(script: string, framing?: StageFraming, throughLine?: number): void;
   onViewScript(): void;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   previewBusy: boolean;
@@ -546,6 +547,22 @@ export default function DirectorConversation({
     });
   }
 
+  async function audition(message: ProjectMessage, before: boolean) {
+    const proposal = message.proposal;
+    const comparison = proposal?.comparison;
+    if (!comparison || !proposal.artifacts || previewBusy) return;
+    setError('');
+    try {
+      const ref = before ? comparison.parent : proposal.artifacts.candidate;
+      const candidate = await readArtifact({ projectId: project.id, episodeId: episode.id, actor: 'owner' }, ref);
+      if (candidate.kind !== 'script_candidate' || candidate.body.originChatId !== chat.id ||
+          !before && (!candidate.body.parentCandidate || !sameArtifact(candidate.body.parentCandidate, comparison.parent))) {
+        throw Error('无法核对前后版本，请重新选择粗剪。');
+      }
+      onPreview(candidate.body.script, candidate.body.execution.framing, before ? comparison.beforeEnd : comparison.afterEnd);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '无法读取试听版本'); }
+  }
+
   function preview(message: ProjectMessage) {
     const proposal = message.proposal;
     if (!proposal) return;
@@ -738,6 +755,8 @@ export default function DirectorConversation({
 
   function renderDetails(item: ProjectMessage, inThread = false) {
     const proposal = item.proposal;
+    const comparison = proposal?.comparison;
+    const previous = comparison && conversation.find(row => row.proposal?.artifacts && sameArtifact(row.proposal.artifacts.candidate, comparison.parent));
     const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
     const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
     const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
@@ -821,6 +840,18 @@ export default function DirectorConversation({
             {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : proposal.kept ? '已保留' : '待审阅'}
           </span>
         </div>
+        {comparison && <div aria-label="修改前后试听">
+          <p>{comparison.changes.join(' · ') || proposal.summary}</p>
+          <p className="studio-episode-kicker">从头回放至第 {comparison.scene} 场第 {comparison.beat} 拍结束</p>
+          <div className="studio-proposal-actions">
+            <Button size="sm" variant="outline" disabled={previewBusy} onClick={() => void audition(item, true)}>
+              <Play size={14} /> 试听修改前{previous && ` v${cutVersions.get(previous.id)}`}
+            </Button>
+            <Button size="sm" variant="outline" disabled={previewBusy} onClick={() => void audition(item, false)}>
+              <Play size={14} /> 试听修改后 v{cutVersions.get(item.id)}
+            </Button>
+          </div>
+        </div>}
         {proposal.roughCut && <Button size="sm" variant="ghost" aria-expanded={compareCutId === item.id}
           onClick={() => setCompareCutId(compareCutId === item.id ? undefined : item.id)}>
           {compareCutId === item.id ? '收起对比' : '与正式剧本对比'}

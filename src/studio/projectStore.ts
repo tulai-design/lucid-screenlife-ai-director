@@ -95,6 +95,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
     episodeId?: string;
     manuscriptId?: string | null;
     kept?: boolean;
+    comparison?: { parent: ArtifactRef; scene: number; beat: number; beforeEnd: number; afterEnd: number; changes: string[] };
     exportAfterApply?: VideoExportOptions;
     status: 'pending' | 'applied' | 'rejected';
   };

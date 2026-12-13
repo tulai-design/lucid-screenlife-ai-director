@@ -911,7 +911,7 @@ try {
   assert.match(await page.$eval('.studio-proposal', element => element.innerText), /播放粗剪/);
   const playCut = async (version, volume) => {
     playedTrack = undefined;
-    const buttons = await page.$$('.studio-proposal .studio-proposal-actions button:first-child');
+    const buttons = await page.$$('.studio-proposal > .studio-proposal-actions button:first-child');
     await buttons[version - 1].click();
     await page.waitForSelector('.studio-workbench-back', { visible: true });
     for (let i = 0; i < 80 && !playedTrack; i++) await new Promise(resolve => setTimeout(resolve, 100));
@@ -953,6 +953,23 @@ try {
   assert.deepEqual(timelines, [900, 1400].map(ms => [
     ['Scene 01', 'Beat 01', 900], ['Scene 02', 'Beat 01', ms], ['Scene 02', 'Beat 02', 200],
   ]));
+  const compare = '[aria-label="修改前后试听"]';
+  const summary = await page.$eval(compare, card => card.innerText);
+  assert.match(summary, /0.35 → 0.55/);
+  assert.match(summary, /900 → 1400/);
+  assert.match(summary, /第 2 场第 1 拍结束/);
+  for (const [index, volume] of [0.35, 0.55].entries()) {
+    playedTrack = undefined;
+    const buttons = await page.$$(compare + ' button');
+    await buttons[index].click();
+    await page.waitForSelector('.studio-workbench-back', { visible: true });
+    for (let i = 0; i < 80 && !playedTrack; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.match(playedTrack.sourceRef, /msg\.wav$/);
+    assert.ok(Math.abs(playedTrack.volume - volume) < 0.001);
+    await page.waitForFunction(() => document.querySelector('.studio-step-counter')?.textContent.includes('/ 4'));
+    await page.click('.studio-workbench-back');
+    await page.waitForSelector('.studio-composer textarea', { visible: true });
+  }
   await playCut(2, 0.55);
   await page.evaluate(async data => {
     const store = await import('/src/studio/projectStore.ts');
