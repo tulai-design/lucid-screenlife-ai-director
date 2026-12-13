@@ -25,9 +25,13 @@ export function locateBeat(parent: Parent, request: string) {
   const { steps } = parseDirectorScript(parent.script);
   if (parent.script.trimStart().startsWith('[')) throw Error('请先为剧本标注场次和节拍。');
   const layout = evidenceLayout(parent.script, steps);
-  const rows = parent.lineMap.filter(row =>
-    (scene === undefined || Number(row.beat.sceneId.slice(6)) === scene) &&
-    (beat === undefined || Number(row.beat.beatId.slice(5)) === beat));
+  // Candidate storage assigns setup steps to Beat 01. Only explicit beats are editable.
+  const rows = parent.lineMap.filter(row => {
+    const loc = stageStepLocation(layout, row.lines.start);
+    return loc.beatId === row.beat.beatId && loc.sceneId === row.beat.sceneId &&
+      (scene === undefined || Number(row.beat.sceneId.slice(6)) === scene) &&
+      (beat === undefined || Number(row.beat.beatId.slice(5)) === beat);
+  });
   const choices = [...new Set(rows.map(row => row.beat.sceneId + ' / ' + row.beat.beatId))];
   if (!rows.length) throw Error('这版粗剪没有指定的场次或节拍，请重新选择。');
   const commands = rows.map(row => ({ row, step: JSON.parse(lines[row.lines.start - 1]) }));
@@ -49,12 +53,13 @@ export function locateBeat(parent: Parent, request: string) {
   const group = rows.filter(row => row.beat.sceneId === selected.sceneId && row.beat.beatId === selected.beatId);
   const start = group[0].lines.start, end = group.at(-1)!.lines.end;
   if (layout.markers.filter(marker => marker.sceneId === selected.sceneId).length !== 1) throw Error('场次编号重复，请先区分同名场次。');
-  const span = steps.filter(step => step.line >= start && step.line <= end);
-  if (span.length !== group.length || group.some((row, i) => {
-    const loc = stageStepLocation(layout, row.lines.start);
-    return row.lines.start !== row.lines.end || span[i].line !== row.lines.start ||
-      loc.sceneId !== selected.sceneId || loc.beatId !== selected.beatId;
-  }) || lines.slice(start, end).some(line => /^\s*\/\/.*\b(?:Beat|Scene)\s+\d+/i.test(line))) {
+  const span = steps.filter(step => {
+    const loc = stageStepLocation(layout, step.line);
+    return loc.sceneId === selected.sceneId && loc.beatId === selected.beatId;
+  });
+  if (span.length !== group.length || group.some((row, i) =>
+    row.lines.start !== row.lines.end || span[i].line !== row.lines.start
+  ) || lines.slice(start, end).some(line => /^\s*\/\/.*\b(?:Beat|Scene)\s+\d+/i.test(line))) {
     throw Error('这一拍缺少明确标记或有重复位置，请先核对场次和节拍。');
   }
   const waits = commands.filter(({row,step}) => group.includes(row) && step.op === 'wait');
