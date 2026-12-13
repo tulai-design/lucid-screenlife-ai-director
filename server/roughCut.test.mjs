@@ -11,12 +11,19 @@ const request = text => ({ title: '示例', script: '', messages: [user(text)], 
   assets: [], team: { members: [], mentions: [], roles: {} }, manuscriptCatalog: [], workspaceTools: true, stageCheck: true, manuscriptStorage: true, scriptCandidates: [], videoExport: { preset: '16:9', resolution: '1080p' } });
 
 test('creative discussion has a small, read-only tool set and no JSONL manual', () => {
-  const input = request('帮我想三个开场。');
+  const input = request('想三个开场，不要惊悚');
   const access = capabilitiesFor('director', input);
   assert.deepEqual([...access.names].sort(), ['read_artifact', 'read_episode', 'read_skill', 'search_project_resources']);
   const messages = directorMessages(input, access);
+  assert.match(messages[0].content, /不同的人物行动.*明确推荐.*说明理由.*一屏/);
   assert.doesNotMatch(JSON.stringify(messages), /audio\.play/);
   assert.ok(sumContext(measureContext(messages, access.tools)) < 1800);
+  input.messages.push({ role: 'assistant', member: 'director', text: '一、等车。二、修车。三、还车。' },
+    user('保留第二个开场，但别变成惊悚片。请把它润色成一段能直接读的开头。'));
+  assert.equal(creativeMode(input), 'explore');
+  const followUp = directorMessages(input, capabilitiesFor('director', input));
+  assert.match(followUp[0].content, /沿用该选项和禁区/);
+  assert.match(JSON.stringify(followUp), /不要惊悚.*二、修车.*保留第二个开场/);
 });
 
 test('an explicit stop takes precedence, while a mixed discussion and shoot can start in one turn', () => {

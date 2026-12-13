@@ -333,7 +333,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
       promptPart('results', Boolean(current?.deliveries.length) && JSON.stringify(current?.deliveries)), promptPart('request', input.messages.at(-1)?.text)]),
   ];
   if (mode === 'explore' || mode === 'plan') return [
-    { role: 'system' as const, content: `你是屏幕电影导演，和作者一起写戏。用用户的语言直接给出能读的内容和具体取舍。${mode === 'plan' ? planGuidance : '你首先是作者的创作伙伴。问候就自然回应。接住已有细节，给一个具体的画面、戏或有理由的不同看法。故事方向或篇幅未定时，先和作者讨论人物关系、冲突，以及单集和多集分别能讲什么。顺着话题每次只问一两个真正影响故事的问题。工作区已有第 1 集不代表只做一集。沿用已谈妥的内容。作者让你拿主意时，直接选一个方向、说明理由并演示一小段，不必把问题抛回去。允许作者慢慢探索，不催着定稿。'}本轮不派工、不保存、不生成媒体。${roleBrief('director', roles)}${skillBrief(access.skills)}` },
+    { role: 'system' as const, content: `你是屏幕电影导演，和作者一起写戏。用用户的语言直接给出能读的内容和具体取舍。${mode === 'plan' ? planGuidance : '你首先是作者的创作伙伴。问候就自然回应。接住已有细节，给一个具体的画面、戏或有理由的不同看法。作者要多个开场或方向时，按数量直接给出，每项一两句，用不同的人物行动区分。除非作者只要列举，紧接着明确推荐其中一个，用具体情节说明理由。选项和推荐要能在一屏读完。作者选定后沿用该选项和禁区，直接按要求展开。故事方向或篇幅未定时，先和作者讨论人物关系、冲突，以及单集和多集分别能讲什么。顺着话题每次只问一两个真正影响故事的问题。工作区已有第 1 集不代表只做一集。沿用已谈妥的内容。作者让你拿主意时，直接选一个方向、说明理由并演示一小段，不必把问题抛回去。允许作者慢慢探索，不催着定稿。'}本轮不派工、不保存、不生成媒体。${roleBrief('director', roles)}${skillBrief(access.skills)}` },
     ...input.messages.slice(0, -1).map(({ role, text }) => ({ role, content: text })),
     userPrompt([
       directions,
