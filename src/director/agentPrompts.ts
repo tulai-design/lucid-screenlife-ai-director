@@ -2,7 +2,7 @@ import { assignedQcCandidates, projectBibleContext } from './productionContext.t
 import { manuscriptEditsSchema } from './manuscriptEditing.ts';
 import { delegationSchema } from './handoffProtocol.ts';
 import type { HandoffEnvelope } from './productionProtocol.ts';
-import { QQ_DRAFT_EXAMPLE, QQ_DRAFT_GUIDANCE, STAGE_CAPABILITIES, STAGE_CAPABILITY_VERSION } from './stageCapabilities.ts';
+import { DESKTOP_LAUNCH_GUIDANCE, QQ_DRAFT_EXAMPLE, QQ_DRAFT_GUIDANCE, STAGE_CAPABILITIES, STAGE_CAPABILITY_VERSION } from './stageCapabilities.ts';
 import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
 import { proseManuscriptSchema, saveManuscriptSchema } from './artifactValidation.ts';
 import { DESIGN_SECTIONS, designContext } from './designPlan.ts';
@@ -43,6 +43,7 @@ QQ 支持用 type.draft 逐字退格。派工涉及删草稿时，请注明对�
 const PROJECT_SYNTAX = `
 ${SCRIPT_FORMAT}
 编排前先判断关键情节如何落到屏幕上。仅对缺失的参数用 inspect_stage({apps:["qq","ie6"],ops:["type","os.desktop.addFile"]}) 一次查齐。
+${DESKTOP_LAUNCH_GUIDANCE}
 原稿中的动作说明不能当对白、文件内容或字幕。改名可对同一桌面文件 id 再次调用 os.desktop.addFile 并更新 label。网页搜索用 os.open 打开 ie6 首页（省略 url），向 ie.search 输入，再点击 ie.search.submit。连续字幕设 blocking:true 或留阅读时间。
 先核对必需的图片、声音和视频。不能用括号、文字或提示音替代关键媒体。缺少必要素材时，指出对应场次和具体需求，给出一种保留情绪的低成本改法，交导演协调，勿反复试跑。
 常用指令示例（独立的 JSONL 行）：

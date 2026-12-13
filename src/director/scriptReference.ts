@@ -134,7 +134,7 @@ export const SCRIPT_OPERATIONS = {
   } },
   'os.bsod.clear': { summary: '关闭蓝屏覆盖层。', parameters: {} },
   'os.desktop.addFile': { summary: '添加或更新桌面文本文件。再次传入同一 id 和新的 label 可改名，需同时传入完整 content。', parameters: {
-    id: '必填。桌面图标 ID，可用 desktop.icon:<ID> 定位。', label: '必填。可见文件名。', content: '必填。文件正文，可用 JSON 转义换行。',
+    id: '必填。桌面文件 ID，可用 desktop.file:<ID> 定位。', label: '必填。可见文件名。', content: '必填。文件正文，可用 JSON 转义换行。',
     col: '桌面图标列索引，0 起。', row: '桌面图标行索引，0 起。',
   } },
   'os.desktop.reset': { summary: '将桌面图标恢复为默认配置。', parameters: {} },
@@ -184,7 +184,8 @@ export const SCRIPT_OPERATIONS = {
   'cursor.click': { summary: '移动至目标后单击。', parameters: {
     ...point, duration: '移动毫秒数，默认 540。', button: 'left（默认）或 right。', ripple: '是否显示点击波纹，默认 true。',
   } },
-  'cursor.dblclick': { summary: '移动至目标后双击。', parameters: { ...point, duration: '移动毫秒数，默认 580。' } },
+  'cursor.dblclick': { summary: '移动至目标后双击。', parameters: { ...point, duration: '移动毫秒数，默认 580。' },
+    notes: '用 target 定位才能触发控件。单独指定 x/y 时只播放鼠标动作和声音。双击桌面图标开窗后无需再用 os.open。' },
   'cursor.hover': { summary: '移动至锚点并触发鼠标悬停。', parameters: {
     target: `必填。${anchor}`, duration: '移动毫秒数，默认 520。', hold: '悬停后再等待的毫秒数，默认不等待。',
   } },

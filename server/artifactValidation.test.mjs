@@ -28,6 +28,14 @@ test('registered-but-invisible anchors differ from invented anchors and applicat
     const [issue] = artifactIssues(error); return issue.code === 'CAPABILITY_MISSING' && issue.path.includes('beats');
   });
 });
+test('storyboards can target desktop shortcuts and individual files without accepting invented shortcuts', () => {
+  const storyboard = structuredClone(body);
+  const beat = storyboard.scenes[0].beats[0];
+  beat.anchors = ['desktop.icon:qq-music', 'desktop.icon:qq', 'qq.login.submit', 'desktop.icon:notepad', 'desktop.file:diary'];
+  beat.camera.focus = 'desktop.file:diary';
+  validateArtifactCapabilities('storyboard', storyboard, [ref]);
+  assert.equal(registeredAnchor('desktop.icon:diary'), false);
+});
 test('the server preflight binds Scene/Beat and exact dependency version', () => {
   validateArtifactDependencies('storyboard', body, [manuscript]);
   assert.throws(() => validateArtifactCapabilities('storyboard', body, [{ ...ref, revision: 2 }]), error => artifactIssues(error)[0].code === 'STALE_ARTIFACT');

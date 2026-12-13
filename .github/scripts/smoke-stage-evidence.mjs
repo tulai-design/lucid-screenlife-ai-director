@@ -55,6 +55,27 @@ try {
     ].map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n');
     const context = { baseUrl: null, library, preset: '16:9', stageScale: 'large' };
     const { STAGE_CAPABILITIES } = await import('/src/director/stageCapabilities.ts');
+    // Each scene starts with an empty desktop. A coordinate ripple alone cannot open a window.
+    const launches = [
+      ['desktop.icon:qq-music', 'qq-music'], ['desktop.icon:qq', 'qq-login'],
+      ['desktop.icon:notepad', 'notepad'], ['desktop.file:diary', 'notepad'],
+    ];
+    const launchScript = launches.flatMap(([target, appId], i) => [
+      `// Scene 0${i + 1} / Beat 01`,
+      { op: 'scene', phase: 'desktop', clearWindows: true },
+      { op: 'os.config', autoStartQQ: false, autoLoginQQ: false },
+      ...(target === 'desktop.file:diary' ? [{ op: 'os.desktop.addFile', id: 'diary', label: '今天.txt', content: '日落' }] : []),
+      { op: 'cursor.dblclick', target, duration: 100 },
+      { op: 'camera.focus', target: appId === 'qq-login' ? 'qq.login.submit' : `window:${appId}`, zoom: 1.2, duration: 100 },
+    ]).map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n');
+    const launched = await checkStagePlayback({ checkId: crypto.randomUUID(), mode: 'playback', script: launchScript }, context, AbortSignal.timeout(30000));
+    if (launched.status !== 'passed') throw Error(JSON.stringify(launched.issues));
+    for (const [i, [target, appId]] of launches.entries()) {
+      const windows = launched.evidence.sceneStates[i].world.windows;
+      if (windows.length !== 1 || windows[0].appId !== appId || (target === 'desktop.file:diary' && !windows[0].title.includes('今天.txt'))) {
+        throw Error(`${target} 打开的窗口不符 ${JSON.stringify(windows)}`);
+      }
+    }
     const search = ['{"op":"scene","phase":"desktop","clearWindows":true}',
       '{"op":"os.desktop.addFile","id":"diary","label":"今天.txt","content":"日落"}',
       '{"op":"os.desktop.addFile","id":"diary","label":"明天.txt","content":"日落"}',
@@ -196,6 +217,6 @@ try {
   await page.click('.studio-stage-check-dock button[title="停止试跑"]');
   await page.waitForSelector('.studio-stage-check-dock', { hidden: true });
   assert.deepEqual(errors, []);
-  console.log('PASS: real stage evidence, silent playback with observed audio nodes, Scene/Beat preflight and manual trial preview.');
+  console.log('PASS: desktop shortcut and file launches, real stage evidence, silent playback with observed audio nodes, Scene/Beat preflight and manual trial preview.');
 } catch (error) { console.error(logs.slice(-3000)); throw error; }
 finally { await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {}); await rm(temp, { force: true, recursive: true }); }
