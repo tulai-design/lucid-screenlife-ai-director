@@ -1,26 +1,34 @@
-import { ACTION_LABELS, directionsIn } from './screenDirections.ts';
-import { BUILTIN_SOUND_IDS } from './soundCatalog.ts';
+import { contractsFor, stageContracts } from '../stages/contracts.ts';
 import { z } from 'zod';
-import { designSheetBodySchema, manuscriptBodySchema, artifactRefSchema, storyboardBodySchema, audioCueBodySchema, qcReportBodySchema, candidateBodySchema, sameArtifact, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
-import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
-import { STAGE_CAPABILITY_VERSION, STAGE_CAPABILITIES } from './stageCapabilities.ts';
+import { authoringFor, designSheetBodySchema, artifactRefSchema, storyboardBodySchema, audioCueBodySchema, qcReportBodySchema, candidateBodySchema, sameArtifact, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
 import { textSchema, uuidSchema, type ContractIssue } from './productionContract.ts';
 
 export const ARTIFACT_LABELS = { project_bible: '项目设定', manuscript: '原稿', design_sheet: '设计单', storyboard: '分镜', audio_cue: '声音表', asset: '媒体', script_candidate: '候选剧本', script_check: '试跑凭证', qc_report: '审片报告' } as const;
-export const proseManuscriptSchema = z.strictObject({
-  idempotencyKey: uuidSchema, title: manuscriptBodySchema.shape.title,
-  markdown: manuscriptBodySchema.shape.markdown.unwrap().min(1), scenes: manuscriptBodySchema.shape.scenes.max(0),
+const writingSchemas = stageContracts.map(stage => {
+  const { manuscript: manuscriptBodySchema, storyboard: storyboardBodySchema } = authoringFor(stage.id);
+  const proseManuscriptSchema = z.strictObject({
+    idempotencyKey: uuidSchema, title: manuscriptBodySchema.shape.title,
+    markdown: manuscriptBodySchema.shape.markdown.unwrap().min(1), scenes: manuscriptBodySchema.shape.scenes.max(0),
+  });
+  const saveManuscriptSchema = manuscriptBodySchema.safeExtend({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional() }).superRefine((body, ctx) => {
+    body.scenes.forEach((scene, si) => scene.beats.forEach((beat, bi) => {
+      beat.dialogue.forEach(({ text }, i) => {
+        const actions = stage.directionsIn(text);
+        if (actions.length) ctx.addIssue({ code: 'custom', path: ['scenes', si, 'beats', bi, 'dialogue', i],
+          message: `将动作说明移到 screenAction，必要动作在 requires 标记 ${actions.join('、')}。对白只保留观众会读到的原文。` });
+      });
+    }));
+  });
+  const saveStoryboardSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: storyboardBodySchema });
+  return { id: stage.id, proseManuscriptSchema, saveManuscriptSchema, saveStoryboardSchema };
 });
-export const saveManuscriptSchema = manuscriptBodySchema.safeExtend({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional() }).superRefine((body, ctx) => {
-  body.scenes.forEach((scene, si) => scene.beats.forEach((beat, bi) => {
-    beat.dialogue.forEach(({ text }, i) => {
-      const actions = directionsIn(text);
-      if (actions.length) ctx.addIssue({ code: 'custom', path: ['scenes', si, 'beats', bi, 'dialogue', i],
-        message: `将动作说明移到 screenAction，必要动作在 requires 标记 ${actions.join('、')}。对白只保留观众会读到的原文。` });
-    });
-  }));
-});
-export const saveStoryboardSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: storyboardBodySchema });
+export function writingFor(id: unknown) {
+  const entry = writingSchemas.find(item => item.id === id);
+  if (!entry) throw new Error('舞台没有可用的创作工具');
+  return entry;
+}
+export const saveManuscriptSchema = z.union(writingSchemas.map(entry => entry.saveManuscriptSchema));
+export const saveStoryboardSchema = z.union(writingSchemas.map(entry => entry.saveStoryboardSchema));
 export const saveAudioCueSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: audioCueBodySchema });
 export const submitQcSchema = z.strictObject({ idempotencyKey: uuidSchema, previous: artifactRefSchema.optional(), summary: textSchema(500), body: qcReportBodySchema });
 export const readArtifactSchema = z.strictObject({ ref: artifactRefSchema });
@@ -47,14 +55,6 @@ export function bodyRefs(body: unknown): ArtifactRef[] {
   }
   visit(body); return [...references.values()];
 }
-const builtinSounds = new Set<string>(BUILTIN_SOUND_IDS);
-export function registeredAnchor(anchor: string) {
-  if (anchor.startsWith('window:') && !Object.values(STAGE_CAPABILITIES).some(capability => (capability.windows as readonly string[]).includes(anchor.slice(7)))) return false;
-  return Object.values(STAGE_CAPABILITIES).some(capability => capability.anchors.some(pattern => {
-    const regex = '^' + pattern.split(/(<[^>]+>)/g).map(part => part.startsWith('<') ? '[A-Za-z0-9_-]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$';
-    return new RegExp(regex).test(anchor);
-  }));
-}
 export function validateArtifactCapabilities(kind: ProductionArtifact['kind'], body: unknown, available: readonly ArtifactRef[]) {
   const problems: ContractIssue[] = [];
   const issue = (code: ContractIssue['code'], path: ContractIssue['path'], message: string) => problems.push({ code, path, message });
@@ -65,29 +65,20 @@ export function validateArtifactCapabilities(kind: ProductionArtifact['kind'], b
   }
   if (kind === 'storyboard') {
     const value = storyboardBodySchema.parse(body);
-    if (value.execution.capabilityVersion !== STAGE_CAPABILITY_VERSION || value.execution.engineVersion !== STAGE_ENGINE_VERSION) issue('VERSION_MISMATCH', ['execution'], '请使用当前舞台引擎和能力版本');
-    value.scenes.forEach((scene, si) => {
-      if (scene.initialLayout.windows.filter(window => window.focused).length > 1) issue('INVALID_CONTRACT', ['scenes', si, 'initialLayout'], '只能有一个焦点窗口');
-      for (const window of scene.initialLayout.windows) if (!Object.values(STAGE_CAPABILITIES).some(capability => (capability.windows as readonly string[]).includes(window.appId))) issue('CAPABILITY_MISSING', ['scenes', si, 'initialLayout', window.appId], '未登记的舞台应用');
-      scene.beats.forEach((beat, bi) => {
-        for (const anchor of [...beat.anchors, beat.camera.focus]) if (!registeredAnchor(anchor)) issue('CAPABILITY_MISSING', ['scenes', si, 'beats', bi, 'anchors'], `未登记锚点 ${anchor}；运行态可见性另由试跑检查`);
-      });
-    });
+    contractsFor(value.execution.stageId).checkStoryboard(value, issue);
   }
   if (kind === 'audio_cue') {
     const value = audioCueBodySchema.parse(body);
-    if (value.capabilityVersion !== STAGE_CAPABILITY_VERSION) issue('VERSION_MISMATCH', ['capabilityVersion'], '声音能力版本已变化');
-    value.cues.forEach((cue, i) => {
-      if (cue.source.kind === 'builtin' && !builtinSounds.has(cue.source.soundId)) issue('CAPABILITY_MISSING', ['cues', i, 'source'], '未登记的内置音源');
-      if (cue.action === 'fade') issue('CAPABILITY_MISSING', ['cues', i, 'action'], '当前舞台尚未提供音轨淡变');
-    });
+    const stage = contractsFor(value.manuscript.stageId);
+    if (value.capabilityVersion !== stage.capabilityVersion) issue('VERSION_MISMATCH', ['capabilityVersion'], '声音能力版本已变化');
+    stage.checkAudio(value, issue);
   }
   if (problems.length) throw new ArtifactValidationError(problems);
 }
-export function manuscriptMarkdown(body: Extract<ProductionArtifact, { kind: 'manuscript' }>['body']) {
+export function manuscriptMarkdown(stageId: ArtifactRef['stageId'], body: Extract<ProductionArtifact, { kind: 'manuscript' }>['body']) {
   if (body.markdown !== undefined) return body.markdown;
   return `# ${body.title}\n\n` + body.scenes.map(scene => `## ${scene.id} ${scene.title}\n\n时间：${scene.timeAnchor}\n\n目标：${scene.objective}\n\n` + scene.beats.map(beat =>
-    `### ${beat.id}\n\n窗口：${beat.windowIntent}；情绪：${beat.emotion}\n\n画面行为：${beat.screenAction}${beat.requires?.length ? `\n\n必要动作：${beat.requires.map(action => ACTION_LABELS[action]).join('、')}` : ''}\n\n对白：${beat.dialogue.map(line => `${line.characterId}（${line.delivery}）：${line.text}`).join('\n')}\n\n潜台词：${beat.subtext}\n\n触发：${beat.triggers.join('；')}\n\n节奏：${beat.pacing}`
+    `### ${beat.id}\n\n画面意图：${beat.visualIntent}；情绪：${beat.emotion}\n\n画面行为：${beat.screenAction}${beat.requires?.length ? `\n\n必要动作：${beat.requires.map(action => contractsFor(stageId).actionLabels[action]).join('、')}` : ''}\n\n对白：${beat.dialogue.map(line => `${line.characterId}（${line.delivery}）：${line.text}`).join('\n')}\n\n潜台词：${beat.subtext}\n\n触发：${beat.triggers.join('；')}\n\n节奏：${beat.pacing}`
   ).join('\n\n') + `\n\n钩子：${scene.hook}`).join('\n\n');
 }
 
@@ -130,7 +121,6 @@ export function validateArtifactDependencies(kind: ProductionArtifact['kind'], b
     if (new Set(value.scenes.map(scene => scene.sceneId)).size !== value.scenes.length) artifactFailure('INVALID_CONTRACT', '场次重复', ['scenes']);
     value.scenes.forEach((scene, si) => {
       if (new Set(scene.beats.map(beat => beat.beatId)).size !== scene.beats.length) artifactFailure('INVALID_CONTRACT', 'Beat 重复', ['scenes', si, 'beats']);
-      if (new Set(scene.initialLayout.windows.map(window => window.instanceId)).size !== scene.initialLayout.windows.length) artifactFailure('INVALID_CONTRACT', '窗口实例重复', ['scenes', si, 'initialLayout']);
       scene.beats.forEach((beat, bi) => {
         beats(scene.sceneId, beat.beatId, ['scenes', si, 'beats', bi]);
         for (const ref of beat.assets) {

@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +16,7 @@ import { buildModelRequest } from './modelRequest.ts';
 
 const fixture = await finalFixture();
 const refs = [fixture.manuscript, fixture.candidate, fixture.check, fixture.qc].map(artifactRef);
-const input = { title: '已确认项目', artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId },
+const input = { stageBinding: stageBinding('win7'), title: '已确认项目', artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId },
   artifacts: refs.map(ref => ({ ref, summary: ref.kind })), stageFraming: fixture.execution.framing,
   episode: { manuscript: { title: '原稿', text: '已确认正文', artifact: refs[0] } },
   scriptCandidates: [{ checkId: fixture.check.body.checkId, artifacts: { candidate: refs[1], check: refs[2], qc: refs[3] } }],

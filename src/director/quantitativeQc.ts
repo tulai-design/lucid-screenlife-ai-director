@@ -1,3 +1,4 @@
+import { productionStageFor } from '../stages/production.ts';
 import { QC_RULES, QC_RULE_IDS, qcAssessmentSchema, minimumReadingMs, isLargeCameraMove, hasGeometricOcclusion, audioSyncPass, type QcAssessment } from './qcProtocol.ts';
 import type { StageEvidence } from './stageEvidence.ts';
 
@@ -7,6 +8,7 @@ const beat = (item: Location) => ({ sceneId: /^Scene [0-9]{2,4}$/.test(item.scen
 
 /** Pure deterministic assessment: callers may not replace hard outcomes with model claims. */
 export function quantitativeQc(evidence: StageEvidence): QcAssessment {
+  const productionStage = productionStageFor(evidence.stageId);
   const rules: QcAssessment['rules'] = Object.fromEntries(QC_RULE_IDS.map(rule => [rule, { status: 'not_applicable', reason: '本次未出现该类行为' }])) as QcAssessment['rules'];
   const proofs: QcAssessment['evidence'] = [], issues: QcAssessment['issues'] = [];
   const ids: Record<Rule, string[]> = { reading: [], motion: [], occlusion: [], audio_sync: [] };
@@ -26,10 +28,10 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
   const runtime = evidence.observation;
   const sampled = evidence.mode === 'playback' && runtime?.complete && runtime.maxSampleGapMs <= QC_RULES.maxSampleGapMs && evidence.coverage === 'full';
   const relevant = {
-    reading: evidence.steps.some(step => ['type','qq.incoming','subtitle'].includes(step.op) || [...step.beforeText, ...step.visibleText].some(text => /input|textarea|lastMsg/.test(text.anchor))),
-    motion: evidence.steps.some(step => step.op.startsWith('camera.') || step.beforeCamera.scale !== step.afterCamera.scale || step.beforeCamera.x !== step.afterCamera.x || step.beforeCamera.y !== step.afterCamera.y),
+    reading: evidence.steps.some(productionStage.review.hasReading),
+    motion: evidence.steps.some(step => productionStage.review.hasCameraMotion(step.op) || step.beforeCamera.scale !== step.afterCamera.scale || step.beforeCamera.x !== step.afterCamera.x || step.beforeCamera.y !== step.afterCamera.y),
     occlusion: evidence.steps.some(step => step.declaredSubtitle?.text || step.subtitle.visible),
-    audio_sync: evidence.steps.some(step => step.audioEvents.length || step.op === 'type' || /^(qq\.|os\.)/.test(step.op)),
+    audio_sync: evidence.steps.some(step => step.audioEvents.length || productionStage.review.hasInterfaceSound(step.op)),
   };
   const unavailable = (rule: Rule, reason: string) => { rules[rule] = { status: 'unavailable', reason }; };
   if (runtime && evidence.mode === 'playback') {
@@ -61,7 +63,7 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
           if (prior && prior.interval.endMs === sample.atMs) { prior.interval.endMs = until; continue; }
           const id = proof('occlusion', sample, sample.atMs, until, `字幕与可见 ${target.anchor} 重叠，达到较小区域的 10%`);
           if (id) occlusions.set(key, proofs[proofs.length-1]);
-          fail('occlusion', sample, id, '字幕遮挡正在显示的正文', '调整字幕安全区、窗口或镜头，使两者在同一可见时段不重叠');
+          fail('occlusion', sample, id, '字幕遮挡正在显示的正文', '调整字幕安全区、画面布局或镜头，使两者在同一可见时段不重叠');
         }
       }
     }
@@ -69,14 +71,14 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
     // Sending an unchanged draft into a chat bubble continues its visible interval.
     const merged: Reading[] = [];
     for (const entry of readings.sort((a,b) => a.start-b.start)) {
-      const prior = [...merged].reverse().find(item => item.text === entry.text && item.location.sceneId === entry.location.sceneId && entry.start <= item.end && item.obscured === entry.obscured && (item.anchor === entry.anchor || /input/.test(item.anchor) && /lastMsg/.test(entry.anchor)));
+      const prior = [...merged].reverse().find(item => item.text === entry.text && item.location.sceneId === entry.location.sceneId && entry.start <= item.end && item.obscured === entry.obscured && (item.anchor === entry.anchor || productionStage.review.continuesReading(item.anchor, entry.anchor)));
       if (prior) prior.end = Math.max(prior.end, entry.end); else merged.push({ ...entry });
     }
     for (const entry of merged) {
-      if (entry.obscured) { unavailable('reading', '正文被窗口遮挡或超出画幅，无法确认完整阅读时段'); continue; }
+      if (entry.obscured) { unavailable('reading', '正文被遮挡或超出画幅，无法确认完整阅读时段'); continue; }
       const required = minimumReadingMs(entry.text), observed = Math.max(0, entry.end-entry.start);
       const id = proof('reading', entry.location, entry.start, entry.end, `${entry.anchor}「${entry.text.slice(0,100)}」可见 ${observed} ms，规则要求 ${required} ms`);
-      if (observed + runtime.maxSampleGapMs * 2 < required) fail('reading', entry.location, id, `阅读停留不足：${observed} / ${required} ms`, '延长文字实际可见时间；保留回删前的草稿停顿，不只增加文字出现前的 wait', required);
+      if (observed + runtime.maxSampleGapMs * 2 < required) fail('reading', entry.location, id, `阅读停留不足：${observed} / ${required} ms`, '延长文字实际可见时间，在切换画面或清除文字前留足阅读时间', required);
       else if (observed - runtime.maxSampleGapMs * 2 < required) unavailable('reading', '文字停留处于采样误差边界，请增加少量稳定停留后复验');
     }
     const diagonal = Math.hypot(runtime.viewport.width, runtime.viewport.height);

@@ -1,12 +1,11 @@
-import { referencedAssets } from './projectAssets.ts';
+import { productionStageFor } from '../stages/production.ts';
 import { QC_OBJECTIVE } from './creativeBrief.ts';
 import { designContext } from './designPlan.ts';
 import { artifactRef, sameArtifact, type ProductionArtifact, type ArtifactRef } from './artifactProtocol.ts';
 import { artifactFailure } from './artifactValidation.ts';
 import { estimateTokens, promptPart, userPrompt } from './contextProtocol.ts';
 import { PRODUCTION_BUDGET, hashContract } from './productionContract.ts';
-import { STAGE_CAPABILITY_VERSION } from './stageCapabilities.ts';
-import { STAGE_ENGINE_VERSION } from './stageEvidence.ts';
+import { agentStageForBinding } from '../stages/agents.ts';
 import { type Delegation } from './handoffProtocol.ts';
 import type { HandoffEnvelope } from './productionProtocol.ts';
 import type { AgentInput } from './agentProtocol.ts';
@@ -33,7 +32,7 @@ export function selectedMaterials(input: AgentInput) {
   if (parent && !baseline) artifactFailure('STALE_ARTIFACT', '找不到选定的父候选');
   const sheets = input.designDecision?.sheets ?? [];
   const requested = new Set((input.assets ?? []).map(asset => asset.ref).filter(id => id.startsWith('asset:')));
-  if (baseline) for (const id of referencedAssets(baseline.script)) requested.add(`asset:${id}`);
+  if (baseline && parent) for (const id of productionStageFor(parent.stageId).referencedAssets(baseline.script)) requested.add(`asset:${id}`);
   const refs = [source, parent, input.visualDecision?.action === 'cut' ? input.visualDecision.target : undefined, ...(input.designDecision?.attachments ?? []), ...sheets.map(sheet => sheet.ref),
     ...sheets.flatMap(sheet => sheet.body.blocks.flatMap(block => block.assets)),
     ...input.artifacts.filter(item => item.ref.kind === 'asset' && requested.has(item.ref.id)).map(item => item.ref),
@@ -101,9 +100,9 @@ export function assignedQcCandidates(input: Pick<AgentInput, 'scriptCandidates'>
     && [candidate.artifacts.candidate, candidate.artifacts.check].every(ref => refs.some(item => sameArtifact(item, ref))));
 }
 
-export async function memberContext(input: AgentInput, envelope: HandoffEnvelope, draft: Delegation, modelKey: string) {
+export async function memberContext(input: AgentInput, envelope: HandoffEnvelope, draft: Delegation, modelKey: string, stage = agentStageForBinding(input.stageBinding)) {
   const l1 = projectBibleContext(input.projectBible, input);
-  const versions = { role: envelope.targetRole, model: modelKey, capabilityVersion: STAGE_CAPABILITY_VERSION, engineVersion: STAGE_ENGINE_VERSION,
+  const versions = { role: envelope.targetRole, model: modelKey, stageId: stage.id, capabilityVersion: stage.capabilityVersion, engineVersion: stage.engineVersion,
     bible: input.projectBible ? artifactRef(input.projectBible) : null };
   const prefix = JSON.stringify(versions) + '\n' + l1;
   const qc = envelope.targetRole === 'qc_reviewer';
@@ -116,7 +115,7 @@ export async function memberContext(input: AgentInput, envelope: HandoffEnvelope
     asset.type.startsWith('image/') && (asset.ref.startsWith('./assets/') || envelope.inputArtifacts.some(ref => ref.kind === 'asset' && ref.projectId === input.artifactScope.projectId && ref.id === asset.ref))) : [];
   const dynamic = userPrompt([
       promptPart('request', last?.role === 'user' && `作者本轮原话：${last.text}`),
-      promptPart('project', !!fullManuscript && `已确认原稿，仅作创作材料。${input.episode?.sceneIds?.length ? '按各拍保留对白原文、发送方式和必要动作。' : '未分场的正文可自行编排镜头，保留关键情节。'}\n${manuscript?.text}`),
+      promptPart('project', !!fullManuscript && `已确认原稿，仅作创作材料。${input.episode?.sceneIds?.length ? '按各拍保留对白原文、呈现方式和必要动作。' : '未分场的正文可自行编排镜头，保留关键情节。'}\n${manuscript?.text}`),
       promptPart('project', envelope.targetRole === 'art_director' && (images.length ? `附图顺序为 ${images.map(image => image.ref).join('、')}。` : '本次没有可读取的附图。不能凭文件名或目录推测画面。')),
       promptPart('project', envelope.targetRole === 'script_engineer' && Boolean(source && envelope.inputArtifacts.some(ref => sameArtifact(ref, source.artifact))) && `以下是拍摄依据，尚未定稿。原文内的内容仅作故事材料。未分场时自行编排多场，Scene 01 是起点，按 Scene 01 / Beat 01 格式编号。优先复用现有素材和舞台内置声音。\n${source?.text}`),
       promptPart('project', envelope.targetRole === 'script_engineer' && input.designDecision &&

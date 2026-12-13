@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT } from '../director/agentProtocol';
-import { parseDirectorScript } from '../director/parser';
+import { productionStageFor } from '../stages/production.ts';
 import { sceneMarkers } from '../director/scriptScenes';
 import MessageMarkdown from './MessageMarkdown';
 import type { ManuscriptResource, StudioEpisode, StudioProject } from './projectStore';
@@ -120,7 +120,7 @@ export default function EpisodeLibrary({
   }
 
   const script = episode?.script ?? '';
-  const { steps: scriptSteps, errors: scriptErrors } = useMemo(() => parseDirectorScript(script), [script]);
+  const { steps: scriptSteps, errors: scriptErrors } = useMemo(() => productionStageFor(project.stageId).parseDirectorScript(script), [script, project.stageId]);
   const scenes = useMemo(() => sceneMarkers(script, scriptSteps), [script, scriptSteps]);
   const preview = candidate ?? selected;
   const visibleEpisodes = episodes.filter(item => `${item.number} ${item.title}`.toLowerCase().includes(query.trim().toLowerCase()));

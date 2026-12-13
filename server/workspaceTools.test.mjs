@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { capabilitiesFor } from '../src/director/agentPrompts.ts';
@@ -6,7 +7,7 @@ import { parseWorkspaceCommand } from '../src/director/workspaceTools.ts';
 import { workspaceRequests } from './workspaceRequests.ts';
 
 test('workspace tools require browser support and director permissions', () => {
-  const input = { messages: [{ role: 'user', text: '请更新项目简介' }] };
+  const input = { stageBinding: stageBinding('win7'), messages: [{ role: 'user', text: '请更新项目简介' }] };
   assert.equal(capabilitiesFor('director', input).names.has('update_workspace_info'), false);
   const supported = { ...input, workspaceTools: true, team: { roles: {
     art_director: { toolIds: ['inspect_workspace', 'configure_member', 'delete_workspace_item'] },
@@ -60,7 +61,7 @@ test('member configuration distinguishes role restrictions, unknown IDs and glob
 });
 
 test('the director receives role-specific tool guidance without director-only IDs in the member fields', () => {
-  const { tools } = capabilitiesFor('director', { messages: [{ role: 'user', text: '给编剧加搜索工具' }], workspaceTools: true });
+  const { tools } = capabilitiesFor('director', { stageBinding: stageBinding('win7'), messages: [{ role: 'user', text: '给编剧加搜索工具' }], workspaceTools: true });
   const { addTools, removeTools } = tools.find(tool => tool.function.name === 'configure_member').function.parameters.properties;
   assert.match(addTools.description, /availableToolIds/);
   assert.match(addTools.description, /^writer: .*\bweb_search\b/m);

@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONTEXT_BUCKETS, displayedContext, estimateTokens, measureContext, promptPart, sumContext, userPrompt } from '../src/director/contextProtocol.ts';
@@ -89,7 +90,7 @@ test('large historical messages are split into complete, bounded compaction batc
 });
 
 test('the shared prompt measures only payload actually sent and includes the historical summary for the director', () => {
-  const input = { profileId: 'm', title: '秋天', script: 'not sent automatically', assets: [], messages: [{ role: 'user', text: '写下一场' }],
+  const input = { stageBinding: stageBinding('win7'), profileId: 'm', title: '秋天', script: 'not sent automatically', assets: [], messages: [{ role: 'user', text: '写下一场' }],
     contextSummary: '先前确认的故事背景', team: { members: ['writer'], mentions: [], roles: {} } };
   const access = capabilitiesFor('director', input);
   const messages = directorMessages(input, access);

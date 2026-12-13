@@ -22,12 +22,12 @@ try {
   for (let i = 0; !await fetch(origin).then(r => r.ok).catch(() => false); i++) { if (i > 100) throw new Error(logs); await new Promise(resolve => setTimeout(resolve, 100)); }
   browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
   const page = await browser.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.setViewport({ width: 1440, height: 960 }); await page.goto(`${origin}/stage`); await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
+  await page.setViewport({ width: 1440, height: 960 }); await page.goto(`${origin}/stage/win7`); await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
   const clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=440:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
   const wave = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=220:d=2', '-f', 'wav', '-']);
   await writeFile('public/stage-media-smoke.mp4', clip);
   await writeFile('public/stage-media-smoke.wav', wave);
-  await page.goto(origin + '/stage');
+  await page.goto(origin + '/stage/win7');
   await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
   await page.evaluate(() => {
     window.mediaResult = undefined;
@@ -71,7 +71,7 @@ try {
   const encoded = await page.evaluate(async () => {
     const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
     const handle = await (await navigator.storage.getDirectory()).getFileHandle('stage-media.mp4', { create: true });
-    await renderBrowserMp4({ title: '视频声音验收', preset: '16:9', resolution: '1080p', stageScale: 'normal', baseUrl: null,
+    await renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'), title: '视频声音验收', preset: '16:9', resolution: '1080p', stageScale: 'normal', baseUrl: null,
       script: [
         { op: 'scene', phase: 'desktop' },
         { op: 'video.play', id: 'export', src: '/stage-media-smoke.mp4', wait: true },
@@ -92,7 +92,7 @@ try {
   assert.ok(blue > 450, 'Offline export lost the video image');
   const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', output, '-vn', '-f', 's16le', '-ac', '1', '-']);
   assert.ok(pcm.some(byte => byte !== 0), 'Offline export lost video audio');
-  await page.goto(origin + '/stage');
+  await page.goto(origin + '/stage/win7');
   await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
   const recall = await page.evaluate(async () => window.__SIM_DIRECTOR__.run([
     { op: 'os.config', autoStartQQ: false, autoLoginQQ: false, clockTime: '21:35' },
@@ -146,7 +146,7 @@ try {
   assert.ok(gain.after < .00001);
   const silence = await page.evaluate(async () => {
     const { OfflineStageAudio } = await import('/src/director/offlineStageAudio.ts');
-    const { soundEngine } = await import('/src/utils/sound.ts');
+    const { soundEngine } = await import('/src/stages/win7/utils/sound.ts');
     let now = 0;
     const mixer = new OfflineStageAudio(() => now, new AbortController().signal);
     await mixer.play('tone', '/stage-media-smoke.wav', 1, true, false);

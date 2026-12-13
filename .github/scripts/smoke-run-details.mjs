@@ -81,7 +81,7 @@ try {
   const { projectId, chatId } = await page.evaluate(async () => {
     const db = await import('/src/studio/projectStore.ts');
     const projectId = 'local-run-diagnostics-test';
-    await db.createProject({ id: projectId, title: '诊断测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await db.createProject({ stageId: 'win7', id: projectId, title: '诊断测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await db.listChats(projectId);
     return { projectId, chatId: chat.id };
   });
@@ -305,7 +305,7 @@ try {
   const probeUrl = await page.evaluate(async () => {
     const db = await import('/src/studio/projectStore.ts');
     const id = 'local-standalone-probe-test';
-    await db.createProject({ id, title: '临时试跑测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await db.createProject({ stageId: 'win7', id, title: '临时试跑测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await db.listChats(id);
     return { projectId: id, chatId: chat.id };
   });

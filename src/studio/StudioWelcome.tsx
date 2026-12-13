@@ -77,13 +77,13 @@ function relative(timestamp: number) {
 
 export default function StudioWelcome({ members, episode, projectTitle, busy, inviting, onStart, recentChats, assets, resources, onChat, onReference, onResources }: Props) {
   const starters: { role: StudioRole; title: string; detail: string; prompt: string }[] = [
-    { role: 'director', title: '构思桌面微电影', detail: '从一个反转，搭出故事骨架', prompt: '帮我构思一幕桌面微电影，通过 QQ 聊天、窗口和桌面通知展开一个有反转的短故事。先给我故事节拍和人物设定。' },
+    { role: 'director', title: '构思微电影', detail: '从一个反转，搭出故事骨架', prompt: '帮我构思一幕适合当前舞台的微电影，用一个容易被忽略的细节铺垫反转。先给我故事节拍和人物设定。' },
     { role: 'writer', title: '写故事原稿', detail: '让人物、对白和场次成形', prompt: `@编剧 请为「${projectTitle}」第 ${episode.number} 集撰写一份故事原稿，包含场次节奏、人物对白和情绪转折。` },
     { role: 'script_engineer', title: episode.selectedManuscriptId ? '按定稿编排剧本' : '编排 JSONL 剧本', detail: '把剧情变成可回放的动作', prompt: `@脚本 ${episode.selectedManuscriptId ? '请根据本集选定的故事定稿' : '请根据我们已经确定的剧情'}编排可回放的 JSONL 剧本，试跑检查动作顺序，再交给导演审阅。` },
-    { role: 'cinematographer', title: '设计桌面分镜', detail: '安排首帧布局、镜头与焦点', prompt: '@摄影 请先核对舞台能力，再为本集设计每场首帧布局、逐 Beat 镜头、光标与字幕安全区。' },
+    { role: 'cinematographer', title: '设计分镜', detail: '安排首帧布局、镜头与焦点', prompt: '@摄影 请先核对舞台能力，再为本集设计每场首帧布局、逐 Beat 镜头、动作与字幕安全区。' },
     { role: 'sound_designer', title: '编排声音节拍', detail: '用提示音、音乐和留白叙事', prompt: '@音效 请查看本集原稿、内置音效和项目音频，给出逐 Beat 声音触发、音量、静默与停止安排。缺失音源请明确列出。' },
     { role: 'qc_reviewer', title: '审片与节奏检查', detail: '核查阅读、遮挡和音画同步', prompt: '@审片 请对当前候选核查阅读时长、运镜频率、字幕遮挡和音画同步，逐项列出证据与 P0/P1。没有候选或测量证据时请明确说明。' },
-    { role: 'art_director', title: '准备配图', detail: '为镜头寻找合适的画面', prompt: '@美术 请结合本集氛围，规划壁纸、聊天配图或角色头像。先查看可用素材，需要补图时再使用已授权的生图工具。' },
+    { role: 'art_director', title: '准备配图', detail: '为镜头寻找合适的画面', prompt: '@美术 请结合本集氛围，规划背景、场景配图或角色形象。先查看可用素材，需要补图时再使用已授权的生图工具。' },
   ];
   const recent = [
     ...resources.filter(item => item.kind === 'manuscript').map(item => ({ id: item.id, title: item.title, time: item.createdAt, asset: undefined })),

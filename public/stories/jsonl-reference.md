@@ -1,6 +1,6 @@
 # Lucid JSONL 舞台指令参考
 
-<!-- Generated from src/director/scriptReference.ts. -->
+<!-- Generated from src/stages/win7/director/scriptReference.ts. -->
 
 优先使用 JSONL，每条动作一行，op 必填，支持空行、// 或 # 注释，也可解析 JSON 数组。制作候选用 // ===== Scene 01 ===== 和 // ===== Beat 01 ===== 对齐定稿编号；// Event <编号> 绑定下一条指令。时间参数通常是毫秒，屏幕位置是舞台像素，zoom 是倍率，cps 是每秒字符数。先登录、开窗，再定位可见锚点；validation 负责快速执行检查，真实停留、退格、音画和动效使用 playback 观察。
 

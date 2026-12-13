@@ -5,7 +5,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { DEFAULT_COVER_CROP, type CoverCrop, type PublicationArtwork, type PublicationTitleFont } from '../portfolio/publicationArtwork';
 import CoverCropEditor from './CoverCropEditor';
-import { DEFAULT_PUBLICATION_COVER } from '../portfolio/publication';
 import { useObjectUrl } from './MediaPreviewDialog';
 import type { ArtworkSource } from './publicationImages';
 
@@ -42,7 +41,8 @@ function CoverPreview({ source, crop, disabled, onCrop }: {
     : <div className="studio-publication-cover-retained" role="status">{url && failed === url ? '图片无法预览' : '正在读取图片…'}</div>;
 }
 
-export default function PublicationArtworkFields({ artwork, images, publishedCover, publishedTitle, title, titleFont, disabled, onChange, onUpload }: {
+export default function PublicationArtworkFields({ defaultCover, artwork, images, publishedCover, publishedTitle, title, titleFont, disabled, onChange, onUpload }: {
+  defaultCover: string;
   artwork: PublicationArtwork;
   images: ArtworkSource[];
   publishedCover?: string;
@@ -137,7 +137,7 @@ export default function PublicationArtworkFields({ artwork, images, publishedCov
           ? <CoverPreview key={coverSource.ref} source={coverSource} crop={cover.crop} disabled={disabled}
             onCrop={crop => { if (Math.abs(crop.zoom - cover.crop.zoom) > 1e-5 || Math.abs(crop.x - cover.crop.x) > 1e-5 ||
               Math.abs(crop.y - cover.crop.y) > 1e-5) onChange({ cover: { ...cover, crop } }); }} />
-          : <div className="studio-publication-cover-retained"><img src={retainedCover || DEFAULT_PUBLICATION_COVER} alt="封面预览" /></div>}
+          : <div className="studio-publication-cover-retained"><img src={retainedCover || defaultCover} alt="封面预览" /></div>}
         <div className="studio-publication-title-overlay">
           {titleUrl ? <img src={titleUrl} alt="图片标题预览" /> :
             <span className="studio-publication-title-preview publication-title-text" data-title-font={titleFont}>{title}</span>}

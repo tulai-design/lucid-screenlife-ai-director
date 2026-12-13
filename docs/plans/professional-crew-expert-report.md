@@ -277,7 +277,7 @@ export interface HandoffEnvelope {
 ### 4.3 五项关键工程护栏
 
 1. **舞台世界状态机快照（`EndOfSceneState`）——解决跨场穿帮**
-扩展 `src/director/DirectorEngine.ts` 的试跑回执，使 `test_scene` 除报错行号外，额外输出场末状态快照。分段或续写下一场时自动注入 `cinematographer` 与 `script_engineer`，用引擎确定性状态替代模型记忆：
+扩展 `src/stages/win7/director/DirectorEngine.ts` 的试跑回执，使 `test_scene` 除报错行号外，额外输出场末状态快照。分段或续写下一场时自动注入 `cinematographer` 与 `script_engineer`，用引擎确定性状态替代模型记忆：
 ```json
 {
   "clock": "02:07",
@@ -448,7 +448,7 @@ export interface HandoffEnvelope {
 | `src/director/agentProtocol.ts` | 扩展 7 角色 `AgentRoleId`、新增 `LEGACY_ROLE_MAP` 兼容映射、`RolePreset` 及 `HandoffEnvelope` 类型定义。 |
 | `src/director/capabilities.ts` | 更新 7 角色默认工具与上限授权矩阵；写入 5 项新增内置 Skill 与 2 项升级 Skill 正文。 |
 | `src/director/agentPrompts.ts` | 补充新增 4 角色的系统提示词模板，使导演识别 `PASS / REVISE`、`BLOCKED_MISSING_CAPABILITY` 等结构化状态码。 |
-| `src/director/DirectorEngine.ts` | 扩展试跑引擎输出，追加 `EndOfSceneState` 场末桌面与音频状态快照。 |
+| `src/stages/win7/director/DirectorEngine.ts` | 扩展试跑引擎输出，追加 `EndOfSceneState` 场末桌面与音频状态快照。 |
 | `src/studio/chatContext.ts` | 实现 L1（Project Bible 置顶缓存）/ L2（角色切片与盲审隔离）/ L3（瞬时试错轨迹隔离）三层上下文组装器。 |
 | `server/directorAgent.ts` | 支持 `HandoffEnvelope` 结构化派工、单次派工 8/12 轮软硬预算熔断、反向澄清分支路由及 2 轮审片熔断。 |
 | `server/workspaceRequests.ts` & `src/director/workspaceTools.ts` | 新增 `save_storyboard`、`save_audio_cue`、`submit_qc_report` 工件落盘通道及服务端前置 Zod 锚点/素材校验。 |

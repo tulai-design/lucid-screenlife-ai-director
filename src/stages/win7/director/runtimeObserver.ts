@@ -1,5 +1,5 @@
-import type { RuntimeObservation } from './runtimeObservation';
-import { hasGeometricOcclusion } from './qcProtocol';
+import type { RuntimeObservation } from '../../../director/runtimeObservation';
+import { hasGeometricOcclusion } from '../../../director/qcProtocol';
 import { soundEngine } from '../utils/sound';
 
 const rect = (box: DOMRect) => ({ x: Math.round(box.x), y: Math.round(box.y), width: Math.max(1, Math.round(box.width)), height: Math.max(1, Math.round(box.height)) });

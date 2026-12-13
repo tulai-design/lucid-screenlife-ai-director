@@ -1,3 +1,4 @@
+const stageBinding = { stageId: 'win7', engineVersion: 'win7-stage/4', capabilityVersion: 'win7-capabilities/2' };
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
@@ -44,7 +45,7 @@ try {
     return form;
   }
   const published = await fetch(origin + '/api/director/publish', { method: 'POST', headers, body: form({
-    projectId: 'media-verification', episodeId: 'episode:media-verification:1', episodeNumber: 1, projectTitle: '媒体验收', episodeTitle: '视频与静默',
+    stageBinding, projectId: 'media-verification', episodeId: 'episode:media-verification:1', episodeNumber: 1, projectTitle: '媒体验收', episodeTitle: '视频与静默',
     projectDescription: '', episodeDescription: '', baseUrl: null, framing: { preset: '16:9', stageScale: 'normal' }, script,
   }) });
   const work = await published.json();
@@ -55,7 +56,7 @@ try {
   await page.goto(new URL(work.episodes[0].replayUrl, origin).href);
   await page.waitForSelector('[aria-label="播放"]:not(:disabled)');
   await page.click('[aria-label="播放"]');
-  const stage = page.frames().find(frame => frame.url().includes('/stage'));
+  const stage = page.frames().find(frame => frame.url() === `${origin}/stage/win7?mode=replay`);
   await stage.waitForSelector('[data-director-video="clip"]');
   await stage.waitForFunction(() => document.querySelector('[data-director-video]').currentTime > .1);
   await page.click('[aria-label="暂停"]');
@@ -65,7 +66,15 @@ try {
   await page.click('[aria-label="继续播放"]');
   await page.waitForSelector('[aria-label="重播"]');
   await browser.close(); browser = undefined;
-  const posted = await fetch(origin + '/api/director/export', { method: 'POST', headers, body: form({ title: '媒体导出验收', preset: '16:9', baseUrl: null, script }) });
+  const exportUrl = origin + '/api/director/export';
+  const retryHeaders = { ...headers, 'x-lucid-export-request': crypto.randomUUID() };
+  const payload = { stageBinding, title: '媒体导出验收', preset: '16:9', baseUrl: null, script };
+  const submit = request => fetch(exportUrl, { method: 'POST', headers: retryHeaders, body: form(request) });
+  assert.equal((await submit({ ...payload, stageBinding: undefined })).status, 409);
+  const posted = await submit(payload);
+  assert.equal((await submit({ ...payload, stageBinding: { ...stageBinding, engineVersion: 'old' } })).status, 409);
+  assert.equal((await submit({ ...payload, preset: '4:3' })).status, 409);
+  assert.equal((await submit(payload)).status, 202);
   const initial = await posted.json(); assert.equal(posted.status, 202, JSON.stringify(initial));
   let job;
   for (let i = 0; i < 300; i++) {

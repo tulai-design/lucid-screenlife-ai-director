@@ -6,7 +6,8 @@ import { candidateBeat, evidenceLayout, stageStepLocation } from '../src/directo
 const play = (id, volume) => JSON.stringify({op:'audio.play', id, src:id+'.wav', volume});
 const pause = '{"op":"wait","ms":900}';
 const script = ['// Scene 01 / Beat 01', pause, '// Scene 02 / Beat 01', play('cough',0.35), play('music',0.2), pause, '// Beat 02', pause].join('\n');
-const parent = { script, lineMap: [2,4,5,6,8].map(line => ({lines:{start:line,end:line},beat:{sceneId:line===2?'Scene 01':'Scene 02',beatId:line===8?'Beat 02':'Beat 01'}})) };
+const execution = { stageId: 'win7' };
+const parent = { execution, script, lineMap: [2,4,5,6,8].map(line => ({lines:{start:line,end:line},beat:{sceneId:line===2?'Scene 01':'Scene 02',beatId:line===8?'Beat 02':'Beat 01'}})) };
 const request = '第二场偷登 QQ，咳嗽声响一点，停顿多半秒';
 test('scene setup mapped to the default beat stays outside an explicitly marked first beat', () => {
   const script = ['// ===== Scene 02 =====', '{"op":"qq.login"}', pause, '// ===== Beat 01 =====',
@@ -16,11 +17,11 @@ test('scene setup mapped to the default beat stays outside an explicitly marked 
   const lineMap = steps.map(({ line }) => ({
     beat: candidateBeat(stageStepLocation(layout, line)), lines: { start: line, end: line },
   }));
-  const range = locateBeat({ script, lineMap }, request);
+  const range = locateBeat({ execution, script, lineMap }, request);
   assert.deepEqual([range.start, range.end, range.volumeLine, range.waitLine], [6, 7, 6, 7]);
   assert.throws(() => checkBeatEdits(range, [{ startLine: 3, deleteCount: 1 }]));
-  assert.throws(() => locateBeat({ script, lineMap: lineMap.filter(row => row.lines.start !== 6) }, '第二场第一拍改一处'));
-  assert.throws(() => locateBeat({ script: script.replace('Beat 02', 'Beat 01'), lineMap }, request));
+  assert.throws(() => locateBeat({ execution, script, lineMap: lineMap.filter(row => row.lines.start !== 6) }, '第二场第一拍改一处'));
+  assert.throws(() => locateBeat({ execution, script: script.replace('Beat 02', 'Beat 01'), lineMap }, request));
 });
 test('pin just the cough and its wait to parent lines, preserve other sounds and identical waits', () => {
   const range = locateBeat(parent,request);

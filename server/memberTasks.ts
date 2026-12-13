@@ -11,8 +11,7 @@ import { ARTIFACT_SCHEMA_VERSION, contractIssueSchema, hashContract, PRODUCTION_
 import { handoffEnvelopeSchema, handoffOutcomeSchema } from '../src/director/productionProtocol.ts';
 import { attachEpisodeScript, delegationSceneScope, handoffRecordSchema, memberOutcomeSchema, missingPrerequisite, ROLE_STAGE, templateFor, type Delegation, type HandoffOutcome, type HandoffRecord } from '../src/director/handoffProtocol.ts';
 import { memberContext, roleReferences } from '../src/director/productionContext.ts';
-import { STAGE_CAPABILITY_VERSION } from '../src/director/stageCapabilities.ts';
-import { STAGE_ENGINE_VERSION } from '../src/director/stageEvidence.ts';
+import type { StageAgentProfile } from '../src/stages/agentProfile.ts';
 import type { StageEvidence } from '../src/director/stageEvidence.ts';
 import { needsPlaybackEvidence, type CandidateReview } from '../src/director/candidateReview.ts';
 import { supportsImageInput } from './modelContextWindows.ts';
@@ -28,6 +27,7 @@ import { ChatCompletionError, type ToolCall } from './chatCompletion.ts';
 
 type Access = ReturnType<typeof capabilitiesFor>;
 interface Environment {
+  stage: StageAgentProfile;
   input(): AgentInput; provider: Provider; providers: Map<string, Provider>; config: ToolConfig; signal: AbortSignal;
   emit(event: AgentEvent): void; invite(role: SpecialistRole, by: 'director' | 'owner'): void;
   request: RequestWorkspace;
@@ -105,9 +105,10 @@ export class MemberTasks {
   }
   private permissionHash(member: SpecialistRole, input: AgentInput) {
     // Restoring a read-only turn must still check the underlying role grants and skills.
-    const { tools, skills } = roleCapabilities(member, input, publicTools(this.env.config));
+    const { tools, skills } = roleCapabilities(member, input, publicTools(this.env.config), undefined, this.env.stage);
     const model = this.modelFor(member, input);
-    return hashContract({ model: model ? [model.id, model.model, model.protocol ?? 'chat-completions', model.reasoningEffort ?? null] : null,
+    const { id, engineVersion, capabilityVersion } = this.env.stage;
+    return hashContract({ stage: { id, engineVersion, capabilityVersion }, model: model ? [model.id, model.model, model.protocol ?? 'chat-completions', model.reasoningEffort ?? null] : null,
       tools: tools.map(tool => tool.function.name).sort(),
       skills: skills.map(({ id, instructions }) => ({ id, instructions })),
       role: JSON.parse(JSON.stringify(input.team?.roles[member] ?? {})) });
@@ -117,7 +118,7 @@ export class MemberTasks {
     const brief = draft.member === 'qc_reviewer' ? creativeBrief() : creativeBrief(input.creativeBrief, draft);
     if (draft.member === 'qc_reviewer') draft = { ...draft, objective: QC_OBJECTIVE, constraints: [] };
     const permissionHash = await this.permissionHash(draft.member, input);
-    const readOnly = draft.member === 'writer' && !capabilitiesFor(draft.member, input, publicTools(this.env.config)).names.has('save_manuscript');
+    const readOnly = draft.member === 'writer' && !capabilitiesFor(draft.member, input, publicTools(this.env.config), undefined, this.env.stage).names.has('save_manuscript');
     const mode = creativeMode(input);
     const writer = draft.member === 'writer';
     const includeEpisodeScript = Boolean(!input.parentCandidate && !writingMode(mode) &&
@@ -147,7 +148,7 @@ export class MemberTasks {
   }
   async resume(record:HandoffRecord) {
     const current = await this.permissionHash(record.envelope.targetRole, this.env.input());
-    if(current!==record.permissionHash)throw Error('恢复任务的角色授权或技能已变化，请明确重新派工');
+    if(current!==record.permissionHash)throw Error('恢复任务的舞台、角色授权或技能已变化，请明确重新派工');
     const { envelope, template, purpose } = record;
     const { targetRole: member, objective, sceneScope, constraints, inputArtifacts, episodeScriptHash } = envelope;
     const draft = { member, objective, sceneScope, constraints, template, purpose, ...creativeBrief(envelope) };
@@ -165,7 +166,7 @@ export class MemberTasks {
       stage: ROLE_STAGE[member], sceneScope: draft.sceneScope ?? [], objective: draft.objective,
       inputArtifacts: refs.map(ref => ({ ...ref, summary: input.artifacts.find(item => item.ref.id === ref.id)?.summary.slice(0,150) || ref.kind })), episodeScriptHash, constraints: draft.constraints,
       expectedOutput: member === 'qc_reviewer' ? 'qc_report' : draft.purpose === 'consult' ? 'plan_summary' : 'artifact_ref', outputSchemaVersion: ARTIFACT_SCHEMA_VERSION,
-      idempotencyKey: id, permissionRevision: 1, execution: { framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' }, engineVersion: STAGE_ENGINE_VERSION, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 } });
+      idempotencyKey: id, permissionRevision: 1, execution: { stageId: this.env.stage.id, framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' }, engineVersion: this.env.stage.engineVersion, capabilityVersion: this.env.stage.capabilityVersion, seed: 0 } });
     let record = handoffRecordSchema.parse({ id, projectId: input.artifactScope.projectId, key, permissionHash, envelope, template, purpose: draft.purpose,
       ...(input.projectBible && { bible: artifactRef(input.projectBible) }), state: 'running', toolRounds: 0, softReminderIssued: false, outputArtifacts: [], updatedAt: Date.now() });
     this.env.invite(member, by);
@@ -221,10 +222,10 @@ export class MemberTasks {
         }
       }
       emit({ type: 'handoff', id, record });
-      if(resumed && member==='art_director' && !delivery())await this.env.recoverTools?.(member,id,capabilitiesFor(member,input,publicTools(config)),taskSignal);
+      if(resumed && member==='art_director' && !delivery())await this.env.recoverTools?.(member,id,capabilitiesFor(member, input, publicTools(config), undefined, this.env.stage),taskSignal);
       if(resumed&&delivery()&&record.outputArtifacts.length)return await finish(makeOutcome(this.savedReviews.get(id)==='REVISE'?'REVISE':'DONE','已恢复已保存的交付',this.reviewIssues.get(id)));
-      const access = capabilitiesFor(member, input, publicTools(config), record.envelope);
-      const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`);
+      const access = capabilitiesFor(member, input, publicTools(config), record.envelope, this.env.stage);
+      const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`, access.stage);
       if (Array.isArray(context.dynamic.content) && await supportsImageInput(model.baseUrl, model.model) === false) {
         artifactFailure('CAPABILITY_MISSING', '当前美术模型不支持图片输入，请切换支持看图的模型。', ['image', 'model']);
       }

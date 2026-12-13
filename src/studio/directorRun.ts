@@ -1,3 +1,4 @@
+import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { checkBeatResult, locateBeat, targetsBeat, type BeatRange } from '../director/beatRevision';
 import { reviewState, reviewTarget } from './manuscriptReview';
 import { authorBrief, creativeBrief, revisionBrief } from '../director/creativeBrief';
@@ -393,6 +394,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
           let report: StageCheckReport;
           try {
             report = await durableReceipt(update.binding!,update.check,async()=>{
+              if (!matchesStage(update.check.stageBinding, stageBinding(project.stageId))) throw Error('试跑任务与项目舞台或版本不一致');
               if (!current?.member) throw Error('找不到本次试跑的发起成员');
               const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: update.id, actor: current.member, fence };
               let source: Extract<ProductionArtifact, { kind: 'manuscript' }> | undefined;
@@ -675,7 +677,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
           kind: 'manuscript', shootingSource: true, summary: title, idempotencyKey: `${roundId}:source`, body: { title, markdown: input.visualDecision ? episode.script : text, scenes: [] },
         }, signal);
         if (source.kind !== 'manuscript') throw new Error('无法锁定拍摄原文');
-        input.episode.source = { title: source.body.title, text: manuscriptMarkdown(source.body), artifact: artifactRef(source) };
+        input.episode.source = { title: source.body.title, text: manuscriptMarkdown(source.stageId, source.body), artifact: artifactRef(source) };
         if (!pinned && text !== user.text && saved.messages.some(item => item.role === 'user' && item.text === text)) {
           input.creativeBrief = creativeBrief(authorBrief(text), input.creativeBrief);
         }

@@ -1,7 +1,7 @@
 import type { ProductionArtifact } from '../director/artifactProtocol';
 import { artifactFailure } from '../director/artifactValidation';
 import { ASSET_ID, bundledAssetType, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../director/projectAssets';
-import { SOUND_URLS } from '../director/soundCatalog';
+import { productionStageFor } from '../stages/production.ts';
 import type { WorkspaceCommand } from '../director/workspaceTools';
 import { mediaArtifact, readArtifact, saveArtifact, type ArtifactScope } from './artifactStore';
 import { listAssets, type ProjectAsset, type StudioProject } from './projectStore';
@@ -26,7 +26,7 @@ export async function saveProjectAsset(project: StudioProject, { data, sourceArt
     originalSource = { artifact: original, asset: existing };
     ({ file, name, type } = existing);
   } else {
-    const builtInSound = Object.values(SOUND_URLS).some(path => path === source);
+    const builtInSound = Object.values(productionStageFor(project.stageId).SOUND_URLS).some(path => path === source);
     const bundledType = bundledAssetType(source);
     const bundled = bundledType && project.bundledAssets.includes(source) && project.baseUrl && /^\/stories\/[\w-]+\/$/.test(project.baseUrl);
     if (!builtInSound && !bundled) artifactFailure('ASSET_MISSING', '源文件未登记在当前项目或内置音效目录', ['source']);

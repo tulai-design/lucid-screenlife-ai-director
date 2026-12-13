@@ -22,6 +22,7 @@
     "test:recovery": "node .github/scripts/smoke-recovery.mjs",
     "test:qc": "node .github/scripts/smoke-qc.mjs",
     "test:artifacts": "node --experimental-transform-types .github/scripts/smoke-artifacts.mjs",
+    "test:stage-independence": "node .github/scripts/smoke-stage-independence.mjs",
     "test:stage-evidence": "node .github/scripts/smoke-stage-evidence.mjs",
     "test:stage-media": "node .github/scripts/smoke-stage-media.mjs",
     "test:published-media": "node .github/scripts/smoke-published-media.mjs",

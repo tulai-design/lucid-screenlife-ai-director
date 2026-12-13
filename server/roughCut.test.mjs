@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { creativeMode, roughCutSource } from '../src/director/creationIntent.ts';
@@ -6,7 +7,7 @@ import { measureContext, sumContext } from '../src/director/contextProtocol.ts';
 import { selectedRoleTools } from '../src/director/capabilities.ts';
 
 const user = text => ({ role: 'user', text });
-const request = text => ({ title: '示例', script: '', messages: [user(text)], episode: { number: 1, title: '第 1 集', summary: '' },
+const request = text => ({ stageBinding: stageBinding('win7'), title: '示例', script: '', messages: [user(text)], episode: { number: 1, title: '第 1 集', summary: '' },
   stageFraming: { preset: '16:9', stageScale: 'normal' }, artifacts: [], artifactScope: { projectId: 'demo', episodeId: 'episode:demo:1', runId: crypto.randomUUID() },
   assets: [], team: { members: [], mentions: [], roles: {} }, manuscriptCatalog: [], workspaceTools: true, stageCheck: true, manuscriptStorage: true, scriptCandidates: [], videoExport: { preset: '16:9', resolution: '1080p' } });
 

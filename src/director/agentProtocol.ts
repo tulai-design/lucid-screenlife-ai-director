@@ -1,3 +1,4 @@
+import type { StageBinding } from '../stages/registry.ts';
 import type { RunFence, ReceiptBinding } from './recoveryProtocol.ts';
 import { saveManuscriptSchema } from './artifactValidation.ts';
 import { artifactRefSchema, type ArtifactRef, type ProductionArtifact } from './artifactProtocol.ts';
@@ -199,6 +200,7 @@ export interface AgentAsset {
 }
 
 export interface AgentInput {
+  stageBinding: StageBinding;
   chatId: string;
   creativeBrief: import('./creativeBrief.ts').CreativeBrief;
   runFence?: RunFence;

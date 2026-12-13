@@ -1,7 +1,9 @@
+import { declaredStepDuration } from '../src/stages/win7/director/timing.ts';
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixtureReport, fixtureReview } from './fixtures/stageEvidence.mjs';
-import { stageEvidenceSchema, declaredStepDuration, evidenceLayout } from '../src/director/stageEvidence.ts';
+import { stageEvidenceSchema, evidenceLayout } from '../src/director/stageEvidence.ts';
 import { validateCandidateReview, reviewMatchesEvidence } from '../src/director/candidateReview.ts';
 import { completeStageCheck, proposalFromCandidate } from '../src/director/scriptDelivery.ts';
 import { stageChecks } from './stageChecks.ts';
@@ -50,8 +52,11 @@ test('accelerated silent trials cannot certify unmeasured dialogue or audio', ()
 
 test('browser trial receipts reject another candidate hash and viewport before resolving', async () => {
   const checks = stageChecks(); const started = Promise.withResolvers();
-  const pending = checks.runner(event => started.resolve(event.check.checkId))('message', { script, framing: candidate.framing }, AbortSignal.timeout(3000));
+  const pending = checks.runner(event => started.resolve(event.check.checkId))('message', { stageBinding: stageBinding('win7'), script, framing: candidate.framing }, AbortSignal.timeout(3000));
   const id = await started.promise;
+  for (const override of [{ stageId: 'test-text' }, { engineVersion: 'old' }, { capabilityVersion: 'old' }, { stageId: undefined }]) {
+    assert.equal(checks.accept(id, { ...report, evidence: { ...report.evidence, ...override } }), 'invalid');
+  }
   const wrong = structuredClone(report); wrong.evidence.sourceHash = 'sha256:' + 'f'.repeat(64); wrong.evidence.sceneStates[0].candidateHash = wrong.evidence.sourceHash;
   assert.equal(checks.accept(id, wrong), 'invalid');
   const differentFrame = structuredClone(report); differentFrame.evidence.framing.preset = '4:3';

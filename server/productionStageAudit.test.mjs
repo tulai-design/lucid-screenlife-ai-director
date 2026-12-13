@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile, access } from 'node:fs/promises';
-import { parseDirectorScript } from '../src/director/parser.ts';
+import { productionStageFor } from '../src/stages/production.ts';
+const { parseDirectorScript } = productionStageFor('win7');
 import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
 
 const audit = JSON.parse(await readFile(new URL('./fixtures/production-stage-audit.json', import.meta.url), 'utf8'));

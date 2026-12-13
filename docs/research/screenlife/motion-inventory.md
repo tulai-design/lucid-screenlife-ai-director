@@ -6,7 +6,7 @@
 
 ## 1. 先看覆盖面
 
-[剧本指令表](../../../src/director/scriptReference.ts)有 **66 种正式操作**，其中 `camera.*` 13 种，`cursor.*` 8 种。7 个样例分别用到 12 种和 7 种。**指令数量与成片镜头数不能互换**。一次跟拍可以连续跨过多次点击，一条 `cursor.select` 也会带动摄影机，暗角和淡黑则能完全不改变视点。
+[剧本指令表](../../../src/stages/win7/director/scriptReference.ts)有 **66 种正式操作**，其中 `camera.*` 13 种，`cursor.*` 8 种。7 个样例分别用到 12 种和 7 种。**指令数量与成片镜头数不能互换**。一次跟拍可以连续跨过多次点击，一条 `cursor.select` 也会带动摄影机，暗角和淡黑则能完全不改变视点。
 
 | 剧本 ID | 来源 | 顶层步骤 | `camera.*` | `cursor.*` | `type` | 其中先写草稿 |
 |---|---|---:|---:|---:|---:|---:|
@@ -25,7 +25,7 @@
 
 ## 2. 推、拉、移、切、跟怎样实现
 
-下表为全部 13 种摄影机指令。前七种共 140 条，涉及取景、切镜、跟随开关或复位。后六种共 69 条，用于画幅、氛围、抖动和遮罩。详细行为以[引擎执行分支](../../../src/director/DirectorEngine.ts#L1545)和[舞台渲染](../../../src/director/CameraStage.tsx)为准。
+下表为全部 13 种摄影机指令。前七种共 140 条，涉及取景、切镜、跟随开关或复位。后六种共 69 条，用于画幅、氛围、抖动和遮罩。详细行为以[引擎执行分支](../../../src/stages/win7/director/DirectorEngine.ts#L1545)和[舞台渲染](../../../src/stages/win7/director/CameraStage.tsx)为准。
 
 | 指令 | 次数 | 覆盖剧本 | 能做什么 | 本次样例与边界 |
 |---|---:|---:|---|---|
@@ -72,26 +72,26 @@
 | `cursor.drag` | 0 | 0 | 起止点间模拟拖动。拖动段有单独的执行路径，不能据此保证跟拍或原生滚动条拖动 |
 | `cursor.select` | 5 | 2 | 划选文字，支持匹配文本或索引、速度、停留与清除。5 次均启用选区跟拍 |
 
-**三种跟随要分开调度。** [鼠标跟随](../../../src/director/DirectorEngine.ts#L509)随指针运动更新，适合找文件。[划词跟随](../../../src/director/DirectorEngine.ts#L1099)沿选区推进，适合读证据。`macro.trackCaret` 追随正在输入的插入点，适合看错字、删改或表情。只要需要对照上一句，就先试固定构图。样例中还出现了 12 次 `qq.typing`，可以让对方正在输入的状态替代一部分镜头运动。输入行为单独用 `type` 统计，它有 `draft`、`hesitateMs`、`eraseCps`、`afterErasePauseMs`、`typo` 等可演出犹豫和纠错的参数。
+**三种跟随要分开调度。** [鼠标跟随](../../../src/stages/win7/director/DirectorEngine.ts#L509)随指针运动更新，适合找文件。[划词跟随](../../../src/stages/win7/director/DirectorEngine.ts#L1099)沿选区推进，适合读证据。`macro.trackCaret` 追随正在输入的插入点，适合看错字、删改或表情。只要需要对照上一句，就先试固定构图。样例中还出现了 12 次 `qq.typing`，可以让对方正在输入的状态替代一部分镜头运动。输入行为单独用 `type` 统计，它有 `draft`、`hesitateMs`、`eraseCps`、`afterErasePauseMs`、`typo` 等可演出犹豫和纠错的参数。
 
 **三种节奏，今天就能试。** 相机提前到，观众先发现。指针先到，停一下再推，观众感到角色正在确认。两者同步时，可用 `parallel` 预排各自路线，或开启 `follow` 让镜头响应指针。前者可精确安排谁先抵达，后者更适合目标连续改变的浏览段。关闭 `follow` 后画面可以留在当前位置。
 
 ## 4. 页面、标签、窗口分别支持到哪一步
 
-目前指令表里没有独立的滚轮、滚动到元素、切换标签或返回上一页操作。`cursor.click` 可以操作已渲染控件，`key` 向焦点对象派发键盘事件，应用要有相应行为才能奏效。[定位方式](../../../src/director/DirectorEngine.ts#L311)支持具名锚点、`css:`、`text:`，部分指令还可用坐标。后两类选择器容易受布局、重名和控件次序影响。
+目前指令表里没有独立的滚轮、滚动到元素、切换标签或返回上一页操作。`cursor.click` 可以操作已渲染控件，`key` 向焦点对象派发键盘事件，应用要有相应行为才能奏效。[定位方式](../../../src/stages/win7/director/DirectorEngine.ts#L311)支持具名锚点、`css:`、`text:`，部分指令还可用坐标。后两类选择器容易受布局、重名和控件次序影响。
 
 | 对象 | 现在能做到 | 限制与实测 |
 |---|---|---|
-| [QQ 消息区](../../../src/components/qq/QQChatWindow.tsx#L347) | `qq.history` 写入历史，`qq.chat.messages:<好友ID>` 指向容器，`qq.chat.lastMsg:<好友ID>` 指向当前末条 | 消息数据可指定 ID，老消息缺少对应的逐条取景锚点。手动上翻后，来信或对方输入状态变化都会回到底部 |
-| [QQ 消息记录侧栏](../../../src/components/qq/QQChatWindow.tsx#L770) | 能点 `qq.chat.history-toggle:<好友ID>` 并取景 `qq.chat.history-panel:<好友ID>` | 有锚点的是外框，滚动发生在里面的列表。7 个样例均未点击此开关 |
-| [记事本](../../../src/director/DirectorEngine.ts#L407) | `notepad.line:N` 按换行从第 1 行开始测量，可供区域取景与切镜使用 | 测得位置不保证该行已滚入编辑框的可见区域。长文还要考虑自动折行 |
-| [模拟浏览器](../../../src/components/apps/IE6.tsx#L32) | `os.open` 用 `appId: ie6` 与 `payload.url` 打开模拟站点，界面有多标签和每页的浏览历史 | 实测 CSS 点击能新建、切回、关闭。长页切至短页再回来丢失阅读位置。缺少稳定的逐页锚点和脚本切换接口。是模拟站点，不能据此假设可访问任意网页 |
-| [360 安全卫士](../../../src/components/apps/Safe360.tsx#L311) 与 QQ 主面板 | `safe360.tab:查杀木马` 可具名点击，QQ 好友和群组可以通过 CSS 点击往返 | 两种切页可见效果类似，脚本稳定性不同。页签、浏览器历史、窗口置前须分别建模 |
-| [美图秀秀](../../../src/components/apps/MeituXiuXiu.tsx#L187) 和 [软件管家](../../../src/components/apps/SoftMgr360.tsx#L159) | 组件可接收初始页签 | 初始页只决定打开时显示什么，无法单靠它演出同窗往返 |
-| [美图看看](../../../src/components/apps/MeituKanKan.tsx#L468) | 按钮或滚轮能改变图像尺度，样例点击 `kankan.zoomin` 两次 | 在图片上模拟滚轮可能改变缩放。滚动命令需指定内容容器和动作语义 |
+| [QQ 消息区](../../../src/stages/win7/components/qq/QQChatWindow.tsx#L347) | `qq.history` 写入历史，`qq.chat.messages:<好友ID>` 指向容器，`qq.chat.lastMsg:<好友ID>` 指向当前末条 | 消息数据可指定 ID，老消息缺少对应的逐条取景锚点。手动上翻后，来信或对方输入状态变化都会回到底部 |
+| [QQ 消息记录侧栏](../../../src/stages/win7/components/qq/QQChatWindow.tsx#L770) | 能点 `qq.chat.history-toggle:<好友ID>` 并取景 `qq.chat.history-panel:<好友ID>` | 有锚点的是外框，滚动发生在里面的列表。7 个样例均未点击此开关 |
+| [记事本](../../../src/stages/win7/director/DirectorEngine.ts#L407) | `notepad.line:N` 按换行从第 1 行开始测量，可供区域取景与切镜使用 | 测得位置不保证该行已滚入编辑框的可见区域。长文还要考虑自动折行 |
+| [模拟浏览器](../../../src/stages/win7/components/apps/IE6.tsx#L32) | `os.open` 用 `appId: ie6` 与 `payload.url` 打开模拟站点，界面有多标签和每页的浏览历史 | 实测 CSS 点击能新建、切回、关闭。长页切至短页再回来丢失阅读位置。缺少稳定的逐页锚点和脚本切换接口。是模拟站点，不能据此假设可访问任意网页 |
+| [360 安全卫士](../../../src/stages/win7/components/apps/Safe360.tsx#L311) 与 QQ 主面板 | `safe360.tab:查杀木马` 可具名点击，QQ 好友和群组可以通过 CSS 点击往返 | 两种切页可见效果类似，脚本稳定性不同。页签、浏览器历史、窗口置前须分别建模 |
+| [美图秀秀](../../../src/stages/win7/components/apps/MeituXiuXiu.tsx#L187) 和 [软件管家](../../../src/stages/win7/components/apps/SoftMgr360.tsx#L159) | 组件可接收初始页签 | 初始页只决定打开时显示什么，无法单靠它演出同窗往返 |
+| [美图看看](../../../src/stages/win7/components/apps/MeituKanKan.tsx#L468) | 按钮或滚轮能改变图像尺度，样例点击 `kankan.zoomin` 两次 | 在图片上模拟滚轮可能改变缩放。滚动命令需指定内容容器和动作语义 |
 | 窗口 | `os.open`、`os.focus`、`os.layout`、`os.close` 可安排层次与布局 | 分别出现 3、3、0、5 次。`os.layout` 要用真实窗口实例 ID。双击打开应用另计 |
 
-[舞台能力目录](../../../src/director/stageCapabilities.ts)没有完整列出已实现的 `qq.chat.left`、`qq.chat.messages`、`notepad.line:N` 等取景目标，也没有模拟浏览器的独立条目。建议为这些能力补上可见条件、适用指令和最小示例，让摄影和脚本都能查到。
+[舞台能力目录](../../../src/stages/win7/director/stageCapabilities.ts)没有完整列出已实现的 `qq.chat.left`、`qq.chat.messages`、`notepad.line:N` 等取景目标，也没有模拟浏览器的独立条目。建议为这些能力补上可见条件、适用指令和最小示例，让摄影和脚本都能查到。
 
 ## 5. 建议按这个顺序补充
 
@@ -112,10 +112,10 @@
 
 [当前阅读规则](../../../src/director/qcProtocol.ts#L4)按去空白、含标点的 NFC 字符每秒 5 个，再加 600 ms。任一 6 秒窗口内允许至多两次大幅变化，倍率比至少 1.25 或平移距离至少达到画面对角线的一半即计入。它们是入戏的项目规则。
 
-[当前采样](../../../src/director/runtimeObserver.ts#L66)主要看输入、文本框、末条消息和字幕，无法充分证明旧消息、浏览器某段正文及活动页签的阅读情况。[现有检查](../../../src/director/quantitativeQc.ts#L107)遇到 `camera.follow`、`camera.creep`、`camera.shake` 或 `parallel` 时，运动判断可能是 `unavailable`。缺少证据时应回看实播，不能把执行成功记作运动审片通过。
+[当前采样](../../../src/stages/win7/director/runtimeObserver.ts#L66)主要看输入、文本框、末条消息和字幕，无法充分证明旧消息、浏览器某段正文及活动页签的阅读情况。[现有检查](../../../src/director/quantitativeQc.ts#L107)遇到 `camera.follow`、`camera.creep`、`camera.shake` 或 `parallel` 时，运动判断可能是 `unavailable`。缺少证据时应回看实播，不能把执行成功记作运动审片通过。
 
 ### 如何复核统计
 
-1. 从[公开索引](../../../public/stories/index.json)依次读 4 个 `story.jsonl`，再取[内置示例](../../../src/director/sampleStories.ts)中的 3 个 `SAMPLE_STORIES`。`stories/` 下两份同 ID 示例的动作与目标序列一致，不重复计数。
-2. 用[项目解析器](../../../src/director/parser.ts)的 `parseDirectorScript` 解析，7 份均无解析错误。729 个顶层步骤含 8 个并行组，展开后有 737 个叶子动作。保留并行组本身时，指令表各行加总为 745。
+1. 从[公开索引](../../../public/stories/index.json)依次读 4 个 `story.jsonl`，再取[内置示例](../../../src/stages/win7/director/sampleStories.ts)中的 3 个 `SAMPLE_STORIES`。`stories/` 下两份同 ID 示例的动作与目标序列一致，不重复计数。
+2. 用[项目解析器](../../../src/stages/win7/director/parser.ts)的 `parseDirectorScript` 解析，7 份均无解析错误。729 个顶层步骤含 8 个并行组，展开后有 737 个叶子动作。保留并行组本身时，指令表各行加总为 745。
 3. [usage.csv](usage.csv) 前 66 个数据行来自 `SCRIPT_OPERATIONS`，包括 0 次项。最后 14 行为交叉观察项，例如跟随开关、含草稿的输入、目标含 `.tab:` 的点击。它们与前面重叠。`sum_public` 是前四部总量，`sum_7` 是七部总量，`stories_7` 是使用该项的样例数。`scene` 带来的 8 次默认或显式复位未计入 `camera.reset`。

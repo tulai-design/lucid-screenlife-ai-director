@@ -1,3 +1,5 @@
+import { stageBinding } from '../src/stages/registry.ts';
+import { agentStageFor } from '../src/stages/agents.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveArtifactRead } from './artifactAccess.ts';
@@ -7,18 +9,19 @@ import { creativeMode, wantsProse } from '../src/director/creationIntent.ts';
 import { capabilitiesFor, cutReviewMessages } from '../src/director/agentPrompts.ts';
 import { memberContext } from '../src/director/productionContext.ts';
 import { artifactRef } from '../src/director/artifactProtocol.ts';
-import { saveManuscriptSchema, proseManuscriptSchema } from '../src/director/artifactValidation.ts';
+import { writingFor } from '../src/director/artifactValidation.ts';
+const { saveManuscriptSchema, proseManuscriptSchema } = writingFor('win7');
 import { validateCoreDialogue } from '../src/director/candidateContent.ts';
 import { envelope, id, makeArtifact, manuscriptBody, scope } from './fixtures/productionContracts.mjs';
 
 const story = '我想让你帮我想，或者你让编剧想想，出一个小说类似的稿子';
-const input = { title: '日落', messages: [{ role: 'user', text: story }], script: '', assets: [], team: { members: [], mentions: [], roles: {} },
+const input = { stageBinding: stageBinding('win7'), title: '日落', messages: [{ role: 'user', text: story }], script: '', assets: [], team: { members: [], mentions: [], roles: {} },
   artifactScope: scope, artifacts: [], workspaceTools: true, manuscriptStorage: true, episode: { number: 1, title: '第一集' } };
 const first = artifactRef(await makeArtifact('manuscript', manuscriptBody));
 const second = artifactRef(await makeArtifact('manuscript', manuscriptBody, { revision: 2 }));
 const jsonl = (...rows) => rows.map(item => typeof item === 'string' ? item : JSON.stringify(item)).join('\n');
 const beat = (dialogue, requires) => ({ ...manuscriptBody.scenes[0].beats[0], dialogue, requires });
-const source = (...beats) => ({ body: { scenes: [{ id: 'Scene 01', beats: beats.map((b, i) => ({ ...b, id: `Beat 0${i+1}` })) }] } });
+const source = (...beats) => ({ stageId: 'win7', body: { scenes: [{ id: 'Scene 01', beats: beats.map((b, i) => ({ ...b, id: `Beat 0${i+1}` })) }] } });
 const sent = { characterId: 'lin', text: '在吗？', delivery: 'sent' };
 const incoming = { op: 'qq.incoming', from: 'lin', text: sent.text };
 
@@ -57,12 +60,12 @@ test('server resolves model selectors to exact catalogue versions and never borr
 
 test('stage inspection batches apps and operations and keeps duplicate suppression local to the task', () => {
   const seen = new Set(), args = { apps: ['ie6', 'qq'], ops: ['type', 'qq.incoming', 'type'] };
-  const { output } = inspectStage(args, seen, false);
+  const { output } = inspectStage(args, seen, false, agentStageFor('win7'));
   assert.deepEqual(output.operations.map(op => op.op), ['type','qq.incoming']);
   assert.match(output.apps[0].example, /ie.search.submit/);
-  assert.match(inspectStage(args, seen, false).output.note, /已经返回/);
-  assert.deepEqual(inspectStage(args, new Set(), false).output, output);
-  assert.throws(() => inspectStage({ ops: ['unknown'] }, seen, false));
+  assert.match(inspectStage(args, seen, false, agentStageFor('win7')).output.note, /已经返回/);
+  assert.deepEqual(inspectStage(args, new Set(), false, agentStageFor('win7')).output, output);
+  assert.throws(() => inspectStage({ ops: ['unknown'] }, seen, false, agentStageFor('win7')));
 });
 
 test('collects wrong beat, missing text, speaker and delivery defects even when all words occur somewhere', () => {
@@ -84,7 +87,7 @@ test('action notes cannot replace media, searches, renaming or dialogue in a can
   const body = structuredClone(manuscriptBody);
   body.scenes[0].beats[0].dialogue[0].text = note;
   assert.ok(!saveManuscriptSchema.safeParse({ ...body, idempotencyKey: id(93) }).success);
-  assert.throws(() => validateCoreDialogue(jsonl({ op: 'subtitle', text: note }), { body: { scenes: [], markdown: '日落' } }), /文字说明/);
+  assert.throws(() => validateCoreDialogue(jsonl({ op: 'subtitle', text: note }), { stageId: 'win7', body: { scenes: [], markdown: '日落' } }), /文字说明/);
   const required = source(beat([{ ...sent, text: '[图片]在吗？' }], ['video','audio','rename','search']));
   assert.throws(() => validateCoreDialogue(jsonl(incoming), required), error => error.issues.length === 5);
   const file = { op: 'os.desktop.addFile', id: 'diary', label: '今天.txt', content: '日落' };

@@ -1,3 +1,4 @@
+import type { StageBinding } from '../stages/registry.ts';
 import type { StageFraming } from '../director/stageApi';
 import type { PublicationTitleFont } from './publicationArtwork';
 
@@ -6,7 +7,6 @@ export const PUBLISH_API = '/api/director/publish';
 export const WORK_PATH = '/works';
 export const REPLAY_PATH = '/replay';
 export const REPLAY_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
-export const DEFAULT_PUBLICATION_COVER = '/wallpapers/win7-default.webp';
 export const PUBLICATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9:-]{0,119}$/;
 
 export const PUBLISH_LIMITS = { title: 120, description: 2000, genre: 40, coverBytes: 4 * 1024 * 1024 } as const;
@@ -36,6 +36,7 @@ export interface PublishedWork {
 }
 
 export interface PublishEpisodeInput {
+  stageBinding: StageBinding;
   projectId: string;
   episodeId: string;
   script: string;
@@ -58,6 +59,7 @@ export interface PublicationImage {
 }
 
 export interface PublishedReplay {
+  stageBinding: StageBinding;
   script: string;
   framing: StageFraming;
 }

@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { artifactRef, artifactSchema, designSheetBodySchema } from '../src/director/artifactProtocol.ts';
@@ -17,7 +18,7 @@ const body = { planId, originChatId: chatId, section: 'camera', manuscript: sour
 const camera = await makeArtifact('design_sheet', body, { authorRole: 'cinematographer', upstreamRefs: [source], sceneIds: ['Scene 01', 'Scene 02'] });
 const cameraRef = artifactRef(camera);
 const decision = { attachments: [], creativeBrief: { creativeIntent: '', doNotDo: ['别拍成惊悚片'] }, planId, chatId, revision: 1, request: '别拍成惊悚片。', manuscript: source, sheets: [{ ref: cameraRef, body }] };
-const input = { artifactScope: scope, episode: { title: '第一集', number: 1, source: { artifact: source, text: manuscript.body.markdown } },
+const input = { stageBinding: stageBinding('win7'), artifactScope: scope, episode: { title: '第一集', number: 1, source: { artifact: source, text: manuscript.body.markdown } },
   title: '站台', messages: [{ role: 'user', text: '先给我看一下方案。' }], assets: [], script: '', workspaceTools: true, stageCheck: true,
   artifacts: [camera, manuscript].map(item => ({ ref: artifactRef(item), summary: item.summary })) };
 

@@ -363,7 +363,7 @@ export function describeScriptOperation(op: string) {
 }
 
 export function renderScriptReferenceMarkdown() {
-  const lines = ['# Lucid JSONL 舞台指令参考', '', '<!-- Generated from src/director/scriptReference.ts. -->', '', SCRIPT_FORMAT, ''];
+  const lines = ['# Lucid JSONL 舞台指令参考', '', '<!-- Generated from src/stages/win7/director/scriptReference.ts. -->', '', SCRIPT_FORMAT, ''];
   function addParameters(parameters: Record<string, unknown>, indent = '') {
     for (const [key, value] of Object.entries(parameters)) {
       if (typeof value === 'string') lines.push(`${indent}- \`${key}\` — ${value}`);

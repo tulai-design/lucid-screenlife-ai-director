@@ -1,3 +1,4 @@
+import { DEFAULT_STAGE, stageBinding } from '../stages/registry.ts';
 import StudioActivity from './StudioActivity';
 import { useStudioNotices } from './useStudioNotices';
 import type { IslandTask } from '@/components/kokonutui/status-island';
@@ -19,8 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { parseDirectorScript, serializeJsonl } from '../director/parser';
-import { resolveProjectAssets } from '../director/projectAssets';
+import { productionStageFor, type ParsedDirectorStep } from '../stages/production.ts';
 import { sceneMarkers } from '../director/scriptScenes';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
@@ -28,7 +28,6 @@ import {
   exportFrame, isExportQuality, isExportResolution, isFramePreset, isStageScale,
   type DirectorStageApi, type StageFraming, type StageRunOptions, type VideoExportOptions,
 } from '../director/stageApi';
-import type { ParsedDirectorStep } from '../director/types';
 import { STUDIO_SESSION_EXPIRED, studioLoginUrl } from '../director/studioAuth';
 import ScriptEditor, { focusScriptLine } from './ScriptEditor';
 import StageCheckResult from './StageCheckResult';
@@ -78,6 +77,7 @@ interface StudioLocation {
 }
 
 const EMPTY_EPISODE: StudioEpisode = {
+  stageId: DEFAULT_STAGE.id,
   id: '', projectId: '', number: 1, title: '第 1 集', summary: '', scriptFile: 'episode-01.jsonl', script: '', revision: 0, updatedAt: 0,
 };
 
@@ -193,7 +193,7 @@ export default function StudioPage() {
   const models = useDirectorModels(message => notify(message, 'error'));
   const [capacityModelId, setCapacityModelId] = useState<string>();
   const capacityModel = models.profiles.find(profile => profile.id === capacityModelId);
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(project.stageId);
   useEffect(() => {
     if (!studioAuthenticationRequired) return;
     let redirecting = false;
@@ -335,7 +335,9 @@ export default function StudioPage() {
   });
   const exportSubmissions = useRef(new Set<string>());
 
-  const parsed = useMemo(() => parseDirectorScript(scriptDoc.script), [scriptDoc.script]);
+  const productionStage = productionStageFor(project.stageId);
+  const { parseDirectorScript, serializeJsonl } = productionStage;
+  const parsed = useMemo(() => parseDirectorScript(scriptDoc.script), [scriptDoc.script, parseDirectorScript]);
   // The editor and exports always use the episode. The monitor follows the cut and its audition range.
   const monitor = useMemo(() => {
     const script = previewingProposal?.script ?? scriptDoc.script;
@@ -588,8 +590,8 @@ export default function StudioPage() {
     const source = proposal?.script ?? scriptDoc.script;
     const nextUrls = new Map<string, string>();
     try {
-      for (const asset of assetsForScript(source, projects.assets)) nextUrls.set(asset.id, URL.createObjectURL(asset.file));
-      const script = resolveProjectAssets(source, id => nextUrls.get(id));
+      for (const asset of assetsForScript(project.stageId, source, projects.assets)) nextUrls.set(asset.id, URL.createObjectURL(asset.file));
+      const script = productionStage.resolveProjectAssets(source, id => nextUrls.get(id));
       if (view !== 'script' || matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
       resetStage({ script, options: { baseUrl: project.baseUrl, throughLine: throughLine ?? proposal?.throughLine } });
       previewUrls.current = [...nextUrls.values()];
@@ -613,7 +615,7 @@ export default function StudioPage() {
     try {
       const checkId = crypto.randomUUID();
       const report = await checkStagePlayback({
-        checkId, script: monitor.script, throughLine: scene.throughLine, scene: scene.label,
+        stageBinding: stageBinding(project.stageId), checkId, script: monitor.script, throughLine: scene.throughLine, scene: scene.label,
       }, {
         baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), ...monitorFraming,
         onSurface(surface) {
@@ -669,10 +671,10 @@ export default function StudioPage() {
   async function exportVideo() {
     if (!episode || localExportRef.current || video.busy) return;
     try {
-      const payload = { ...videoSettings, script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
+      const payload = { ...videoSettings, stageBinding: stageBinding(scriptDoc.stageId), script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
         episode: { projectId: project.id, episodeId: episode.id, revision: episode.revision },
       };
-      const assets = assetsForScript(scriptDoc.script, projects.assets);
+      const assets = assetsForScript(project.stageId, scriptDoc.script, projects.assets);
       if (exportMethod === 'server') return await video.start(payload, assets);
       const controller = new AbortController();
       localExportRef.current = controller;
@@ -755,15 +757,11 @@ export default function StudioPage() {
   }
 
   const lineEditable = !scriptDoc.script.trimStart().startsWith('[');
-  const selectableTarget = selected && lineEditable && (
-    'target' in selected.step || ['type', 'cursor.click', 'cursor.dblclick', 'cursor.move', 'cursor.hover', 'camera.focus', 'camera.fit'].includes(selected.step.op)
-  );
-  const target = selected && 'target' in selected.step && typeof selected.step.target === 'string' ? selected.step.target : '';
-  const selectedOp = selected?.step.op;
-  const durationKey = selectedOp === 'wait' ? 'ms' : selected && (
-    'duration' in selected.step || ['camera.focus', 'camera.fit', 'camera.macro', 'camera.reset', 'cursor.move', 'subtitle'].includes(selected.step.op)
-  ) ? 'duration' : null;
-  const editableZoom = selected && ('zoom' in selected.step || selectedOp === 'camera.focus' || selectedOp === 'camera.macro' || selectedOp === 'camera.cut');
+  const fields = selected && productionStage.editorFields(selected.step);
+  const selectableTarget = lineEditable && fields?.selectableTarget;
+  const target = fields?.target ?? '';
+  const durationKey = fields?.durationKey;
+  const editableZoom = fields?.editableZoom;
   const stepFields = selected?.step as Record<string, unknown> | undefined;
   const duration = durationKey && stepFields ? stepFields[durationKey] as number | undefined : undefined;
   const zoom = stepFields?.zoom as number | undefined;
@@ -955,7 +953,7 @@ export default function StudioPage() {
                     </SelectContent>
                   </Select>
                   <Select value={monitorFraming.stageScale ?? 'normal'} disabled={previewBusy || !!previewingProposal} onValueChange={scale => { if (isStageScale(scale)) changeFraming({ stageScale: scale }); }}>
-                    <SelectTrigger className="studio-render-select" aria-label="桌面内容大小"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="studio-render-select" aria-label="舞台内容大小"><SelectValue /></SelectTrigger>
                     <SelectContent align="end" position="popper">
                       {Object.entries(STAGE_SCALE_LABELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
                     </SelectContent>
@@ -963,7 +961,7 @@ export default function StudioPage() {
                 </div>
                 {view === 'script' && <Button variant="ghost" size="icon-sm" className="studio-monitor-close" aria-label="收起舞台" title="收起舞台" onClick={closeStage}><RiCloseLine size={15} /></Button>}
               </div>
-              <StageMonitor key={stageVersion} framing={monitorFraming} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
+              <StageMonitor key={`${project.id}:${project.stageId}:${stageVersion}`} stageId={project.stageId} framing={monitorFraming} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
               <div className="studio-transport">
                 <Button size="sm" className="studio-button studio-primary" disabled={progress.status === 'idle' && (!monitorValid || startingPreview)} onClick={() => {
                   if (progress.status === 'playing') stageRef.current?.pause();

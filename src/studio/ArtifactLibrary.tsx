@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+import { contractsFor } from '../stages/contracts.ts';
 import { useEffect, useState } from 'react';
 import { Layers, ArrowUpRight, Search, TriangleAlert, CircleCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -10,15 +12,16 @@ import { ARTIFACTS_CHANGED, inspectArtifact, listArtifacts, type ArtifactListing
 import MessageMarkdown from './MessageMarkdown';
 
 function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
+  const stage = contractsFor(artifact.stageId);
   if (artifact.kind === 'design_sheet') return <MessageMarkdown text={artifact.body.blocks.map(block => block.markdown).join('\n\n')} />;
-  if (artifact.kind === 'manuscript') return <MessageMarkdown text={manuscriptMarkdown(artifact.body)} />;
+  if (artifact.kind === 'manuscript') return <MessageMarkdown text={manuscriptMarkdown(artifact.stageId, artifact.body)} />;
   if (artifact.kind === 'script_candidate') return <pre>{artifact.body.script}</pre>;
   if (artifact.kind === 'storyboard') return <>{artifact.body.scenes.map(scene => <section key={scene.sceneId}>
     <h3>{scene.sceneId}</h3>
-    <div className="studio-artifact-layout">{scene.initialLayout.windows.map(window => <div key={window.instanceId}><strong>{window.appId}</strong><span>{window.bounds.width} × {window.bounds.height} · {window.focused ? '焦点窗口' : `层级 ${window.zIndex}`}</span></div>)}</div>
+    <div className="studio-artifact-layout">{stage.describeLayout(scene.initialLayout).map(item => <div key={item.id}><strong>{item.label}</strong><span>{item.value}</span></div>)}</div>
     {scene.beats.map(beat => <article key={beat.beatId}><h4>{beat.beatId}</h4><dl>
       <dt>镜头</dt><dd>{beat.camera.focus} · {beat.camera.scale}× · {beat.camera.durationMs} ms</dd>
-      <dt>鼠标</dt><dd>{beat.cursor}</dd><dt>复位</dt><dd>{beat.camera.resetAt}</dd>
+      {stage.describeBlocking(beat).map(item => <Fragment key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></Fragment>)}<dt>复位</dt><dd>{beat.camera.resetAt}</dd>
       <dt>字幕</dt><dd>{beat.subtitlePolicy === 'none' ? '无字幕' : `${beat.subtitleRegions.length} 个安全区域`}</dd>
       {beat.assets.length > 0 && <><dt>配图</dt><dd>{beat.assets.length} 项</dd></>}
     </dl></article>)}
@@ -31,7 +34,8 @@ function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
     <h3>{artifact.body.status === 'passed' ? '试跑通过' : '试跑未通过'}</h3><p>{artifact.body.coverage === 'full' ? '全稿' : '部分'} · {artifact.body.checkedSteps} / {artifact.body.totalSteps} 步</p>
     {artifact.body.issues.map((issue, index) => <p key={index}>{issue.lines && `L${issue.lines.start} · `}{issue.message}</p>)}
     {artifact.body.sceneStates.map(scene => <article key={scene.sceneId}><h4>{scene.sceneId} · 场末状态</h4><dl>
-      <dt>时间</dt><dd>{scene.clock.time} · {(scene.logicalTimeMs / 1000).toFixed(1)} s</dd><dt>窗口</dt><dd>{scene.windows.length} 个 · {scene.focusedWindowId ?? '桌面'}</dd>
+      <dt>场末</dt><dd>{(scene.logicalTimeMs / 1000).toFixed(1)} s</dd>
+      {stage.describeWorld(scene.world).map(item => <Fragment key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></Fragment>)}
       <dt>镜头</dt><dd>{scene.camera.scale}×</dd><dt>循环音轨</dt><dd>{scene.audioLoops.map(track => track.trackId).join('、') || '无'}</dd>
     </dl></article>)}
   </>;

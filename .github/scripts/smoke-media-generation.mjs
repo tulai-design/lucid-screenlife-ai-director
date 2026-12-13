@@ -243,7 +243,7 @@ try {
       sound_designer: { toolIds: ['generate_media', 'inspect_media_generation'] }, art_director: { toolIds: ['generate_media', 'save_asset'] },
     }));
     const projectId = 'local-media-generation';
-    await db.createProject({ id: projectId, title: '媒体生成测试', description: '', baseUrl: '/stories/autumn-camera-2010/', bundledAssets: ['./assets/zhanqiao_dusk.jpg'], updatedAt: Date.now() }, { script: '' });
+    await db.createProject({ stageId: 'win7', id: projectId, title: '媒体生成测试', description: '', baseUrl: '/stories/autumn-camera-2010/', bundledAssets: ['./assets/zhanqiao_dusk.jpg'], updatedAt: Date.now() }, { script: '' });
     const [chat] = await db.listChats(projectId);
     await db.updateChat(projectId, chat.id, row => ({ ...row, members: ['sound_designer', 'art_director'] }));
     const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
@@ -391,15 +391,16 @@ try {
   assert.equal(savedAssetRefs?.length, 2);
   const registered = await page.evaluate(async ({ projectId, chatId, savedAssetRefs }) => {
     const { listArtifacts, readArtifact } = await import('/src/studio/artifactStore.ts');
-    const { getChat, listAssets } = await import('/src/studio/projectStore.ts');
-    const { resolveProjectAssets } = await import('/src/director/projectAssets.ts');
+    const { getChat, getProject, listAssets } = await import('/src/studio/projectStore.ts');
+    const { productionStageFor } = await import('/src/stages/production.ts');
+    const stage = productionStageFor((await getProject(projectId)).stageId);
     const entries = await listArtifacts(projectId);
     const materials = await Promise.all(savedAssetRefs.map(id => readArtifact({ projectId, actor: 'owner' }, entries.find(item => item.ref.id === id).ref)));
     const assets = await listAssets(projectId);
     for (const material of materials) {
       const asset = assets.find(item => material.id === 'asset:' + item.id);
       assertBrowser(asset?.file.size > 0, 'Registered media must have a real file');
-      const resolved = resolveProjectAssets(JSON.stringify({ op: 'scene', wallpaperUrl: material.id }), id => id === asset.id ? URL.createObjectURL(asset.file) : undefined);
+      const resolved = stage.resolveProjectAssets(JSON.stringify({ op: 'scene', wallpaperUrl: material.id }), id => id === asset.id ? URL.createObjectURL(asset.file) : undefined);
       const url = JSON.parse(resolved).wallpaperUrl;
       try { await createImageBitmap(await (await fetch(url)).blob()); }
       finally { URL.revokeObjectURL(url); }

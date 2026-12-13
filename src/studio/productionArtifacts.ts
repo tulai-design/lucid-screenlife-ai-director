@@ -1,13 +1,12 @@
+import { matchesStage, stageBinding } from '../stages/registry.ts';
 import type { CreativeBrief } from '../director/creativeBrief.ts';
 import { database, result } from './workspaceDatabase.ts';
 import { quantitativeQc } from '../director/quantitativeQc.ts';
-import { STAGE_CAPABILITY_VERSION } from '../director/stageCapabilities.ts';
-import { referencedAssets } from '../director/projectAssets.ts';
+import { productionStageFor } from '../stages/production.ts';
 import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } from '../director/artifactProtocol.ts';
 import { hashContract } from '../director/productionContract.ts';
-import { candidateBeat, stageEvidenceSchema, evidenceLayout, stageStepLocation, STAGE_ENGINE_VERSION } from '../director/stageEvidence.ts';
+import { candidateBeat, stageEvidenceSchema, evidenceLayout, stageStepLocation } from '../director/stageEvidence.ts';
 import type { StageCheckReport } from '../director/stageCheckProtocol.ts';
-import { parseDirectorScript } from '../director/parser.ts';
 import type { CandidateReview } from '../director/candidateReview.ts';
 import { validateCandidateReview } from '../director/candidateReview.ts';
 import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation.ts';
@@ -26,7 +25,7 @@ export async function persistCandidate(scope: ArtifactScope, script: string, che
   const source = await readArtifact(scope, manuscript);
   if (source.kind !== 'manuscript') throw new Error('试跑需锁定原稿');
   const available = await listArtifacts(scope.projectId);
-  const assets = referencedAssets(script).map(id => {
+  const assets = productionStageFor(manuscript.stageId).referencedAssets(script).map(id => {
     const item = available.find(item => item.status === 'current' && item.ref.id === `asset:${id}`);
     if (!item) artifactFailure('ASSET_MISSING', `候选引用的媒体不存在：${id}`, ['candidate', 'asset', id]);
     const locked = dependencies.find(ref => ref.id === item.ref.id);
@@ -34,8 +33,9 @@ export async function persistCandidate(scope: ArtifactScope, script: string, che
     if (locked && !sameArtifact(locked, item.ref)) throw new Error('候选素材版本已变化');
     return item.ref;
   });
-  const execution = { framing: { preset: framing.preset, stageScale: framing.stageScale ?? 'normal' }, engineVersion: STAGE_ENGINE_VERSION, capabilityVersion: STAGE_CAPABILITY_VERSION, seed: 0 };
-  const { steps } = parseDirectorScript(script);
+  const execution = { framing: { preset: framing.preset, stageScale: framing.stageScale ?? 'normal' }, ...stageBinding(manuscript.stageId), seed: 0 };
+  const { steps, errors } = productionStageFor(manuscript.stageId).parseDirectorScript(script);
+  if (errors.length || !steps.length) throw new Error('候选无法在项目舞台执行');
   const layout = evidenceLayout(script, steps);
   const lineMap = steps.map(({ line }) => ({ beat: candidateBeat(stageStepLocation(layout, line)), lines: { start: line, end: line } }));
   const db = await database();
@@ -56,20 +56,21 @@ export async function persistCandidate(scope: ArtifactScope, script: string, che
 export async function persistTrial(scope: ArtifactScope, script: string, checkId: string, report: StageCheckReport, manuscript: ArtifactRef, dependencies: ArtifactRef[] = [], existingCandidate?: ArtifactRef) {
   if (!report.evidence) throw new Error('试跑缺少可保存的证据');
   const evidence = stageEvidenceSchema.parse(report.evidence);
+  if (!matchesStage(evidence, stageBinding(manuscript.stageId))) throw new Error('试跑与原稿舞台不一致');
   if (await hashContract(script) !== evidence.sourceHash) throw new Error('候选原文与试跑不一致');
   report.audit = quantitativeQc(evidence);
   report.auditHash = await hashContract(report.audit);
   const candidateRef = existingCandidate ?? await persistCandidate(scope, script, checkId, evidence.framing, manuscript, dependencies);
   const candidate = await readArtifact(scope, candidateRef);
   if (candidate.kind !== 'script_candidate' || candidate.body.script !== script || !sameArtifact(candidate.body.manuscript, manuscript) ||
-      !sameStageFraming(candidate.body.execution.framing, evidence.framing) || candidate.body.execution.engineVersion !== evidence.engineVersion) throw new Error('复验候选与原稿或执行环境不一致');
+      !sameStageFraming(candidate.body.execution.framing, evidence.framing) || !matchesStage(candidate.body.execution, evidence)) throw new Error('复验候选与原稿或执行环境不一致');
   const execution = candidate.body.execution;
   const check = await saveArtifact({ ...scope, actor: 'stage' }, { kind: 'script_check', summary: `试跑${report.status === 'passed' ? '通过' : '未通过'}`, idempotencyKey: `${checkId}:check`, body: {
     checkId, candidate: candidateRef, execution, runtimeReport: report, status: report.status, coverage: evidence.coverage,
-    checkedSteps: report.checkedSteps, totalSteps: parseDirectorScript(script).steps.length,
+    checkedSteps: report.checkedSteps, totalSteps: productionStageFor(manuscript.stageId).parseDirectorScript(script).steps.length,
     issues: report.issues.map(issue => ({ code: issue.code, message: issue.message, ...(issue.line > 0 && { lines: { start: issue.line, end: issue.line } }) })),
     sceneStates: evidence.sceneStates.map(state => ({ sceneId: /^Scene [0-9]+$/.test(state.sceneId) ? state.sceneId : 'Scene 01', candidateHash: candidateRef.contentHash,
-      logicalTimeMs: state.logicalTimeMs, clock: state.world.clock, wallpaperRef: state.world.wallpaperRef, windows: state.world.windows, focusedWindowId: state.world.focusedWindowId,
+      logicalTimeMs: state.logicalTimeMs, world: state.world,
       camera: state.camera, audioLoops: state.audioTracks.filter(track => track.loop).map(track => ({ trackId: track.trackId, sourceRef: track.sourceRef, volume: track.volume, positionMs: Math.max(0, state.logicalTimeMs - track.startedAtMs) })),
     })), timingBasis: 'logical_timeline',
   } });
@@ -80,7 +81,7 @@ export async function persistReview(scope: ArtifactScope, review: CandidateRevie
   if (candidate.kind !== 'script_candidate' || check.kind !== 'script_check') throw new Error('审片工件类型无效');
   const manuscript = await readArtifact(scope, candidate.body.manuscript);
   if (manuscript.kind !== 'manuscript') throw new Error('缺少锁定原稿');
-  await validateCandidateReview(review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
+  await validateCandidateReview(review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.stageId, manuscript.body) } });
   return saveArtifact(scope, { kind: 'qc_report', summary: `${review.verdict} · ${review.explanation.slice(0, 100)}`, idempotencyKey: `qc:${review.checkId}`, body: { candidate: refs.candidate, check: refs.check, review } });
 }
 

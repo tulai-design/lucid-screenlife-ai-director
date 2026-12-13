@@ -25,8 +25,9 @@ try {
   await page.goto(`${origin}/studio`); await page.waitForSelector('.studio-chat-welcome');
   const results = await page.evaluate(async () => {
     const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
+    const stageBinding = (await import('/src/stages/registry.ts')).stageBinding('win7');
     const trial = async script => {
-      const report = await checkStagePlayback({checkId:crypto.randomUUID(),script,mode:'playback'}, {baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'}, AbortSignal.timeout(30000));
+      const report = await checkStagePlayback({stageBinding,checkId:crypto.randomUUID(),script,mode:'playback'}, {baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'}, AbortSignal.timeout(30000));
       if(report.status!=='passed') throw Error(JSON.stringify(report)); return report;
     };
     const rows = (...steps) => ['// Scene 01 / Beat 01',...steps.map(step=>JSON.stringify(step))].join('\n');
@@ -56,12 +57,13 @@ try {
     const { buildCandidateReview } = await import('/src/director/candidateReview.ts');
     const { artifactRef } = await import('/src/director/artifactProtocol.ts');
     const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
-    const silent = await checkStagePlayback({ checkId: crypto.randomUUID(), script: badScript, mode: 'validation' },
+    const stageBinding = (await import('/src/stages/registry.ts')).stageBinding('win7');
+    const silent = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: badScript, mode: 'validation' },
       { ...bad.evidence.framing, baseUrl: null, library: new Map() }, AbortSignal.timeout(15000));
     const outcomes = [];
     for (const report of [silent, bad]) {
       const projectId = 'local-' + crypto.randomUUID();
-      await store.createProject({ id: projectId, title: '迟到的审片', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+      await store.createProject({ stageId: 'win7', id: projectId, title: '迟到的审片', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
       const [episode] = await store.listEpisodes(projectId), [chat] = await store.listChats(projectId);
       const scope = { projectId, episodeId: episode.id, chatId: chat.id, runId: crypto.randomUUID(), taskId: crypto.randomUUID(), actor: 'owner' };
       const manuscript = { title: '字幕片段', text: '你是谁' };
@@ -104,15 +106,16 @@ try {
     const { hashContract,PRODUCTION_PROTOCOL,ARTIFACT_SCHEMA_VERSION } = await import('/src/director/productionContract.ts');
     const { database,result } = await import('/src/studio/workspaceDatabase.ts');
     const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
+    const stageBinding = (await import('/src/stages/registry.ts')).stageBinding('win7');
     const { manuscriptMarkdown } = await import('/src/director/artifactValidation.ts');
     const assert=(value,message)=>{if(!value)throw Error(message);};
-    const projectId='local-g05-repairs'; await store.createProject({id:projectId,title:'两轮定点返工',description:'',baseUrl:null,bundledAssets:[],updatedAt:Date.now()});
+    const projectId='local-g05-repairs'; await store.createProject({ stageId: 'win7',id:projectId,title:'两轮定点返工',description:'',baseUrl:null,bundledAssets:[],updatedAt:Date.now()});
     const [ep]=await store.listEpisodes(projectId), [chat]=await store.listChats(projectId);
     const scope={projectId,episodeId:ep.id,chatId:chat.id,runId:crypto.randomUUID(),taskId:crypto.randomUUID(),actor:'writer'};
-    const body={title:'字幕片段',scenes:[{id:'Scene 01',title:'开场',timeAnchor:'深夜',objective:'展示短字幕',hook:'结束',beats:[{id:'Beat 01',windowIntent:'桌面',emotion:'平静',screenAction:'显示字幕',dialogue:[],subtext:'静默',triggers:['开场'],pacing:'留够阅读时间'}]}]};
+    const body={title:'字幕片段',scenes:[{id:'Scene 01',title:'开场',timeAnchor:'深夜',objective:'展示短字幕',hook:'结束',beats:[{id:'Beat 01',visualIntent:'桌面',emotion:'平静',screenAction:'显示字幕',dialogue:[],subtext:'静默',triggers:['开场'],pacing:'留够阅读时间'}]}]};
     const ms=await artifacts.saveArtifact(scope,{kind:'manuscript',body,summary:body.title,idempotencyKey:crypto.randomUUID()});
     await store.selectEpisodeManuscript(projectId,ep.id,ms.id);
-    const manuscript=artifactRef(ms), manuscriptHash=await hashContract({title:body.title,text:manuscriptMarkdown(body)});
+    const manuscript=artifactRef(ms), manuscriptHash=await hashContract({title:body.title,text:manuscriptMarkdown('win7', body)});
     const review = async (taskScope, script, report) => {
       const checkId=crypto.randomUUID();
       const refs=await persistTrial(taskScope,script,checkId,report,manuscript);
@@ -123,14 +126,14 @@ try {
     let refs=await review({...scope,taskId:crypto.randomUUID(),actor:'script_engineer'},badScript,bad);
     const startRepair=async (index, locked=manuscript, priorRefs=refs)=>{
       const taskScope={...scope,runId:crypto.randomUUID(),taskId:crypto.randomUUID(),actor:'script_engineer'};
-      const record={id:taskScope.taskId,projectId,key:await hashContract({repair:index,task:taskScope.taskId}),permissionHash:await hashContract({engineer:true}),template:'dialogue',purpose:'produce',state:'running',toolRounds:0,softReminderIssued:false,outputArtifacts:[],updatedAt:Date.now(),envelope:{protocolVersion:PRODUCTION_PROTOCOL,chatId:scope.chatId,creativeIntent:'',doNotDo:[],projectId,episodeId:ep.id,runId:taskScope.runId,taskId:taskScope.taskId,attempt:1,targetRole:'script_engineer',stage:'STORYBOARD_READY',sceneScope:['Scene 01'],objective:`修复第 ${index} 轮`,inputArtifacts:[locked,priorRefs.candidate,priorRefs.check,priorRefs.qc].map(ref=>({...ref,summary:ref.kind})),constraints:[],expectedOutput:'artifact_ref',outputSchemaVersion:ARTIFACT_SCHEMA_VERSION,idempotencyKey:crypto.randomUUID(),permissionRevision:1,execution:{framing:bad.evidence.framing,engineVersion:bad.evidence.engineVersion,capabilityVersion:'win7-capabilities/2',seed:0}}};
+      const record={id:taskScope.taskId,projectId,key:await hashContract({repair:index,task:taskScope.taskId}),permissionHash:await hashContract({engineer:true}),template:'dialogue',purpose:'produce',state:'running',toolRounds:0,softReminderIssued:false,outputArtifacts:[],updatedAt:Date.now(),envelope:{protocolVersion:PRODUCTION_PROTOCOL,chatId:scope.chatId,creativeIntent:'',doNotDo:[],projectId,episodeId:ep.id,runId:taskScope.runId,taskId:taskScope.taskId,attempt:1,targetRole:'script_engineer',stage:'STORYBOARD_READY',sceneScope:['Scene 01'],objective:`修复第 ${index} 轮`,inputArtifacts:[locked,priorRefs.candidate,priorRefs.check,priorRefs.qc].map(ref=>({...ref,summary:ref.kind})),constraints:[],expectedOutput:'artifact_ref',outputSchemaVersion:ARTIFACT_SCHEMA_VERSION,idempotencyKey:crypto.randomUUID(),permissionRevision:1,execution:{stageId:'win7',framing:bad.evidence.framing,engineVersion:bad.evidence.engineVersion,capabilityVersion:'win7-capabilities/2',seed:0}}};
       const started=await beginHandoff(taskScope,record); return {taskScope,started};
     };
     for(let index=1;index<=2;index++){
       const {taskScope,started}=await startRepair(index);
       assert(started.record.repair.findings[0].beat.sceneId==='Scene 01','Repair did not receive precise findings');
       const script=badScript.replace('150',String(150+index*100));
-      const report=await checkStagePlayback({checkId:crypto.randomUUID(),script,mode:'playback'},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(15000));
+      const report=await checkStagePlayback({stageBinding,checkId:crypto.randomUUID(),script,mode:'playback'},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(15000));
       await persistTrial(taskScope,script,crypto.randomUUID(),report,manuscript); // Intermediate local check must not spend another repair round.
       const nextRefs=await review(taskScope,script,report); refs=nextRefs;
     }
@@ -143,7 +146,7 @@ try {
     await store.selectEpisodeManuscript(projectId,ep.id,updated.id);
     const newScope={...scope,runId:crypto.randomUUID(),taskId:crypto.randomUUID(),actor:'script_engineer'};
     const firstCheck=crypto.randomUUID(); const branchRefs=await persistTrial(newScope,badScript,firstCheck,bad,artifactRef(updated));
-    const branchHash=await hashContract({title:updated.body.title,text:manuscriptMarkdown(updated.body)});
+    const branchHash=await hashContract({title:updated.body.title,text:manuscriptMarkdown(updated.stageId, updated.body)});
     const branchQc=await persistReview({...newScope,actor:'qc_reviewer',taskId:crypto.randomUUID()},{checkId:firstCheck,ruleVersion:bad.audit.ruleVersion,auditHash:bad.auditHash,candidateHash:bad.evidence.sourceHash,manuscriptHash:branchHash,verdict:'REVISE',findings:bad.audit.issues,rules:Object.fromEntries(Object.entries(bad.audit.rules).map(([key,value])=>[key,value.status])),explanation:'需要延长阅读',preserve:[{beat:{sceneId:'Scene 01',beatId:'Beat 01'},description:'保留字幕原文'}]},branchRefs);
     branchRefs.qc=artifactRef(branchQc);
     const {taskScope:trialScope,started:repairTask}=await startRepair(1,artifactRef(updated),branchRefs);
@@ -151,7 +154,7 @@ try {
     const checkId=crypto.randomUUID();
     const finalRefs=await persistTrial(trialScope,goodScript,checkId,good,artifactRef(updated));
     const audit=good.audit;
-    const validReview={checkId,ruleVersion:audit.ruleVersion,auditHash:good.auditHash,candidateHash:good.evidence.sourceHash,manuscriptHash:await hashContract({title:updated.body.title,text:manuscriptMarkdown(updated.body)}),verdict:audit.verdict,findings:audit.issues,rules:Object.fromEntries(Object.entries(audit.rules).map(([key,value])=>[key,value.status])),explanation:'留足阅读时间',preserve:[]};
+    const validReview={checkId,ruleVersion:audit.ruleVersion,auditHash:good.auditHash,candidateHash:good.evidence.sourceHash,manuscriptHash:await hashContract({title:updated.body.title,text:manuscriptMarkdown(updated.stageId, updated.body)}),verdict:audit.verdict,findings:audit.issues,rules:Object.fromEntries(Object.entries(audit.rules).map(([key,value])=>[key,value.status])),explanation:'留足阅读时间',preserve:[]};
     const reviewScope={...trialScope,actor:'qc_reviewer',taskId:crypto.randomUUID()};
     const { record: startedQc } = await beginHandoff(reviewScope, {
       ...repairTask.record, id: reviewScope.taskId, key: await hashContract({ review: reviewScope.taskId }), repair: undefined,
@@ -173,7 +176,7 @@ try {
     const proposal=store.reviewedCandidate(await store.getEpisodeForExport(projectId,ep.id),{checkId:replayId,script:goodScript,report:good,framing:good.evidence.framing,qcReview:validReview,artifacts:finalRefs});
     const messageId=crypto.randomUUID();await store.updateChat(projectId,chat.id,current=>({...current,messages:[...current.messages,{id:messageId,role:'assistant',member:'director',text:'请审阅',proposal}]}));
     const changedScript=goodScript+'\n'+JSON.stringify({op:'wait',ms:10});
-    const changedReport=await checkStagePlayback({checkId:crypto.randomUUID(),script:changedScript,mode:'playback'},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(15000));
+    const changedReport=await checkStagePlayback({stageBinding,checkId:crypto.randomUUID(),script:changedScript,mode:'playback'},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(15000));
     await persistTrial({...scope,taskId:crypto.randomUUID(),actor:'script_engineer'},changedScript,crypto.randomUUID(),changedReport,artifactRef(updated));
     // A new candidate does not displace the version the user explicitly chose.
     await store.applyChatProposal(projectId,chat.id,messageId,'applied');

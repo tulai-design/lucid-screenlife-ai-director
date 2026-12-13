@@ -1,3 +1,4 @@
+import { stageBinding } from '../../src/stages/registry.ts';
 import { finalFixture, makeArtifact, manuscriptBody } from '../../server/fixtures/productionContracts.mjs';
 import { artifactRef } from '../../src/director/artifactProtocol.ts';
 import { manuscriptMarkdown } from '../../src/director/artifactValidation.ts';
@@ -44,7 +45,7 @@ let interruptedDesign = false;
 const assignedBriefs = [];
 const proofScript = fixture.candidate.body.script;
 const proofId = fixture.check.body.checkId;
-const lockedManuscript = { title: fixture.manuscript.body.title, text: manuscriptMarkdown(fixture.manuscript.body), artifact: artifactRef(fixture.manuscript) };
+const lockedManuscript = { title: fixture.manuscript.body.title, text: manuscriptMarkdown(fixture.manuscript.stageId, fixture.manuscript.body), artifact: artifactRef(fixture.manuscript) };
 const proof = fixture.check.body.runtimeReport;
 const proofReview = fixture.qc.body.review;
 const proofCandidate = { checkId: proofId, script: proofScript, report: proof, framing: proof.evidence.framing, artifacts: { candidate: artifactRef(fixture.candidate), check: artifactRef(fixture.check) } };
@@ -364,7 +365,7 @@ try {
   }
   const configuration = await (await fetch(`${origin}/api/director/agent/config`)).json();
   assert.equal(configuration.protocolVersion, protocol);
-  const base = { chatId: '10000000-0000-4000-8000-000000000088', creativeBrief: { creativeIntent: '', doNotDo: [] }, protocolVersion: protocol, runFence:{projectId:fixture.projectId,episodeId:fixture.episodeId,runId:fixture.runId,attempt:1,token:'10000000-0000-4000-8000-000000000099'}, artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId }, artifacts: fixtures.map(artifact => ({ ref: artifactRef(artifact), summary: artifact.summary })), profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
+  const base = { stageBinding: stageBinding('win7'), chatId: '10000000-0000-4000-8000-000000000088', creativeBrief: { creativeIntent: '', doNotDo: [] }, protocolVersion: protocol, runFence:{projectId:fixture.projectId,episodeId:fixture.episodeId,runId:fixture.runId,attempt:1,token:'10000000-0000-4000-8000-000000000099'}, artifactScope: { projectId: fixture.projectId, episodeId: fixture.episodeId, runId: fixture.runId }, artifacts: fixtures.map(artifact => ({ ref: artifactRef(artifact), summary: artifact.summary })), profileId: 'environment', title: '制作组测试', script: '', assets: [], messages: [{ role: 'user', text: '请所有已点名成员按职责给出简短建议。' }],
     episode: { number: 1, title: '第一集', summary: '', manuscript: lockedManuscript }, scriptCandidates: [proofCandidate],
     team: { members: roles, mentions: roles, roles: {} }, workspaceTools: true, stageCheck: true, stageFraming: proof.evidence.framing };
   async function request(payload) {
@@ -415,6 +416,10 @@ try {
     return events;
   }
   assert.equal((await request({ ...base, protocolVersion: 'old' })).status, 409);
+  for (const invalid of [undefined, { ...base.stageBinding, stageId: 'test-text' }, { ...base.stageBinding, engineVersion: 'old' },
+    { ...base.stageBinding, capabilityVersion: 'old' }, { ...base.stageBinding, prompt: 'override' }]) {
+    assert.equal((await request({ ...base, stageBinding: invalid })).status, 409);
+  }
   assert.equal((await request({ ...base, manuscriptDecision: { approvalId: fixture.manuscriptApproval.id, artifact: { ...lockedManuscript.artifact, revision: 99 } } })).status, 400);
   assert.equal((await request({ ...base, team: { ...base.team, roles: { visual: {} } } })).status, 400);
   assert.equal((await request({ ...base, team: { ...base.team, roles: { writer: { toolIds: ['generate_image'] } } } })).status, 400);
@@ -540,7 +545,7 @@ try {
   const created = await page.evaluate(async () => {
     const db = await import('/src/studio/projectStore.ts');
     const id = 'local-seven-crew-test';
-    await db.createProject({ id, title: '七人制作组', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await db.createProject({ stageId: 'win7', id, title: '七人制作组', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [ep] = await db.listEpisodes(id); const [chat] = await db.listChats(id);
     const photo = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
     const [asset] = await db.addProjectFiles(id, [new File([photo], '封面照片.jpg', { type: 'image/jpeg' })]);
@@ -618,7 +623,7 @@ try {
   const draftProject = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-story-review';
-    await store.createProject({ id, title: '日记', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await store.createProject({ stageId: 'win7', id, title: '日记', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await store.listChats(id);
     return { id, chat: chat.id, episode: chat.episodeId };
   });
@@ -710,7 +715,7 @@ try {
   const novel = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-novel-probe';
-    await store.createProject({ id, title: '骑车去看日落吧', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await store.createProject({ stageId: 'win7', id, title: '骑车去看日落吧', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await store.listChats(id);
     return { id, chat: chat.id };
   });
@@ -729,7 +734,7 @@ try {
   const design = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-design';
-    await store.createProject({ id, title: '方案试拍', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await store.createProject({ stageId: 'win7', id, title: '方案试拍', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await store.listChats(id);
     return { id, chat: chat.id, episode: chat.episodeId };
   });
@@ -854,7 +859,7 @@ try {
     const { ROLE_SETTINGS_KEY } = await import('/src/studio/roleSettings.ts');
     const { selectedRoleTools } = await import('/src/director/capabilities.ts');
     const id = 'local-solo-cut-probe';
-    await store.createProject({ id, title: '单人制作', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await store.createProject({ stageId: 'win7', id, title: '单人制作', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await store.listChats(id);
     const before = localStorage.getItem(ROLE_SETTINGS_KEY);
     localStorage.setItem(ROLE_SETTINGS_KEY, JSON.stringify({ director: { toolIds: selectedRoleTools('director').filter(id => id !== 'delegate_to_member') } }));
@@ -884,7 +889,7 @@ try {
   const rough = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-rough-cut-probe';
-    await store.createProject({ id, title: '日落', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
+    await store.createProject({ stageId: 'win7', id, title: '日落', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '' });
     const [chat] = await store.listChats(id);
     return { id, chat: chat.id, episode: chat.episodeId };
   });
@@ -897,7 +902,7 @@ try {
     AudioBufferSourceNode.prototype.start = function (...args) {
       const result = start.apply(this, args);
       if (this.context.state === 'running' && this.buffer?.duration > 0) {
-        import('/src/utils/sound.ts').then(({ soundEngine }) => {
+        import('/src/stages/win7/utils/sound.ts').then(({ soundEngine }) => {
           const track = soundEngine.getStoryTracks().find(item => item.trackId === 'message');
           if (track && !soundEngine.outputMuted) window.recordCutAudio(track);
         });
@@ -919,15 +924,20 @@ try {
     assert.deepEqual(await page.$$eval('.studio-outline-row small', rows => rows.map(row => row.textContent)), ['2 步', `${lastSceneCount} 步`]);
     assert.equal(await page.$('.studio-render-actions button'), null, 'A proposal must not expose export or publication of a different script');
   };
+  // The counter may still show the previous 4 / 4 while the new iframe starts.
+  // Wait for the unmuted Web Audio callback before asserting the track and volume.
+  const checkMessageTrack = async (volume, label) => {
+    for (let i = 0; i < 80 && !playedTrack; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(playedTrack, `No unmuted message track in ${label}`);
+    assert.match(playedTrack.sourceRef, /\/sounds\/qq2010\/msg\.wav$/);
+    assert.ok(Math.abs(playedTrack.volume - volume) < 0.001, `Unexpected ${label} volume ${playedTrack.volume}`);
+  };
   const playCut = async (version, volume) => {
     playedTrack = undefined;
     const buttons = await page.$$('.studio-proposal > .studio-proposal-actions button:first-child');
     await buttons[version - 1].click();
     await page.waitForSelector('.studio-workbench-back', { visible: true });
-    for (let i = 0; i < 80 && !playedTrack; i++) await new Promise(resolve => setTimeout(resolve, 100));
-    assert.ok(playedTrack, `No unmuted message track in rough cut v${version}`);
-    assert.match(playedTrack.sourceRef, /\/sounds\/qq2010\/msg\.wav$/);
-    assert.ok(Math.abs(playedTrack.volume - volume) < 0.001, `Unexpected v${version} volume ${playedTrack.volume}`);
+    await checkMessageTrack(volume, `rough cut v${version}`);
     await checkOutline(5, 3);
     await page.click('.studio-workbench-back');
     await page.waitForSelector('.studio-composer textarea', { visible: true });
@@ -985,9 +995,7 @@ try {
     const buttons = await page.$$(compare + ' button');
     await buttons[index].click();
     await page.waitForSelector('.studio-workbench-back', { visible: true });
-    for (let i = 0; i < 80 && !playedTrack; i++) await new Promise(resolve => setTimeout(resolve, 100));
-    assert.match(playedTrack.sourceRef, /msg\.wav$/);
-    assert.ok(Math.abs(playedTrack.volume - volume) < 0.001);
+    await checkMessageTrack(volume, `comparison ${index + 1}`);
     await page.waitForFunction(() => document.querySelector('.studio-step-counter')?.textContent.includes('/ 4'));
     await checkOutline(4, 2);
     if (index === 1) {
@@ -1010,7 +1018,7 @@ try {
       playedTrack = undefined;
       await page.click('button[aria-label="回放至Scene 02"]');
       await page.waitForFunction(() => document.querySelector('.studio-step-counter')?.textContent.includes('4 / 4'));
-      assert.ok(playedTrack && Math.abs(playedTrack.volume - volume) < 0.001);
+      await checkMessageTrack(volume, 'Scene 02 replay');
       await page.click('.studio-workbench-segment button:first-child');
       await page.waitForFunction(() => document.querySelector('.studio-workbench-title small')?.textContent === '0 步 · 0 场');
     }
@@ -1198,7 +1206,7 @@ try {
   for (const reload of [false, true]) {
     const approval = await page.evaluate(async id => {
       const store = await import('/src/studio/projectStore.ts');
-      await store.createProject({ id, title: '原稿确认测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '{"op":"wait","ms":100}' });
+      await store.createProject({ stageId: 'win7', id, title: '原稿确认测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '{"op":"wait","ms":100}' });
       const [chat] = await store.listChats(id);
       return { id, chat: chat.id, episode: chat.episodeId };
     }, `local-manuscript-approval-${reload ? 'reload' : 'direct'}`);

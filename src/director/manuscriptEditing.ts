@@ -5,7 +5,7 @@ import { sceneIdSchema, beatIdSchema } from './productionContract.ts';
 
 type Body = z.infer<typeof manuscriptBodySchema>;
 const sceneFields = ['title', 'timeAnchor', 'objective', 'hook'] as const;
-const beatFields = ['screenAction', 'windowIntent', 'emotion', 'subtext', 'pacing', 'dialogue', 'triggers'] as const;
+const beatFields = ['screenAction', 'visualIntent', 'emotion', 'subtext', 'pacing', 'dialogue', 'triggers'] as const;
 export const manuscriptEditsSchema = z.strictObject({
   edits: z.array(z.strictObject({
     sceneId: sceneIdSchema.optional(), beatId: beatIdSchema.optional(),
@@ -40,7 +40,7 @@ export function editManuscript(source: Body, raw: unknown, request: string, scop
   const pinned = new Set<string>();
   if (!moreThanOne && !scene && !beat) for (const term of mentions) {
     const matches = source.scenes.flatMap(item => item.beats.filter(row =>
-      [row.windowIntent, row.screenAction, row.emotion, row.pacing, row.subtext, ...row.triggers, ...row.dialogue.map(line => line.text)]
+      [row.visualIntent, row.screenAction, row.emotion, row.pacing, row.subtext, ...row.triggers, ...row.dialogue.map(line => line.text)]
         .some(value => value.includes(term))).map(row => `${item.id}/${row.id}`));
     if (matches.length === 1) pinned.add(matches[0]);
   }

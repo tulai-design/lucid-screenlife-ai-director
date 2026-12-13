@@ -1,4 +1,4 @@
-import type { StageWorldState } from './stageEvidence';
+import type { StageWorldState } from '../../../director/stageEvidence';
 import { AeroColorId, AppId, BsodConfig, ScreensaverId, SystemDialogIcon, SystemDialogRequest, SystemPhase, WallpaperId } from '../types/os';
 import { QQ2010SkinId, QQFriend, QQStatus } from '../types/qq';
 
@@ -566,8 +566,6 @@ export interface SogouImeState {
   candidates: string[];
   selectedIdx: number;
 }
-
-export type DirectorStatus = 'idle' | 'playing' | 'paused';
 
 export interface DirectorBridge {
   getWorldState: () => StageWorldState;

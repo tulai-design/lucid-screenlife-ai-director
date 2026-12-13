@@ -173,7 +173,7 @@ test('QC boundaries are explicit and unavailable evidence cannot pass', async ()
   unmeasured.evidence.push({ id: id(98), beat, lines: { start: 1, end: 1 }, interval: { startMs: 0, endMs: 1000 }, basis: 'logical_timeline', description: '只有脚本时长' });
   unmeasured.rules.audio_sync = { status: 'pass', evidenceIds: [id(98)] };
   assert.equal(qcAssessmentSchema.safeParse(unmeasured).success, false);
-  const snapshot = clone(check.body.sceneStates[0]); snapshot.focusedWindowId = 'nonexistent';
+  const snapshot = clone(check.body.sceneStates[0]); snapshot.world.focusedWindowId = 'nonexistent';
   assert.equal(sceneStateSchema.safeParse(snapshot).success, false);
 });
 

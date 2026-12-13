@@ -1,7 +1,7 @@
 import type { ScriptEdit } from './agentProtocol.ts';
 import type { ProductionArtifact } from './artifactProtocol.ts';
 import { ordinalNumber } from './manuscriptEditing.ts';
-import { parseDirectorScript } from './parser.ts';
+import { productionStageFor } from '../stages/production.ts';
 import { evidenceLayout, stageStepLocation } from './stageEvidence.ts';
 
 type Parent = Extract<ProductionArtifact, { kind: 'script_candidate' }>['body'];
@@ -22,7 +22,7 @@ export function locateBeat(parent: Parent, request: string) {
   const volume = /音量|响一点|响些|响点|大声|小声|调响|(?:声音|音轨|音乐|音效|咳嗽声|提示音).{0,10}(?:轻一点|调低|调高|大一点|小一点)/.test(request);
   const pause = /停顿|等待|多停|少停|停半秒/.test(request);
   const lines = parent.script.split(/\r?\n/);
-  const { steps } = parseDirectorScript(parent.script);
+  const { steps } = productionStageFor(parent.execution.stageId).parseDirectorScript(parent.script);
   if (parent.script.trimStart().startsWith('[')) throw Error('请先为剧本标注场次和节拍。');
   const layout = evidenceLayout(parent.script, steps);
   // Candidate storage assigns setup steps to Beat 01. Only explicit beats are editable.

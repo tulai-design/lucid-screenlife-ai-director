@@ -60,7 +60,7 @@ try {
     const db = await import('/src/studio/projectStore.ts');
     const store = await import('/src/studio/artifactStore.ts');
     const projectId = 'local-visual-approval';
-    await db.createProject({ id: projectId, title: '关键图片审批', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '{"wait":1000}' });
+    await db.createProject({ stageId: 'win7', id: projectId, title: '关键图片审批', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '{"wait":1000}' });
     const [chat] = await db.listChats(projectId);
     const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
     const assets = await db.addProjectFiles(projectId, [new File([image], '封面初稿.jpg', { type: 'image/jpeg' }), new File([image], '封面修订.jpg', { type: 'image/jpeg' })]);

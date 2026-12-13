@@ -1,7 +1,6 @@
 import { EXPORT_FRAME_RATE } from './stageApi';
 import { installOfflineStageClock } from './offlineStageClock';
-import { OfflineStageAudio } from './offlineStageAudio';
-import { soundEngine } from '../utils/sound';
+import { OfflineStageAudio, type OfflineSoundSink } from './offlineStageAudio';
 
 export interface OfflineStage {
   readonly canvas: HTMLCanvasElement;
@@ -11,7 +10,7 @@ export interface OfflineStage {
   stop(): void;
 }
 
-export function createOfflineStage(root: HTMLElement): OfflineStage {
+export function createOfflineStage(root: HTMLElement, soundEngine: { offlineSink?: OfflineSoundSink; outputMuted: boolean }): OfflineStage {
   const abort = new AbortController();
   const clock = installOfflineStageClock(1000 / EXPORT_FRAME_RATE, abort.signal);
   const audio = new OfflineStageAudio(() => clock.now() / 1000, abort.signal);

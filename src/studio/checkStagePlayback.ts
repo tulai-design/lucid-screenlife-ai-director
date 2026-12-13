@@ -1,36 +1,19 @@
+import { contractsFor } from '../stages/contracts.ts';
+import { matchesStage, studioStagePath } from '../stages/registry.ts';
+import { stageBindingSchema } from '../director/productionContract.ts';
 import { quantitativeQc } from '../director/quantitativeQc';
 import { hashContract } from '../director/productionContract';
 import { candidateBeat, evidenceLayout, stageStepLocation } from '../director/stageEvidence';
 import type { ProductionArtifact } from '../director/artifactProtocol';
-import { parseDirectorScript } from '../director/parser';
-import { ASSET_ID, SCRIPT_MEDIA_FIELDS } from '../director/projectAssets';
+import { productionStageFor } from '../stages/production.ts';
+import { ASSET_ID } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
-import { stageViewport, type StageFraming } from '../director/stageApi';
+import { sameStageFraming, stageViewport, type StageFraming } from '../director/stageApi';
 import {
-  stageCheckTimeout, isStageCheckReport, STAGE_CHECK_FRAME, STAGE_CHECK_MAX_ISSUES, STAGE_CHECK_MESSAGE,
+  stageCheckTimeout, isStageCheckReport, STAGE_CHECK_MAX_ISSUES, STAGE_CHECK_MESSAGE,
   type StageCheckIssue, type StageCheckReport, type StageCheckRequest,
 } from '../director/stageCheckProtocol';
 import type { ProjectAsset } from './projectStore';
-
-function parseMedia(step: unknown, callback: (record: Record<string, unknown>, key: string, ref: string) => void, depth = 0) {
-  if (!step || typeof step !== 'object' || depth > 24) return;
-  if (Array.isArray(step)) {
-    for (const child of step) parseMedia(child, callback, depth + 1);
-    return;
-  }
-  const record = step as Record<string, unknown>;
-  // A simulated browser address is navigation, never an image to fetch.
-  if (record.op === 'os.open' && record.appId === 'ie6') {
-    const url = (record.payload as { url?: unknown } | undefined)?.url;
-    if (typeof url === 'string' && url.trim()) callback(record, 'payload.url', url);
-    return;
-  }
-  for (const [key, value] of Object.entries(record)) {
-    if (typeof value === 'string' && (SCRIPT_MEDIA_FIELDS as readonly string[]).includes(key) && value.trim()) {
-      callback(record, key, value.trim());
-    } else if (typeof value === 'object') parseMedia(value, callback, depth + 1);
-  }
-}
 
 function unavailable(message: string, code: 'stage' | 'timeout' = 'stage'): StageCheckReport {
   return { status: 'unavailable', checkedSteps: 0, issues: [{ line: 0, code, message }] };
@@ -77,18 +60,29 @@ function runFrame(check: StageCheckRequest, { preset, stageScale, onSurface }: C
     function onAbort() { cleanup(); reject(signal.reason); }
     function onMessage(event: MessageEvent) {
       if (event.source !== frame.contentWindow || event.origin !== location.origin || event.data?.channel !== STAGE_CHECK_MESSAGE) return;
+      if (!matchesStage(event.data.stageBinding, check.stageBinding)) {
+        cleanup();
+        resolve(unavailable('试跑舞台或版本与请求不一致'));
+        return;
+      }
       const { type, checkId, report } = event.data;
       if (type === 'ready' && !started) {
         started = true;
         frame.contentWindow?.postMessage({ channel: STAGE_CHECK_MESSAGE, type: 'run', check }, location.origin);
-      } else if (type === 'report' && checkId === check.checkId && isStageCheckReport(report)) {
+      } else if (type === 'report' && started && checkId === check.checkId && isStageCheckReport(report)) {
         cleanup();
-        resolve(report);
+        const evidence = report.evidence;
+        const capture = check.capture;
+        if (evidence && (!capture || !matchesStage(evidence, check.stageBinding) || evidence.sourceHash !== capture.sourceHash ||
+          evidence.mode !== (check.mode ?? 'validation') || evidence.coverage !== capture.coverage ||
+          evidence.totalSteps !== capture.totalSteps || !sameStageFraming(evidence.framing, capture.framing))) {
+          resolve(unavailable('试跑证据与请求不一致'));
+        } else resolve(report);
       }
     }
     signal.addEventListener('abort', onAbort, { once: true });
     window.addEventListener('message', onMessage);
-    frame.src = STAGE_CHECK_FRAME;
+    frame.src = studioStagePath('check', check.stageBinding.stageId);
     document.body.append(dock);
     onSurface?.({ dock, controls, viewport, frame, width, height });
   });
@@ -105,7 +99,9 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
   const lifetime = AbortSignal.any([signal, AbortSignal.timeout(stageCheckTimeout(check.mode))]);
   const objectUrls = new Map<string, string>();
   const issues: StageCheckIssue[] = [];
-  const parsed = parseDirectorScript(check.script);
+  if (!stageBindingSchema.safeParse(check.stageBinding).success) return unavailable('试跑舞台或版本不受支持');
+  const productionStage = productionStageFor(check.stageBinding.stageId);
+  const parsed = productionStage.parseDirectorScript(check.script);
   const steps = parsed.steps.filter(step => step.line <= (check.throughLine ?? Infinity));
   const errors = parsed.errors.filter(error => error.line <= (check.throughLine ?? Infinity));
   const urlChecks = new Map<string, { line: number; ref: string; relative: string; kind: string }>();
@@ -137,12 +133,7 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
   try {
     const lines = check.script.trimStart().startsWith('[') ? Array.from({ length: steps.length }, () => '') : check.script.split(/\r?\n/);
     for (const { line, step } of steps) {
-      parseMedia(step, (record, key, ref) => {
-        if (key === 'payload.url') {
-          issues.push({ code: 'stage', line, target: 'ie.search', message: '舞台只提供模拟搜索，无法访问真实地图或外部网页。请省略 payload.url，从首页向 ie.search 输入关键词，再点击 ie.search.submit。' });
-          return;
-        }
-        const kind = record.op === 'audio.play' ? 'audio' : record.op === 'video.play' ? 'video' : 'image';
+      productionStage.visitMedia(step, problem => issues.push({ ...problem, line, code: 'stage' }), (record, key, ref, kind) => {
         if (ref.startsWith('asset:')) {
           const id = ref.slice(6);
           const asset = ASSET_ID.test(id) && context.library.get(id);
@@ -195,7 +186,7 @@ export async function checkStagePlayback(check: StageCheckRequest, context: Chec
     const refs = new Map([...objectUrls].map(([id, url]) => [url, `asset:${id}`]));
     if (report.evidence) {
       for (const scene of report.evidence.sceneStates) {
-        scene.world.wallpaperRef = refs.get(scene.world.wallpaperRef) ?? scene.world.wallpaperRef;
+        contractsFor(check.stageBinding.stageId).remapWorld(scene.world, refs);
         for (const track of scene.audioTracks) track.sourceRef = refs.get(track.sourceRef) ?? track.sourceRef;
       }
       for (const sound of report.evidence.observation?.sounds ?? []) sound.source = refs.get(sound.source) ?? sound.source;

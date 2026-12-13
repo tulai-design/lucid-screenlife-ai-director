@@ -1,3 +1,4 @@
+import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { selectedMaterials } from '../director/productionContext.ts';
 import { sameBrief } from '../director/creativeBrief.ts';
 import { recoveryRunSchema, type RecoveryRun, type RunFence } from '../director/recoveryProtocol.ts';
@@ -39,6 +40,8 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     const episode=await result<StudioEpisode>(tx.objectStore('episodes').get(episodeId));
     const chat=await result<StudioChat>(tx.objectStore('chats').get(chatId));
     if(!episode||episode.projectId!==projectId||chat?.episodeId!==episodeId)throw Error('恢复目标项目或剧集已不存在');
+    const project = await result<{ stageId: string } | undefined>(tx.objectStore('projects').get(projectId));
+    if (project?.stageId !== episode.stageId || !matchesStage(input.stageBinding, stageBinding(episode.stageId))) throw Error('运行与项目舞台或版本不一致');
     if(resumeId&&(hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending')||message.proposal?.status==='applied'&&message.roundId===resumeId||message.videoExport&&['submitting','submitted'].includes(message.videoExport.status)&&message.roundId===resumeId)))throw Error('当前仍有待确认操作，请先处理原确认卡；恢复不会重放审批');
     if(episode.script!==input.script || input.episode?.baseRevision !== undefined && input.episode.baseRevision !== episode.revision)throw Error('正式剧本在启动期间已变化');
     if (input.reviewDraft) await currentArtifact(tx, input.reviewDraft);
@@ -71,7 +74,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     if(resumeId&&(!previous||previous.projectId!==projectId||previous.episodeId!==episodeId||previous.chatId!==chatId))throw Error('找不到本会话可恢复的运行');
     if(previous&&['background','completed','superseded'].includes(previous.status))throw Error('本轮已经结束，无需恢复');
     if(previous) {
-      if (!previous.snapshot || !sameBrief(previous.snapshot.creativeBrief, input.creativeBrief) ||
+      if (!previous.snapshot || !matchesStage(previous.snapshot.stageBinding, input.stageBinding) || !sameBrief(previous.snapshot.creativeBrief, input.creativeBrief) ||
           previous.lockedInputs.length !== lockedInputs.length || previous.lockedInputs.some(ref => !lockedInputs.some(current => sameArtifact(ref, current)))) {
         throw Error('创作要求或已选材料有变化，请单独发起新任务');
       }

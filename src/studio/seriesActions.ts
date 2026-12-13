@@ -2,7 +2,7 @@ import { artifactRef, sameArtifact, type ArtifactRef, type ProductionArtifact } 
 import { ARTIFACT_LABELS, artifactFailure, artifactIssues, manuscriptMarkdown } from '../director/artifactValidation.ts';
 import type { HandoffRecord } from '../director/handoffProtocol.ts';
 import { hashContract } from '../director/productionContract.ts';
-import { parseDirectorScript } from '../director/parser.ts';
+import { productionStageFor } from '../stages/production.ts';
 import { resolveSceneTitle, sceneMarkers } from '../director/scriptScenes.ts';
 import type { SeriesCommand } from '../director/seriesWorkspace.ts';
 import { sameStageFraming, type StageFraming } from '../director/stageApi.ts';
@@ -85,7 +85,7 @@ export async function readEpisode(project: StudioProject, episode: StudioEpisode
   if (episode.projectId !== project.id) artifactFailure('SCOPE_MISMATCH', '只能读取当前项目的剧集');
   const overview = { episodeId: episode.id, number: episode.number, title: episode.title, summary: episode.summary, revision: episode.revision };
   if (data.view === 'script') {
-    const parsed = parseDirectorScript(episode.script);
+    const parsed = productionStageFor(episode.stageId).parseDirectorScript(episode.script);
     const scenes = sceneMarkers(episode.script, parsed.steps);
     const scene = data.scene ? resolveSceneTitle(data.scene, scenes).match : undefined;
     if (data.scene && !scene) return { ...overview, status: 'scene_not_found', scenes: scenes.slice(0, 200) };
@@ -103,13 +103,13 @@ export async function readEpisode(project: StudioProject, episode: StudioEpisode
     const selected = data.scene ? manuscript.body.scenes.filter(row => row.id === data.scene) : manuscript.body.scenes;
     if (!selected.length && (data.scene || !manuscript.body.markdown)) return { ...overview, status: 'scene_not_found', scenes };
     return { ...overview, status: 'approved', artifact: manuscript.ref, scenes,
-      ...contentPage(manuscriptMarkdown({ ...manuscript.body, scenes: selected }), data.offset) };
+      ...contentPage(manuscriptMarkdown(manuscript.ref.stageId, { ...manuscript.body, scenes: selected }), data.offset) };
   }
   const effectiveFraming = episode.framing ?? framing;
   const review = await episodeReview(episode, effectiveFraming);
   if (data.view === 'publication') {
     const assets = await listAssets(project.id);
-    const replay = publicationReplay(episode.script, project.baseUrl, assets);
+    const replay = publicationReplay(episode.stageId, episode.script, project.baseUrl, assets);
     const images = publicationImages(project, assets);
     const missingArtwork = [episode.publicationArtwork?.cover?.ref, episode.publicationArtwork?.titleImage]
       .filter(ref => ref && !images.some(image => image.ref === ref));
@@ -166,7 +166,7 @@ export async function searchProjectResources(projectId: string, data: Extract<Se
       approvedDrafts.set(episode.id, approval.target);
     }
   }));
-  const historicalText = new Map(versions.flatMap(item => item.kind === 'manuscript' ? [[item.contentHash, manuscriptMarkdown(item.body)] as const] : []));
+  const historicalText = new Map(versions.flatMap(item => item.kind === 'manuscript' ? [[item.contentHash, manuscriptMarkdown(item.stageId, item.body)] as const] : []));
   const manuscripts = new Map(resources.flatMap(item => item.kind === 'manuscript' ? [[item.id, item.text] as const] : []));
   for (const { ref, summary, createdAt, authorRole } of catalog) {
     const head = heads.get(ref.id), number = ref.episodeId ? numbers.get(ref.episodeId) : undefined;

@@ -38,12 +38,22 @@ try {
       throw new Error(`Expected ${code}`);
     };
     const projectId = 'local-g03-artifacts';
-    await db.createProject({ id: projectId, title: '工件版本验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    await db.createProject({ stageId: 'win7', id: projectId, title: '工件版本验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
     const [episode] = await db.listEpisodes(projectId), [chat] = await db.listChats(projectId);
     const scope = { projectId, episodeId: episode.id, chatId: chat.id, taskId: crypto.randomUUID(), runId: crypto.randomUUID(), actor: 'writer' };
     const manuscriptWrite = { kind: 'manuscript', body: manuscriptBody, summary: '深夜 · 原稿', idempotencyKey: crypto.randomUUID() };
     const manuscript = await store.saveArtifact(scope, manuscriptWrite);
     const ms = artifactRef(manuscript);
+    assert(episode.stageId === 'win7' && ms.stageId === episode.stageId, 'Stage ownership missing');
+    const stageProject = await db.getProject(projectId);
+    for (const stageId of [undefined, 'test-text', '__proto__']) {
+      const id = `local-invalid-${crypto.randomUUID()}`;
+      const rejected = await db.createProject({ ...stageProject, id, stageId }).then(() => false, () => true);
+      assert(rejected && !await db.getProject(id), 'A missing or unknown stage created a project');
+    }
+    const moved = await db.updateEpisode(projectId, episode.id, value => ({ ...value, stageId: 'test-text' })).then(() => true, () => false);
+    assert(!moved && (await db.getEpisodeForExport(projectId, episode.id)).stageId === 'win7', 'Episode switched stages');
+    await rejects(() => store.readArtifact(scope, { ...ms, stageId: 'test-text' }), 'STALE_ARTIFACT');
     const oversized = structuredClone(manuscriptWrite); oversized.idempotencyKey = crypto.randomUUID();
     oversized.body.scenes[0].beats = Array.from({ length: 100 }, (_, i) => ({ ...manuscriptBody.scenes[0].beats[0], id: `Beat ${String(i + 1).padStart(2, '0')}`, screenAction: '界'.repeat(6000) }));
     await rejects(() => store.saveArtifact(scope, oversized), 'INVALID_CONTRACT');

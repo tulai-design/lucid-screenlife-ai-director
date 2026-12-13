@@ -1,12 +1,10 @@
 import type { StageEvidence, EvidenceRunInput } from './stageEvidence';
-import type { DirectorStatus } from './types';
+import type { StageId, StageBinding } from '../stages/registry.ts';
 import type { StageCheckIssue } from './stageCheckProtocol';
 import { APP_NAME } from '../branding.ts';
 
-export const STAGE_PATH = '/stage';
-export const OFFLINE_STAGE_PATH = `${STAGE_PATH}?mode=offline-export`;
+export { SIMULATOR_PATH } from '../stages/registry.ts';
 export const STUDIO_PATH = '/studio';
-export const SIMULATOR_PATH = '/simulator';
 export const STAGE_READY = `${APP_NAME}:ready`;
 export const EXPORT_PATH = '/api/director/export';
 export const EXPORT_REQUEST_HEADER = 'x-lucid-export-request';
@@ -113,6 +111,8 @@ export type DirectorRunResult = (
   | { status: 'completed' | 'stopped' }
   | { status: 'failed'; line: number; message: string; diagnostic?: Pick<StageCheckIssue, 'code' | 'target'> }) & { evidence?: StageEvidence };
 
+export type DirectorStatus = 'idle' | 'playing' | 'paused';
+
 export interface StageProgress {
   status: DirectorStatus;
   stepIndex: number;
@@ -133,6 +133,9 @@ export interface StageRunOptions {
 }
 
 export interface DirectorStageApi {
+  readonly stageId: StageId;
+  readonly engineVersion: string;
+  readonly capabilityVersion: string;
   run(script: string, options?: StageRunOptions): Promise<DirectorRunResult>;
   playJsonl(script: string, baseUrl?: string | null): Promise<boolean>;
   playStory(storyId: string): Promise<boolean>;
@@ -146,6 +149,7 @@ export interface DirectorStageApi {
 }
 
 export interface ExportRequest extends Omit<VideoExportOptions, 'resolution'> {
+  stageBinding: StageBinding;
   script: string;
   baseUrl: string | null;
   title: string;

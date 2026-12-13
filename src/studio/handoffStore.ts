@@ -1,3 +1,4 @@
+import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { selectedMaterials } from '../director/productionContext.ts';
 import { creativeBrief, sameBrief } from '../director/creativeBrief.ts';
 import { assertRunFence } from './runFence.ts';
@@ -23,6 +24,9 @@ export async function beginHandoff(scope: ArtifactScope, raw: HandoffRecord) {
     const sheets = sources.filter(source => source.kind === 'design_sheet');
     const run = await result(tx.objectStore('productionRuns').get(scope.runId));
     const snapshot = run?.snapshot as import('../director/agentProtocol').AgentInput | undefined;
+    if (!matchesStage(envelope.execution, stageBinding(episode.stageId)) || snapshot && !matchesStage(snapshot.stageBinding, envelope.execution)) {
+      artifactFailure('VERSION_MISMATCH', '派工与剧集舞台或版本不一致');
+    }
     if (snapshot && scope.actor !== 'qc_reviewer') {
       const expected = creativeBrief(snapshot.creativeBrief, envelope);
       if (!sameBrief(expected, envelope)) artifactFailure('INVALID_CONTRACT', '派工遗漏了作者的创作要求');

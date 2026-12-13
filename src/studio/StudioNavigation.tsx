@@ -123,7 +123,7 @@ export default function StudioNavigation({
         onDeleteChat={chat => { setOpen(false); onDeleteChat(chat); }} />
     </div>
     <div className="studio-sidebar-footer">
-      <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="体验 Win7 模拟器">
+      <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="选择模拟器">
         <RiComputerLine size={17} aria-hidden="true" /> <span>体验模拟器</span>
       </a></Button>
       {onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut}

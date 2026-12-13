@@ -1,5 +1,7 @@
+import { declaredStepDuration } from './timing';
+import { win7 } from '../manifest';
 import { RuntimeObserver } from './runtimeObserver';
-import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration, stageStepLocation, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from './stageEvidence';
+import { STAGE_EVIDENCE_VERSION, stageStepLocation, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from '../../../director/stageEvidence';
 import { soundEngine } from '../utils/sound';
 import type { SoundKey } from './soundCatalog';
 import { StageVideo } from './StageVideo';
@@ -7,7 +9,6 @@ import {
   CameraEasing,
   CameraState,
   DirectorBridge,
-  DirectorStatus,
   DirectorStep,
   GhostCursorState,
   ParsedDirectorStep,
@@ -20,9 +21,9 @@ import {
   INITIAL_IME_STATE,
   INITIAL_SUBTITLE_STATE,
 } from './CameraStage';
-import { resolveStoryAssetUrl } from './storyLoader';
-import type { DirectorRunResult } from './stageApi';
-import type { StageCheckIssue } from './stageCheckProtocol';
+import { resolveStoryAssetUrl } from '../../../director/storyLoader';
+import type { DirectorRunResult, DirectorStatus } from '../../../director/stageApi';
+import type { StageCheckIssue } from '../../../director/stageCheckProtocol';
 import {
   buildSogouFrames,
   hasChinese,
@@ -203,7 +204,7 @@ export class DirectorEngine {
     this.logicalTimeMs = 0;
     this.evidenceBytes = 0;
     soundEngine.stopCustomUrl();
-    this.evidence = capture ? { version: STAGE_EVIDENCE_VERSION, engineVersion: STAGE_ENGINE_VERSION, sourceHash: capture.sourceHash,
+    this.evidence = capture ? { version: STAGE_EVIDENCE_VERSION, stageId: win7.id, engineVersion: win7.engineVersion, capabilityVersion: win7.capabilityVersion, sourceHash: capture.sourceHash,
       framing: capture.framing, mode: validate ? 'validation' : 'playback', coverage: capture.coverage, totalSteps: capture.totalSteps,
       steps: [], sceneStates: [], limitations: [...(validate ? ['accelerated_timing'] as const : []), 'audio_not_observed', ...(capture.coverage === 'partial' ? ['partial_coverage'] as const : []), 'sampling_not_continuous'],
     } : undefined;

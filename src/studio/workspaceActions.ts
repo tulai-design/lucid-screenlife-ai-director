@@ -144,7 +144,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
         const manuscript = await readArtifact(artifactScope, candidate.body.manuscript);
         const selected = episodes.find(ep => ep.id === episodeId)?.selectedManuscriptId;
         if (manuscript.kind !== 'manuscript' || selected && selected !== manuscript.id) throw new Error('原稿尚未确认或已更改');
-        await validateCandidateReview(command.data.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
+        await validateCandidateReview(command.data.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.stageId, manuscript.body) } });
       }
       signal.throwIfAborted();
       const saved = await saveArtifact(artifactScope, { kind, ...command.data }, signal);
@@ -171,7 +171,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     if (command.name === 'prepare_episode_publication') {
       const target = episodes.find(item => command.data.episodeNumber === undefined ? item.id === episodeId : item.number === command.data.episodeNumber);
       if (!target) artifactFailure('SCOPE_MISMATCH', '当前项目中找不到指定集号', ['episodeNumber']);
-      const replay = publicationReplay(target.script, project.baseUrl, await listAssets(projectId));
+      const replay = publicationReplay(target.stageId, target.script, project.baseUrl, await listAssets(projectId));
       if (replay.error) artifactFailure('EVIDENCE_MISSING', replay.error, ['script']);
       return { detail: `已准备发布第 ${target.number} 集`, output: { episodeId: target.id, number: target.number, title: target.title } };
     }

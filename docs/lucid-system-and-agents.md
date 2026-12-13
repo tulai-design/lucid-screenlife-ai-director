@@ -2,6 +2,8 @@
 
 2026 年 12 月 11 日 · 面向技术评审 · 源码基线 `16fa8a1`
 
+> 2026 年 12 月 13 日更新。当前七角色按制作舞台组合专业说明、技能与模型工具参数。接入方式见[制作流程的当前边界](publishing-and-stages.md#制作流程的当前边界)，项目绑定、试跑和发布验收见[创作系统与舞台解耦计划](plans/stage-independent-production.md)。
+
 本文记录 `16fa8a1` 时的四角色实现；当前已完成 G00–G06：七角色、舞台证据和版本化工件，参见 [G01 交付记录](plans/g01-seven-role-runtime.md)、[G02 记录](plans/g02-stage-evidence-and-review.md)、[G03 记录](plans/g03-versioned-artifacts.md)、[G04 记录](plans/g04-structured-handoffs.md)、[G05 记录](plans/g05-quantitative-qc-and-repairs.md)及 [G06 记录](plans/g06-durable-recovery.md)。七角色制作组、工件交接、审片与断点恢复的目标方案见[升级开发计划](plans/professional-crew-development-plan.md)，其中不包含历史数据兼容。
 
 入戏 Lucid 是一套屏幕故事创作与发布系统。创作者在群聊中和 AI 导演、编剧、视觉、脚本成员一起写故事，把对白、窗口、鼠标、镜头、字幕和音频编排成可执行的 JSONL 剧本。Windows 7 模拟舞台在浏览器里执行剧本。观众打开公开作品就能回放，创作者也可以另行导出 MP4。
@@ -19,7 +21,7 @@
 
 例如制作一段关于「撤回消息」的剧情，编剧可以交付一段 QQ 对白，视觉建议何时突出撤回提示，脚本成员核对消息、光标和窗口焦点的顺序。导演把试跑过的候选稿送审，群主应用后即可制作或发布。已有明确镜头与界面动作时，也可以直接申请编排 JSONL，无需先走原稿定稿流程。
 
-主要入口包括 `/studio` 导演台、`/simulator` 自由体验、`/stage` 舞台和 `/works/<作品编号>` 公开作品页。资源库管理原稿、参考资料和媒体文件，同一项目的剧集可复用这些资源。
+主要入口包括 `/studio` 导演台、`/simulator` 模拟器列表、`/simulator/win7` 自由体验、`/stage/win7` 制作舞台和 `/works/<作品编号>` 公开作品页。资源库管理原稿、参考资料和媒体文件，同一项目的剧集可复用这些资源。
 
 源码与说明：[项目 README](../README.md) · [剧集与项目资源](studio-project-structure.md) · [发布与舞台](publishing-and-stages.md)
 
@@ -148,7 +150,7 @@ Studio 浏览器 ←─ NDJSON 消息、工具事件、提案 ── Node 导演
 | 浏览器公开回放 | 发布存储剧集清单、JSONL 回放包、画幅、脚本引用素材、封面和图片标题。观众浏览器下载这些数据，加载舞台并执行剧本。可播放、暂停、重播和选集。旧版 MP4 作品仍可播放，更新对应剧集后切换为浏览器回放。 |
 | 按需导出 MP4 | 服务器通过 Chromium 播放剧本，以 FFmpeg 编码 H.264/AAC。支持多画幅以及 1080p、1440p 档位。单容器同时处理一个任务。成片默认存 30 分钟，完整下载后最多再留 5 分钟，用户也可主动清理。 |
 
-源码：[舞台动作工程说明](../public/stories/README.md) · [舞台引擎](../src/director/DirectorEngine.ts) · [舞台能力](../src/director/stageCapabilities.ts) · [公开存储](../server/portfolioStore.ts) · [浏览器播放器](../src/portfolio/ReplayPlayer.tsx) · [导出服务](../server/directorExport.ts)
+源码：[舞台动作工程说明](../public/stories/README.md) · [舞台引擎](../src/stages/win7/director/DirectorEngine.ts) · [舞台能力](../src/stages/win7/director/stageCapabilities.ts) · [公开存储](../server/portfolioStore.ts) · [浏览器播放器](../src/portfolio/ReplayPlayer.tsx) · [导出服务](../server/directorExport.ts)
 
 ## 8. 部署与数据边界
 

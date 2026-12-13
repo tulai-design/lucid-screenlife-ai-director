@@ -1,3 +1,4 @@
+import { productionManifest } from '../stages/registry.ts';
 import { assertRunFence, announceRun } from './runFence.ts';
 import { visualBlocked, type VisualApproval } from '../director/visualApproval.ts';
 import { checkpointArtifact } from './runCheckpoint.ts';
@@ -20,12 +21,19 @@ export interface ArtifactWrite { kind: ProductionArtifact['kind']; body: unknown
 export interface ArtifactListing { ref: ArtifactRef; summary: string; authorRole: ProductionArtifact['authorRole']; createdAt: number; status: 'current' | 'stale'; upstreamRefs: ArtifactRef[] }
 export const ARTIFACTS_CHANGED = 'lucid:artifacts-changed';
 
+async function projectStageId(projectId: string) {
+  const db = await database();
+  const project = await result(db.transaction('projects').objectStore('projects').get(projectId));
+  if (!project) artifactFailure('SCOPE_MISMATCH', '工件所属项目不存在');
+  return productionManifest(project.stageId).id;
+}
+
 async function scoped(tx: IDBTransaction, scope: ArtifactScope) {
   if(scope.fence)await assertRunFence(tx,scope.fence);
   const project = await result(tx.objectStore('projects').get(scope.projectId));
   const episode = await result(tx.objectStore('episodes').get(scope.episodeId));
   const chat = await result(tx.objectStore('chats').get(scope.chatId));
-  if (!project || episode?.projectId !== scope.projectId || chat?.projectId !== scope.projectId || chat?.episodeId !== scope.episodeId) artifactFailure('SCOPE_MISMATCH', '制作任务不属于当前项目、剧集和会话');
+  if (!project || project.stageId !== episode?.stageId || episode?.projectId !== scope.projectId || chat?.projectId !== scope.projectId || chat?.episodeId !== scope.episodeId) artifactFailure('SCOPE_MISMATCH', '制作任务不属于当前项目、剧集和会话');
   return { episode, chat };
 }
 export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visited = new Set<string>(), visualEpisodeId = ref.episodeId): Promise<ProductionArtifact> {
@@ -40,7 +48,11 @@ export async function currentArtifact(tx: IDBTransaction, ref: ArtifactRef, visi
     const visual = approvals.filter(item => item.action === 'visual_asset' && item.episodeId === visualEpisodeId);
     if (artifact.upstreamRefs.some(dependency => visualBlocked(visual, dependency))) artifactFailure('APPROVAL_REQUIRED', '引用的关键图片待审、被拒绝或已被替换');
   }
-  if (!await result(tx.objectStore('projects').getKey(ref.projectId)) || ref.episodeId && !await result(tx.objectStore('episodes').getKey(ref.episodeId))) artifactFailure('SCOPE_MISMATCH', '工件所属项目或剧集已删除');
+  const project = await result(tx.objectStore('projects').get(ref.projectId));
+  const episode = ref.episodeId && await result(tx.objectStore('episodes').get(ref.episodeId));
+  if (!sameArtifact(artifact, ref) || project?.stageId !== ref.stageId || ref.episodeId && (episode?.stageId !== ref.stageId || episode.projectId !== ref.projectId)) {
+    artifactFailure('SCOPE_MISMATCH', '工件所属项目或剧集已删除，或舞台不一致');
+  }
   if (artifact.kind === 'asset') {
     const asset = await result(tx.objectStore('assets').get(ref.id.slice(6)));
     if (!asset || asset.projectId !== ref.projectId || asset.file.size !== artifact.body.byteLength || asset.type !== artifact.body.mime) artifactFailure('ASSET_MISSING', '媒体文件已删除');
@@ -103,7 +115,7 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
   validateArtifactDependencies(request.kind, request.body, dependencies);
   const id = request.previous?.id ?? `${ARTIFACT_PREFIX[request.kind]}:${request.kind === 'asset' && request.media ? request.media.id : crypto.randomUUID()}`;
   const payload = artifactSchema.parse({
-    schemaVersion: ARTIFACT_SCHEMA_VERSION, projectId: scope.projectId, episodeId: request.kind === 'asset' || request.kind === 'project_bible' ? null : scope.episodeId, runId: scope.runId, taskId: scope.taskId,
+    schemaVersion: ARTIFACT_SCHEMA_VERSION, stageId: await projectStageId(scope.projectId), projectId: scope.projectId, episodeId: request.kind === 'asset' || request.kind === 'project_bible' ? null : scope.episodeId, runId: scope.runId, taskId: scope.taskId,
     id, kind: request.kind, revision: (request.previous?.revision ?? parent?.revision ?? 0) + 1, contentHash: 'sha256:' + '0'.repeat(64),
     authorRole: scope.actor, createdAt: Date.now(), sceneIds: [], upstreamRefs, summary: request.summary, body: request.body,
   });
@@ -115,7 +127,7 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
   else if (payload.kind === 'audio_cue') payload.sceneIds = [...new Set([...payload.body.cues, ...payload.body.silence].map(cue => cue.beat.sceneId))];
   else if (payload.kind === 'script_candidate') payload.sceneIds = [...new Set(payload.body.lineMap.map(row => row.beat.sceneId))];
   else if (payload.kind === 'script_check') payload.sceneIds = payload.body.sceneStates.map(scene => scene.sceneId);
-  if (payload.kind === 'manuscript' && manuscriptMarkdown(payload.body).length > MANUSCRIPT_TEXT_LIMIT) artifactFailure('INVALID_CONTRACT', '原稿正文过长，请拆分剧集或精简内容', ['scenes']);
+  if (payload.kind === 'manuscript' && manuscriptMarkdown(payload.stageId, payload.body).length > MANUSCRIPT_TEXT_LIMIT) artifactFailure('INVALID_CONTRACT', '原稿正文过长，请拆分剧集或精简内容', ['scenes']);
   if (new TextEncoder().encode(JSON.stringify(payload)).length > 1_500_000) artifactFailure('INVALID_CONTRACT', '工件超过读取通道容量，请缩小交付范围', ['body']);
   payload.contentHash = await hashContract(payload.body);
   if (payload.kind === 'asset') {
@@ -132,7 +144,7 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
     if (candidate?.kind !== 'script_candidate' || check?.kind !== 'script_check' || !sameArtifact(check.body.candidate, artifactRef(candidate))) artifactFailure('EVIDENCE_MISSING', '审片候选与凭证不一致');
     const manuscript = await readArtifact({ ...scope, actor: 'owner' }, candidate.body.manuscript);
     if (manuscript.kind !== 'manuscript') artifactFailure('EVIDENCE_MISSING', '缺少原稿');
-    await validateCandidateReview(payload.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) } });
+    await validateCandidateReview(payload.body.review, { script: candidate.body.script, checkId: check.body.checkId, evidence: check.body.runtimeReport.evidence, manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.stageId, manuscript.body) } });
     if (payload.body.review.verdict === 'PASS' && !completeStageCheck(candidate.body.script, check.body.runtimeReport)) artifactFailure('EVIDENCE_MISSING', 'PASS 需要全稿通过');
   }
   if (payload.kind === 'script_candidate' && !payload.body.repairOf) { const manuscript = dependencies.find(item => item.kind === 'manuscript'); if (manuscript?.kind === 'manuscript') validateCoreDialogue(payload.body.script, manuscript); }
@@ -144,11 +156,12 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
     if (source.kind !== 'script_candidate') artifactFailure('EVIDENCE_MISSING', '缺少返工原候选');
     validateRepairSource(source.body.script, payload.body.script, { candidate: review.body.candidate, review: artifactRef(review), sceneScope: payload.body.repairScenes ?? [], findings: review.body.review.findings, preserve: review.body.review.preserve }, manuscript);
   }
-  const requestHash = await hashContract({ projectId:scope.projectId,episodeId:scope.episodeId,chatId:scope.chatId,runId:scope.runId,taskId:scope.taskId,actor:scope.actor, kind: request.kind, body: payload.body, summary: request.summary, previous: request.previous ?? null, parent: parent ?? null, shootingSource: Boolean(request.shootingSource) });
+  const requestHash = await hashContract({ stageId: payload.stageId, projectId:scope.projectId,episodeId:scope.episodeId,chatId:scope.chatId,runId:scope.runId,taskId:scope.taskId,actor:scope.actor, kind: request.kind, body: payload.body, summary: request.summary, previous: request.previous ?? null, parent: parent ?? null, shootingSource: Boolean(request.shootingSource) });
   const writeKey = `${scope.projectId}:${scope.runId}:${scope.taskId}:${request.idempotencyKey}`;
   const commit = async (tx: IDBTransaction) => {
     signal?.throwIfAborted();
     const { episode } = await scoped(tx, scope);
+    if (episode.stageId !== payload.stageId) artifactFailure('SCOPE_MISMATCH', '工件舞台与项目不一致');
     if (request.kind !== 'project_bible' && upstreamRefs.length) {
       const approvals = await result<VisualApproval[]>(tx.objectStore('approvals').index('projectId').getAll(scope.projectId));
       const visual = approvals.filter(item => item.action === 'visual_asset' && item.episodeId === scope.episodeId);
@@ -179,7 +192,7 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
     validateArtifactCapabilities(request.kind, payload.body, heads);
     if (request.media) await result(tx.objectStore('assets').put({ ...request.media, projectId: scope.projectId }));
     if (payload.kind === 'manuscript') await result(tx.objectStore('resources').put({ id: payload.id, projectId: scope.projectId, kind: 'manuscript',
-      parent, shootingSource: request.shootingSource, title: payload.body.title, text: manuscriptMarkdown(payload.body), chatId: scope.chatId, messageId: scope.taskId, createdAt: payload.createdAt, artifact: artifactRef(payload) }));
+      parent, shootingSource: request.shootingSource, title: payload.body.title, text: manuscriptMarkdown(payload.stageId, payload.body), chatId: scope.chatId, messageId: scope.taskId, createdAt: payload.createdAt, artifact: artifactRef(payload) }));
     if (payload.kind === 'script_candidate') await enforceCandidateRepair(tx, payload);
     if (payload.kind === 'qc_report') {
       const candidate = dependencies.find(item => item.kind === 'script_candidate');
@@ -230,7 +243,7 @@ export async function mediaArtifact(asset: { id: string; projectId: string; name
   const fileHash = await hashMedia(asset.file);
   const body = { name: asset.name, mediaType: asset.type.split('/')[0], mime: asset.type, byteLength: asset.file.size,
     fileHash, purpose: asset.name, origin: { kind: 'upload' } };
-  return artifactSchema.parse({ schemaVersion: ARTIFACT_SCHEMA_VERSION, projectId: asset.projectId, episodeId: null, runId: null, taskId: null,
+  return artifactSchema.parse({ schemaVersion: ARTIFACT_SCHEMA_VERSION, stageId: await projectStageId(asset.projectId), projectId: asset.projectId, episodeId: null, runId: null, taskId: null,
     id: `asset:${asset.id}`, kind: 'asset', revision: 1, contentHash: await hashContract(body), authorRole: 'owner', createdAt: asset.addedAt, sceneIds: [], upstreamRefs: [], summary: asset.name, body });
 }
 export async function putMediaArtifact(tx: IDBTransaction, artifact: ProductionArtifact | undefined) {

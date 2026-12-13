@@ -1,4 +1,4 @@
-import { SIMULATOR_PATH } from '../director/stageApi';
+import { simulatorPath, BUNDLED_STORY_STAGE } from '../stages/registry.ts';
 import type { PublishedWork } from './publication';
 
 // Public works are explicit. Studio drafts and the engineering fixture are separate from this list.
@@ -20,5 +20,5 @@ export const FEATURED_EXAMPLES: PublishedWork[] = [
   },
 ].map(work => ({ ...work, updatedAt: 0, episodes: [{
   id: '1', number: 1, title: work.title, description: work.description, coverUrl: work.coverUrl, updatedAt: 0,
-  replayUrl: `${SIMULATOR_PATH}?${new URLSearchParams({ story: work.id, autoplay: '1', hud: '0' })}`,
+  replayUrl: `${simulatorPath(BUNDLED_STORY_STAGE.id)}?${new URLSearchParams({ story: work.id, autoplay: '1', hud: '0' })}`,
 }] }));

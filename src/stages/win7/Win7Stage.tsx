@@ -1,4 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight } from 'lucide-react';
+import { Button } from '../../components/ui/button';
+import { SIMULATOR_PATH, type StageProps } from '../registry';
+import { win7 } from './manifest';
 import './styles/fonts.css';
 import './styles/win7-aero.css';
 import './styles/qq2010.css';
@@ -70,20 +74,19 @@ import { SogouStatusBar } from './components/xp/SogouIme';
 import { DirectorEngine } from './director/DirectorEngine';
 import { parseDirectorScript } from './director/parser';
 import { SAMPLE_STORIES } from './director/sampleStories';
-import { loadStoryProject } from './director/storyLoader';
-import { startStageCheckFrame } from './director/stageCheckFrame';
+import { loadStoryProject } from '../../director/storyLoader';
+import { startStageCheckFrame } from '../../director/stageCheckFrame';
 import {
   INITIAL_STAGE_PROGRESS,
-  STAGE_PATH,
   STAGE_READY,
   STUDIO_PATH,
   type DirectorStageApi,
+  type DirectorStatus,
   type StageProgress,
-} from './director/stageApi';
+} from '../../director/stageApi';
 import {
   CameraState,
   DirectorBridge,
-  DirectorStatus,
   GhostCursorState,
   SogouImeState,
   SubtitleState,
@@ -165,9 +168,8 @@ const OUTFITS = [
   'angel-crown',
 ];
 
-export const App: React.FC = () => {
-  const stageMode = window.location.pathname.replace(/\/$/, '') === STAGE_PATH;
-  const stageUse = stageMode ? new URLSearchParams(window.location.search).get('mode') : null;
+export default function Win7Stage({ mode: stageUse }: StageProps) {
+  const stageMode = stageUse !== 'simulator';
   const checkMode = stageUse === 'check' && window.parent !== window;
   const replayMode = stageUse === 'replay';
   const [phase, setPhase] = useState<SystemPhase>(stageMode ? 'desktop' : 'boot');
@@ -2092,6 +2094,7 @@ export const App: React.FC = () => {
     });
 
     const api: DirectorStageApi = {
+      stageId: win7.id, engineVersion: win7.engineVersion, capabilityVersion: win7.capabilityVersion,
       run: async (script, options) => {
         if (engine.getStatus() !== 'idle') return { status: 'failed', line: 0, message: '已有剧本在回放' };
         const { steps, errors } = parseDirectorScript(script);
@@ -2141,7 +2144,7 @@ export const App: React.FC = () => {
       },
     };
     window.__SIM_DIRECTOR__ = api;
-    const detachCheck = checkMode ? startStageCheckFrame(api) : undefined;
+    const detachCheck = checkMode ? startStageCheckFrame(api, soundEngine) : undefined;
     if (stageMode && !checkMode && window.parent !== window) window.parent.postMessage(STAGE_READY, window.location.origin);
     if (checkMode) soundEngine.muted = true;
 
@@ -2744,10 +2747,15 @@ export const App: React.FC = () => {
       </CameraStage>
 
       {directorHudVisible && directorStatus === 'idle' && (
-        <a href={STUDIO_PATH} className="director-launcher-pill" title="打开导演台（Ctrl/⌘+Shift+D）">导演台 ↗</a>
+        <nav className="director-launcher" aria-label="舞台导航">
+          <Button asChild variant="ghost" className="director-launcher-pill">
+            <a href={SIMULATOR_PATH}><ArrowLeft size={14} aria-hidden="true" />模拟器列表</a>
+          </Button>
+          <Button asChild variant="ghost" className="director-launcher-pill">
+            <a href={STUDIO_PATH} title="打开导演台（Ctrl/⌘+Shift+D）">导演台<ArrowUpRight size={14} aria-hidden="true" /></a>
+          </Button>
+        </nav>
       )}
     </>
   );
-};
-
-export default App;
+}

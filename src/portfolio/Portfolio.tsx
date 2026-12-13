@@ -1140,7 +1140,7 @@ export default function Portfolio() {
               </button>
               <a href={SIMULATOR_PATH}>
                 <Monitor size={17} aria-hidden="true" />
-                <span>桌面模拟器</span>
+                <span>模拟器</span>
               </a>
               <a href={STUDIO_PATH}>
                 <Clapperboard size={17} aria-hidden="true" />
@@ -1481,7 +1481,7 @@ export default function Portfolio() {
 
                 <div className="cinema-footer-col">
                   <h3>创作工具</h3>
-                  <a href={SIMULATOR_PATH}>桌面模拟器</a>
+                  <a href={SIMULATOR_PATH}>模拟器</a>
                   <a href={STUDIO_PATH}>AI 导演台</a>
                   <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
                     {PUBLISHER_NAME}

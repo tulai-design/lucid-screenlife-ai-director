@@ -1,10 +1,12 @@
-import { SCREEN_ACTIONS } from './screenDirections.ts';
+import { stageIdSchema } from './productionContract.ts';
+import { stageContracts } from '../stages/contracts.ts';
+import { createManuscriptSchema, createStoryboardSchema } from '../stages/authoring.ts';
 import { creativeBriefSchema } from './creativeBrief.ts';
 import { isStageCheckReport, type StageCheckReport } from './stageCheckProtocol.ts';
 import { candidateReviewSchema } from './candidateReview.ts';
 import { z } from 'zod';
 import { crewRoleSchema } from './crewProtocol.ts';
-import { ARTIFACT_SCHEMA_VERSION, beatIdSchema, beatRefSchema, contentHashSchema, framingSchema, lineRangeSchema, msSchema, rectSchema,
+import { ARTIFACT_SCHEMA_VERSION, beatIdSchema, beatRefSchema, contentHashSchema, framingSchema, lineRangeSchema, msSchema,
   revisionSchema, sceneIdSchema, scopeSchema, textSchema, timestampSchema, uuidSchema } from './productionContract.ts';
 import { executionStampSchema, sceneStateSchema } from './qcProtocol.ts';
 
@@ -15,7 +17,7 @@ export const artifactIdSchema = z.string().refine(value => {
   return extra === undefined && (Object.values(ARTIFACT_PREFIX) as string[]).includes(prefix) && uuidSchema.safeParse(id).success;
 }, '工件 ID 必须使用类型前缀和 UUID');
 export const artifactRefSchema = z.strictObject({
-  ...scopeSchema.shape, kind: artifactKindSchema, id: artifactIdSchema, revision: revisionSchema, contentHash: contentHashSchema,
+  ...scopeSchema.shape, stageId: stageIdSchema, kind: artifactKindSchema, id: artifactIdSchema, revision: revisionSchema, contentHash: contentHashSchema,
 }).refine(ref => ref.id.startsWith(`${ARTIFACT_PREFIX[ref.kind]}:`), '工件种类与 ID 前缀不一致');
 export type ArtifactRef = z.infer<typeof artifactRefSchema>;
 const typedRef = (kind: ArtifactRef['kind']) => artifactRefSchema.refine(ref => ref.kind === kind, `需要 ${kind} 工件引用`);
@@ -35,28 +37,19 @@ export const designSheetBodySchema = z.strictObject({
     return ids.length === block.assets.length && ids.every(id => block.assets.some(asset => asset.id === id));
   }, '请锁定段落实际引用的素材')).min(1).max(200),
 }).refine(({ blocks }) => new Set(blocks.map(block => block.id)).size === blocks.length && blocks.every(block => !block.beatId || block.sceneId), '段落标识必须唯一，节拍必须属于场次');
-const dialogueSchema = z.strictObject({ characterId: textSchema(80), text: z.string().min(1).max(6000).refine(value => Boolean(value.trim()), '对白不能为空'), delivery: z.enum(['sent', 'draft', 'deleted_draft', 'onscreen']).describe('仅逐字呈现的正文。sent 发出的聊天，draft 保留的草稿，deleted_draft 逐字删除的草稿，onscreen 屏幕上可读的原文。动作、媒体和括号说明写入 screenAction。') });
-export const manuscriptBodySchema = z.strictObject({
-  title: textSchema(120), scenes: z.array(z.strictObject({
-    id: sceneIdSchema, title: textSchema(120), timeAnchor: textSchema(120), objective: textSchema(1000), hook: textSchema(1000),
-    beats: z.array(z.strictObject({ id: beatIdSchema, windowIntent: textSchema(200), emotion: textSchema(200),
-      screenAction: textSchema(6000),
-      requires: z.array(z.enum(SCREEN_ACTIONS)).max(SCREEN_ACTIONS.length).optional().describe('本拍必须实际执行的动作。audio 为真实录音或音乐，sound_effect 可用内置音效。可选设想留在画面说明中。'),
-      dialogue: z.array(dialogueSchema).max(100), subtext: textSchema(2000),
-      triggers: z.array(textSchema(500)).max(20), pacing: textSchema(2000),
-    })).min(1).max(200),
-  })).max(200),
-  markdown: z.string().max(60_000).optional(),
-}).superRefine((body, ctx) => {
-  if (body.markdown === undefined ? !body.scenes.length : !body.markdown.trim() || body.scenes.length > 0) {
-    ctx.addIssue({ code: 'custom', path: ['scenes'], message: '请提供原文和空场次列表，或只提供结构化分场' });
-  }
-  const ids = body.scenes.map(scene => scene.id);
-  if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['scenes'], message: '场次 ID 重复' });
-  body.scenes.forEach((scene, i) => {
-    if (new Set(scene.beats.map(beat => beat.id)).size !== scene.beats.length) ctx.addIssue({ code: 'custom', path: ['scenes', i, 'beats'], message: 'Beat ID 重复' });
-  });
-});
+const authoringSchemas = stageContracts.map(stage => ({
+  stage,
+  manuscript: createManuscriptSchema(stage),
+  storyboard: createStoryboardSchema(stage, {
+    manuscript: typedRef('manuscript'), check: typedRef('script_check'), asset: typedRef('asset'), execution: executionStampSchema,
+  }).refine(body => body.execution.stageId === stage.id && body.manuscript.stageId === stage.id, '分镜与原稿的舞台不一致'),
+}));
+export function authoringFor(id: unknown) {
+  const schemas = authoringSchemas.find(entry => entry.stage.id === id);
+  if (!schemas) throw new Error('未知的创作舞台');
+  return schemas;
+}
+export const manuscriptBodySchema = z.union(authoringSchemas.map(entry => entry.manuscript));
 export const projectBibleBodySchema = z.strictObject({
   framing: framingSchema,
   ownerNotes: z.string().max(2400).optional(),
@@ -65,23 +58,7 @@ export const projectBibleBodySchema = z.strictObject({
   facts: z.array(z.strictObject({ id: uuidSchema, text: textSchema(1500), source: typedRef('manuscript') })).max(200),
   timeline: z.array(textSchema(500)).max(100), constraints: z.array(textSchema(500)).max(50), assetIndex: z.array(typedRef('asset')).max(200),
 });
-export const storyboardBodySchema = z.strictObject({
-  manuscript: typedRef('manuscript'), execution: executionStampSchema,
-  scenes: z.array(z.strictObject({
-    sceneId: sceneIdSchema,
-    initialLayout: z.strictObject({
-      windows: z.array(z.strictObject({ instanceId: textSchema(120), appId: textSchema(60), bounds: rectSchema, zIndex: z.number().int(), focused: z.boolean() })).max(20),
-      reservedAreas: z.array(z.strictObject({ bounds: rectSchema, purpose: textSchema(300) })).max(20),
-      previousState: typedRef('script_check').optional(),
-    }),
-    beats: z.array(z.strictObject({
-      beatId: beatIdSchema, anchors: z.array(textSchema(250)).min(1).max(20),
-      camera: z.strictObject({ focus: textSchema(250), scale: z.number().min(.1).max(20), durationMs: msSchema, resetAt: textSchema(300) }),
-      cursor: textSchema(1500), subtitlePolicy: z.enum(['none', 'safe_region']), subtitleRegions: z.array(rectSchema).max(10),
-      assets: z.array(typedRef('asset')).max(30),
-    })).min(1).max(200),
-  })).min(1).max(200),
-});
+export const storyboardBodySchema = z.union(authoringSchemas.map(entry => entry.storyboard));
 export const audioSourceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('builtin'), soundId: textSchema(100) }),
   z.strictObject({ kind: z.literal('asset'), ref: typedRef('asset') }),
@@ -136,7 +113,7 @@ export const assetBodySchema = z.strictObject({
   ]),
 });
 const metadata = {
-  schemaVersion: z.literal(ARTIFACT_SCHEMA_VERSION), ...scopeSchema.shape,
+  schemaVersion: z.literal(ARTIFACT_SCHEMA_VERSION), ...scopeSchema.shape, stageId: stageIdSchema,
   id: artifactIdSchema, revision: revisionSchema, contentHash: contentHashSchema,
   runId: uuidSchema.nullable(), taskId: uuidSchema.nullable(),
   authorRole: z.enum([...crewRoleSchema.options, 'owner', 'stage']),
@@ -183,8 +160,18 @@ export const artifactSchema = z.discriminatedUnion('kind', variants).superRefine
     else Object.values(value).forEach(visit);
   }
   visit(artifact.body);
+  if (artifact.kind === 'manuscript' && !authoringFor(artifact.stageId).manuscript.safeParse(artifact.body).success) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: '原稿的对白或动作与项目舞台不一致' });
+  }
+  if ('execution' in artifact.body && artifact.body.execution.stageId !== artifact.stageId) {
+    ctx.addIssue({ code: 'custom', path: ['body', 'execution'], message: '执行环境与工件舞台不一致' });
+  }
+  if (artifact.kind === 'script_check' && (artifact.body.runtimeReport.evidence?.stageId !== artifact.stageId ||
+      artifact.body.sceneStates.some(state => !authoringFor(artifact.stageId).stage.world.safeParse(state.world).success))) {
+    ctx.addIssue({ code: 'custom', path: ['body', 'runtimeReport'], message: '试跑凭证与工件舞台不一致' });
+  }
   for (const ref of allRefs) {
-    if (ref.projectId !== artifact.projectId || ref.episodeId && artifact.episodeId && ref.episodeId !== artifact.episodeId && artifact.kind !== 'project_bible') {
+    if (ref.stageId !== artifact.stageId || ref.projectId !== artifact.projectId || ref.episodeId && artifact.episodeId && ref.episodeId !== artifact.episodeId && artifact.kind !== 'project_bible') {
       ctx.addIssue({ code: 'custom', path: ['upstreamRefs'], message: '工件引用越出项目或剧集作用域' });
     }
     if (ref.id === artifact.id) ctx.addIssue({ code: 'custom', path: ['upstreamRefs'], message: '工件不能引用自己' });
@@ -192,8 +179,8 @@ export const artifactSchema = z.discriminatedUnion('kind', variants).superRefine
 });
 export type ProductionArtifact = z.infer<typeof artifactSchema>;
 export function artifactRef(artifact: ProductionArtifact): ArtifactRef {
-  return { id: artifact.id, kind: artifact.kind, revision: artifact.revision, contentHash: artifact.contentHash, projectId: artifact.projectId, episodeId: artifact.episodeId };
+  return { stageId: artifact.stageId, id: artifact.id, kind: artifact.kind, revision: artifact.revision, contentHash: artifact.contentHash, projectId: artifact.projectId, episodeId: artifact.episodeId };
 }
 export function sameArtifact(first: ArtifactRef, second: ArtifactRef) {
-  return first.id === second.id && first.kind === second.kind && first.revision === second.revision && first.contentHash === second.contentHash && first.projectId === second.projectId && first.episodeId === second.episodeId;
+  return first.stageId === second.stageId && first.id === second.id && first.kind === second.kind && first.revision === second.revision && first.contentHash === second.contentHash && first.projectId === second.projectId && first.episodeId === second.episodeId;
 }

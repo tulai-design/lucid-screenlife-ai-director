@@ -516,7 +516,7 @@ export default function DirectorConversation({
     setApplying(true);
     setError('');
     try {
-      validateDeliveredScript(candidate.script, [...assets.map(asset => ({ ref: `asset:${asset.id}` })), ...bundled.values()], episode.script);
+      validateDeliveredScript(episode.stageId, candidate.script, [...assets.map(asset => ({ ref: `asset:${asset.id}` })), ...bundled.values()], episode.script);
       const readyToReview = (message: ProjectMessage) => message.proposal?.status === 'pending' &&
         message.proposal.script === candidate.script && !isProposalStale(episode, message.proposal);
       const stored = await onCommit(stored => {

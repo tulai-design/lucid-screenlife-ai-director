@@ -1,4 +1,13 @@
-import type { OfflineSoundSink } from '../utils/sound';
+export interface OfflineSoundSink {
+  sample(url: string, gain: number, rate: number, delaySec: number, durationSec?: number): void;
+  play(id: string, url: string, gain: number, loop: boolean, wait: boolean): Promise<void>;
+  stop(id?: string): void;
+  volume(id: string, gain: number, duration: number): void;
+  silence(muted: boolean): void;
+  generate(gain: number, duration: number, schedule: (context: BaseAudioContext, output: AudioNode, at: number, gain: number) => void, key?: string): void;
+  loadMusic(sources: string[], title: string): Promise<AudioBuffer>;
+  setMusic(buffer?: AudioBuffer, offset?: number, gain?: number): void;
+}
 
 export const EXPORT_SAMPLE_RATE = 48_000;
 
@@ -104,7 +113,7 @@ export class OfflineStageAudio implements OfflineSoundSink {
       }
     }
     const reason = oversized ? '在线音源超过单曲 32 MB 的解码限制' : '在线音源无法在浏览器读取或解码';
-    throw new Error(`QQ 音乐《${title}》${reason}。请检查音源，或把可用音频加入本集素材并用 audio.play 播放。`);
+    throw new Error(`音乐《${title}》${reason}。请检查音源，或把可用音频加入本集素材并用 audio.play 播放。`);
   }
 
   setMusic(buffer?: AudioBuffer, offset = 0, gain = 0) {

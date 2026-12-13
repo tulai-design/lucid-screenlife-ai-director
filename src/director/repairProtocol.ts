@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { artifactRefSchema, type ProductionArtifact } from './artifactProtocol.ts';
 import { qcIssueSchema } from './qcProtocol.ts';
 import { beatRefSchema, canonicalJson } from './productionContract.ts';
-import { parseDirectorScript } from './parser.ts';
+import { productionStageFor } from '../stages/production.ts';
 import { evidenceLayout } from './stageEvidence.ts';
 
 export const repairAssignmentSchema = z.strictObject({
@@ -12,8 +12,8 @@ export const repairAssignmentSchema = z.strictObject({
   findings: z.array(qcIssueSchema).max(100), preserve: z.array(z.strictObject({ beat: beatRefSchema, description: z.string() })).max(2),
 });
 export type RepairAssignment = z.infer<typeof repairAssignmentSchema>;
-export function scriptBeatBlocks(script: string) {
-  const parsed = parseDirectorScript(script), layout = evidenceLayout(script, parsed.steps);
+export function scriptBeatBlocks(script: string, stageId: string) {
+  const parsed = productionStageFor(stageId).parseDirectorScript(script), layout = evidenceLayout(script, parsed.steps);
   const blocks = new Map<string, string[]>();
   for (const row of parsed.steps) {
     const scene = layout.markers.find(marker => row.line >= marker.line && row.line <= marker.throughLine)?.sceneId ?? 'Scene 01';
@@ -23,7 +23,7 @@ export function scriptBeatBlocks(script: string) {
   return blocks;
 }
 export function validateRepairSource(original: string, next: string, assignment: RepairAssignment, manuscript: Extract<ProductionArtifact, { kind: 'manuscript' }>) {
-  const before = scriptBeatBlocks(original), after = scriptBeatBlocks(next);
+  const before = scriptBeatBlocks(original, manuscript.stageId), after = scriptBeatBlocks(next, manuscript.stageId);
   const allowed = new Set(assignment.findings.filter(issue => assignment.sceneScope.includes(issue.beat.sceneId)).map(issue => `${issue.beat.sceneId}/${issue.beat.beatId}`));
   // Missing measurement is resolved by re-running the same candidate, not arbitrary rewrites.
   for (const key of new Set([...before.keys(), ...after.keys()])) {

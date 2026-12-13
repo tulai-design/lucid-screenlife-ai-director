@@ -1,4 +1,5 @@
-import type { StageAudioState } from '../director/stageEvidence';
+import type { StageAudioState } from '../../../director/stageEvidence';
+import type { OfflineSoundSink } from '../../../director/offlineStageAudio';
 // Authentic Windows 7, QQ 2010 & Mechanical Keyboard/Mouse Foley Audio Engine
 // Plays real PCM WAV / MP3 samples via Web Audio API AudioBuffers with capture stream fan-out.
 
@@ -6,16 +7,6 @@ import { SOUND_URLS, type SoundKey } from '../director/soundCatalog';
 export type { SoundKey } from '../director/soundCatalog';
 
 export interface PlaybackObservation { source: string; triggerId?: string; triggerAt: number | null; startAt: number | null; running: boolean }
-export interface OfflineSoundSink {
-  sample(url: string, gain: number, rate: number, delaySec: number, durationSec?: number): void;
-  play(id: string, url: string, gain: number, loop: boolean, wait: boolean): Promise<void>;
-  stop(id?: string): void;
-  volume(id: string, gain: number, duration: number): void;
-  silence(muted: boolean): void;
-  generate(gain: number, duration: number, schedule: (context: BaseAudioContext, output: AudioNode, at: number, gain: number) => void, key?: string): void;
-  loadMusic(sources: string[], title: string): Promise<AudioBuffer>;
-  setMusic(buffer?: AudioBuffer, offset?: number, gain?: number): void;
-}
 class SoundEngine {
   public offlineSink?: OfflineSoundSink;
   private evidenceTrigger: { id: string; at: number } | null | undefined;

@@ -1,3 +1,4 @@
+import { stageBinding } from '../stages/registry.ts';
 import type { VideoExportReceipt } from '../director/agentProtocol';
 import { assetsForScript, getEpisodeForExport, listAssets, type ProjectMessage, type ProjectVideoExport, type StudioEpisode, type StudioProject } from './projectStore';
 import { submitVideoExport } from './videoExportClient';
@@ -17,10 +18,10 @@ export async function startChatVideoExport(project: StudioProject, episode: Stud
         (current.scriptManuscriptId !== undefined && current.scriptManuscriptId !== current.selectedManuscriptId)) {
       throw new Error('本集剧本已更新，请基于当前版本重新请求导出');
     }
-    const referenced = assetsForScript(current.script, assets);
+    const referenced = assetsForScript(current.stageId, current.script, assets);
     uploadStarted = true;
     const job = await submitVideoExport({
-      ...request.options, script: current.script, baseUrl: project.baseUrl, title: `${project.title} · ${current.title}`,
+      ...request.options, stageBinding: stageBinding(current.stageId), script: current.script, baseUrl: project.baseUrl, title: `${project.title} · ${current.title}`,
       episode: { projectId: project.id, episodeId: current.id, revision: current.revision },
     }, referenced, request.requestId);
     result = { ...request, status: 'submitted', job };

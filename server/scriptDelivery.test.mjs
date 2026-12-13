@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import { fixtureReport, fixtureReview } from './fixtures/stageEvidence.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +16,7 @@ const candidate = { checkId: randomUUID(), script, report };
 const review = await fixtureReview(candidate.checkId, script);
 
 test('approval and short acknowledgements preserve the confirmed manuscript, explicit revisions stay available', () => {
-  const approved = { episode: { manuscript: { artifact: { revision: 5 } } }, manuscriptStorage: true, manuscriptCatalog: [], stageCheck: true };
+  const approved = { stageBinding: stageBinding('win7'), episode: { manuscript: { artifact: { revision: 5 } } }, manuscriptStorage: true, manuscriptCatalog: [], stageCheck: true };
   for (const text of ['可以的。', '定稿了', '确认定稿', '继续', '已确认第 5 版原稿，继续编排本集剧本。']) {
     const input = { ...approved, messages: [{ role: 'user', text }], manuscriptDecision: text.startsWith('已确认') ? { action: 'cut', artifact: approved.episode.manuscript.artifact } : undefined };
     const director = capabilitiesFor('director', input);
@@ -32,7 +33,7 @@ test('approval and short acknowledgements preserve the confirmed manuscript, exp
 test('an episode without a manuscript can deliver a playable script while respecting tool permissions', () => {
   const direct = '确认第 1 集无需原稿，直接制作 QQ 运镜测试剧本。';
   const messages = [{ role: 'user', text: direct }];
-  const input = { script: '', title: '项目', profileId: 'model', messages, assets: [], manuscriptCatalog: [],
+  const input = { stageBinding: stageBinding('win7'), script: '', title: '项目', profileId: 'model', messages, assets: [], manuscriptCatalog: [],
     episode: { title: '第 1 集', number: 1, summary: '' }, stageCheck: true };
   assert.equal(wantsDirectScript(messages), true);
   assert.equal(wantsScriptDelivery(direct), true);
@@ -87,7 +88,7 @@ test('review recovers exact JSONL from an old complete trial and retains version
   assert.deepEqual(passedCandidates({ messages }), []);
   assert.throws(() => proposalFromCandidate('', { ...candidate, report: newerPartial }), /尚未完成全稿试跑/);
 
-  const episode = { id: 'episode-1', revision: 0, script: '' };
+  const episode = { stageId: 'win7', id: 'episode-1', revision: 0, script: '' };
   assert.equal(reviewedCandidate(episode, candidate).status, 'pending');
   const proposal = reviewedCandidate(episode, { ...candidate, qcReview: { ...review, rules: { ...review.rules, audio_sync: 'not_applicable' } } });
   assert.equal(proposal.script, script);
@@ -107,7 +108,7 @@ test('chat prose is never inferred as a persisted manuscript', () => {
     { id: 'draft', role: 'assistant', member: 'writer', text, tools: [{ name: 'inspect_stage', state: 'done', detail: '工具回执' }] },
     { id: 'review', role: 'user', text: '确认定稿' },
   ], contextSummary: { text: '编剧交付了故事大纲', throughMessageId: 'draft' } };
-  const context = { project: { title: '项目' }, episode: { title: '第 1 集', number: 1, summary: '', script: '' },
+  const context = { project: { stageId: 'win7', id: 'p', title: '项目' }, episode: { stageId: 'win7', projectId: 'p', title: '第 1 集', number: 1, summary: '', script: '' },
     assets: [], bundled: new Map(), resources: [], manuscriptEpisodes: new Map(), roles: {}, skills: [], disabledSkills: [] };
   const input = prepareContextInput(context, chat, 'model', contextHistory(chat), [], [], []);
   assert.equal('manuscriptCandidate' in input, false);

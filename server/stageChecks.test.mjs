@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import { fixtureReport } from './fixtures/stageEvidence.mjs';
 const waitFor = async predicate => { for (let i = 0; !predicate(); i++) { if (i > 200) throw new Error('event missing'); await new Promise(resolve => setTimeout(resolve, 2)); } };
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ test('a one-time browser report resumes just its waiting tool call', async () =>
   const checks = stageChecks();
   const events = [];
   const run = checks.runner(event => events.push(event));
-  const pending = run('message', { script, throughLine: 1 }, new AbortController().signal);
+  const pending = run('message', { stageBinding: stageBinding('win7'), script, throughLine: 1 }, new AbortController().signal);
   await waitFor(() => events.length > 0);
   assert.equal(events[0].type, 'stage-check');
   const id = events[0].check.checkId;
@@ -25,7 +26,7 @@ test('a probe returns observations without accepting candidate credentials', asy
   const checks = stageChecks();
   const events = [];
   const run = checks.runner(event => events.push(event));
-  const pending = run('director', { script, purpose: 'probe' }, new AbortController().signal);
+  const pending = run('director', { stageBinding: stageBinding('win7'), script, purpose: 'probe' }, new AbortController().signal);
   await waitFor(() => events.length > 0);
   const request = events[0].check;
   assert.equal(request.purpose, 'probe');
@@ -40,8 +41,8 @@ test('parallel requests run in browser order, and cancelled checks release their
   const controller = new AbortController();
   const events = [];
   const run = checks.runner(event => events.push(event));
-  const pending = run('message', { script }, controller.signal);
-  const next = run('another', { script }, new AbortController().signal);
+  const pending = run('message', { stageBinding: stageBinding('win7'), script }, controller.signal);
+  const next = run('another', { stageBinding: stageBinding('win7'), script }, new AbortController().signal);
   await waitFor(() => events.length > 0);
   assert.equal(events.length, 1);
   const firstId = events[0].check.checkId;
@@ -61,6 +62,6 @@ test('stage checks can continue beyond the former six-check round limit', async 
   });
   const signal = new AbortController().signal;
   for (let index = 0; index < 8; index++) {
-    assert.deepEqual(await run('message', { script }, signal), passed);
+    assert.deepEqual(await run('message', { stageBinding: stageBinding('win7'), script }, signal), passed);
   }
 });

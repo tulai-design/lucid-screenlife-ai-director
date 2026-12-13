@@ -9,7 +9,9 @@
 
 官网为 [lucid.tulai.design](https://lucid.tulai.design)，源代码位于 [tulai-design/lucid-screenlife-ai-director](https://github.com/tulai-design/lucid-screenlife-ai-director)。
 
-首页 `/` 展示公开作品，`/simulator` 可以自由体验 Win7 模拟桌面。发布和未来多设备回放见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
+首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 后在 `/simulator/win7` 自由操作桌面。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
+
+**工作区版本**　创作协议已切换至 `lucid-production/8`。浏览器会打开独立的新工作区，旧数据留在原位置。新版不读取旧项目或缺少舞台身份的回放。前后端请同步更新。详见[创作系统与舞台解耦记录](docs/plans/stage-independent-production.md)。
 
 在「剧集 → 发布本集」填写公开的作品信息，可从素材库选择并裁剪封面、设置图片标题，然后发布当前剧本。也可在群聊请导演先设置发布图片。观众打开作品集后，由浏览器运行 Win7 舞台播放本集。公开剧本、引用的项目素材、封面和剧集清单放在 `director-config` 持久卷的 `published/` 下。可用 `DIRECTOR_PUBLISH_DIR` 指定另一个持久目录。旧 MP4 作品仍可播放，逐集重新发布后会替换并清理旧 MP4。
 

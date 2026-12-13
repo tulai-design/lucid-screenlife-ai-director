@@ -1,8 +1,8 @@
 import type { ArtifactRef } from './artifactProtocol';
 import { candidateReviewSchema, reviewMatchesEvidence, type CandidateReview } from './candidateReview.ts';
-import { parseDirectorScript } from './parser.ts';
+import { productionStageFor } from '../stages/production.ts';
 import { isStageCheckReport, STAGE_CHECK_MAX_SCRIPT, type StageCheckReport } from './stageCheckProtocol.ts';
-import { referencedAssets } from './projectAssets.ts';
+import type { ProductionStageId } from '../stages/registry.ts';
 import type { AgentAsset, ScriptProposal } from './agentProtocol.ts';
 import { sameStageFraming, type StageFraming } from './stageApi.ts';
 
@@ -18,21 +18,24 @@ export interface ScriptCandidate {
 export function completeStageCheck(script: string, report: StageCheckReport) {
   if (!script.trim() || script.length > STAGE_CHECK_MAX_SCRIPT || !isStageCheckReport(report) ||
     report.status !== 'passed' || !report.evidence || report.evidence.coverage !== 'full' || report.evidence.steps.length !== report.checkedSteps || report.evidence.totalSteps !== report.checkedSteps || !report.evidence.sceneStates.length || report.failedAtLine !== undefined || report.issues.length) return false;
-  const parsed = parseDirectorScript(script);
+  const parsed = productionStageFor(report.evidence.stageId).parseDirectorScript(script);
   return !parsed.errors.length && parsed.steps.length > 0 && report.checkedSteps === parsed.steps.length &&
     report.evidence.steps.every((step, index) => step.line === parsed.steps[index].line && step.op === parsed.steps[index].step.op) &&
     (report.throughLine === undefined || report.throughLine >= parsed.steps.at(-1)!.line);
 }
 
-export function validateDeliveredScript(script: string, assets: readonly Pick<AgentAsset, 'ref'>[], baseScript = '') {
+export function validateDeliveredScript(stageId: ProductionStageId, script: string, assets: readonly Pick<AgentAsset, 'ref'>[], baseScript = '') {
   if (!script.trim() || script.length > STAGE_CHECK_MAX_SCRIPT) throw new Error('候选剧本为空或超过大小上限');
-  const { steps, errors } = parseDirectorScript(script);
+  const stage = productionStageFor(stageId);
+  const { steps, errors } = stage.parseDirectorScript(script);
   if (errors.length) throw new Error(errors.slice(0, 4).map(({ line, message }) => `第 ${line} 行：${message}`).join('；'));
   if (!steps.length) throw new Error('剧本缺少可执行指令');
-  const known = new Set([...assets.filter(({ ref }) => ref.startsWith('asset:')).map(({ ref }) => ref.slice(6)), ...referencedAssets(baseScript)]);
-  for (const id of referencedAssets(script)) if (!known.has(id)) throw new Error(`素材 ${id} 不在项目库或本轮引用里`);
-  if (/"(?:url|src|wallpaperUrl|avatarUrl|photoUrl|imageUrl|userAvatarUrl)"\s*:\s*"(?:https?:|\/\/|data:|blob:|\/api\/)/i.test(steps.map(({ step }) => JSON.stringify(step)).join('\n'))) {
-    throw new Error('请使用项目本地素材或舞台内置文件路径');
+  const known = new Set([...assets.filter(({ ref }) => ref.startsWith('asset:')).map(({ ref }) => ref.slice(6)), ...stage.referencedAssets(baseScript)]);
+  for (const id of stage.referencedAssets(script)) if (!known.has(id)) throw new Error(`素材 ${id} 不在项目库或本轮引用里`);
+  for (const { step } of steps) {
+    stage.visitMedia(step, problem => { throw new Error(problem.message); }, (_record, _key, ref) => {
+      if (/^(?:https?:|\/\/|data:|blob:|\/api\/)/i.test(ref)) throw new Error('请使用项目本地素材或舞台内置文件路径');
+    });
   }
   return steps;
 }

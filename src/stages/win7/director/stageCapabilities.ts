@@ -11,8 +11,6 @@ interface StageCapability {
   sounds?: typeof BUILTIN_SOUND_CATALOG;
 }
 
-export const STAGE_CAPABILITY_VERSION = 'win7-capabilities/2';
-
 export const DESKTOP_LAUNCH_GUIDANCE = '从桌面启动 QQ 音乐、QQ2010 或记事本时，用 cursor.dblclick 的 target 分别指向 desktop.icon:qq-music、desktop.icon:qq 或 desktop.icon:notepad。自建文件用 desktop.file:<文件ID>。单独指定 x/y 会演示双击动作，无法开窗。双击图标后无需再用 os.open。';
 
 export const QQ_DRAFT_EXAMPLE = '{"op":"type","target":"qq.chat.input:lin","draft":"我有点怕。","hesitateMs":1800,"eraseCps":13,"afterErasePauseMs":420,"text":"你还在吗？","submit":true}';

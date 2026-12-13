@@ -1,9 +1,12 @@
+import { agentStageForBinding } from '../src/stages/agents.ts';
+import { matchesStage } from '../src/stages/registry.ts';
+import { stageBindingSchema } from '../src/director/productionContract.ts';
 import { diagnosticSnapshot, diagnosticError, sanitizeDiagnostic } from './diagnostics.ts';
 import { mediaTasks } from './mediaGeneration.ts';
 import { customVoices, manageVoiceAccount } from './customVoices.ts';
 import { customVoiceSchema } from '../src/director/customVoices.ts';
 import { generationRequest, mediaGenerationSchema, SEED_AUDIO_EXAMPLE } from '../src/director/mediaGeneration.ts';
-import { SOUND_URLS } from '../src/director/soundCatalog.ts';
+import { productionStageFor } from '../src/stages/production.ts';
 import { estimateTokens } from '../src/director/contextProtocol.ts';
 import { providerTasks } from './providerTasks.ts';
 import { ReceiptBindings } from './receiptBindings.ts';
@@ -20,7 +23,7 @@ import { projectBibleContext } from '../src/director/productionContext.ts';
 import { streamReply } from './agentModelLoop.ts';
 import { artifactRefSchema, artifactSchema, artifactRef, sameArtifact, type ArtifactRef } from '../src/director/artifactProtocol.ts';
 import { isArtifactTool } from '../src/director/artifactTools.ts';
-import { artifactFailure, artifactIssues, bodyRefs, manuscriptMarkdown, saveManuscriptSchema, ArtifactValidationError, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
+import { artifactFailure, artifactIssues, bodyRefs, manuscriptMarkdown, writingFor, ArtifactValidationError, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
 import { sceneIdSchema, scopeSchema, uuidSchema, type ContractIssue } from '../src/director/productionContract.ts';
 import { creativeBriefSchema, creativeBrief, sameBrief } from '../src/director/creativeBrief.ts';
 import { visualDecisionSchema } from '../src/director/visualApproval.ts';
@@ -28,7 +31,7 @@ import { designContribution, directorDesignSchema, designDecisionSchema, type De
 import { hashContract } from '../src/director/productionContract.ts';
 import { buildCandidateReview, qcReportDraftSchema } from '../src/director/candidateReview.ts';
 import { PRODUCTION_PROTOCOL } from '../src/director/productionContract.ts';
-import { CREW_ROLES } from '../src/director/crewProtocol.ts';
+import { CREW_ROLES, CREW_SKILLS } from '../src/director/crewProtocol.ts';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
@@ -40,11 +43,10 @@ import {
   type ScriptEdit, type ScriptProposal, type SearchSource, type SpecialistRole, type StudioRole,
 } from '../src/director/agentProtocol';
 import {
-  BUILTIN_SKILLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, selectedRoleTools, toolsForRole, isDirectorTool,
+  LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, selectedRoleTools, toolsForRole, isDirectorTool,
   type DirectorSkill,
 } from '../src/director/capabilities';
-import { parseDirectorScript } from '../src/director/parser';
-import { ASSET_ID, bundledAssetType, isSupportedAsset, referencedAssets } from '../src/director/projectAssets';
+import { ASSET_ID, bundledAssetType, isSupportedAsset } from '../src/director/projectAssets';
 import { inspectStage } from './stageCatalog.ts';
 import { TrialProgress } from './trialProgress.ts';
 import { resolveSceneTitle, sceneMarkers } from '../src/director/scriptScenes';
@@ -85,7 +87,7 @@ const ACTION_REQUEST = /开始(?:任务|制作|重做|改写)|开工|直接(?:�
 const DEFERRED_HANDOFF = /(?:之后|接下来|下一步).{0,45}(?:交给|交由|让|请|派给|交)(?:.{0,12})(?:编剧|美术|摄影|音效|脚本|审片)|等.{0,22}(?:收到|拿到|确认).{0,30}(?:再|才)/;
 
 function skillId(value: unknown): value is string {
-  return typeof value === 'string' && (LOCAL_SKILL_ID.test(value) || BUILTIN_SKILLS.some(skill => skill.id === value));
+  return typeof value === 'string' && (LOCAL_SKILL_ID.test(value) || CREW_SKILLS.some(skill => skill === value));
 }
 
 function parseSkills(value: AgentInput['skills']): DirectorSkill[] {
@@ -115,7 +117,7 @@ function parseTeam(value: AgentInput['team']): AgentInput['team'] {
         Object.keys(role).some(key => !['profileId', 'responsibilities', 'constraints', 'skillIds', 'toolIds'].includes(key)) ||
         (role.profileId !== undefined && (typeof role.profileId !== 'string' || role.profileId.length > 80)) ||
         [role.responsibilities, role.constraints].some(text => text !== undefined && (typeof text !== 'string' || text.length > ROLE_INSTRUCTION_LIMIT)) ||
-        (role.skillIds !== undefined && (!Array.isArray(role.skillIds) || role.skillIds.length > MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length || !role.skillIds.every(skillId))) ||
+        (role.skillIds !== undefined && (!Array.isArray(role.skillIds) || role.skillIds.length > MAX_LOCAL_SKILLS + CREW_SKILLS.length || !role.skillIds.every(skillId))) ||
         (role.toolIds !== undefined && (!Array.isArray(role.toolIds) || role.toolIds.length > TOOL_IDS.length || !role.toolIds.every(id => isDirectorTool(id) && toolsForRole(key).includes(id))))) {
       throw new BodyError(`${STUDIO_ROLES[key].name}的模型或职责配置无效`);
     }
@@ -159,6 +161,8 @@ function validResearch(source: SearchSource) {
 function parseInput(value: unknown): AgentInput {
   const input = value as Partial<AgentInput> | null;
   if (input?.protocolVersion !== PRODUCTION_PROTOCOL) throw new BodyError('导演协议版本不一致，请刷新页面后重试', 409);
+  const binding = stageBindingSchema.safeParse(input.stageBinding);
+  if (!binding.success) throw new BodyError('制作舞台缺失、不支持或版本不一致，请刷新项目后重试', 409);
   if (!input || typeof input.profileId !== 'string' || typeof input.title !== 'string' || typeof input.script !== 'string' || input.script.length > MAX_SCRIPT_LENGTH ||
       !Array.isArray(input.messages) || !input.messages.length || input.messages.length > MAX_CONTEXT_MESSAGES ||
       !Array.isArray(input.assets) || input.assets.length > 6) throw new BodyError('项目上下文无效，或剧本超过 AI 编排大小上限');
@@ -186,8 +190,13 @@ function parseInput(value: unknown): AgentInput {
   const scriptCandidates = input.scriptCandidates;
   if (scriptCandidates !== undefined && (!Array.isArray(scriptCandidates) || scriptCandidates.length > 4 || scriptCandidates.some(candidate =>
     !candidate || typeof candidate.checkId !== 'string' || !ASSET_ID.test(candidate.checkId) || typeof candidate.script !== 'string' || candidate.script.length > MAX_SCRIPT_LENGTH ||
-    !completeStageCheck(candidate.script, candidate.report) || (candidate.framing !== undefined && !isStageFraming(candidate.framing))))) {
+    !completeStageCheck(candidate.script, candidate.report) || !matchesStage(candidate.report.evidence, binding.data) || (candidate.framing !== undefined && !isStageFraming(candidate.framing))))) {
     throw new BodyError('剧本候选版本或试跑回执无效');
+  }
+  if (scriptCandidates?.some(candidate => [candidate.artifacts, candidate.report.artifacts].some(refs => refs &&
+    Object.values(refs).some(ref => !artifactRefSchema.safeParse(ref).success || ref.stageId !== binding.data.stageId ||
+      ref.projectId !== input.artifactScope?.projectId || ref.episodeId !== input.artifactScope?.episodeId)))) {
+    throw new BodyError('候选工件与本集舞台或作用域不一致');
   }
   if (projectDescription !== undefined && (typeof projectDescription !== 'string' || projectDescription.length > EPISODE_SUMMARY_LIMIT)) {
     throw new BodyError('项目简介无效');
@@ -208,8 +217,8 @@ function parseInput(value: unknown): AgentInput {
   }
   if (manuscriptCatalog !== undefined && (!Array.isArray(manuscriptCatalog) || manuscriptCatalog.length > MANUSCRIPT_CATALOG_LIMIT ||
       !manuscriptCatalog.every(isManuscriptReference))) throw new BodyError('项目原稿目录无效');
-  if (!input.artifactScope || !scopeSchema.safeParse({ projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId }).success || !uuidSchema.safeParse(input.artifactScope.runId).success || !Array.isArray(input.artifacts) || input.artifacts.some(item => !artifactRefSchema.safeParse(item.ref).success || item.ref.projectId !== input.artifactScope?.projectId || item.ref.episodeId && item.ref.episodeId !== input.artifactScope?.episodeId || typeof item.summary !== 'string')) throw new BodyError('工件目录或作用域无效');
-  if (input.projectBible && (!artifactSchema.safeParse(input.projectBible).success || input.projectBible.kind !== 'project_bible')) throw new BodyError('项目设定工件无效');
+  if (!input.artifactScope || !scopeSchema.safeParse({ projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId }).success || !uuidSchema.safeParse(input.artifactScope.runId).success || !Array.isArray(input.artifacts) || input.artifacts.some(item => !artifactRefSchema.safeParse(item?.ref).success || item.ref.stageId !== binding.data.stageId || item.ref.projectId !== input.artifactScope?.projectId || item.ref.episodeId && item.ref.episodeId !== input.artifactScope?.episodeId || typeof item.summary !== 'string')) throw new BodyError('工件目录或作用域无效');
+  if (input.projectBible && (!artifactSchema.safeParse(input.projectBible).success || input.projectBible.kind !== 'project_bible' || input.projectBible.stageId !== binding.data.stageId)) throw new BodyError('项目设定工件无效');
   projectBibleContext(input.projectBible, input as AgentInput);
   const brief = creativeBriefSchema.safeParse(input.creativeBrief);
   if (!input.chatId || !uuidSchema.safeParse(input.chatId).success || !brief.success) throw new BodyError('会话或本轮创作要求无效');
@@ -245,7 +254,7 @@ function parseInput(value: unknown): AgentInput {
   if(recovery?.outputs.some(ref=>ref.projectId!==runFence.projectId||ref.episodeId&&ref.episodeId!==runFence.episodeId))throw new BodyError('恢复工件越出当前运行');
   if(recovery?.tasks.some(task=>task.envelope.chatId!==input.chatId||task.envelope.runId!==runFence.runId||task.projectId!==runFence.projectId||task.envelope.episodeId!==runFence.episodeId))throw new BodyError('恢复任务越出当前运行');
   return {
-    protocolVersion: PRODUCTION_PROTOCOL, runFence,recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
+    protocolVersion: PRODUCTION_PROTOCOL, stageBinding: binding.data, runFence, recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
     chatId: input.chatId, creativeBrief: creativeBrief(brief.data),
     reviewDraft: reviewDraft?.success ? reviewDraft.data : undefined,
     visualDecision: visual.success ? visual.data : undefined,
@@ -297,7 +306,7 @@ function applyScriptEdits(source: string, changes: unknown) {
 
 type Emit = (event: AgentEvent) => void;
 
-function numberedScript(script: string, args: string) {
+function numberedScript(script: string, args: string, stageId: string) {
   const lines = script ? script.split(/\r?\n/) : [];
   const selection = JSON.parse(args || '{}') as { startLine?: number; endLine?: number } | null;
   const start = selection?.startLine ?? 1;
@@ -306,7 +315,7 @@ function numberedScript(script: string, args: string) {
     throw new Error('剧本读取范围无效，请使用原始行号');
   }
   const selected = lines.slice(start - 1, end);
-  const scenes = sceneMarkers(script, parseDirectorScript(script).steps);
+  const scenes = sceneMarkers(script, productionStageFor(stageId).parseDirectorScript(script).steps);
   return {
     lines: selected.map((line, index) => `${index + start}: ${line}`).join('\n'), lineCount: lines.length, returnedLines: selected.length,
     ...(scenes.length && { scenes: scenes.slice(0, 100).map(scene => ({ ...scene, label: scene.label.slice(0, 160) })) }),
@@ -366,7 +375,9 @@ async function runAgent(
   const ownerRequest = input.messages[input.messages.length - 1].text;
   const roles = input.team?.roles ?? {};
   const settings = publicTools(config);
-  const capability = (member: StudioRole) => capabilitiesFor(member, input, settings);
+  const profile = agentStageForBinding(input.stageBinding);
+  const { parseDirectorScript, SOUND_URLS } = productionStageFor(profile.id);
+  const capability = (member: StudioRole) => capabilitiesFor(member, input, settings, undefined, profile);
   const memberModelReady = (member: SpecialistRole) => {
     const profileId = roles[member]?.profileId;
     const model = profileId ? providers.get(profileId) : provider;
@@ -433,7 +444,7 @@ async function runAgent(
   let saving = false;
 
   function checkedProposal(candidate: ScriptCandidate, summary?: string) {
-    validateDeliveredScript(candidate.script, [...catalog.values()], input.script);
+    validateDeliveredScript(input.stageBinding.stageId, candidate.script, [...catalog.values()], input.script);
     return proposalFromCandidate(input.script, candidate, summary);
   }
 
@@ -454,7 +465,7 @@ async function runAgent(
     try {
       // Optional commentary must not strand a playable cut if its model stalls.
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
-      const reply = await streamReply(directorProvider, cutReviewMessages(input, result), deadline,
+      const reply = await streamReply(directorProvider, cutReviewMessages(input, result, director.stage), deadline,
         { id, member: 'director', step: 0, emit, idleSeconds: modelIdleSeconds });
       if (!reply.toolCalls.length && reply.text.trim()) text = reply.text.trim();
     } catch {
@@ -511,6 +522,7 @@ async function runAgent(
   }
 
   const tasks = new MemberTasks({
+    stage: director.stage,
     input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], removedMembers: [...removedMembers], mentions: input.team?.mentions ?? [] } }),
     provider, providers, config, signal, emit, invite, request: requestWorkspace, execute: executeTool,
     recoverTools:async(role,id,access,taskSignal)=>{
@@ -660,7 +672,7 @@ async function runAgent(
           if (manuscript.kind !== 'manuscript') artifactFailure('EVIDENCE_MISSING', '候选缺少锁定的定稿');
           const evidence = check.body.runtimeReport.evidence;
           const review = await buildCandidateReview(draft, { checkId: check.body.checkId, evidence,
-            manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.body) }, scenes: task.envelope.sceneScope });
+            manuscript: { title: manuscript.body.title, text: manuscriptMarkdown(manuscript.stageId, manuscript.body) }, scenes: task.envelope.sceneScope });
           if (review.verdict === 'PASS' && evidence.sceneStates.some(scene => !task.envelope.sceneScope.includes(scene.sceneId))) artifactFailure('EVIDENCE_MISSING', '局部场次审片不能提交全稿 PASS', ['sceneScope']);
           const body = { candidate: refs.candidate, check: refs.check, review };
           // An identical submission reuses its receipt, while corrections get a distinct write.
@@ -769,7 +781,7 @@ async function runAgent(
           output = artifactSlice(source, task.envelope.sceneScope, access.member === 'qc_reviewer');
           detail = '已读取锁定场次原始行号';
         } else {
-          const script = numberedScript(readSource, args);
+          const script = numberedScript(readSource, args, input.stageBinding.stageId);
           output = script;
           detail = `${script.returnedLines} 行`;
         }
@@ -785,7 +797,7 @@ async function runAgent(
       } else if (name === 'inspect_stage') {
         const previous = stageLookups.get(messageId) ?? new Set<string>();
         stageLookups.set(messageId, previous);
-        ({ detail, output } = inspectStage(JSON.parse(args || '{}'), previous, access.names.has('inspect_media_generation')));
+        ({ detail, output } = inspectStage(JSON.parse(args || '{}'), previous, access.names.has('inspect_media_generation'), access.stage));
       } else if (name === 'test_scene') {
         const { edits, candidate, scene, throughLine, mode, purpose } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number; mode?: 'validation' | 'playback'; purpose?: StageCheckPurpose };
         if (purpose !== undefined && purpose !== 'candidate' && purpose !== 'probe') throw new Error('试跑用途须为 candidate 或 probe');
@@ -833,9 +845,13 @@ async function runAgent(
           }
           if (!steps.some(item => item.line <= (end ?? Infinity))) throw new Error('候选范围没有可执行的 JSONL 指令');
           stageCheckId = randomUUID();
-          stageCheck = await checkStage(messageId, { script, mode, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: qcCandidate, purpose }, toolSignal, stageCheckId);
+          stageCheck = await checkStage(messageId, { stageBinding: input.stageBinding, script, mode, scene: sceneMatch?.label, throughLine: end, framing: checkFraming, candidateArtifact: qcCandidate, purpose }, toolSignal, stageCheckId);
         }
         if (stageCheck.evidence && stageCheck.evidence.sourceHash !== await hashContract(script)) throw new Error('试跑回执与候选原文不一致');
+        if (stageCheck.artifacts && Object.values(stageCheck.artifacts).some(ref => !artifactRefSchema.safeParse(ref).success ||
+            ref.stageId !== input.stageBinding.stageId || ref.projectId !== input.artifactScope.projectId || ref.episodeId !== input.artifactScope.episodeId)) {
+          throw new Error('试跑工件与本集舞台或作用域不一致');
+        }
         if (!probe && stageCheck.evidence) { stageCheck.audit = quantitativeQc(stageCheck.evidence); stageCheck.auditHash = await hashContract(stageCheck.audit); }
         const complete = !probe && completeStageCheck(script, stageCheck);
         if (qcCandidate && complete && stageCheck.artifacts) qcTrials.set(messageId, stageCheckId);
@@ -965,7 +981,7 @@ async function runAgent(
           if (source.kind !== 'manuscript') artifactFailure('STALE_ARTIFACT', '请重新选择原稿。');
           draft = { ...editManuscript(source.body, raw, ownerRequest, assignedTask?.envelope.sceneScope), previous: base, idempotencyKey: randomUUID() };
         } else {
-          draft = saveManuscriptSchema.parse(raw);
+          draft = writingFor(input.stageBinding.stageId).saveManuscriptSchema.parse(raw);
           if (writing && wantsProse(ownerRequest) && !draft.markdown) artifactFailure('INVALID_CONTRACT', '作者要小说正文，请用 markdown 和空 scenes 保存。', ['markdown']);
           if (draft.previous && (!base || !sameArtifact(draft.previous, base))) artifactFailure('STALE_ARTIFACT', '请沿用当前审阅版本。');
           if (base && writing) draft.previous = base;
@@ -977,7 +993,7 @@ async function runAgent(
         if (result.artifact.projectId !== input.artifactScope.projectId || result.artifact.episodeId !== input.artifactScope.episodeId ||
           result.artifact.contentHash !== await hashContract({ title: draft.title, scenes: draft.scenes, ...(draft.markdown && { markdown: draft.markdown }) })) artifactFailure('INVALID_CONTRACT', '原稿回执与提交的内容不一致。');
         latestDraft = result.artifact;
-        const readable = manuscriptMarkdown(draft);
+        const readable = manuscriptMarkdown(input.stageBinding.stageId, draft);
         deliveredManuscript = readable.length <= 12000 ? readable : `${readable.slice(0, 6000)}\n…中段省略，完整正文可按最新审阅稿读取…\n${readable.slice(-6000)}`;
         newManuscripts.add(result.id);
         manuscriptCatalog.set(result.id, result);

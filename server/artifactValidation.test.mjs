@@ -1,8 +1,9 @@
+import { registeredAnchor } from '../src/stages/win7/director/contracts.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { artifactRef } from '../src/director/artifactProtocol.ts';
 import { parseArtifactCommand } from '../src/director/artifactTools.ts';
-import { artifactIssues, registeredAnchor, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
+import { artifactIssues, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
 import { finalFixture, execution, id } from './fixtures/productionContracts.mjs';
 import { workspaceRequests } from './workspaceRequests.ts';
 

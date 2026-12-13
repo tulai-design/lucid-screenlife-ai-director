@@ -1,3 +1,4 @@
+import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { sameStageFraming } from '../director/stageApi.ts';
 import type { ComposerMessage } from '../components/kokonutui/ai-composer';
 import type { ManuscriptDecision } from '../director/agentProtocol';
@@ -29,7 +30,8 @@ export const EMPTY_QUEUE: ChatMessageQueue = { items: [] };
 export const MAX_CHAT_MESSAGE_LENGTH = 60_000;
 
 export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
-  return (proposal.episodeId !== undefined && proposal.episodeId !== episode.id) ||
+  return Boolean(proposal.checkReport?.evidence && !matchesStage(proposal.checkReport.evidence, stageBinding(episode.stageId))) ||
+    (proposal.episodeId !== undefined && proposal.episodeId !== episode.id) ||
     (episode.selectedManuscriptId ?? null) !== (proposal.manuscriptId ?? null) ||
     Boolean(episode.framing && proposal.checkFraming && !sameStageFraming(episode.framing, proposal.checkFraming)) ||
     episode.revision !== proposal.baseRevision || episode.script !== proposal.before;

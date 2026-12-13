@@ -1,3 +1,5 @@
+import { productionStageFor } from '../stages/production.ts';
+import { matchesStage, productionManifest, stageBinding, type ProductionStageId } from '../stages/registry.ts';
 import { requireDraftAction } from './messageQueue.ts';
 import { requireVisualDecision } from './visualApprovalStore.ts';
 import { requireDesignPick, type DesignPlan } from './designPlanStore.ts';
@@ -16,7 +18,7 @@ import {
   EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, RESEARCH_TEXT_LIMIT, isManuscriptDraft,
   type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type RoleConfig, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol.ts';
-import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets } from '../director/projectAssets.ts';
+import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../director/projectAssets.ts';
 import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExportOptions } from '../director/stageApi.ts';
 import type { StageCheckPurpose } from '../director/stageCheckProtocol.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
@@ -102,6 +104,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
 }
 
 export interface StudioProject {
+  readonly stageId: ProductionStageId;
   id: string;
   title: string;
   description: string;
@@ -113,6 +116,7 @@ export interface StudioProject {
 }
 
 export interface StudioEpisode {
+  readonly stageId: ProductionStageId;
   id: string;
   projectId: string;
   number: number;
@@ -198,9 +202,9 @@ function blankChat(projectId: string, episodeId: string, id: string = crypto.ran
   return { projectId, episodeId, id, title: NEW_CHAT_TITLE, messages: [], members: [], updatedAt };
 }
 
-function defaultEpisode(projectId: string, updatedAt: number, initial?: Partial<EpisodeScript>): StudioEpisode {
+function defaultEpisode(projectId: string, updatedAt: number, stageId: ProductionStageId, initial?: Partial<EpisodeScript>): StudioEpisode {
   return {
-    id: defaultEpisodeId(projectId), projectId, number: 1, title: '第 1 集', summary: '',
+    id: defaultEpisodeId(projectId), projectId, stageId, number: 1, title: '第 1 集', summary: '',
     scriptFile: initial?.scriptFile || 'episode-01.jsonl', script: initial?.script ?? '', revision: initial?.revision ?? 0,
     updatedAt,
   };
@@ -227,15 +231,19 @@ export async function listProjects(): Promise<ProjectSummary[]> {
 
 export async function getProject(id: string): Promise<StudioProject | undefined> {
   const db = await database();
-  return result(db.transaction('projects').objectStore('projects').get(id));
+  const project = await result<StudioProject | undefined>(db.transaction('projects').objectStore('projects').get(id));
+  if (project) productionManifest(project.stageId);
+  return project;
 }
 
 export async function createProject(project: StudioProject, script?: Partial<EpisodeScript>): Promise<StudioProject> {
   return write(['projects', 'episodes', 'chats'], async tx => {
     const store = tx.objectStore('projects');
     const existing: StudioProject | undefined = await result(store.get(project.id));
+    productionManifest(project.stageId);
+    if (existing && existing.stageId !== project.stageId) throw new Error('已有项目不能更换舞台');
     if (existing) return existing;
-    const episode = defaultEpisode(project.id, project.updatedAt, script);
+    const episode = defaultEpisode(project.id, project.updatedAt, project.stageId, script);
     await Promise.all([
       result(store.add(project)), result(tx.objectStore('episodes').add(episode)),
       result(tx.objectStore('chats').add(blankChat(project.id, episode.id))),
@@ -247,6 +255,8 @@ export async function createProject(project: StudioProject, script?: Partial<Epi
 export async function listEpisodes(projectId: string): Promise<StudioEpisode[]> {
   const db = await database();
   const episodes: StudioEpisode[] = await result(db.transaction('episodes').objectStore('episodes').index('project').getAll(projectId));
+  const project = await getProject(projectId);
+  if (episodes.some(episode => episode.stageId !== project?.stageId)) throw new Error('剧集与项目舞台不一致');
   return episodes.sort((a, b) => a.number - b.number);
 }
 
@@ -294,7 +304,7 @@ export async function createEpisode(projectId: string, title: string, summary: s
     const templateChat = template && (await result<StudioChat[]>(chats.index('project').getAll(projectId)))
       .filter(item => item.episodeId === template.id).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))[0];
     const episode: StudioEpisode = {
-      ...defaultEpisode(projectId, Date.now()), ...fields, id: crypto.randomUUID(), number,
+      ...defaultEpisode(projectId, Date.now(), productionManifest(project.stageId).id), ...fields, id: crypto.randomUUID(), number,
       scriptFile: `episode-${String(number).padStart(2, '0')}.jsonl`,
       framing: template ? template.framing ?? options.framing : undefined,
     };
@@ -315,13 +325,16 @@ export async function createEpisode(projectId: string, title: string, summary: s
 async function ownedEpisode(tx: IDBTransaction, projectId: string, id: string): Promise<StudioEpisode> {
   const episode: StudioEpisode | undefined = await result(tx.objectStore('episodes').get(id));
   if (!episode || episode.projectId !== projectId) throw new Error('找不到这个项目中的剧集');
+  productionManifest(episode.stageId);
   return episode;
 }
 
 export async function updateEpisode(projectId: string, id: string, change: (episode: StudioEpisode) => StudioEpisode): Promise<StudioEpisode> {
   return write('episodes', async tx => {
     const episode = await ownedEpisode(tx, projectId, id);
+    const { stageId } = episode;
     const next = { ...change(episode), updatedAt: Date.now() };
+    if (next.stageId !== stageId || next.id !== id || next.projectId !== projectId) throw new Error('不能修改剧集所属项目或舞台');
     await result(tx.objectStore('episodes').put(next));
     return next;
   });
@@ -329,7 +342,11 @@ export async function updateEpisode(projectId: string, id: string, change: (epis
 
 export async function getEpisodeForExport(projectId: string, episodeId: string) {
   const db = await database();
-  return ownedEpisode(db.transaction('episodes'), projectId, episodeId);
+  const tx = db.transaction(['projects', 'episodes']);
+  const episode = await ownedEpisode(tx, projectId, episodeId);
+  const project = await result<StudioProject | undefined>(tx.objectStore('projects').get(projectId));
+  if (project?.stageId !== episode.stageId) throw new Error('剧集与项目舞台不一致');
+  return episode;
 }
 
 export function updateEpisodeInfo(projectId: string, id: string, title?: string, summary?: string) {
@@ -620,6 +637,7 @@ export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
 }
 
 export function reviewedCandidate(episode: StudioEpisode, candidate: ScriptCandidate, exportAfterApply?: VideoExportOptions): NonNullable<ProjectMessage['proposal']> {
+  if (!matchesStage(candidate.report.evidence, stageBinding(episode.stageId))) throw new Error('候选与剧集舞台版本不一致');
   return {
     ...proposalFromCandidate(episode.script, candidate), before: episode.script, baseRevision: episode.revision,
     episodeId: episode.id, manuscriptId: episode.selectedManuscriptId ?? null, status: 'pending', exportAfterApply,
@@ -743,7 +761,7 @@ export async function saveAgentManuscript(
   const saved = await saveArtifact({ projectId, episodeId: chat.episodeId, chatId, runId: message.roundId ?? saveId, taskId: messageId, actor: message.member, fence: message.runFence },
     { kind: 'manuscript', body: { title: draft.title, scenes: draft.scenes, ...(draft.markdown && { markdown: draft.markdown }) }, summary: draft.title, idempotencyKey: draft.idempotencyKey, manuscriptParent: draft.previous });
   if (saved.kind !== 'manuscript') throw new Error('原稿存储类型错误');
-  return { id: saved.id, parent: draft.previous, projectId, kind: 'manuscript', title: saved.body.title, text: manuscriptMarkdown(saved.body), chatId, messageId, createdAt: saved.createdAt, artifact: artifactRef(saved) };
+  return { id: saved.id, parent: draft.previous, projectId, kind: 'manuscript', title: saved.body.title, text: manuscriptMarkdown(saved.stageId, saved.body), chatId, messageId, createdAt: saved.createdAt, artifact: artifactRef(saved) };
 }
 
 export function sourceUrl(value: string): string {
@@ -843,9 +861,9 @@ export async function saveGeneratedImage(projectId: string, { id, name, type, ba
   });
 }
 
-export function assetsForScript(script: string, assets: ProjectAsset[]): ProjectAsset[] {
+export function assetsForScript(stageId: ProductionStageId, script: string, assets: ProjectAsset[]): ProjectAsset[] {
   const byId = new Map(assets.map(asset => [asset.id, asset]));
-  return referencedAssets(script).map(id => {
+  return productionStageFor(stageId).referencedAssets(script).map(id => {
     const asset = byId.get(id);
     if (!asset) throw new Error(`找不到剧本引用的本地素材 ${id}`);
     return asset;

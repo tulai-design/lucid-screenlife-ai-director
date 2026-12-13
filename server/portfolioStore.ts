@@ -1,3 +1,5 @@
+import { productionManifest, type StageBinding } from '../src/stages/registry.ts';
+import { stageBindingSchema } from '../src/director/productionContract.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -6,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { isStageFraming } from '../src/director/stageApi.ts';
 import { ASSET_ID, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets.ts';
 import { prepareReplayScript } from '../src/portfolio/replayScript.ts';
-import { DEFAULT_PUBLICATION_COVER, PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, REPLAY_ID, REPLAY_PATH, type PublicationImage, type PublishedEpisode, type PublishedReplay, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
+import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, REPLAY_ID, REPLAY_PATH, type PublicationImage, type PublishedEpisode, type PublishedReplay, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
 import { isPublicationTitleFont } from '../src/portfolio/publicationArtwork.ts';
 import { BodyError, json, parseJson, readBody, readJson } from './localHttp.ts';
 import { directorConfigDirectory } from './directorConfigDirectory.ts';
@@ -23,7 +25,7 @@ type MediaExtension = keyof typeof MEDIA_TYPES;
 const assetTypes = new Map(Object.entries(MEDIA_TYPES).filter(([, type]) => /^(?:image|audio|video)\//.test(type))
   .map(([extension, type]) => [type as string, extension]));
 
-type StoredEpisode = PublishedEpisode & { replayAssets?: string[] };
+type StoredEpisode = PublishedEpisode & { stageBinding: StageBinding; replayAssets?: string[] };
 type StoredWork = Omit<PublishedWork, 'episodes'> & { episodes: StoredEpisode[] };
 
 function publicWork(work: StoredWork): PublishedWork {
@@ -47,7 +49,9 @@ function readSubmission(body: unknown): PublishEpisodeInput {
     throw new BodyError('请选择有效的项目、剧集、画幅和 2 MiB 以内的剧本');
   }
   if (input.titleFont !== undefined && !isPublicationTitleFont(input.titleFont)) throw new BodyError('请选择支持的标题字体');
-  return { projectId: input.projectId, episodeId: input.episodeId, script: input.script, baseUrl: input.baseUrl, framing: { preset: input.framing.preset, stageScale: input.framing.stageScale }, episodeNumber: input.episodeNumber,
+  const binding = stageBindingSchema.safeParse(input.stageBinding);
+  if (!binding.success) throw new BodyError('发布舞台缺失、不支持或版本不一致', 409);
+  return { stageBinding: binding.data, projectId: input.projectId, episodeId: input.episodeId, script: input.script, baseUrl: input.baseUrl, framing: { preset: input.framing.preset, stageScale: input.framing.stageScale }, episodeNumber: input.episodeNumber,
     projectTitle: text(input.projectTitle, PUBLISH_LIMITS.title, true), projectDescription: text(input.projectDescription, PUBLISH_LIMITS.description),
     episodeTitle: text(input.episodeTitle, PUBLISH_LIMITS.title, true), episodeDescription: text(input.episodeDescription, PUBLISH_LIMITS.description),
     genre: input.genre === undefined ? undefined : text(input.genre, PUBLISH_LIMITS.genre), cover: input.cover, titleImage: input.titleImage, titleFont: input.titleFont };
@@ -148,6 +152,8 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
       const custom = artworkFile(input.cover);
       const titleImage = artworkFile(input.titleImage);
       const previous = await get(input.projectId);
+      const { defaultPublicationCover } = productionManifest(input.stageBinding.stageId);
+      if (previous?.episodes.some(item => item.stageBinding?.stageId !== input.stageBinding.stageId)) throw new BodyError('已发布项目与本集舞台不一致', 409);
       if (previous?.episodes.some(episode => episode.id !== input.episodeId && episode.number === input.episodeNumber)) {
         throw new BodyError('已有同集号的作品，请先修正剧集编号', 409);
       }
@@ -156,7 +162,7 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
       const assets = new Map<string, { name: string; file: Blob }>();
       let script;
       try {
-        script = prepareReplayScript(input.script, input.baseUrl, id => {
+        script = prepareReplayScript(input.stageBinding.stageId, input.script, input.baseUrl, id => {
           const file = files.get(id);
           if (!file) throw new Error(`找不到剧本引用的本地素材 ${id}`);
           const asset = assets.get(id) ?? { name: `${randomUUID()}.${assetTypes.get(file.type)}`, file };
@@ -177,10 +183,11 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
       const coverName = custom && `${replayId}.${custom.ext}`;
       const titleName = titleImage && `${randomUUID()}.${titleImage.ext}`;
       const coverUrl = coverName ? mediaUrl(coverName) : input.cover === null
-        ? DEFAULT_PUBLICATION_COVER : oldEpisode?.coverUrl ?? previous?.coverUrl ?? DEFAULT_PUBLICATION_COVER;
+        ? defaultPublicationCover : oldEpisode?.coverUrl ?? previous?.coverUrl ?? defaultPublicationCover;
       const titleImageUrl = titleName ? mediaUrl(titleName) : input.titleImage === null ? undefined : oldEpisode?.titleImageUrl;
       const time = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
       const episode: StoredEpisode = {
+        stageBinding: input.stageBinding,
         id: input.episodeId, number: input.episodeNumber, title: input.episodeTitle, description: input.episodeDescription,
         coverUrl, titleImageUrl, titleFont: input.titleFont ?? oldEpisode?.titleFont, updatedAt: time, replayId, replayUrl: `${REPLAY_PATH}/${replayId}`,
         replayAssets: [...assets.values()].map(asset => mediaUrl(asset.name)),
@@ -199,7 +206,7 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
           await saveMedia(coverName, custom.bytes);
         }
         if (titleImage && titleName) await saveMedia(titleName, titleImage.bytes);
-        const replay: PublishedReplay = { script, framing: input.framing };
+        const replay: PublishedReplay = { stageBinding: input.stageBinding, script, framing: input.framing };
         const replayName = `${replayId}.json`;
         await saveMedia(replayName, JSON.stringify(replay));
         await saveWork(work);

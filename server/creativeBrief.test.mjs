@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { authorBrief, creativeBrief, revisionBrief, QC_OBJECTIVE } from '../src/director/creativeBrief.ts';
@@ -12,7 +13,7 @@ import { envelope, finalFixture, id, scope } from './fixtures/productionContract
 const fixture = await finalFixture();
 const manuscript = artifactRef(fixture.manuscript), parent = artifactRef(fixture.candidate);
 const baseline = authorBrief('让观众看见她的犹豫。不要配乐。');
-const input = { chatId: id(12), title: '试拍', artifactScope: scope, creativeBrief: baseline, assets: [],
+const input = { stageBinding: stageBinding('win7'), chatId: id(12), title: '试拍', artifactScope: scope, creativeBrief: baseline, assets: [],
   episode: { manuscript: { artifact: manuscript } }, artifacts: [manuscript, parent].map(ref => ({ ref, summary: ref.kind })) };
 
 test('author directions survive missing tool fields without promoting dialogue, examples or a completed pause', () => {

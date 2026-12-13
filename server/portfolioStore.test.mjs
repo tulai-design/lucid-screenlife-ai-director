@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -21,7 +22,7 @@ test('publish snapshots the script and referenced assets, replaces a legacy MP4,
   const root = await mkdtemp(join(tmpdir(), 'screenlife-publication-'));
   const workId = 'series-a';
   const oldVideo = 'c3117233-403a-44ad-9410-b573f812c40a.mp4';
-  const legacy = { id: 'first', number: 1, title: '旧第一集', description: '', coverUrl: '/wallpapers/win7-default.webp',
+  const legacy = { stageBinding: stageBinding('win7'), id: 'first', number: 1, title: '旧第一集', description: '', coverUrl: '/wallpapers/win7-default.webp',
     videoUrl: `/api/works/media/${oldVideo}`, updatedAt: 1 };
   await mkdir(join(root, 'media'));
   await mkdir(join(root, 'works'));
@@ -50,7 +51,7 @@ test('publish snapshots the script and referenced assets, replaces a legacy MP4,
   const unusedId = 'f974702c-3630-4ff6-9c16-e798236ee922';
   const script = '[{"op":"qq.profile","avatar\\u0055rl":"asset:' + assetId + '"},{"op":"audio.play","src":"./assets/test.mp3"}]';
   const request = (id, number, body) => ({
-    projectId: workId, episodeId: id, episodeNumber: number, projectTitle: '剧集测试', projectDescription: '',
+    stageBinding: stageBinding('win7'), projectId: workId, episodeId: id, episodeNumber: number, projectTitle: '剧集测试', projectDescription: '',
     episodeTitle: id, episodeDescription: '', framing: { preset: '4:3', stageScale: 'large' },
     baseUrl: '/stories/demo-2010-summer/', script: '{"op":"wait","ms":1}', ...body,
   });
@@ -71,6 +72,9 @@ test('publish snapshots the script and referenced assets, replaces a legacy MP4,
     assert.equal(response.status, 400, path);
     assert.match((await response.json()).message, /^第 1 行/);
   }
+  for (const bad of [undefined, { ...stageBinding('win7'), stageId: 'unregistered' }, { ...stageBinding('win7'), engineVersion: 'old' }]) {
+    assert.equal((await submit(request('second', 2, { stageBinding: bad }))).status, 409);
+  }
   assert.equal((await submit(request('another', 1))).status, 409);
   assert.equal((await submit(request('second', 2))).status, 201);
   const replaced = await submit(request('first', 1, { script, cover: { type: 'image/png', base64: png }, titleImage: { type: 'image/png', base64: png } }), [assetId, unusedId]);
@@ -89,6 +93,7 @@ test('publish snapshots the script and referenced assets, replaces a legacy MP4,
   assert.deepEqual(persisted, work);
   const replayUrl = `/api/works/media/${first.replayId}.json`;
   const replay = await (await fetch(origin + replayUrl)).json();
+  assert.deepEqual(replay.stageBinding, stageBinding('win7'));
   assert.deepEqual(replay.framing, { preset: '4:3', stageScale: 'large' });
   const [profile, audio] = replay.script.split('\n').map(line => JSON.parse(line));
   assert.equal(audio.src, '/stories/demo-2010-summer/assets/test.mp3');

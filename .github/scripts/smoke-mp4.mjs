@@ -1,3 +1,4 @@
+const stageBinding = { stageId: 'win7', engineVersion: 'win7-stage/4', capabilityVersion: 'win7-capabilities/2' };
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -77,6 +78,7 @@ async function removeExport(url) {
 async function verifySmokeExport() {
   const form = new FormData();
   form.set('request', JSON.stringify({
+    stageBinding,
     title: 'GHCR 导出验证',
     preset: '16:9',
     baseUrl: null,
@@ -124,7 +126,7 @@ async function verifyLongExport() {
   const longWait = 185_000;
   const response = await fetch(exportPath, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: '长回放导出验证', preset: '16:9', baseUrl: null, script: [
+    body: JSON.stringify({ stageBinding, title: '长回放导出验证', preset: '16:9', baseUrl: null, script: [
       { op: 'scene', phase: 'desktop' }, { op: 'wait', ms: longWait },
       { op: 'audio.sfx', sound: 'qq-msg' }, { op: 'wait', ms: 800 },
     ].map(step => JSON.stringify(step)).join('\n') }),
@@ -149,6 +151,7 @@ async function verifyExportRegression(jobUrl) {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      stageBinding,
       title: '高清舞台字体验证',
       preset: '9:16',
       resolution: '1440p',
@@ -175,6 +178,7 @@ async function verifyExportRegression(jobUrl) {
 
   const classicForm = new FormData();
   classicForm.set('request', JSON.stringify({
+    stageBinding,
     title: '4:3 高清打字与镜头节奏', preset: '4:3', resolution: '1440p', stageScale: 'large', quality: 'high', baseUrl: null,
     episode: { projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', revision: 1 },
     script: [
@@ -224,7 +228,7 @@ async function verifyExportRegression(jobUrl) {
   console.log(`Verified 4:3 fade (${fadeEvidence})`);
 
   const publishPath = `${origin}/api/director/publish`;
-  const publication = { projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', episodeNumber: 1,
+  const publication = { stageBinding, projectId: 'smoke-project', episodeId: 'episode:smoke-project:1', episodeNumber: 1,
     projectTitle: '公开剧集验证', projectDescription: '浏览器回放验证', episodeTitle: '第 1 集', episodeDescription: '',
     baseUrl: null, framing: { preset: '4:3', stageScale: 'large' },
     script: [{ op: 'scene', phase: 'desktop', wallpaperUrl: `asset:${assetId}` }, { op: 'wait', ms: 1000 }].map(step => JSON.stringify(step)).join('\n'),
@@ -268,7 +272,7 @@ async function verifyExportRegression(jobUrl) {
   try {
     const verification = await fetch(exportPath, {
       method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'network isolation', preset: '9:16', baseUrl: null, script: [
+      body: JSON.stringify({ stageBinding, title: 'network isolation', preset: '9:16', baseUrl: null, script: [
         { op: 'scene', phase: 'desktop', wallpaperUrl: `http://127.0.0.1:${outside.address().port}/outside.png` },
         { op: 'wait', ms: 1000 },
       ].map(step => JSON.stringify(step)).join('\n') }),

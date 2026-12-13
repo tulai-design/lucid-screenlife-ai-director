@@ -1,3 +1,4 @@
+import { contractsFor } from '../stages/contracts.ts';
 import AITestResults, { type TestCase } from '@/components/kokonutui/ai-test-results';
 import { CircleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -37,10 +38,11 @@ export default function StageCheckResult({ id, report, label, framing, purpose, 
       ...(result.status === 'unavailable' && { error: { message: result.reason.startsWith('缺少完整真实播放采样') && sampling ? sampling : result.reason } }) };
   }) : [];
   const auditSuites = report.audit ? [{ id: `${id}:qc`, name: report.audit.verdict === 'PASS' ? '量化审片通过' : '量化审片需修复或补充证据', tests: auditTests }] : [];
-  const evidence = report.evidence && <div className="studio-check-evidence">
+  const stage = report.evidence && contractsFor(report.evidence.stageId);
+  const evidence = stage && report.evidence && <div className="studio-check-evidence">
       <p>{probe ? '仅用于诊断' : report.evidence.coverage === 'full' ? '全稿验证' : '局部验证'} · {report.evidence.sceneStates.length} 场状态 · {report.evidence.mode === 'validation' ? '加速静音试跑，未验证真实音画同步' : '实际播放采样 · 音频节点时序'}</p>
       {report.evidence.sceneStates.map((scene, index) => <div key={index}>
-        <strong>{scene.sceneId} · L{scene.line}</strong><p>窗口 {scene.world.windows.map(window => window.title).join('、') || '无'} · 镜头 {scene.camera.scale.toFixed(2)}× · {scene.world.clock.time ?? '系统时间'}</p>
+        <strong>{scene.sceneId} · L{scene.line}</strong><p>{stage.summarizeWorld(scene.world)} · 镜头 {scene.camera.scale.toFixed(2)}×</p>
         <p>声音 {scene.audioTracks.map(track => `${track.trackId}${track.mode === 'validation_silent' ? '（静音验证）' : ''}`).join('、') || '无自定义轨道'}</p>
         {Boolean(scene.videoTracks?.length) && <p>视频 {scene.videoTracks!.map(track => `${track.id} · ${track.currentTime.toFixed(1)} 秒${track.paused ? ' · 已暂停' : ''}`).join('、')}</p>}
       </div>)}

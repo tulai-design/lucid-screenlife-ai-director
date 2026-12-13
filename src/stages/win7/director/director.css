@@ -99,12 +99,16 @@
   }
 }
 
-/* Desktop link to the director workspace */
-.director-launcher-pill {
+/* Free play only. Never mounted in a filmed frame. */
+.director-launcher {
   position: fixed;
   top: 10px;
   right: 12px;
   z-index: 99997;
+  display: flex;
+  gap: 6px;
+}
+.director-launcher-pill {
   height: 30px;
   padding: 0 11px;
   border-radius: 6px;

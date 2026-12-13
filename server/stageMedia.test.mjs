@@ -1,10 +1,11 @@
+import { declaredStepDuration } from '../src/stages/win7/director/timing.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access } from 'node:fs/promises';
-import { parseDirectorScript } from '../src/director/parser.ts';
-import { SOUND_URLS, BUILTIN_SOUND_IDS } from '../src/director/soundCatalog.ts';
-import { STAGE_CAPABILITIES } from '../src/director/stageCapabilities.ts';
-import { declaredStepDuration } from '../src/director/stageEvidence.ts';
+import { productionStageFor } from '../src/stages/production.ts';
+const { parseDirectorScript } = productionStageFor('win7');
+import { SOUND_URLS, BUILTIN_SOUND_IDS } from '../src/stages/win7/director/soundCatalog.ts';
+import { STAGE_CAPABILITIES } from '../src/stages/win7/director/stageCapabilities.ts';
 test('all catalogued sound IDs parse and samples exist', async () => {
   for (const id of BUILTIN_SOUND_IDS) assert.deepEqual(parseDirectorScript(JSON.stringify({ op: 'audio.sfx', sound: id })).errors, []);
   for (const url of Object.values(SOUND_URLS)) await access(new URL('../public' + url, import.meta.url));

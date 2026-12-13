@@ -1,3 +1,4 @@
+import { productionManifest, stageBinding } from '../stages/registry.ts';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, Check, Globe, Info, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -53,7 +54,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<PublishedWork>();
-  const replay = useMemo(() => publicationReplay(episode.script, project.baseUrl, assets), [assets, episode.script, project.baseUrl]);
+  const replay = useMemo(() => publicationReplay(episode.stageId, episode.script, project.baseUrl, assets), [assets, episode.stageId, episode.script, project.baseUrl]);
   const published = work?.episodes.find(item => item.id === episode.id);
   const titleFont = artwork.titleFont ?? published?.titleFont ?? 'sans';
 
@@ -102,6 +103,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
         titleSource ? encodePublicationImage(titleSource) : artwork.titleImage === null ? null : undefined,
       ]);
       const input: PublishEpisodeInput = {
+        stageBinding: stageBinding(episode.stageId),
         projectId: project.id, episodeId: episode.id, script: episode.script, baseUrl: project.baseUrl, framing, projectTitle: title, projectDescription: description,
         genre, episodeNumber: episode.number, episodeTitle: episode.title.slice(0, PUBLISH_LIMITS.title),
         episodeDescription: episode.summary.slice(0, PUBLISH_LIMITS.description), cover, titleImage, titleFont,
@@ -176,7 +178,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
                 </SelectContent>
               </Select>
             </div>
-            <PublicationArtworkFields artwork={artwork} images={availableImages} publishedCover={published?.coverUrl} publishedTitle={published?.titleImageUrl}
+            <PublicationArtworkFields defaultCover={productionManifest(episode.stageId).defaultPublicationCover} artwork={artwork} images={availableImages} publishedCover={published?.coverUrl} publishedTitle={published?.titleImageUrl}
               title={title.trim() || project.title} titleFont={titleFont}
               disabled={pending || loading} onChange={patch => { setArtworkPatch(previous => ({ ...previous, ...patch })); setDraftSaved(false); }}
               onUpload={async file => {

@@ -1,12 +1,13 @@
+import type { ProductionStageId } from '../stages/registry.ts';
 import { MAX_RENDER_ASSET_BYTES } from '../director/projectAssets.ts';
 import { prepareReplayScript } from '../portfolio/replayScript.ts';
 import type { ProjectAsset } from './projectStore.ts';
 
-export function publicationReplay(script: string, baseUrl: string | null, assets: ProjectAsset[]) {
+export function publicationReplay(stageId: ProductionStageId, script: string, baseUrl: string | null, assets: ProjectAsset[]) {
   const byId = new Map(assets.map(asset => [asset.id, asset]));
   const referenced = new Map<string, ProjectAsset>();
   try {
-    prepareReplayScript(script, baseUrl, id => {
+    prepareReplayScript(stageId, script, baseUrl, id => {
       const asset = byId.get(id);
       if (!asset) throw new Error(`找不到本集引用的素材 ${id}`);
       referenced.set(id, asset);

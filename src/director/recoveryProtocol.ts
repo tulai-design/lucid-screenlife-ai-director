@@ -1,7 +1,7 @@
 import { creativeBriefSchema } from './creativeBrief.ts';
 import { z } from 'zod';
 import { artifactRefSchema } from './artifactProtocol.ts';
-import { PRODUCTION_PROTOCOL, contentHashSchema, revisionSchema, timestampSchema, uuidSchema, workspaceIdSchema, framingSchema } from './productionContract.ts';
+import { stageBindingSchema, PRODUCTION_PROTOCOL, contentHashSchema, revisionSchema, timestampSchema, uuidSchema, workspaceIdSchema, framingSchema } from './productionContract.ts';
 import type { AgentInput } from './agentProtocol.ts';
 
 export const runFenceSchema = z.strictObject({ projectId: workspaceIdSchema, episodeId: workspaceIdSchema, runId: uuidSchema, attempt: revisionSchema, token: uuidSchema });
@@ -18,6 +18,7 @@ export const recoveryRunSchema = z.strictObject({
   outputs: z.array(artifactRefSchema).max(500), lockedInputs: z.array(artifactRefSchema).max(500),
   manuscript: artifactRefSchema.nullable(), manuscriptApprovalId: uuidSchema.nullable(), episodeRevision: z.number().int().nonnegative(), scriptHash: contentHashSchema,
   framing: framingSchema, snapshot: z.custom<AgentInput>(value => Boolean(value && typeof value === 'object' &&
+    'stageBinding' in value && stageBindingSchema.safeParse(value.stageBinding).success &&
     'creativeBrief' in value && creativeBriefSchema.safeParse(value.creativeBrief).success)).optional(),
 });
 export type RecoveryRun = z.infer<typeof recoveryRunSchema>;

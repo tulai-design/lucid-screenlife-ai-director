@@ -1,20 +1,24 @@
+import { agentStageFor } from '../src/stages/agents.ts';
+import { skillsForStage } from '../src/director/crewSkills.ts';
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { CREW_ROLES, ROLE_PRESETS, CREW_TOOL_MATRIX, CREW_SKILLS } from '../src/director/crewProtocol.ts';
 import { STUDIO_ROLES, isSpecialistRole } from '../src/director/agentProtocol.ts';
 import { capabilitiesFor, directorMessages, memberSystemPrompt } from '../src/director/agentPrompts.ts';
-import { BUILTIN_SKILLS, TOOL_IDS, selectedRoleTools, selectedRoleSkills } from '../src/director/capabilities.ts';
-import { parseDirectorScript } from '../src/director/parser.ts';
-import { QQ_DRAFT_EXAMPLE, STAGE_CAPABILITIES } from '../src/director/stageCapabilities.ts';
-import { describeScriptOperation, renderScriptReferenceMarkdown, SCRIPT_OPERATIONS } from '../src/director/scriptReference.ts';
+import { TOOL_IDS, selectedRoleTools, selectedRoleSkills } from '../src/director/capabilities.ts';
+import { productionStageFor } from '../src/stages/production.ts';
+const { parseDirectorScript } = productionStageFor('win7');
+import { QQ_DRAFT_EXAMPLE, STAGE_CAPABILITIES } from '../src/stages/win7/director/stageCapabilities.ts';
+import { describeScriptOperation, renderScriptReferenceMarkdown, SCRIPT_OPERATIONS } from '../src/stages/win7/director/scriptReference.ts';
 import { parseRoleSettings } from '../src/studio/roleSettings.ts';
 import { parseWorkspaceCommand } from '../src/director/workspaceTools.ts';
 import { mediaGenerationSchema, SEED_AUDIO_EXAMPLE } from '../src/director/mediaGeneration.ts';
 import { wantsStandaloneAudio } from '../src/director/creationIntent.ts';
 
 const candidate = { checkId: '10000000-0000-4000-8000-000000000001', script: '{"op":"wait","ms":500}', report: { status: 'passed', checkedSteps: 1, issues: [] }, framing: { preset: '16:9' } };
-const base = { messages: [{ role: 'user', text: '按职责处理' }], script: '', assets: [], stageCheck: true, workspaceTools: true, manuscriptStorage: true,
+const base = { stageBinding: stageBinding('win7'), messages: [{ role: 'user', text: '按职责处理' }], script: '', assets: [], stageCheck: true, workspaceTools: true, manuscriptStorage: true,
   episode: { number: 1, title: '第一集', summary: '' }, manuscriptCatalog: [], scriptCandidates: [candidate], videoExport: { preset: '16:9', resolution: '1080p' } };
 const ready = { disabled: [], searchService: 'tavily', search: { tavily: { configured: true } }, image: { configured: true } };
 
@@ -23,7 +27,7 @@ test('production role catalog and ten skill defaults come from G00 presets', () 
   assert.equal(isSpecialistRole('visual'), false);
   assert.equal(isSpecialistRole('script'), false);
   assert.equal(isSpecialistRole('director'), false);
-  assert.deepEqual(BUILTIN_SKILLS.map(skill => skill.id), [...CREW_SKILLS]);
+  assert.deepEqual(skillsForStage(agentStageFor('win7')).map(skill => skill.id), [...CREW_SKILLS]);
   for (const role of CREW_ROLES) {
     assert.equal(STUDIO_ROLES[role].title, ROLE_PRESETS[role].displayName);
     assert.deepEqual(selectedRoleSkills(role), [...ROLE_PRESETS[role].defaultSkills]);

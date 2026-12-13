@@ -14,10 +14,10 @@ export const CREW_SKILL_SPECS = {
   'crew-orchestration': { name: '制片派工流水线', requiredTopics: ['题材编制', '阶段依赖', '两轮返工', '人工门禁'] },
   'skill-creator': { name: '创建技能', requiredTopics: ['查重', '保存', '分配', '技能不授予工具权限'] },
   'screenlife-beats': { name: '屏幕叙事（双轨版）', requiredTopics: ['Scene/Beat', '画面行为', '对白', '潜台词', '触发与节奏'] },
-  'chat-dialogue': { name: '聊天对白', requiredTopics: ['人物口吻', '称呼', '信息差', '时间线'] },
-  'asset-direction': { name: '美术与资产规范', requiredTopics: ['画幅', '时代质感', '用途与位置', '真实引用', '封面安全区'] },
-  'visual-continuity': { name: '视觉连续性', requiredTopics: ['窗口', '画幅', '焦点', '镜头复位', '素材一致性'] },
-  'screen-cinematography': { name: '桌面分镜与镜头调度', requiredTopics: ['舞台能力', '首帧布局', 'Beat 锚点', '光标', '字幕安全区'] },
+  'chat-dialogue': { name: '人物对白', requiredTopics: ['人物口吻', '称呼', '信息差', '时间线'] },
+  'asset-direction': { name: '美术与资产规范', requiredTopics: ['画幅', '视觉基调', '用途与位置', '真实引用', '封面安全区'] },
+  'visual-continuity': { name: '视觉连续性', requiredTopics: ['画面元素', '画幅', '焦点', '镜头复位', '素材一致性'] },
+  'screen-cinematography': { name: '分镜与镜头调度', requiredTopics: ['舞台能力', '首帧布局', 'Beat 锚点', '画面调度', '字幕安全区'] },
   'sound-design-beats': { name: '听觉叙事与声画节拍', requiredTopics: ['真实音源', '触发事件', '毫秒偏移', '音量与淡变', '静默'] },
   'jsonl-review': { name: 'JSONL 编译与回放检查', requiredTopics: ['对白保真', '合法锚点', '行号', '状态闭环', '完整试跑凭证'] },
   'qc-pacing-audit': { name: '观众视角节奏审片', requiredTopics: ['阅读', '防眩晕', '防遮挡', '音画同步', '证据行号', 'PASS/REVISE', '亮点保留'] },
@@ -91,11 +91,11 @@ const definitions: Omit<RolePreset, 'alwaysInGroup' | 'defaultTools' | 'allowedT
     defaultConstraints: ['以画面微动作和对白共同表达情绪', '禁止写像素坐标和 JSONL 语法'],
     defaultSkills: ['screenlife-beats', 'chat-dialogue'], portrait: { seed: 'Dialogue Writer', color: '#916eb7', colors: ['#b98ee6', '#ece0f9', '#7854a1', '#e2c3f1', '#916eb7'], icon: 'pen' } },
   { id: 'art_director', shortName: '美术', displayName: '美术与资产指导', recommendedModelTier: 'multimodal',
-    defaultResponsibilities: ['统一视觉基调并准备真实图片素材', '标明画幅、窗口用途与封面安全区'],
+    defaultResponsibilities: ['统一视觉基调并准备真实图片素材', '标明画幅、素材用途与封面安全区'],
     defaultConstraints: ['不修改剧情', '素材必须来自已保存且可验证的引用'],
     defaultSkills: ['asset-direction', 'visual-continuity'], portrait: { seed: 'Art Director', color: '#54a38e', colors: ['#7bc8b9', '#cfede3', '#29786c', '#aedbcb', '#54a38e'], icon: 'palette' } },
   { id: 'cinematographer', shortName: '摄影', displayName: '摄影与动效指导', recommendedModelTier: 'reasoning',
-    defaultResponsibilities: ['定义每场首帧桌面布局', '按 Beat 编排镜头、光标和字幕安全区'],
+    defaultResponsibilities: ['定义每场首帧构图和可见元素', '按 Beat 编排镜头、画面动作和字幕安全区'],
     defaultConstraints: ['先核对舞台能力和真实锚点', '不设计舞台不支持的特效'],
     defaultSkills: ['screen-cinematography', 'visual-continuity'], portrait: { seed: 'Cinematographer', color: '#607eaf', colors: ['#8da6d5', '#dce8fb', '#496b9f', '#7897c6', '#b0c7ea'], icon: 'camera' } },
   { id: 'sound_designer', shortName: '音效', displayName: '音效与音乐指导', recommendedModelTier: 'creative',
@@ -123,7 +123,7 @@ export const ROLE_PRESETS = definitions.reduce((roles, role) => {
 export const CREW_TEMPLATES = {
   dialogue: { name: '纯对话短片', members: ['writer', 'script_engineer', 'qc_reviewer'], preparation: [], needsStoryboard: false },
   suspense: { name: '情感与悬疑', members: ['writer', 'cinematographer', 'sound_designer', 'script_engineer', 'qc_reviewer'], preparation: ['sound_designer'], needsStoryboard: true },
-  multimedia: { name: '多窗口富媒体', members: SPECIALIST_CREW_ROLES, preparation: ['art_director', 'sound_designer'], needsStoryboard: true },
+  multimedia: { name: '多媒体短片', members: SPECIALIST_CREW_ROLES, preparation: ['art_director', 'sound_designer'], needsStoryboard: true },
 } as const;
 
 export function crewRoleConfigSchema(role: AgentRoleId) {

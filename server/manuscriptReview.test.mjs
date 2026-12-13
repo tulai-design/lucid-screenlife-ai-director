@@ -1,3 +1,4 @@
+import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { capabilitiesFor, directorMessages } from '../src/director/agentPrompts.ts';
@@ -12,8 +13,8 @@ import { reviewState, reviewTarget, reviewVersions } from '../src/studio/manuscr
 import { CREW_ROLES } from '../src/director/crewProtocol.ts';
 import { id, makeArtifact, manuscriptBody, scope } from './fixtures/productionContracts.mjs';
 
-const episode = { id: scope.episodeId, projectId: scope.projectId, number: 1, script: '' };
-const input = (text, extras = {}) => ({ messages: [{ role: 'user', text }], episode, title: '试写', script: '',
+const episode = { stageId: 'win7', id: scope.episodeId, projectId: scope.projectId, number: 1, script: '' };
+const input = (text, extras = {}) => ({ stageBinding: stageBinding('win7'), messages: [{ role: 'user', text }], episode, title: '试写', script: '',
   team: { members: [], roles: {}, mentions: [] }, manuscriptStorage: true, manuscriptCatalog: [], artifacts: [],
   assets: [], artifactScope: scope, stageCheck: true, workspaceTools: true, ...extras });
 const draft = artifactRef(await makeArtifact('manuscript', manuscriptBody));
@@ -33,7 +34,7 @@ test('the director discusses a premise, remembers author choices and waits for a
     assert.ok(!['invite_member', 'delegate_to_member', 'save_manuscript', 'test_scene'].some(name => access.names.has(name)));
     assert.match(directorMessages(request, access)[0].content, /创作伙伴/);
   }
-  const context = { project: { id: scope.projectId, title: '试写' }, episode, resources: [], assets: [], bundled: new Map(),
+  const context = { project: { stageId: 'win7', id: scope.projectId, title: '试写' }, episode, resources: [], assets: [], bundled: new Map(),
     manuscriptEpisodes: new Map(), roles: {}, skills: [], disabledSkills: [] };
   const order = user('剩下的你来定，先写一版。');
   const prepared = prepareContextInput(context, { id: id(7), messages: [...messages, order], members: [] }, 'demo', [order], [], [], [], []);

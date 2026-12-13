@@ -1,3 +1,4 @@
+import { BUNDLED_STORY_STAGE, DEFAULT_STAGE } from '../stages/registry.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork';
 import { saveDesignPlan, type DesignChange } from './designPlanStore';
 import { useEffect, useRef, useState } from 'react';
@@ -19,6 +20,7 @@ import type { StageFraming } from '../director/stageApi';
 import { EMPTY_QUEUE, type ChatMessageQueue, type ChatScope, type QueuePause } from './messageQueue';
 
 const BLANK: StudioProject = {
+  stageId: DEFAULT_STAGE.id,
   id: '', title: '导演台', description: '', baseUrl: null, bundledAssets: [], updatedAt: 0,
 };
 
@@ -30,7 +32,7 @@ async function loadProject(id: string): Promise<StudioProject> {
   const builtIn = await loadStoryProject(id);
   if (!builtIn) throw new Error('无法读取内置剧本');
   return createProject({
-    ...BLANK, id, title: builtIn.title, baseUrl: builtIn.baseUrl, bundledAssets: builtIn.assets ?? [], updatedAt: Date.now(),
+    ...BLANK, stageId: BUNDLED_STORY_STAGE.id, id, title: builtIn.title, baseUrl: builtIn.baseUrl, bundledAssets: builtIn.assets ?? [], updatedAt: Date.now(),
   }, { scriptFile: builtIn.scriptFile, script: builtIn.script });
 }
 

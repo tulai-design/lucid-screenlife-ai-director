@@ -1,3 +1,5 @@
+import { worldStateSchema } from '../stages/contracts.ts';
+import { stageBindingSchema } from './productionContract.ts';
 import { z } from 'zod';
 import { beatRefSchema, contentHashSchema, framingSchema, lineRangeSchema, msSchema, rectSchema, sceneIdSchema, textSchema, timeRangeSchema, uuidSchema } from './productionContract.ts';
 
@@ -36,25 +38,15 @@ export function hasGeometricOcclusion(first: z.infer<typeof rectSchema>, second:
 
 export const sceneStateSchema = z.strictObject({
   sceneId: sceneIdSchema, candidateHash: contentHashSchema, logicalTimeMs: msSchema,
-  clock: z.strictObject({ time: textSchema(10).nullable(), date: textSchema(20).nullable() }),
-  wallpaperRef: textSchema(300),
-  windows: z.array(z.strictObject({
-    instanceId: textSchema(120), appId: textSchema(60), title: z.string().max(200),
-    bounds: rectSchema, zIndex: z.number().int(), minimized: z.boolean(), maximized: z.boolean(),
-  })).max(100),
-  focusedWindowId: textSchema(120).nullable(),
+  world: worldStateSchema,
   audioLoops: z.array(z.strictObject({ trackId: textSchema(120), sourceRef: textSchema(300), volume: z.number().min(0).max(1), positionMs: msSchema })).max(32),
   camera: z.strictObject({ scale: z.number().positive(), x: z.number().finite(), y: z.number().finite() }),
 }).superRefine((state, ctx) => {
-  const ids = state.windows.map(window => window.instanceId);
-  if (new Set(ids).size !== ids.length || state.focusedWindowId && !ids.includes(state.focusedWindowId)) {
-    ctx.addIssue({ code: 'custom', path: ['focusedWindowId'], message: '焦点必须指向唯一且存在的窗口' });
-  }
   if (new Set(state.audioLoops.map(track => track.trackId)).size !== state.audioLoops.length) ctx.addIssue({ code: 'custom', path: ['audioLoops'], message: '循环音轨 ID 重复' });
 });
 
-export const executionStampSchema = z.strictObject({
-  framing: framingSchema, engineVersion: textSchema(80), capabilityVersion: textSchema(80),
+export const executionStampSchema = stageBindingSchema.safeExtend({
+  framing: framingSchema,
   seed: z.number().int().nonnegative().max(0xffffffff),
 });
 export const evidenceSchema = z.strictObject({

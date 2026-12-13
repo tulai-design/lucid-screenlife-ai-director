@@ -1,6 +1,8 @@
+import { stageBindingSchema } from '../director/productionContract.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import { DEFAULT_VIDEO_OPTIONS, INITIAL_STAGE_PROGRESS, isStageFraming, SIMULATOR_PATH, STAGE_PATH, STAGE_READY, type DirectorStageApi } from '../director/stageApi';
+import { DEFAULT_VIDEO_OPTIONS, INITIAL_STAGE_PROGRESS, isStageFraming, STAGE_READY, type DirectorStageApi } from '../director/stageApi';
+import { resolveStage, simulatorPath, matchesStage, studioStagePath } from '../stages/registry';
 import { useStageFit } from '../director/useStageFit';
 import { PORTFOLIO_API, REPLAY_ID, REPLAY_PATH, type PublishedReplay } from './publication';
 import './replay.css';
@@ -52,7 +54,9 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
       if (!response.ok) throw new Error('无法加载剧本，请稍后重试');
       const data: Partial<PublishedReplay> = await response.json();
       if (typeof data.script !== 'string' || !isStageFraming(data.framing)) throw new Error('回放数据无效');
-      if (!controller.signal.aborted) setReplay({ script: data.script, framing: data.framing });
+      const binding = stageBindingSchema.safeParse(data.stageBinding);
+      if (!binding.success) throw new Error('回放所需的舞台或版本不可用');
+      if (!controller.signal.aborted) setReplay({ stageBinding: binding.data, script: data.script, framing: data.framing });
     }
     void load().catch(error => {
       if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : '无法加载回放');
@@ -70,6 +74,11 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
     function attach() {
       const current = frame.current?.contentWindow?.__SIM_DIRECTOR__;
       if (!current || current === initialized) return;
+      if (!matchesStage(current, data.stageBinding)) {
+        window.clearTimeout(timeout);
+        setPlayError('播放舞台与发布时的版本不一致');
+        return;
+      }
       window.clearTimeout(timeout);
       initialized = current;
       unsubscribe?.();
@@ -140,7 +149,7 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
     <section className="published-replay" data-stage-orientation={replay && orientation} aria-label="浏览器回放">
       <div className="published-replay-surface" ref={surface}>
         {replay && <div className="published-replay-frame" style={frameStyle}>
-          <iframe key={attempt} ref={frame} src={`${STAGE_PATH}?mode=replay`} title="屏幕电影舞台" allow="autoplay"
+          <iframe key={attempt} ref={frame} src={studioStagePath('replay', replay.stageBinding.stageId)} title="屏幕电影舞台" allow="autoplay"
             tabIndex={-1} style={iframeStyle} />
         </div>}
         {(showCover || error) && <div className="published-replay-overlay">
@@ -172,10 +181,11 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
 }
 
 export default function ReplayPage() {
+  const stage = resolveStage(location.pathname.replace(/\/+$/, ''), new URLSearchParams(location.search));
   const id = location.pathname.slice(REPLAY_PATH.length + 1).replace(/\/$/, '');
   return <main className="published-replay-page"><div className="replay-layout">
-    {location.pathname.replace(/\/$/, '') === SIMULATOR_PATH
-      ? <SimulatorReplay src={`${SIMULATOR_PATH}${location.search}`} title="屏幕电影舞台" />
+    {stage?.mode === 'simulator'
+      ? <SimulatorReplay src={`${simulatorPath(stage.id)}${location.search}`} title="屏幕电影舞台" />
       : <ReplayPlayer key={id} id={id} />}
   </div></main>;
 }

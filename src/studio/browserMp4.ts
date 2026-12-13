@@ -1,9 +1,9 @@
-import { EXPORT_FRAME_RATE, OFFLINE_STAGE_PATH, exportFrame, stageViewport, type ExportRequest } from '../director/stageApi';
-import { parseDirectorScript } from '../director/parser';
-import { resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../director/projectAssets';
+import { stageBindingSchema } from '../director/productionContract.ts';
+import { matchesStage, supportsExport, studioStagePath, type ProductionStageId } from '../stages/registry';
+import { EXPORT_FRAME_RATE, exportFrame, stageViewport, type ExportRequest } from '../director/stageApi';
+import { productionStageFor, type ParsedDirectorStep } from '../stages/production.ts';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
 import { EXPORT_SAMPLE_RATE } from '../director/offlineStageAudio';
-import type { ParsedDirectorStep } from '../director/types';
 import type { ProjectAsset } from './projectStore';
 
 const FILE_WRITE_SECONDS = 1;
@@ -24,9 +24,9 @@ export function chooseBrowserMp4(title: string) {
   });
 }
 
-function stageFrame(width: number, height: number, signal: AbortSignal) {
+function stageFrame(stageId: ProductionStageId, width: number, height: number, signal: AbortSignal) {
   const frame = document.createElement('iframe');
-  frame.src = OFFLINE_STAGE_PATH;
+  frame.src = studioStagePath('offline-export', stageId);
   frame.title = '浏览器 MP4 导出舞台';
   frame.inert = true;
   frame.tabIndex = -1;
@@ -38,32 +38,28 @@ function stageFrame(width: number, height: number, signal: AbortSignal) {
   return frame;
 }
 
-function preflightMedia(steps: ParsedDirectorStep[], baseUrl: string | null) {
+function preflightMedia(stage: ReturnType<typeof productionStageFor>, steps: ParsedDirectorStep[], baseUrl: string | null) {
   const audio = new Set<string>();
   const pictures = new Set<string>();
-  function visit(value: unknown) {
-    if (!value || typeof value !== 'object') return;
-    const record = value as Record<string, unknown>;
-    for (const [key, child] of Object.entries(record)) {
-      if (typeof child === 'string' && (SCRIPT_MEDIA_FIELDS as readonly string[]).includes(key)) {
+  for (const { step, line } of steps) {
+    try {
+      stage.visitMedia(step, problem => { throw new Error(problem.message); }, (record, key, child, kind) => {
         const resolved = resolveStoryAssetUrl(child, baseUrl);
-        if (!resolved) continue;
+        if (!resolved) return;
         const url = new URL(resolved, location.origin);
         if (url.protocol !== 'data:' && url.origin !== location.origin) throw new Error('请先把外部媒体保存到本集素材库');
-        if (record.op === 'audio.play' || record.op === 'video.play' && record.muted !== true) audio.add(url.href);
-        else if (record.op !== 'video.play') pictures.add(url.href);
+        if (kind === 'audio' || kind === 'video' && record.muted !== true) audio.add(url.href);
+        if (kind === 'image') pictures.add(url.href);
         record[key] = url.href;
-      } else if (typeof child === 'object') visit(child);
-    }
-  }
-  for (const { step, line } of steps) {
-    try { visit(step); }
-    catch (error) { throw new Error(`第 ${line} 行：${error instanceof Error ? error.message : '无法读取素材'}`); }
+      });
+    } catch (error) { throw new Error(`第 ${line} 行：${error instanceof Error ? error.message : '无法读取素材'}`); }
   }
   return { audio: [...audio], pictures: [...pictures] };
 }
 
 export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAsset[], destination: FileSystemFileHandle, signal: AbortSignal, progress: (frames: number) => void) {
+  const binding = stageBindingSchema.parse(payload.stageBinding);
+  if (!supportsExport(binding.stageId, 'browser')) throw new Error('当前舞台不支持浏览器 MP4 导出');
   const { CanvasSource, AudioBufferSource, Mp4OutputFormat, Output, Quality, StreamTarget, canEncodeVideo, canEncodeAudio } = await import('mediabunny');
   const links = new Map<string, string>();
   const dimensions = exportFrame(payload.preset, payload.resolution);
@@ -81,11 +77,12 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
   let file: FileSystemWritableFileStream | undefined;
   try {
     for (const asset of assets) links.set(asset.id, URL.createObjectURL(asset.file));
-    const script = resolveProjectAssets(payload.script, id => links.get(id));
-    const parsed = parseDirectorScript(script);
+    const adapter = productionStageFor(binding.stageId);
+    const script = adapter.resolveProjectAssets(payload.script, id => links.get(id));
+    const parsed = adapter.parseDirectorScript(script);
     if (parsed.errors.length || !parsed.steps.length) throw new Error('本集需要有效的 JSONL 剧本');
-    const media = preflightMedia(parsed.steps, payload.baseUrl);
-    frame = stageFrame(layout.width, layout.height, signal);
+    const media = preflightMedia(adapter, parsed.steps, payload.baseUrl);
+    frame = stageFrame(binding.stageId, layout.width, layout.height, signal);
     const deadline = performance.now() + 20_000;
     while (!frame.contentWindow?.__SIM_DIRECTOR__ || !frame.contentWindow?.__LUCID_OFFLINE_STAGE__) {
       signal.throwIfAborted();
@@ -94,6 +91,7 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
     }
     const stage = frame.contentWindow.__LUCID_OFFLINE_STAGE__;
     const director = frame.contentWindow.__SIM_DIRECTOR__;
+    if (!matchesStage(director, binding)) throw new Error('导出舞台与制作舞台不一致');
     const abortStage = () => stage.stop();
     signal.addEventListener('abort', abortStage, { once: true });
     try {

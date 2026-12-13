@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { agentStageFor } from '../stages/agents.ts';
+import type { ProductionStageId } from '../stages/registry.ts';
+import { CREW_SKILLS } from '../director/crewProtocol.ts';
+import { skillsForStage } from '../director/crewSkills.ts';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PRODUCTION_STORAGE_PREFIX } from '../director/productionContract';
-import { BUILTIN_SKILLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, type DirectorSkill, type ToolSettingChange, type ToolSettings } from '../director/capabilities';
+import { LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, type DirectorSkill, type ToolSettingChange, type ToolSettings } from '../director/capabilities';
 import { getToolSettings, saveToolSettings } from './agentClient';
 
 const KEY = `${PRODUCTION_STORAGE_PREFIX}skills`;
@@ -12,13 +16,14 @@ function loadSkills() {
       typeof item.name === 'string' && item.name.trim() && item.name.length <= 64 &&
       typeof item.description === 'string' && item.description.trim() && item.description.length <= 240 &&
       typeof item.instructions === 'string' && item.instructions.trim() && item.instructions.length <= MAX_SKILL_TEXT).slice(0, MAX_LOCAL_SKILLS);
-    const ids = [...BUILTIN_SKILLS, ...custom].map(skill => skill.id);
+    const ids = [...CREW_SKILLS, ...custom.map(skill => skill.id)];
     const disabled = (Array.isArray(saved?.disabled) ? saved.disabled : []).filter(id => ids.includes(id));
     return { custom, disabled };
   } catch { return { custom: [], disabled: [] }; }
 }
 
-export function useCapabilities() {
+export function useCapabilities(stageId: ProductionStageId) {
+  const builtins = useMemo(() => skillsForStage(agentStageFor(stageId)), [stageId]);
   const [library, setLibrary] = useState(loadSkills);
   const current = useRef(library);
   const [settings, setSettings] = useState<ToolSettings>();
@@ -64,12 +69,12 @@ export function useCapabilities() {
 
   function getSkillLibrary() {
     const { custom, disabled } = current.current;
-    return { skills: [...BUILTIN_SKILLS, ...custom], disabled };
+    return { skills: [...builtins, ...custom], disabled };
   }
 
   return {
     getSkillLibrary,
-    skills: [...BUILTIN_SKILLS, ...library.custom], disabledSkills: library.disabled, saveSkill, setSkillEnabled, removeSkill,
+    skills: [...builtins, ...library.custom], disabledSkills: library.disabled, saveSkill, setSkillEnabled, removeSkill,
     settings, toolError, updateTools,
   };
 }

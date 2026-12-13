@@ -1,3 +1,4 @@
+import { CREW_SKILLS } from './crewProtocol.ts';
 import { textSchema, uuidSchema, type ContractIssue } from './productionContract.ts';
 import type { ArtifactRef } from './artifactProtocol.ts';
 import { z } from 'zod';
@@ -9,7 +10,7 @@ import { artifactFailure } from './artifactValidation.ts';
 import { isSeriesTool, seriesCommands, type SeriesCommand } from './seriesWorkspace.ts';
 import { DEFAULT_COVER_CROP, isArtworkRef, isCoverCrop, isPublicationTitleFont, MAX_COVER_ZOOM, PUBLICATION_TITLE_FONTS, type PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT, ROLE_INSTRUCTION_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleConfig, type SpecialistRole } from './agentProtocol.ts';
-import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, isDirectorTool, toolsForRole, type DirectorSkill, type DirectorToolId } from './capabilities.ts';
+import { DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_SKILL_TEXT, TOOL_IDS, isDirectorTool, toolsForRole, type DirectorSkill, type DirectorToolId } from './capabilities.ts';
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
 const saveAssetSchema = z.strictObject({ source: textSchema(300), purpose: textSchema(1000), idempotencyKey: uuidSchema });
@@ -163,11 +164,11 @@ export function parseWorkspaceCommand(name: WorkspaceCommand['name'], value: unk
         return true;
       }, TOOL_IDS.length);
     }
-    const skillId = (id: unknown): id is string => typeof id === 'string' && (LOCAL_SKILL_ID.test(id) || BUILTIN_SKILLS.some(skill => skill.id === id));
+    const skillId = (id: unknown): id is string => typeof id === 'string' && (LOCAL_SKILL_ID.test(id) || CREW_SKILLS.some(skill => skill === id));
     const addTools = roleTools('addTools');
     const removeTools = roleTools('removeTools');
-    const addSkills = list('addSkills', skillId, MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length);
-    const removeSkills = list('removeSkills', skillId, MAX_LOCAL_SKILLS + BUILTIN_SKILLS.length);
+    const addSkills = list('addSkills', skillId, MAX_LOCAL_SKILLS + CREW_SKILLS.length);
+    const removeSkills = list('removeSkills', skillId, MAX_LOCAL_SKILLS + CREW_SKILLS.length);
     const duties = text('duties', ROLE_INSTRUCTION_LIMIT);
     const constraints = text('constraints', ROLE_INSTRUCTION_LIMIT);
     if (duties === undefined && constraints === undefined && ![addTools, removeTools, addSkills, removeSkills].some(items => items?.length)) {

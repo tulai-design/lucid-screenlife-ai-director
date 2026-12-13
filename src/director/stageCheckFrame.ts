@@ -1,17 +1,19 @@
-import { soundEngine } from '../utils/sound';
+import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { STAGE_CHECK_MAX_SCRIPT, STAGE_CHECK_MESSAGE, type StageCheckRequest, type StageCheckReport } from './stageCheckProtocol';
 import type { DirectorStageApi } from './stageApi';
 
-export function startStageCheckFrame(api: DirectorStageApi) {
+export function startStageCheckFrame(api: DirectorStageApi, soundEngine: { outputMuted: boolean; muted: boolean; preparePlayback(): Promise<void> }) {
+  const binding = stageBinding(api.stageId);
+  if (!matchesStage(api, binding)) throw new Error('试跑引擎版本不匹配');
   soundEngine.outputMuted = true;
   let active = false;
   const send = (value: { type: 'ready' } | { type: 'report'; checkId: string; report: StageCheckReport }) => {
-    window.parent.postMessage({ channel: STAGE_CHECK_MESSAGE, ...value }, location.origin);
+    window.parent.postMessage({ channel: STAGE_CHECK_MESSAGE, stageBinding: binding, ...value }, location.origin);
   };
   async function receive(event: MessageEvent) {
     if (event.source !== window.parent || event.origin !== location.origin || event.data?.channel !== STAGE_CHECK_MESSAGE || event.data.type !== 'run' || active) return;
     const request = event.data.check as StageCheckRequest | undefined;
-    if (!request || typeof request.checkId !== 'string' || typeof request.script !== 'string' || request.script.length > STAGE_CHECK_MAX_SCRIPT + 100000) return;
+    if (!request || !matchesStage(request.stageBinding, binding) || typeof request.checkId !== 'string' || typeof request.script !== 'string' || request.script.length > STAGE_CHECK_MAX_SCRIPT + 100000) return;
     active = true;
     let checkedSteps = 0;
     let line = 0;

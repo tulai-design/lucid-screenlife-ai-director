@@ -1,3 +1,4 @@
+import { stageBinding } from '../stages/registry.ts';
 import { reviewTarget } from './manuscriptReview.ts';
 import { creativeMode, writingMode } from '../director/creationIntent.ts';
 import { authorBrief, creativeBrief, creativeBriefSchema } from '../director/creativeBrief.ts';
@@ -160,7 +161,9 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
   ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
   const request = history.at(-1)?.text ?? '';
   const target = reviewTarget(chat.messages, resources, episode, request);
+  if (episode.stageId !== project.stageId || episode.projectId !== project.id) throw new Error('当前剧集与项目舞台不一致');
   const input: AgentInput = {
+    stageBinding: stageBinding(project.stageId),
     reviewDraft: target.selected?.artifact,
     chatId: chat.id, creativeBrief: authorBrief(request),
     protocolVersion: PRODUCTION_PROTOCOL, artifacts: [], artifactScope: { projectId: project.id, episodeId: episode.id, runId: crypto.randomUUID() }, profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,

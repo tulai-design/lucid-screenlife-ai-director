@@ -21,10 +21,36 @@ try {
   for (let i = 0; !await fetch(origin).then(r => r.ok).catch(() => false); i++) { if (i > 100) throw new Error(logs); await new Promise(r => setTimeout(r, 100)); }
   browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true, args: ['--autoplay-policy=no-user-gesture-required'] });
   const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.setViewport({ width: 1440, height: 960 }); await page.goto(`${origin}/studio`);
+  await page.setViewport({ width: 1440, height: 960 });
+  await page.goto(origin);
+  const gallery = '.cinema-sidebar a[href="/simulator"]';
+  await page.waitForSelector(gallery, { visible: true });
+  await Promise.all([page.waitForNavigation(), page.click(gallery)]);
+  const entry = '.simulator-entry[href="/simulator/win7"]';
+  await page.waitForSelector(entry);
+  assert.equal(page.url(), `${origin}/simulator`);
+  assert.equal(await page.evaluate(() => !!window.__SIM_DIRECTOR__), false);
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(item => item.name.includes('/win7/Win7Stage.tsx'))), false);
+  await page.setViewport({ width: 375, height: 812 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await Promise.all([page.waitForNavigation(), page.click(entry)]);
+  await page.waitForFunction(() => window.__SIM_DIRECTOR__?.stageId === 'win7');
+  const back = '.director-launcher a[href="/simulator"]';
+  await page.waitForSelector(back, { visible: true });
+  await Promise.all([page.waitForNavigation(), page.click(back)]);
+  await page.waitForSelector(entry);
+  await page.setViewport({ width: 1440, height: 960 });
+  await page.goto(`${origin}/simulator/unknown`);
+  await page.waitForSelector('.simulators [role="status"]');
+  assert.equal(await page.evaluate(() => !!window.__SIM_DIRECTOR__), false);
+  await page.goto(`${origin}/simulator/win7?story=autumn-camera-2010&autoplay=1&hud=0`);
+  await page.waitForFunction(() => document.querySelector('.cinema-simulator-iframe')?.contentWindow?.__SIM_DIRECTOR__?.getStatus() === 'playing');
+  assert.equal(page.frames().length, 2);
+  await page.goto(`${origin}/studio`);
   await page.waitForSelector('.studio-chat-welcome');
   const result = await page.evaluate(async () => {
     const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
+    const stageBinding = (await import('/src/stages/registry.ts')).stageBinding('win7');
     const { hashContract } = await import('/src/director/productionContract.ts');
     const { completeStageCheck } = await import('/src/director/scriptDelivery.ts');
     const { stageEvidenceSchema } = await import('/src/director/stageEvidence.ts');
@@ -54,7 +80,7 @@ try {
       { op: 'wait', ms: 800 },
     ].map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n');
     const context = { baseUrl: null, library, preset: '16:9', stageScale: 'large' };
-    const { STAGE_CAPABILITIES } = await import('/src/director/stageCapabilities.ts');
+    const { STAGE_CAPABILITIES } = await import('/src/stages/win7/director/stageCapabilities.ts');
     // Each scene starts with an empty desktop. A coordinate ripple alone cannot open a window.
     const launches = [
       ['desktop.icon:qq-music', 'qq-music'], ['desktop.icon:qq', 'qq-login'],
@@ -68,7 +94,7 @@ try {
       { op: 'cursor.dblclick', target, duration: 100 },
       { op: 'camera.focus', target: appId === 'qq-login' ? 'qq.login.submit' : `window:${appId}`, zoom: 1.2, duration: 100 },
     ]).map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n');
-    const launched = await checkStagePlayback({ checkId: crypto.randomUUID(), mode: 'playback', script: launchScript }, context, AbortSignal.timeout(30000));
+    const launched = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), mode: 'playback', script: launchScript }, context, AbortSignal.timeout(30000));
     if (launched.status !== 'passed') throw Error(JSON.stringify(launched.issues));
     for (const [i, [target, appId]] of launches.entries()) {
       const windows = launched.evidence.sceneStates[i].world.windows;
@@ -80,13 +106,13 @@ try {
       '{"op":"os.desktop.addFile","id":"diary","label":"今天.txt","content":"日落"}',
       '{"op":"os.desktop.addFile","id":"diary","label":"明天.txt","content":"日落"}',
       STAGE_CAPABILITIES.ie6.example].join('\n');
-    const actions = await checkStagePlayback({ checkId: crypto.randomUUID(), script: search }, context, AbortSignal.timeout(50000));
+    const actions = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: search }, context, AbortSignal.timeout(50000));
     if (actions.status !== 'passed') throw Error(JSON.stringify(actions.issues));
-    const map = await checkStagePlayback({ checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'os.open', appId: 'ie6', payload: { url: 'https://map.baidu.com/' } }) }, context, AbortSignal.timeout(50000));
+    const map = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'os.open', appId: 'ie6', payload: { url: 'https://map.baidu.com/' } }) }, context, AbortSignal.timeout(50000));
     if (!map.issues.some(issue => issue.code === 'stage' && issue.message.includes('ie.search'))) throw Error('外部网页应提示模拟搜索能力限制');
-    const mismatch = await checkStagePlayback({ checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'video.play', id: 'video', src: `asset:${imageId}` }) }, context, AbortSignal.timeout(50000));
+    const mismatch = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'video.play', id: 'video', src: `asset:${imageId}` }) }, context, AbortSignal.timeout(50000));
     if (!mismatch.issues.some(issue => issue.code === 'asset' && issue.message.includes('video'))) throw Error('图片被当成了视频');
-    const check = { checkId: crypto.randomUUID(), script };
+    const check = { stageBinding, checkId: crypto.randomUUID(), script };
     const full = await checkStagePlayback(check, context, AbortSignal.timeout(50000));
     const partial = await checkStagePlayback({ ...check, checkId: crypto.randomUUID(), throughLine: 9 }, context, AbortSignal.timeout(50000));
     const alignments = { ...context, manuscript: { scenes: [{ id: 'Scene 001', beats: [{ id: 'Beat 001' }] }] } };
@@ -101,7 +127,7 @@ try {
     const playbackScript = ['// Scene 001 / Beat 001', '// Event rain-start',
       '{"op":"wait","ms":0}', JSON.stringify({ op: 'audio.play', src: `asset:${audioId}`, loop: true, triggerEventId: 'rain-start' }),
       '{"op":"audio.sfx","sound":"qq-msg"}', '{"op":"wait","ms":1800}'].join('\n');
-    const playing = checkStagePlayback({ checkId: crypto.randomUUID(), script: playbackScript, mode: 'playback' }, alignments, AbortSignal.timeout(15000));
+    const playing = checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: playbackScript, mode: 'playback' }, alignments, AbortSignal.timeout(15000));
     const until = performance.now() + 10000;
     let runningFrame;
     while (performance.now() < until) {
@@ -109,13 +135,13 @@ try {
       if (runningFrame?.__SIM_DIRECTOR__?.getStatus() === 'playing') break;
       await new Promise(resolve => setTimeout(resolve, 25));
     }
-    const hiddenAudio = await runningFrame.eval('import("/src/utils/sound.ts")');
+    const hiddenAudio = await runningFrame.eval('import("/src/stages/win7/utils/sound.ts")');
     const outputGain = hiddenAudio.soundEngine.getAudioRouting().out.gain.value;
     const playback = await playing;
     const playbackFrameRemoved = !document.querySelector(checkFrame);
-    const { soundEngine: studioAudio } = await import('/src/utils/sound.ts');
+    const { soundEngine: studioAudio } = await import('/src/stages/win7/utils/sound.ts');
     library.set(audioId, { id: audioId, name: 'broken.wav', type: 'audio/wav', file: new Blob([new Uint8Array(10)], { type: 'audio/wav' }) });
-    const brokenAudio = await checkStagePlayback({ checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'audio.play', src: `asset:${audioId}`, loop: true }) }, context, AbortSignal.timeout(15000));
+    const brokenAudio = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'audio.play', src: `asset:${audioId}`, loop: true }) }, context, AbortSignal.timeout(15000));
     return { full, partial, brokenAudio, unaligned, createdForRejectedTrial, outputGain, playback, playbackFrameRemoved, studioOutputMuted: studioAudio.outputMuted,
       complete: completeStageCheck(script, full), partialComplete: completeStageCheck(script, partial), sourceHash: await hashContract(script),
       schema: full.evidence && stageEvidenceSchema.safeParse(full.evidence), imageId, script };
@@ -155,19 +181,20 @@ try {
     const db = await import('/src/studio/projectStore.ts');
     const { hashContract } = await import('/src/director/productionContract.ts');
     const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
+    const stageBinding = (await import('/src/stages/registry.ts')).stageBinding('win7');
     const { reviewedCandidate } = db;
     const projectId = 'local-g02-application';
-    await db.createProject({ id: projectId, title: 'G02', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    await db.createProject({ stageId: 'win7', id: projectId, title: 'G02', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
     const [episode] = await db.listEpisodes(projectId); const [chat] = await db.listChats(projectId);
     const writerMessage = crypto.randomUUID();
     await db.updateChat(projectId, chat.id, value => ({ ...value, messages: [{ id: writerMessage, member: 'writer', role: 'assistant', text: '定稿' }] }));
-    const manuscript = await db.saveAgentManuscript(projectId, chat.id, writerMessage, crypto.randomUUID(), { idempotencyKey: crypto.randomUUID(), title: '静默', scenes: [{ id: 'Scene 01', title: '等待', timeAnchor: '深夜', objective: '保持静默', hook: '结束', beats: [{ id: 'Beat 01', windowIntent: '桌面', emotion: '平静', screenAction: '保持空白等待。', dialogue: [], subtext: '空白', triggers: ['等待'], pacing: '等待 3.6 秒' }] }] });
+    const manuscript = await db.saveAgentManuscript(projectId, chat.id, writerMessage, crypto.randomUUID(), { idempotencyKey: crypto.randomUUID(), title: '静默', scenes: [{ id: 'Scene 01', title: '等待', timeAnchor: '深夜', objective: '保持静默', hook: '结束', beats: [{ id: 'Beat 01', visualIntent: '桌面', emotion: '平静', screenAction: '保持空白等待。', dialogue: [], subtext: '空白', triggers: ['等待'], pacing: '等待 3.6 秒' }] }] });
     await db.selectEpisodeManuscript(projectId, episode.id, manuscript.id);
     const current = await db.getEpisodeForExport(projectId, episode.id);
     const candidateScript = '// Scene 01 / Beat 01\n{"op":"wait","ms":3600}';
     const checkId = crypto.randomUUID();
     const framing = { preset: '16:9', stageScale: 'large' };
-    const report = await checkStagePlayback({ checkId, script: candidateScript }, { baseUrl: null, library: new Map(), ...framing }, AbortSignal.timeout(15000));
+    const report = await checkStagePlayback({ stageBinding, checkId, script: candidateScript }, { baseUrl: null, library: new Map(), ...framing }, AbortSignal.timeout(15000));
     if (report.status !== 'passed') throw Error(JSON.stringify(report));
     const { quantitativeQc } = await import('/src/director/quantitativeQc.ts');
     const audit = quantitativeQc(report.evidence);
@@ -193,7 +220,7 @@ try {
   const inspection = await page.evaluate(async result => {
     const db = await import('/src/studio/projectStore.ts');
     const projectId = 'local-g02-evidence-display';
-    await db.createProject({ id: projectId, title: '场末状态验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: result.script.replaceAll(`asset:${result.imageId}`, '/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg').split('\n').filter(line => !line.includes('"op":"audio.')).join('\n') });
+    await db.createProject({ stageId: 'win7', id: projectId, title: '场末状态验收', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: result.script.replaceAll(`asset:${result.imageId}`, '/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg').split('\n').filter(line => !line.includes('"op":"audio.')).join('\n') });
     const [chat] = await db.listChats(projectId);
     await db.updateChat(projectId, chat.id, current => ({ ...current, members: ['script_engineer'], messages: [
       { id: crypto.randomUUID(), role: 'user', text: '试跑两场，核对桌面和声音状态。' },
@@ -213,10 +240,11 @@ try {
   await page.waitForSelector('button[aria-label="试跑Scene 01"]');
   await page.click('button[aria-label="试跑Scene 01"]');
   await page.waitForSelector('.studio-stage-check-dock[data-preview="expanded"]');
+  assert.equal(await page.$eval('.studio-stage-check-frame', frame => frame.src), `${origin}/stage/win7?mode=check`);
   assert.match(await page.$eval('.studio-stage-check-toolbar', element => element.textContent), /Scene 01快速试跑 · 静音/);
   await page.click('.studio-stage-check-dock button[title="停止试跑"]');
   await page.waitForSelector('.studio-stage-check-dock', { hidden: true });
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop shortcut and file launches, real stage evidence, silent playback with observed audio nodes, Scene/Beat preflight and manual trial preview.');
+  console.log('PASS: simulator navigation, bundled playback, desktop shortcut and file launches, real stage evidence, silent playback with observed audio nodes, Scene/Beat preflight and manual trial preview.');
 } catch (error) { console.error(logs.slice(-3000)); throw error; }
 finally { await browser?.close(); vite.kill('SIGTERM'); await once(vite, 'exit').catch(() => {}); await rm(temp, { force: true, recursive: true }); }

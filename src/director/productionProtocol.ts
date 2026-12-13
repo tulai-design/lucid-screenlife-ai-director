@@ -29,7 +29,7 @@ export const handoffEnvelopeSchema = z.strictObject({
   if (new Set(input.inputArtifacts.map(ref => ref.id)).size !== input.inputArtifacts.length) ctx.addIssue({ code: 'custom', path: ['inputArtifacts'], message: '派工必须锁定唯一上游版本' });
   if (input.episodeScriptHash && !['writer', 'script_engineer'].includes(input.targetRole)) ctx.addIssue({ code: 'custom', path: ['episodeScriptHash'], message: '仅全稿改编任务需锁定正式剧本的版本，查阅请用 read_episode' });
   for (const reference of input.inputArtifacts) {
-    if (reference.projectId !== input.projectId || reference.episodeId && reference.episodeId !== input.episodeId) {
+    if (reference.stageId !== input.execution.stageId || reference.projectId !== input.projectId || reference.episodeId && reference.episodeId !== input.episodeId) {
       ctx.addIssue({ code: 'custom', path: ['inputArtifacts'], message: '派工输入越出当前项目或剧集' });
     }
   }

@@ -63,7 +63,7 @@ export async function prepareProjectBible(project: StudioProject, episode: Studi
   const scope = { projectId: project.id, episodeId: episode.id, chatId, runId, taskId: runId, actor: 'owner' as const };
   const context = { title: project.title, artifactScope: scope, stageFraming: framing };
   const check: Extract<ProductionArtifact, { kind: 'project_bible' }> = {
-    schemaVersion: ARTIFACT_SCHEMA_VERSION, id: prior?.id ?? `bible:${runId}`, kind: 'project_bible', revision: (prior?.revision ?? 0) + 1,
+    schemaVersion: ARTIFACT_SCHEMA_VERSION, stageId: project.stageId, id: prior?.id ?? `bible:${runId}`, kind: 'project_bible', revision: (prior?.revision ?? 0) + 1,
     contentHash: 'sha256:' + '0'.repeat(64), projectId: project.id, episodeId: null, runId, taskId: runId,
     authorRole: 'owner', createdAt: Date.now(), sceneIds: [], upstreamRefs: [], summary: project.title, body,
   };

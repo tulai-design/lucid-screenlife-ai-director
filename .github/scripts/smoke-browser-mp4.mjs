@@ -58,7 +58,7 @@ try {
   const { projectId, chatId } = await page.evaluate(async script => {
     const db = await import('/src/studio/projectStore.ts');
     const projectId = 'local-browser-mp4-smoke';
-    await db.createProject({ id: projectId, title: '逐帧导出测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script });
+    await db.createProject({ stageId: 'win7', id: projectId, title: '逐帧导出测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script });
     const [chat] = await db.listChats(projectId);
     return { projectId, chatId: chat.id };
   }, fixture.map(step => JSON.stringify(step)).join('\n'));
@@ -118,7 +118,7 @@ try {
       { op: 'camera.fade', opacity: 0, duration: 0 },
       { op: 'wait', ms: 1000 },
     ];
-    await renderBrowserMp4({
+    await renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'),
       title: '1400 块的二手本', script: [script, ...rows.map(row => JSON.stringify(row))].join('\n'), baseUrl: '/stories/secondhand-laptop-2010/',
       preset: '16:9', stageScale: 'large', resolution: '1080p', quality: 'high',
     }, [{ id: assetId, file }], handle, AbortSignal.timeout(60000), () => {});
@@ -171,7 +171,7 @@ try {
     const controller = new AbortController();
     let error;
     try {
-      const trial = renderBrowserMp4({ title: 'cancel', preset: '4:3', baseUrl: null, script: '{"op":"wait","ms":5000}' }, [], handle, controller.signal, () => controller.abort());
+      const trial = renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'), title: 'cancel', preset: '4:3', baseUrl: null, script: '{"op":"wait","ms":5000}' }, [], handle, controller.signal, () => controller.abort());
       let timeout;
       try {
         await Promise.race([trial, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Browser cancellation did not settle')), 15_000); })]);
@@ -179,7 +179,7 @@ try {
     } catch (failure) { error = failure.name; }
     let missingAnchor;
     try {
-      await renderBrowserMp4({ title: 'invalid', preset: '4:3', baseUrl: null, script: '// comment\n{"op":"camera.fit","target":"window:missing"}' }, [], handle, AbortSignal.timeout(20_000), () => {});
+      await renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'), title: 'invalid', preset: '4:3', baseUrl: null, script: '// comment\n{"op":"camera.fit","target":"window:missing"}' }, [], handle, AbortSignal.timeout(20_000), () => {});
     } catch (failure) { missingAnchor = failure.message; }
     return { error, missingAnchor, previous: await (await handle.getFile()).text(), frames: document.querySelectorAll('iframe[title="浏览器 MP4 导出舞台"]').length };
   });
@@ -213,7 +213,7 @@ try {
       { op: 'scene', phase: 'off' }, { op: 'wait', ms: 200 },
       { op: 'scene', phase: 'desktop' }, { op: 'audio.sfx', sound: 'qq-nudge' }, { op: 'wait', ms: 500 },
     ].map(row => JSON.stringify(row)).join('\n');
-    const outcome = await renderBrowserMp4({ ...options, script: intro + '\n' + script }, [], handle, AbortSignal.timeout(120_000), () => {});
+    const outcome = await renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'), ...options, script: intro + '\n' + script }, [], handle, AbortSignal.timeout(120_000), () => {});
     const data = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
@@ -245,7 +245,7 @@ try {
         const script = await (await fetch(`${baseUrl}story.jsonl`)).text();
         const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
         const handle = await (await navigator.storage.getDirectory()).getFileHandle(`${story}.mp4`, { create: true });
-        const outcome = await renderBrowserMp4({ title: story, preset: '16:9', stageScale: 'large', resolution: '1080p', quality: 'high', baseUrl, script }, [], handle,
+        const outcome = await renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'), title: story, preset: '16:9', stageScale: 'large', resolution: '1080p', quality: 'high', baseUrl, script }, [], handle,
           AbortSignal.timeout(660_000), frames => { if (frames % 1500 === 0) void window.reportBrowserExportProgress(frames); });
         const { size } = await handle.getFile();
         return { ...outcome, size };

@@ -1,5 +1,7 @@
+import { stageBindingSchema } from '../src/director/productionContract.ts';
+import { studioStagePath, supportsExport } from '../src/stages/registry.ts';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -12,12 +14,12 @@ import { promisify } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import type { HTTPRequest } from 'puppeteer-core';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
-import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_REQUEST_HEADER, STAGE_PATH, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
+import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_REQUEST_HEADER, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
   type DirectorRunResult, type ExportJobState, type ExportRequest } from '../src/director/stageApi';
-import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES, referencedAssets, resolveProjectAssets, SCRIPT_MEDIA_FIELDS } from '../src/director/projectAssets';
+import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets';
 import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './localHttp';
 import { APP_NAME } from '../src/branding';
-import { parseDirectorScript } from '../src/director/parser';
+import { productionStageFor } from '../src/stages/production.ts';
 import { resolveStoryAssetUrl } from '../src/director/storyLoader';
 import { createPortfolioStore, mediaRange } from './portfolioStore';
 import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_API } from '../src/portfolio/publication';
@@ -43,6 +45,7 @@ type RenderWindow = Window & {
 interface Job {
   state: ExportJobState;
   request: ExportRequest;
+  submissionHash?: string;
   controller: AbortController;
   assets: Map<string, { type: string; size: number }>;
   renderKey: string;
@@ -101,7 +104,10 @@ function parseExport(body: unknown): ExportRequest {
       (value.baseUrl !== null && (typeof value.baseUrl !== 'string' || !/^\/stories\/[\w-]+\/$/.test(value.baseUrl)))) {
     throw new BodyError('导出参数无效，JSONL 上限为 2 MB');
   }
-  const parsed = parseDirectorScript(value.script);
+  const binding = stageBindingSchema.safeParse(value.stageBinding);
+  if (!binding.success) throw new BodyError('导出舞台缺失、不支持或版本不一致', 409);
+  if (!supportsExport(binding.data.stageId, 'server')) throw new BodyError('当前舞台不支持服务端导出');
+  const parsed = productionStageFor(binding.data.stageId).parseDirectorScript(value.script);
   if (parsed.errors.length || !parsed.steps.length) throw new BodyError('有错误或没有可播放的 JSONL 步骤');
   const episode = value.episode;
   if (episode !== undefined && (!episode || typeof episode.projectId !== 'string' || !PUBLICATION_ID.test(episode.projectId) ||
@@ -109,7 +115,7 @@ function parseExport(body: unknown): ExportRequest {
     throw new BodyError('导出成片的剧集信息无效');
   }
   return {
-    script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale: value.stageScale, quality: value.quality,
+    stageBinding: binding.data, script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale: value.stageScale, quality: value.quality,
     title: typeof value.title === 'string' ? value.title.slice(0, 100) : APP_NAME,
     episode: episode && { projectId: episode.projectId, episodeId: episode.episodeId, revision: episode.revision },
   };
@@ -142,7 +148,7 @@ async function readRequest(request: IncomingMessage) {
   } else {
     data = parseExport(await readJson(request, MAX_SCRIPT_BYTES + 10000));
   }
-  const referenced = referencedAssets(data.script);
+  const referenced = productionStageFor(data.stageBinding.stageId).referencedAssets(data.script);
   if (referenced.some(id => !files.has(id))) throw new BodyError('导出请求缺少剧本引用的本地素材');
   for (const id of files.keys()) if (!referenced.includes(id)) files.delete(id);
   return { data, files };
@@ -161,9 +167,9 @@ function restrictPageRequest(request: HTTPRequest, origin: string, job: Job) {
   return request.abort('blockedbyclient');
 }
 
-function validateHostedMedia(script: string, baseUrl: string | null, origin: string) {
-  const fields = new Set<string>(SCRIPT_MEDIA_FIELDS);
-  const pending: unknown[] = parseDirectorScript(script).steps.map(({ step }) => step);
+function validateHostedMedia({ script, baseUrl, stageBinding }: ExportRequest, origin: string) {
+  const fields = new Set<string>(productionStageFor(stageBinding.stageId).SCRIPT_MEDIA_FIELDS);
+  const pending: unknown[] = productionStageFor(stageBinding.stageId).parseDirectorScript(script).steps.map(({ step }) => step);
   while (pending.length) {
     const value = pending.pop();
     if (!value || typeof value !== 'object') continue;
@@ -248,8 +254,14 @@ async function recordVideo(job: Job, origin: string, executablePath: string, scr
       });
     }
     await page.setViewport(viewport);
-    await page.goto(`${origin}${STAGE_PATH}`, { waitUntil: 'load' });
+    const binding = job.request.stageBinding;
+    await page.goto(`${origin}${studioStagePath('preview', binding.stageId)}`, { waitUntil: 'load' });
     await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
+    const compatible = await page.evaluate(expected => {
+      const api = window.__SIM_DIRECTOR__;
+      return api?.stageId === expected.stageId && api.engineVersion === expected.engineVersion && api.capabilityVersion === expected.capabilityVersion;
+    }, binding);
+    if (!compatible) throw new Error('导出舞台或版本与请求不一致');
     stage = '加载舞台字体';
     await page.evaluate(async () => {
       // Fonts in a later QQ or desktop scene may not be requested by the opening layout.
@@ -352,7 +364,7 @@ async function renderVideo(
   const capturePath = join(directory, 'capture.mp4');
   const browserDirectory = join(directory, 'chrome');
   const outputPath = join(directory, 'video.mp4');
-  const script = resolveProjectAssets(job.request.script, id => `${EXPORT_PATH}/${job.state.id}/asset/${id}`);
+  const script = productionStageFor(job.request.stageBinding.stageId).resolveProjectAssets(job.request.script, id => `${EXPORT_PATH}/${job.state.id}/asset/${id}`);
   for (const [id, file] of files) {
     signal.throwIfAborted();
     await writeFile(join(directory, id), new Uint8Array(await file.arrayBuffer()), { signal });
@@ -474,8 +486,25 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         if (submissionId !== undefined && (typeof submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(submissionId))) {
           throw new BodyError('无效的导出请求编号');
         }
-        const existing = submissionId && submitted.get(submissionId);
-        if (existing) { json(response, 202, existing.state); return; }
+        const { data, files } = await readRequest(request);
+        // A retry may reuse an ID only for the same script, stage, options and files.
+        let submissionHash: string | undefined;
+        if (submissionId) {
+          const hash = createHash('sha256').update(JSON.stringify(data));
+          for (const id of [...files.keys()].sort()) {
+            const file = files.get(id)!;
+            hash.update(JSON.stringify([id, file.type, file.size])).update(new Uint8Array(await file.arrayBuffer()));
+          }
+          submissionHash = hash.digest('hex');
+        }
+        const respondToRetry = () => {
+          const job = submissionId && submitted.get(submissionId);
+          if (!job) return false;
+          if (job.submissionHash !== submissionHash) throw new BodyError('导出请求编号已用于其他内容或舞台', 409);
+          json(response, 202, job.state);
+          return true;
+        };
+        if (respondToRetry()) return;
         if (closing) { json(response, 503, { message: '导出服务正在关闭' }); return; }
         const { browser, ffmpeg, ffprobe } = getTools();
         if (!browser || !ffmpeg || !ffprobe) {
@@ -486,12 +515,10 @@ export function createDirectorExportService({ restricted = false, inContainer = 
           json(response, 409, { message: '已有导出任务在运行' });
           return;
         }
-        const { data, files } = await readRequest(request);
-        if (restricted) validateHostedMedia(data.script, data.baseUrl, origin);
+        if (restricted) validateHostedMedia(data, origin);
         await workspaceReady;
         await checkDiskSpace([...files.values()].reduce((bytes, file) => bytes + file.size, 0));
-        const repeated = submissionId && submitted.get(submissionId);
-        if (repeated) { json(response, 202, repeated.state); return; }
+        if (respondToRetry()) return;
         if (closing) { json(response, 503, { message: '导出服务正在关闭' }); return; }
         if (active) {
           json(response, 409, { message: '已有导出任务在运行' });
@@ -505,7 +532,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
           assets: new Map(),
           renderKey: randomUUID(),
           downloads: 0,
-          submissionId,
+          submissionId, submissionHash,
         };
         jobs.set(job.state.id, job);
         if (submissionId) submitted.set(submissionId, job);

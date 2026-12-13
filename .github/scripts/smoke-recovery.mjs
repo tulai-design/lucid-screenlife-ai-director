@@ -27,10 +27,10 @@ try {
     const {withProductionLock}=await import('/src/studio/runFence.ts');
     const {artifactRef}=await import('/src/director/artifactProtocol.ts');
     const {PRODUCTION_PROTOCOL}=await import('/src/director/productionContract.ts');
-    const projectId='local-recovery-checkpoints';await db.createProject({id:projectId,title:'恢复验收',description:'',baseUrl:null,bundledAssets:[],updatedAt:Date.now()});
+    const projectId='local-recovery-checkpoints';await db.createProject({ stageId: 'win7',id:projectId,title:'恢复验收',description:'',baseUrl:null,bundledAssets:[],updatedAt:Date.now()});
     const [episode]=await db.listEpisodes(projectId),[chat]=await db.listChats(projectId);
-    const runId=crypto.randomUUID();const input={chatId:chat.id,creativeBrief:{creativeIntent:'留出停顿',doNotDo:['不要配乐']},protocolVersion:PRODUCTION_PROTOCOL,artifactScope:{projectId,episodeId:episode.id,runId},profileId:'fixture',title:'恢复验收',script:'',assets:[],artifacts:[],messages:[{role:'user',text:'制作片段'}],stageFraming:{preset:'16:9',stageScale:'normal'},episode:{number:1,title:episode.title,summary:''},team:{members:['writer'],mentions:[],roles:{}}};
-    const manuscriptBody={title:'静默',scenes:[{id:'Scene 01',title:'等待',timeAnchor:'深夜',objective:'保持静默',hook:'结束',beats:[{id:'Beat 01',windowIntent:'桌面',emotion:'平静',screenAction:'等待',dialogue:[],subtext:'静默',triggers:['开场'],pacing:'两秒'}]}]};
+    const runId=crypto.randomUUID();const input={stageBinding:(await import('/src/stages/registry.ts')).stageBinding('win7'),chatId:chat.id,creativeBrief:{creativeIntent:'留出停顿',doNotDo:['不要配乐']},protocolVersion:PRODUCTION_PROTOCOL,artifactScope:{projectId,episodeId:episode.id,runId},profileId:'fixture',title:'恢复验收',script:'',assets:[],artifacts:[],messages:[{role:'user',text:'制作片段'}],stageFraming:{preset:'16:9',stageScale:'normal'},episode:{number:1,title:episode.title,summary:''},team:{members:['writer'],mentions:[],roles:{}}};
+    const manuscriptBody={title:'静默',scenes:[{id:'Scene 01',title:'等待',timeAnchor:'深夜',objective:'保持静默',hook:'结束',beats:[{id:'Beat 01',visualIntent:'桌面',emotion:'平静',screenAction:'等待',dialogue:[],subtext:'静默',triggers:['开场'],pacing:'两秒'}]}]};
     return withProductionLock(projectId,episode.id,new AbortController().signal,async owned=>{
       const run=await claimRun(input,chat.id,owned),fence=fenceFor(run),taskId=crypto.randomUUID();
       const scope={projectId,episodeId:episode.id,chatId:chat.id,runId,taskId,actor:'writer',fence};
@@ -49,6 +49,9 @@ try {
     const {withProductionLock}=await import('/src/studio/runFence.ts');
     const art=await import('/src/studio/artifactStore.ts');const db=await import('/src/studio/projectStore.ts');
     return withProductionLock(state.projectId,state.episodeId,new AbortController().signal,async owned=>{
+      const staleRun = { ...state.input, stageBinding: { ...state.input.stageBinding, capabilityVersion: 'retired' } };
+      const denied = await claimRun(staleRun, state.chatId, owned, state.runId).then(() => false, error => /舞台/.test(error.message));
+      if (!denied) throw Error('Resume accepted a stale stage version');
       const changed = { ...state.input, creativeBrief: { ...state.input.creativeBrief, doNotDo: ['不要提示音'] } };
       const blocked = await claimRun(changed,state.chatId,owned,state.runId).then(() => false, error => /创作要求/.test(error.message));
       if (!blocked) throw Error('Resume silently changed the creative brief');
@@ -70,18 +73,19 @@ try {
     const db=await import('/src/studio/projectStore.ts');const {artifactRef}=await import('/src/director/artifactProtocol.ts');
     const {claimRun,fenceFor,settleRun}=await import('/src/studio/runRecovery.ts');const {withProductionLock}=await import('/src/studio/runFence.ts');
     const {persistTrial,persistReview}=await import('/src/studio/productionArtifacts.ts');const {checkStagePlayback}=await import('/src/studio/checkStagePlayback.ts');
+    const stageBinding = (await import('/src/stages/registry.ts')).stageBinding('win7');
     const {hashContract}=await import('/src/director/productionContract.ts');const {manuscriptMarkdown}=await import('/src/director/artifactValidation.ts');
     const {readArtifact}=await import('/src/studio/artifactStore.ts');
     const ms=await readArtifact({...state.scope,actor:'owner'},state.manuscript);const ep=await db.getEpisodeForExport(state.projectId,state.episodeId);
-    const runId=crypto.randomUUID(),input={...state.input,artifactScope:{...state.input.artifactScope,runId},artifacts:[{ref:state.manuscript,summary:'原稿'}],episode:{...state.input.episode,manuscript:{title:ms.body.title,text:manuscriptMarkdown(ms.body),artifact:state.manuscript},sceneIds:['Scene 01']}};
+    const runId=crypto.randomUUID(),input={...state.input,artifactScope:{...state.input.artifactScope,runId},artifacts:[{ref:state.manuscript,summary:'原稿'}],episode:{...state.input.episode,manuscript:{title:ms.body.title,text:manuscriptMarkdown(ms.stageId, ms.body),artifact:state.manuscript},sceneIds:['Scene 01']}};
     return withProductionLock(state.projectId,state.episodeId,new AbortController().signal,async owned=>{
       const run=await claimRun(input,state.chatId,owned),fence=fenceFor(run),taskId=crypto.randomUUID();
       const script='// Scene 01 / Beat 01\n{"op":"wait","ms":100}';const checkId=crypto.randomUUID();
-      const report=await checkStagePlayback({checkId,script},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(10000));
+      const report=await checkStagePlayback({stageBinding,checkId,script},{baseUrl:null,library:new Map(),preset:'16:9',stageScale:'normal'},AbortSignal.timeout(10000));
       const scope={...state.scope,runId,taskId,actor:'script_engineer',fence};
       const refs=await persistTrial(scope,script,checkId,report,state.manuscript);
       await settleRun(fence,'failed','502 after trial persistence');
-      return {input,scope,refs,report,checkId,script,ep,manuscriptHash:await hashContract({title:ms.body.title,text:manuscriptMarkdown(ms.body)})};
+      return {input,scope,refs,report,checkId,script,ep,manuscriptHash:await hashContract({title:ms.body.title,text:manuscriptMarkdown(ms.stageId, ms.body)})};
     });
   },checkpoint);
   await page.reload();await page.waitForSelector('.studio-chat-welcome');

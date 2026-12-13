@@ -203,7 +203,7 @@ try {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-series-workspace';
     const script = '// ===== Scene 01 深夜 =====\n{"op":"wait","ms":100}\n';
-    await store.createProject({ id, title: '系列测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script });
+    await store.createProject({ stageId: 'win7', id, title: '系列测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script });
     const [episode] = await store.listEpisodes(id);
     const [chat] = await store.listChats(id);
     const author = crypto.randomUUID();
@@ -260,7 +260,7 @@ try {
   const manual = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-manual-publication';
-    await store.createProject({ id, title: '手工剧本发布', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    await store.createProject({ stageId: 'win7', id, title: '手工剧本发布', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
     const [episode] = await store.listEpisodes(id);
     const [chat] = await store.listChats(id);
     const cover = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();

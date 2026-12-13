@@ -1,7 +1,10 @@
+import { declaredStepDuration } from '../../src/stages/win7/director/timing.ts';
+import { stageBinding } from '../../src/stages/registry.ts';
 import { quantitativeQc } from '../../src/director/quantitativeQc.ts';
 import { hashContract } from '../../src/director/productionContract.ts';
-import { STAGE_EVIDENCE_VERSION, STAGE_ENGINE_VERSION, declaredStepDuration } from '../../src/director/stageEvidence.ts';
-import { parseDirectorScript } from '../../src/director/parser.ts';
+import { STAGE_EVIDENCE_VERSION } from '../../src/director/stageEvidence.ts';
+import { productionStageFor } from '../../src/stages/production.ts';
+const { parseDirectorScript } = productionStageFor('win7');
 export async function fixtureReport(script, framing = { preset: '16:9', stageScale: 'normal' }) {
   const { steps } = parseDirectorScript(script);
   const sourceHash = await hashContract(script);
@@ -13,7 +16,7 @@ export async function fixtureReport(script, framing = { preset: '16:9', stageSca
       elapsedWallMs: 1, beforeCamera: camera, afterCamera: camera, subtitleBounds: null, declaredSubtitle: null, beforeText: [], visibleText: [], subtitle: { visible: false, text: '', position: 'bottom' }, audioEvents: [] };
   });
   return { status: 'passed', checkedSteps: steps.length, throughLine: steps.at(-1).line, issues: [], evidence: {
-    version: STAGE_EVIDENCE_VERSION, engineVersion: STAGE_ENGINE_VERSION, sourceHash, framing, mode: 'validation', coverage: 'full', totalSteps: steps.length,
+    version: STAGE_EVIDENCE_VERSION, ...stageBinding('win7'), sourceHash, framing, mode: 'validation', coverage: 'full', totalSteps: steps.length,
     steps: samples, sceneStates: [{ sceneId: 'Scene 01', beatId: null, line: steps.at(-1).line, logicalTimeMs: elapsed, candidateHash: sourceHash,
       world: { phase: 'desktop', clock: { time: '02:07', date: null }, wallpaperRef: 'win7-default', windows: [], focusedWindowId: null }, camera, audioTracks: [] }],
     limitations: ['accelerated_timing', 'audio_not_observed', 'sampling_not_continuous'],

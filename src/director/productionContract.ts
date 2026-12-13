@@ -1,11 +1,18 @@
+import { matchesStage, PRODUCTION_MANIFESTS, stageBinding, type ProductionStageId } from '../stages/registry.ts';
 import { z } from 'zod';
 
 /** One protocol and storage namespace for browser, server and production fixtures. */
-export const PRODUCTION_PROTOCOL = 'lucid-production/7' as const;
-export const ARTIFACT_SCHEMA_VERSION = 7 as const;
-export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v7', version: 1 } as const;
-export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:7:';
+export const PRODUCTION_PROTOCOL = 'lucid-production/8' as const;
+export const ARTIFACT_SCHEMA_VERSION = 8 as const;
+export const PRODUCTION_WORKSPACE = { name: 'lucid-production-workspace-v8', version: 1 } as const;
+export const PRODUCTION_STORAGE_PREFIX = 'lucid:production:8:';
 export const PRODUCTION_BUDGET = { maxSceneRepairs: 2, bibleTokens: 1500 } as const;
+
+// A shared reference must not advertise every registered stage to the model.
+export const stageIdSchema = z.string().refine((id): id is ProductionStageId => PRODUCTION_MANIFESTS.some(stage => stage.id === id), '未知制作舞台');
+const stageBindingFields = { stageId: stageIdSchema, engineVersion: z.string(), capabilityVersion: z.string() };
+export const stageBindingSchema = z.strictObject(stageBindingFields)
+  .refine(value => PRODUCTION_MANIFESTS.some(stage => stage.id === value.stageId && matchesStage(value, stageBinding(stage.id))), '舞台引擎或能力版本不一致');
 
 export const uuidSchema = z.uuid();
 export const contentHashSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
