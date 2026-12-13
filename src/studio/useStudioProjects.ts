@@ -7,7 +7,7 @@ import {
   deleteProjectAsset, deleteProjectResource, getProject, listAssets, listChatSummaries, listChats,
   listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, saveProjectNote, selectEpisodeManuscript, decideProjectBible,
   getChat, getEpisodeForExport, sendQueuedMessage, settleQueuedMessage, summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
-  type CreateEpisodeOptions, type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
+  type DraftAction, type ProjectMessage, type CreateEpisodeOptions, type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import type { GeneratedImage, ManuscriptDraft, SearchSource } from '../director/agentProtocol';
 import { saveGeneratedMedia } from './projectStore';
@@ -181,9 +181,10 @@ export function useStudioProjects(report: (message: string) => void) {
     return save(projectId, () => saveDesignPlan(projectId, chatId, id, change), showChat);
   }
 
-  function decideManuscript(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
-    return save(projectId, () => decideManuscriptProposal(projectId, chatId, messageId, status), ({ episode, chat }) => {
-      if (status === 'applied') showEpisode(episode);
+  function decideManuscript(projectId: string, chatId: string, messageId: string, action: DraftAction,
+    expected: NonNullable<ProjectMessage['manuscriptProposal']>) {
+    return save(projectId, () => decideManuscriptProposal(projectId, chatId, messageId, action, expected), ({ episode, chat }) => {
+      if (action === 'cut' || action === 'plan') showEpisode(episode);
       showChat(chat);
     });
   }

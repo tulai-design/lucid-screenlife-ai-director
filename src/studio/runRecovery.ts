@@ -10,6 +10,7 @@ import { ARTIFACT_STORES, currentArtifact, requireManuscriptApproval } from './a
 import { database, result, write } from './workspaceDatabase.ts';
 import { assertRunFence, backgroundLeaseId, announceRun, LEASE_MS, runLeaseId } from './runFence.ts';
 import { hasQueueApproval } from './messageQueue.ts';
+import { requireDraftAction } from './messageQueue.ts';
 import { requireVisualDecision } from './visualApprovalStore.ts';
 import { requireDesignPick } from './designPlanStore.ts';
 
@@ -55,6 +56,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     }
     if (input.manuscriptDecision) {
       const { approvalId, artifact } = input.manuscriptDecision;
+      requireDraftAction(chat, runId, input.manuscriptDecision);
       if (episode.manuscriptApprovalId !== approvalId || !input.episode?.manuscript || !sameArtifact(input.episode.manuscript.artifact, artifact)) {
         throw Error('定稿已变化，无法使用原确认结果继续制作');
       }

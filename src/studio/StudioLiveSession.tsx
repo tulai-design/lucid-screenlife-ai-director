@@ -126,7 +126,7 @@ export default function StudioLiveSession({
           kind: 'manuscript',
           title: res?.title ?? '故事原稿',
           meta: '定稿建议',
-          status: msg.manuscriptProposal.status === 'applied' ? '已定稿' : msg.manuscriptProposal.status === 'rejected' ? '未采用' : msg.manuscriptProposal.status === 'superseded' ? '历史原稿' : '待审阅',
+          status: msg.manuscriptProposal.status === 'saved' ? '已保存' : msg.manuscriptProposal.status === 'applied' ? '已定稿' : msg.manuscriptProposal.status === 'rejected' ? '未采用' : msg.manuscriptProposal.status === 'superseded' ? '历史原稿' : '待审阅',
           messageId: msg.id,
         });
       }

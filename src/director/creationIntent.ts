@@ -103,7 +103,8 @@ export function writingMode(mode: ReturnType<typeof creativeMode>) {
 export function creativeMode(input: AgentInput) {
   const request = input.messages.at(-1)?.text.trim() ?? '';
   if (input.visualDecision) return input.visualDecision.action === 'cut' ? 'cut' : 'other';
-  if (input.designDecision || input.manuscriptDecision) return 'cut';
+  if (input.manuscriptDecision) return input.manuscriptDecision.action;
+  if (input.designDecision) return 'cut';
   // Story text often mentions QQ going online, invitations or a character publishing a post.
   // Evaluate the instruction separately when the author ends a paste with an explicit command.
   const parts = clauses(request).filter(Boolean);

@@ -372,7 +372,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
         `可用于提出定稿建议的已保存原稿（优先参考本集）：${JSON.stringify(manuscripts)}`),
       assetPromptPart(input, access.names.has('list_assets'), assets, catalogSize),
       promptPart('request', `群主要求：${input.messages.at(-1)?.text ?? ''}`),
-      promptPart('request', Boolean(input.manuscriptDecision) && '群主刚在定稿卡上确认了当前版本，原稿阶段已结束。沿用本集约束和已交付工件，按需补齐筹备，派 script_engineer 编译独立 JSONL 候选并全稿试跑，完成后即可预览，审片建议可以稍后补充。旧正式剧本仅供参考，禁止重写原稿或重新请求定稿。'),
+      promptPart('request', input.manuscriptDecision?.action === 'plan' ? '已确认本集原稿，只交付拍摄方案，等待作者选择开拍。' : input.manuscriptDecision?.action === 'cut' && '群主刚在定稿卡上确认了当前版本，原稿阶段已结束。沿用本集约束和已交付工件，按需补齐筹备，派 script_engineer 编译独立 JSONL 候选并全稿试跑，完成后即可预览，审片建议可以稍后补充。旧正式剧本仅供参考，禁止重写原稿或重新请求定稿。'),
       promptPart('results', deliveries.length > 0 && `群主点名的成员已回应：${JSON.stringify(deliveries)}`),
       promptPart('results', Boolean(deliveries.length && current?.citationSources?.length) && `本轮可引用来源：${JSON.stringify(current?.citationSources)}`),
     ]),

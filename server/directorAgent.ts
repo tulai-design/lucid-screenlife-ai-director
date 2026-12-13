@@ -196,7 +196,7 @@ function parseInput(value: unknown): AgentInput {
     episode.source.artifact.episodeId !== input.artifactScope?.episodeId || episode.source.artifact.projectId !== input.artifactScope?.projectId ||
     !Array.isArray(input.artifacts) || !input.artifacts.some(item => item?.ref && sameArtifact(item.ref, episode.source!.artifact)))) throw new BodyError('拍摄依据未锁定在本集工件中');
   const decision = input.manuscriptDecision;
-  if (decision !== undefined && (!decision || !uuidSchema.safeParse(decision.approvalId).success ||
+  if (decision !== undefined && (!decision || !['plan', 'cut'].includes(decision.action) || !uuidSchema.safeParse(decision.approvalId).success ||
       !artifactRefSchema.safeParse(decision.artifact).success || decision.artifact.kind !== 'manuscript' ||
       !episode?.manuscript || !sameArtifact(decision.artifact, episode.manuscript.artifact) ||
       decision.artifact.projectId !== input.artifactScope?.projectId || decision.artifact.episodeId !== input.artifactScope?.episodeId)) {
@@ -249,7 +249,7 @@ function parseInput(value: unknown): AgentInput {
     reviewDraft: reviewDraft?.success ? reviewDraft.data : undefined,
     visualDecision: visual.success ? visual.data : undefined,
     designDecision: design?.success ? design.data : undefined,
-    manuscriptDecision: decision && { approvalId: decision.approvalId, artifact: decision.artifact },
+    manuscriptDecision: decision && { action: decision.action, approvalId: decision.approvalId, artifact: decision.artifact },
     episode: episode && {
       baseRevision: episode.baseRevision, number: episode.number, title: episode.title, summary: episode.summary, sceneIds: episode.sceneIds,
       directScript: episode.directScript, source: episode.source,
@@ -379,10 +379,11 @@ async function runAgent(
   const removedMembers = new Set(input.team?.removedMembers);
   const recentDeliveries = new Map<SpecialistRole, string>();
   const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
-  const exportIntent = videoDefaults && requestedExport(ownerRequest, videoDefaults);
-  const requestedVideo = requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
+  const cardAction = input.manuscriptDecision || input.visualDecision || input.designDecision;
+  const exportIntent = cardAction ? undefined : videoDefaults && requestedExport(ownerRequest, videoDefaults);
+  const requestedVideo = cardAction ? undefined : requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
   const mode = creativeMode(input);
-  const replayRequest = mode !== 'cut' && /发布|上线/.test(ownerRequest) && !requestedVideo;
+  const replayRequest = !cardAction && mode !== 'cut' && /发布|上线/.test(ownerRequest) && !requestedVideo;
   const directPublication = replayRequest ? directReplayPublication(ownerRequest) : undefined;
   const roughCut = mode === 'cut' && !requestedVideo;
   const directorEffort = input.reasoningEffort === undefined ? provider.reasoningEffort : supportedEffort(provider, input.reasoningEffort);
@@ -391,7 +392,7 @@ async function runAgent(
   let pendingCut: { taskId: string; cut: ScriptProposal } | undefined;
   let cutReview: Promise<void> | undefined;
   let cutObstacle: { obstacle: string; issues: ContractIssue[] } | undefined;
-  const scriptRequested = roughCut || mode === 'other' && (wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest));
+  const scriptRequested = roughCut || !cardAction && mode === 'other' && (wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest));
   const checkBeforeExport = requiresPassedStageCheck(ownerRequest);
   const stageFraming = exportIntent ?? input.stageFraming ?? input.videoExport ?? { preset: DEFAULT_FRAME_PRESET };
   const checkFraming = { preset: stageFraming.preset, stageScale: stageFraming.stageScale };

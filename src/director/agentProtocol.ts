@@ -157,6 +157,7 @@ export interface ManuscriptProposal {
 }
 
 export interface ManuscriptDecision {
+  action: 'plan' | 'cut';
   approvalId: string;
   artifact: ArtifactRef;
 }

@@ -197,16 +197,19 @@ try {
         episodeId: second.episode.id, status: 'pending', previousId: null, model: 'environment', reasoningEffort: 'default' };
       await db.updateChat(projectId, second.chat.id, chat => ({ ...chat, messages: [...chat.messages,
         { id, member: 'director', role: 'assistant', text: '', manuscriptProposal }] }));
-      return status => db.decideManuscriptProposal(projectId, second.chat.id, id, status);
+      return action => db.decideManuscriptProposal(projectId, second.chat.id, id, action, manuscriptProposal);
     };
     const rejected = await (await propose())('rejected');
     assert(!rejected.episode.manuscriptApprovalId && !rejected.chat.messageQueue?.items.length, 'Rejected proposal started production');
-    const decide = await propose();
-    const [approved, duplicate] = await Promise.all([decide('applied'), decide('applied')]);
+    const saved = await (await propose())('saved');
+    assert(!saved.episode.manuscriptApprovalId && !saved.chat.messageQueue?.items.length, 'Saving a draft started production');
+    const card = saved.chat.messages.at(-1);
+    const decide = action => db.decideManuscriptProposal(projectId, second.chat.id, card.id, action, card.manuscriptProposal);
+    const [approved, duplicate] = await Promise.all([decide('plan'), decide('plan')]);
     const queue = (await db.getChat(projectId, second.chat.id)).messageQueue;
     const answer = queue.items[0];
     assert(queue.items.length === 1 && approved.episode.manuscriptApprovalId === duplicate.episode.manuscriptApprovalId &&
-      answer.manuscriptDecision.approvalId === approved.episode.manuscriptApprovalId && sameArtifact(answer.manuscriptDecision.artifact, secondMs) &&
+      answer.manuscriptDecision.action === 'plan' && answer.manuscriptDecision.approvalId === approved.episode.manuscriptApprovalId && sameArtifact(answer.manuscriptDecision.artifact, secondMs) &&
       answer.model === 'environment' && answer.reasoningEffort === 'default', 'Concurrent approvals lost or duplicated the answer');
     const reapproved = await db.selectEpisodeManuscript(projectId, second.episode.id, secondMs.id);
     const stale = await rejects(() => db.sendQueuedMessage(projectId, second.chat.id, answer, reapproved,

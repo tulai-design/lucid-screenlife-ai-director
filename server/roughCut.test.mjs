@@ -36,7 +36,10 @@ test('an explicit stop takes precedence, while a mixed discussion and shoot can 
   const solo = capabilitiesFor('director', input);
   assert.ok(!solo.names.has('delegate_to_member') && solo.names.has('test_scene'));
   for (const tool of ['generate_image', 'generate_media', 'save_manuscript', 'propose_manuscript']) assert.equal(solo.names.has(tool), false);
-  assert.equal(creativeMode({ ...request('继续。'), manuscriptDecision: {} }), 'cut');
+  assert.equal(creativeMode({ ...request('直接开拍'), manuscriptDecision: { action: 'plan' } }), 'plan');
+  assert.equal(creativeMode({ ...request('只看方案'), visualDecision: { action: 'cut' } }), 'cut');
+  assert.equal(creativeMode({ ...request('开拍'), visualDecision: { action: 'redo' } }), 'other');
+  assert.equal(creativeMode({ ...request('继续。'), manuscriptDecision: { action: 'cut' } }), 'cut');
   assert.equal(creativeMode({ ...request('再慢半秒。'), scriptCandidates: [{}] }), 'cut');
 });
 

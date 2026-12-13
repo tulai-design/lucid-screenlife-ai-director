@@ -426,6 +426,7 @@ try {
   assert.equal(savedReview.review.auditHash, proofReview.auditHash);
   assert.deepEqual(savedReview.check, artifactRef(fixture.check));
   const teamPlan = await collect(await request({ ...base,
+    manuscriptDecision: { action: 'plan', approvalId: fixture.manuscriptApproval.id, artifact: lockedManuscript.artifact },
     messages: [{ role: 'user', text: '先给我看方案，别开拍。' }],
     team: { members: ['art_director', 'sound_designer'], mentions: ['art_director', 'sound_designer'], roles: {} },
   }));
@@ -1141,7 +1142,7 @@ try {
       const store = await import('/src/studio/projectStore.ts');
       const chat = await store.getChat(data.id, data.chat);
       const original = chat.messages.find(item => item.manuscriptProposal);
-      const replay = await store.decideManuscriptProposal(data.id, data.chat, original.id, 'applied');
+      const replay = await store.decideManuscriptProposal(data.id, data.chat, original.id, 'cut', original.manuscriptProposal);
       return { responses: chat.messages.filter(item => item.manuscriptDecision).map(item => item.manuscriptDecision),
         pending: replay.chat.messageQueue?.items.length, approved: original.manuscriptProposal.artifact,
         approvalId: replay.episode.manuscriptApprovalId, script: replay.episode.script,
@@ -1149,7 +1150,7 @@ try {
         errors: chat.messages.flatMap(item => [item.failure, ...item.tools?.filter(tool => tool.state === 'error').map(tool => tool.detail) ?? []].filter(Boolean)),
         proposal: chat.messages.find(item => item.proposal)?.proposal };
     }, approval);
-    assert.deepEqual(confirmed.responses, [{ approvalId: confirmed.approvalId, artifact: confirmed.approved }]);
+    assert.deepEqual(confirmed.responses, [{ action: 'cut', approvalId: confirmed.approvalId, artifact: confirmed.approved }]);
     assert.equal(confirmed.pending, 0);
     assert.deepEqual(confirmed.roles, ['script_engineer'], JSON.stringify(confirmed.errors));
     assert.equal(confirmed.proposal?.status, 'pending', JSON.stringify(confirmed.errors));

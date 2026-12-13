@@ -57,6 +57,13 @@ export function reorderQueuedMessages(queue: ChatMessageQueue, ids: readonly str
   return { ...queue, items: [...reordered, ...queue.items.filter(item => !shown.has(item.id))] };
 }
 
+export function requireDraftAction(chat: StudioChat, runId: string, decision: ManuscriptDecision) {
+  const card = chat.messages.find(item => item.manuscriptProposal?.continuation?.id === runId)?.manuscriptProposal;
+  if (card?.status !== 'applied' || card.continuation?.action !== decision.action ||
+      card.artifact.id !== decision.artifact.id || card.artifact.revision !== decision.artifact.revision ||
+      card.artifact.contentHash !== decision.artifact.contentHash) throw Error('原稿续作与确认卡不一致');
+}
+
 export function hasQueueApproval(chat: StudioChat, episode: StudioEpisode) {
   return chat.messages.some(({ proposal, manuscriptProposal, videoExport, bibleProposals }) =>
     proposal?.status === 'pending' && !proposal.roughCut && !isProposalStale(episode, proposal) ||

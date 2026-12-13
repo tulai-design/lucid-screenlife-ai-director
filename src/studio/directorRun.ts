@@ -95,7 +95,8 @@ export function mergeMessages(stored: ProjectMessage[], live: ReadonlyMap<string
     if (!incoming || message.replyStatus !== 'streaming' && (incoming.runFence?.attempt ?? 0) <= (message.runFence?.attempt ?? 0)) return message;
     // A background review may finish after the author has applied or rejected this cut.
     return { ...incoming, proposal: message.proposal ?? incoming.proposal,
-      manuscriptProposal: incoming.manuscriptProposal ?? message.manuscriptProposal };
+      manuscriptProposal: message.manuscriptProposal && message.manuscriptProposal.status !== 'pending'
+        ? message.manuscriptProposal : incoming.manuscriptProposal ?? message.manuscriptProposal };
   });
   for (const message of live.values()) {
     if (known.has(message.id)) continue;

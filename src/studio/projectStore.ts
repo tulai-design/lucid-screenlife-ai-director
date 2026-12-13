@@ -1,3 +1,4 @@
+import { requireDraftAction } from './messageQueue.ts';
 import { requireVisualDecision } from './visualApprovalStore.ts';
 import { requireDesignPick, type DesignPlan } from './designPlanStore.ts';
 import { assertRunFence } from './runFence.ts';
@@ -80,7 +81,8 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   modelRequests?: import('../director/modelDiagnostics').RequestDiagnostic[];
   replyStatus?: 'streaming' | 'stopped' | 'interrupted';
   manuscriptProposal?: ManuscriptProposal & Pick<QueuedChatMessage, 'model' | 'reasoningEffort'> & {
-    episodeId: string; previousId: string | null; status: 'pending' | 'applied' | 'rejected' | 'superseded';
+    continuation?: { id: string; action: 'cut' | 'plan' };
+    episodeId: string; previousId: string | null; status: 'saved' | 'pending' | 'applied' | 'rejected' | 'superseded';
     creativeBrief?: import('../director/creativeBrief.ts').CreativeBrief;
   };
   designPlan?: DesignPlan;
@@ -452,6 +454,7 @@ export async function sendQueuedMessage(projectId: string, id: string, entry: Qu
     if (entry.designPick) await requireDesignPick(tx, chat, episode, entry.designPick, entry.id);
     if (entry.manuscriptDecision) {
       const { approvalId, artifact } = entry.manuscriptDecision;
+      requireDraftAction(chat, entry.id, entry.manuscriptDecision);
       if (episode.manuscriptApprovalId !== approvalId) throw new Error('本集定稿已变更，无法继续上次确认的任务');
       await requireManuscriptApproval(tx, episode, artifact);
       await currentArtifact(tx, artifact);
@@ -530,7 +533,9 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
   });
 }
 
-export async function decideManuscriptProposal(projectId: string, chatId: string, messageId: string, status: 'applied' | 'rejected') {
+export type DraftAction = 'saved' | 'cut' | 'plan' | 'rejected';
+export async function decideManuscriptProposal(projectId: string, chatId: string, messageId: string, action: DraftAction,
+  expected: NonNullable<ProjectMessage['manuscriptProposal']>) {
   return write(ARTIFACT_STORES, async tx => {
     const chats = tx.objectStore('chats');
     const chat: StudioChat | undefined = await result(chats.get(chatId));
@@ -538,10 +543,15 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
     const episode = await ownedEpisode(tx, projectId, chat.episodeId);
     const message = chat.messages.find(item => item.id === messageId);
     const proposal = message?.manuscriptProposal;
-    if (!message || proposal?.status !== 'pending') return { episode, chat };
+    const status = action === 'cut' || action === 'plan' ? 'applied' : action;
+    if (!message || !proposal || proposal.episodeId !== episode.id || !sameArtifact(expected.artifact, proposal.artifact)) throw Error('原稿版本已变化');
+    if (proposal.status === status && (status !== 'applied' || proposal.continuation?.action === action)) return { episode, chat };
+    if (proposal.status !== expected.status || !['pending', 'saved'].includes(proposal.status)) throw Error('原稿已在另一窗口处理，请刷新查看');
+    if (action !== 'rejected') await currentArtifact(tx, proposal.artifact);
+    let continuation = proposal.continuation;
     let nextEpisode = episode;
     let messageQueue = chat.messageQueue;
-    if (status === 'applied') {
+    if (action === 'cut' || action === 'plan') {
       if (proposal.episodeId !== episode.id || ((episode.selectedManuscriptId ?? null) !== proposal.previousId &&
         episode.selectedManuscriptId !== proposal.resourceId)) throw new Error('本集定稿已有变化，请让导演重新建议');
       const resource: ProjectResource | undefined = await result(tx.objectStore('resources').get(proposal.resourceId));
@@ -550,16 +560,17 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
       nextEpisode = { ...episode, selectedManuscriptId: resource.id, manuscriptApprovalId, directScript: false, updatedAt: Date.now() };
       await result(tx.objectStore('episodes').put(nextEpisode));
       // Commit the answer and the next step together. A repeated click sees an applied proposal.
-      const continuation: QueuedChatMessage = {
-        id: crypto.randomUUID(), version: 0, model: proposal.model, reasoningEffort: proposal.reasoningEffort,
-        text: `已确认原稿《${resource.title}》，继续编排本集剧本。`, sources: [], files: [],
-        manuscriptDecision: { approvalId: manuscriptApprovalId, artifact: resource.artifact },
+      continuation = { id: crypto.randomUUID(), action };
+      const entry: QueuedChatMessage = {
+        id: continuation.id, version: 0, model: proposal.model, reasoningEffort: proposal.reasoningEffort,
+        text: action === 'plan' ? `已确认原稿《${resource.title}》，请先出拍摄方案，暂不开拍。` : `已确认原稿《${resource.title}》，继续编排本集剧本。`, sources: [], files: [],
+        manuscriptDecision: { action, approvalId: manuscriptApprovalId, artifact: resource.artifact },
       };
-      messageQueue = { ...messageQueue, items: [continuation, ...messageQueue?.items ?? []], paused: undefined };
+      messageQueue = { ...messageQueue, items: [entry, ...messageQueue?.items ?? []], paused: undefined };
     }
-    const nextChat = {
+    const nextChat: StudioChat = {
       ...chat, messageQueue, updatedAt: Date.now(),
-      messages: chat.messages.map(item => item === message ? { ...item, manuscriptProposal: { ...proposal, status } } : item),
+      messages: chat.messages.map(item => item === message ? { ...item, manuscriptProposal: { ...proposal, status, continuation } } : item),
     };
     await result(chats.put(nextChat));
     return { episode: nextEpisode, chat: nextChat };

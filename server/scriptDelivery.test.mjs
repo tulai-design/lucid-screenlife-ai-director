@@ -17,7 +17,7 @@ const review = await fixtureReview(candidate.checkId, script);
 test('approval and short acknowledgements preserve the confirmed manuscript, explicit revisions stay available', () => {
   const approved = { episode: { manuscript: { artifact: { revision: 5 } } }, manuscriptStorage: true, manuscriptCatalog: [], stageCheck: true };
   for (const text of ['可以的。', '定稿了', '确认定稿', '继续', '已确认第 5 版原稿，继续编排本集剧本。']) {
-    const input = { ...approved, messages: [{ role: 'user', text }], manuscriptDecision: text.startsWith('已确认') ? { artifact: approved.episode.manuscript.artifact } : undefined };
+    const input = { ...approved, messages: [{ role: 'user', text }], manuscriptDecision: text.startsWith('已确认') ? { action: 'cut', artifact: approved.episode.manuscript.artifact } : undefined };
     const director = capabilitiesFor('director', input);
     assert.equal(director.names.has('save_manuscript'), false);
     assert.equal(director.names.has('propose_manuscript'), false);

@@ -52,7 +52,7 @@ import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import MessageMarkdown from './MessageMarkdown';
 import {
   isProposalStale, sourceUrl, reviewedCandidate, stageCandidateForTool, type ProjectToolCall, type StageCheckSnapshot,
-  type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
+  type DraftAction, type ManuscriptResource, type MessageThought, type ProjectAsset, type ProjectMessage, type ProjectResource, type ProjectVideoExport, type StudioChat, type StudioEpisode, type StudioProject,
 } from './projectStore';
 import StudioTeam, { MemberIcon } from './StudioTeam';
 import StudioWelcome, { WelcomeCrew } from './StudioWelcome';
@@ -142,7 +142,7 @@ interface Props {
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
   onDecision(id: string, status: 'applied' | 'rejected'): Promise<unknown>;
   onSaveDesign(id: string, change: DesignChange): Promise<StudioChat>;
-  onManuscriptDecision(id: string, status: 'applied' | 'rejected'): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
+  onManuscriptDecision(id: string, action: DraftAction, card: NonNullable<ProjectMessage['manuscriptProposal']>): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
   onPreview(script: string, framing?: StageFraming): void;
   onViewScript(): void;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
@@ -567,12 +567,12 @@ export default function DirectorConversation({
     finally { setApplying(false); }
   }
 
-  async function decideManuscript(message: ProjectMessage, status: 'applied' | 'rejected') {
-    if (message.manuscriptProposal?.status !== 'pending' || applying || active) return;
+  async function decideManuscript(message: ProjectMessage, action: DraftAction) {
+    if (!message.manuscriptProposal || applying || active) return;
     setApplying(true);
     setError('');
     try {
-      await onManuscriptDecision(message.id, status);
+      await onManuscriptDecision(message.id, action, message.manuscriptProposal);
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
     finally { setApplying(false); }
@@ -701,7 +701,7 @@ export default function DirectorConversation({
     const view = draftView[item.id] ?? (card.expanded ? 'read' : 'closed');
     const toggle = (part: 'read' | 'compare') => setDraftView(state => ({ ...state, [item.id]: view === part ? 'closed' : part }));
     const applied = episode.selectedManuscriptId === card.resourceId;
-    const label = applied ? '已定稿' : status === 'pending' && !stale ? '待审阅' : status === 'rejected' ? '未采用' : '历史原稿';
+    const label = applied ? '已定稿' : status === 'saved' && !stale ? '已保存' : status === 'pending' && !stale ? '待审阅' : status === 'rejected' ? '未采用' : '历史原稿';
     return <section className="studio-finalization-card" aria-label="定稿建议">
       <div className="studio-proposal-head">
         <span className="studio-proposal-icon"><FileText size={16} /></span>
@@ -726,8 +726,10 @@ export default function DirectorConversation({
           <AIDiffReview readOnly files={[{ path: `${parent.title} → ${draft.title}`, hunks: manuscriptDiff(parent.text, draft.text) }]} />
         </div>}
       </>}
-      {status === 'pending' && !applied && !stale && <div className="studio-proposal-actions">
-        <Button size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'applied')}><Check size={14} /> 确认定稿并继续制作</Button>
+      {(status === 'pending' || status === 'saved') && !applied && !stale && <div className="studio-proposal-actions">
+        <Button size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'cut')}><Check size={14} /> 确认定稿并继续制作</Button>
+        <Button variant="outline" size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'plan')}>采用并先出拍摄方案</Button>
+        {status === 'pending' && <Button variant="outline" size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'saved')}>仅保存这版</Button>}
         <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}><X size={14} /> 暂不采用</Button>
       </div>}
     </section>;
