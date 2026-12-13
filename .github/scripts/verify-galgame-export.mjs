@@ -17,14 +17,38 @@ async function verify(response, folder, name, ms, width, projectId) {
     job = await (await fetch(url)).json();
   }
   assert.equal(job.status, 'completed', JSON.stringify(job));
-  const file = join(folder, name + '.mp4');
-  const data = await (await fetch(url + '/file')).arrayBuffer();
+  const wav = width === 0;
+  const file = join(folder, name + (wav ? '.wav' : '.mp4'));
+  const download = await fetch(url + '/file');
+  assert.equal(download.headers.get('content-type'), wav ? 'audio/wav' : 'video/mp4');
+  assert.ok(download.headers.get('content-disposition').endsWith(wav ? '.wav' : '.mp4'));
+  const data = await download.arrayBuffer();
   assert.equal(data.byteLength, job.sizeBytes);
   await writeFile(file, new Uint8Array(data));
   const preview = await fetch(url + '/preview', { headers: { range: 'bytes=0-127' } });
   assert.equal(preview.status, 206);
+  assert.equal(preview.headers.get('content-type'), download.headers.get('content-type'));
   assert.deepEqual(await preview.arrayBuffer(), data.slice(0, 128));
   const { streams } = JSON.parse(execFileSync(process.env.FFPROBE_BIN || 'ffprobe', ['-v','error','-show_streams','-of','json',file]));
+  const audio = ffmpeg('-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-');
+  const rms = (start, end) => {
+    const values = new Int16Array(audio.buffer, audio.byteOffset, audio.length / 2).subarray(start * 48, end * 48);
+    return Math.sqrt(values.reduce((sum, n) => sum + n * n, 0) / values.length);
+  };
+  assert.ok(rms(0, 10000) > 5, `${name} silent`);
+  if (wav) {
+    assert.equal(job.format, 'wav');
+    assert.equal(job.frames, undefined);
+    assert.equal(job.mix.durationMs, ms);
+    assert.equal(job.mix.completedMs, ms);
+    assert.ok(!job.logs.some(log => /逐帧|MP4/.test(log.message)));
+    assert.equal(streams.length, 1);
+    const [a] = streams;
+    assert.equal(a.codec_name, 'pcm_s16le'); assert.equal(+a.sample_rate, 48000); assert.equal(a.channels, 2);
+    assert.equal(a.duration_ts, ms * 48); assert.equal(audio.length, ms * 96);
+    console.log(`${name} WAV ${a.duration_ts} samples · ${job.mix.coverage}`);
+    return { file, rms, audio };
+  }
   const v = streams.find(s => s.codec_name === 'h264'), a = streams.find(s => s.codec_name === 'aac');
   assert.equal(v.width, width); assert.equal(v.height, width * 9 / 16);
   assert.equal(v.avg_frame_rate, '30/1'); assert.equal(a.channels, 2);
@@ -35,14 +59,8 @@ async function verify(response, folder, name, ms, width, projectId) {
     assert.ok(Math.abs(+a.duration * 1000 - ms) < 2, a.duration);
     assert.ok(Math.abs(+v.duration - +a.duration) < .034);
   }
-  const audio = ffmpeg('-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-');
-  const rms = (start, end) => {
-    const values = new Int16Array(audio.buffer, audio.byteOffset, audio.length / 2).subarray(start * 48, end * 48);
-    return Math.sqrt(values.reduce((sum, n) => sum + n * n, 0) / values.length);
-  };
-  assert.ok(rms(0, 10000) > 5, `${name} silent`);
   console.log(`${name} ${v.width}×${v.height} ${v.nb_frames} frames, audio ${a.duration}s`);
-  return { file, rms };
+  return { file, rms, audio };
 }
 
 export async function manualExport(page, folder, result) {
@@ -59,7 +77,30 @@ export async function manualExport(page, folder, result) {
   const submitted = page.waitForResponse(videoPost);
   await page.click('button.studio-render-button');
   await verify(await submitted, folder, 'manual', result.durations[1], 1920, result.projectId);
+  const mix = await page.waitForSelector('.studio-mix-export > button:not(:disabled)');
+  assert.ok(await mix.evaluate(el => el.parentElement.innerText.includes('无配音') && el.getBoundingClientRect().right <= innerWidth));
+  const submittedAudio = page.waitForResponse(videoPost);
+  await mix.click();
+  await verify(await submittedAudio, folder, 'manual', result.durations[1], 0, result.projectId);
+  await playMix(page, '.studio-mix-result', result.durations[1]);
+  if (process.env.CREW_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.CREW_SCREENSHOT_DIR, 'wav-mobile.png') });
+  const ids = await page.evaluate(() => Object.fromEntries(['wav', 'mp4'].map(format => [format,
+    sessionStorage.getItem(Object.keys(sessionStorage).find(key => key.endsWith(`export:${format}`)))])));
+  assert.ok(ids.wav && ids.mp4 && ids.wav !== ids.mp4);
+  const restored = Object.values(ids).map(id => page.waitForResponse(res => res.url().endsWith(`/api/director/export/${id}`) && res.status() === 200));
+  await page.reload();
+  await Promise.all(restored);
   await page.setViewport({ width: 1440, height: 900 });
+}
+
+async function playMix(page, container, ms) {
+  const node = await page.waitForSelector(`${container} audio`);
+  await page.click(`${container} [aria-label="播放媒体"]`);
+  await page.waitForFunction(el => el.currentTime > 0, {}, node);
+  assert.equal(await node.evaluate(el => Math.round(el.duration * 1000)), ms);
+  await page.click(`${container} [aria-label="暂停媒体"]`);
+  const link = await page.waitForSelector(`${container} a[href$="/file"]`);
+  assert.match(await link.evaluate(el => el.innerText), /下载 WAV/);
 }
 
 export async function chatExport(page, folder, send, projectId, duration) {
@@ -74,6 +115,18 @@ export async function chatExport(page, folder, send, projectId, duration) {
     await el.play(); el.pause();
     return [el.videoWidth, el.duration];
   });
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  await send('请导出本集音频。');
+  await page.waitForFunction(() => document.querySelector('.studio-export-approval')?.textContent.includes('无配音') && !document.querySelector('button[aria-label="停止回复"]'));
+  await page.evaluate(() => [...document.querySelectorAll('.studio-export-approval button')].find(el => el.innerText.includes('暂不导出')).click());
+  await page.waitForFunction(() => document.body.innerText.includes('已跳过导出'));
+  const submittedAudio = page.waitForResponse(videoPost);
+  await send('请导出本集粗剪 V2 的 WAV 原声混音。');
+  await verify(await submittedAudio, folder, 'chat', duration, 0, projectId);
+  await playMix(page, '[aria-label="WAV 导出"]', duration);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  await send('把这版改成闭眼也能听懂的音频故事，先给我方案。');
+  await page.waitForFunction(() => document.body.innerText.includes('建议为寄存柜画面补旁白'));
   assert.equal(actual[0], 1920); assert.ok(Math.abs(actual[1] * 1000 - duration) < 34);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
 }
@@ -129,7 +182,15 @@ export async function checkSignals(page, folder) {
   };
   assert.equal((await post({ ...request, script })).status, 400);
   assert.equal((await post({ ...request, script, preset:'9:16' }, files)).status, 400);
-  const { file, rms } = await verify(await post({ ...request, script }, files), folder, 'timing', 2070, 2560);
+  for (const format of ['mp3', 'flac']) assert.equal((await post({ ...request, format, script }, files)).status, 400);
+  const { file, rms, audio } = await verify(await post({ ...request, script }, files), folder, 'timing', 2070, 2560);
+  const wav = await verify(await post({ ...request, script, format:'wav' }, files), folder, 'timing', 2070, 0);
+  for (const [a, b] of [[0,900],[1250,1600],[1950,2070]]) assert.equal(wav.rms(a,b), 0, `Expected digital silence at ${a}`);
+  for (const [a, b] of [[900,910],[1240,1250],[1600,1610],[1940,1950]]) assert.ok(wav.rms(a,b) > 900, `Signal truncated at ${a}`);
+  const mono = data => new Int16Array(data.buffer, data.byteOffset, data.length / 2);
+  const aac = mono(audio), pcm = mono(wav.audio);
+  const error = Math.sqrt(pcm.reduce((sum, n, i) => sum + (n - aac[i]) ** 2, 0) / pcm.length);
+  assert.ok(error < 100, `WAV and AAC do not align, RMS difference ${error}`);
   const rgb = ffmpeg('-i',file,'-vf','crop=80:80,scale=1:1','-f','rawvideo','-pix_fmt','rgb24','-');
   for (const frame of [0, 26, 27, 62]) assert.ok(rgb[frame * 3 + (frame < 27 ? 0 : 2)] > 180, `Wrong picture at ${frame}`);
   for (const [a, b] of [[0,890],[1260,1590],[1960,2060]]) assert.ok(rms(a,b) < 10, `Expected silence at ${a}`);
@@ -152,5 +213,6 @@ export async function checkSignals(page, folder) {
   assert.equal(cancelled.status, 'cancelled');
   assert.equal((await fetch(jobUrl + '/file')).status, 404);
   const desktop = [{ op:'scene', phase:'desktop' }, { op:'audio.sfx', sound:'qq-msg' }, { op:'wait', ms:1200 }];
+  assert.equal((await post({ ...request, stageBinding:win7, format:'wav', script:desktop.map(s => JSON.stringify(s)).join('\n') })).status, 400);
   await verify(await post({ ...request, stageBinding:win7, resolution:'1080p', stageScale:'large', script:desktop.map(s => JSON.stringify(s)).join('\n') }), folder, 'win7', null, 1920);
 }

@@ -27,6 +27,8 @@ export const EXPORT_LABELS: Record<ExportJobState['status'], string> = {
 
 export function renderProgress(job: ExportJobState) {
   if (job.status !== 'rendering') return;
+  if (job.mix) return { fraction: job.mix.completedMs / job.mix.durationMs,
+    text: `${job.mix.completedMs / 1000} / ${job.mix.durationMs / 1000} 秒` };
   const done = job.frames?.completed ?? Math.max(0, job.stepIndex + 1);
   const total = job.frames?.total ?? job.totalSteps;
   if (!total) return;
@@ -34,6 +36,11 @@ export function renderProgress(job: ExportJobState) {
 }
 
 export function exportLabel(job: ExportJobState) {
+  if (job.format === 'wav') {
+    if (job.status === 'completed') return 'WAV 已就绪';
+    if (job.status === 'encoding') return '正在核对 WAV';
+    if (job.status === 'rendering') return '正在混音';
+  }
   return job.frames && job.status === 'rendering' ? '正在逐帧渲染' : EXPORT_LABELS[job.status];
 }
 

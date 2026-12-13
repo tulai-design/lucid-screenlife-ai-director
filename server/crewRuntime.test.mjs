@@ -42,8 +42,10 @@ test('production role catalog and ten skill defaults come from G00 presets', () 
 test('active business tools honor default, allowed, global disable and browser availability', () => {
   for (const role of CREW_ROLES) for (const tool of TOOL_IDS) {
     const mode = CREW_TOOL_MATRIX[tool][CREW_ROLES.indexOf(role)];
-    assert.equal(capabilitiesFor(role, base, ready).names.has(tool), mode === 'enabled', `${role}/${tool}: default`);
-    const selected = { ...base, team: { roles: { [role]: { toolIds: [tool], skillIds: [] } } } };
+    const available = tool === 'export_wav' ? { ...base, stageBinding: stageBinding('galgame') } : base;
+    if (tool === 'export_wav') assert.equal(capabilitiesFor(role, base, ready).names.has(tool), false);
+    assert.equal(capabilitiesFor(role, available, ready).names.has(tool), mode === 'enabled', `${role}/${tool}: default`);
+    const selected = { ...available, team: { roles: { [role]: { toolIds: [tool], skillIds: [] } } } };
     assert.equal(capabilitiesFor(role, selected, ready).names.has(tool), mode !== 'denied', `${role}/${tool}: selected`);
     assert.equal(capabilitiesFor(role, selected, { ...ready, disabled: [tool] }).names.has(tool), false, `${role}/${tool}: globally disabled`);
   }

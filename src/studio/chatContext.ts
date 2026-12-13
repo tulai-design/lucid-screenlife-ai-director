@@ -63,7 +63,7 @@ function messageContext(message: ProjectMessage): AgentMessage | undefined {
     message.proposal ? `剧本提案：${message.proposal.summary}（${message.proposal.status}）` : '',
     message.manuscriptProposal ? `定稿建议：${JSON.stringify({ resourceId: message.manuscriptProposal.resourceId, artifact: message.manuscriptProposal.artifact,
       status: message.manuscriptProposal.status, reason: message.manuscriptProposal.reason })}` : '',
-    message.videoExport ? `MP4 导出：${JSON.stringify({ options: message.videoExport.options, status: message.videoExport.status, job: message.videoExport.job?.status, error: message.videoExport.error })}` : '',
+    message.videoExport ? `${message.videoExport.options.format === 'wav' ? 'WAV' : 'MP4'} 导出记录 ${JSON.stringify({ options: message.videoExport.options, status: message.videoExport.status, job: message.videoExport.job?.status, error: message.videoExport.error })}` : '',
     message.failure ? `本次处理问题：${message.failure}` : '',
   ].filter(Boolean);
   return { role: message.role, member: message.role === 'assistant' ? message.member : undefined,

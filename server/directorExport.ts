@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import puppeteer from 'puppeteer-core';
 import type { HTTPRequest } from 'puppeteer-core';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
-import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_REQUEST_HEADER, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
+import { EXPORT_FRAME_RATE, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_REQUEST_HEADER, exportMedia, exportGeometry, isExportQuality, isExportResolution, isFramePreset, isStageScale,
   type DirectorRunResult, type ExportJobState, type ExportRequest } from '../src/director/stageApi';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets';
 import { BodyError, json, localOrigin, parseJson, readBody, readJson } from './localHttp';
@@ -99,6 +99,7 @@ function getTools() {
 function parseExport(body: unknown): ExportRequest {
   const value = body as Partial<ExportRequest> | null;
   if (!value || typeof value.script !== 'string' || !value.script.trim() || Buffer.byteLength(value.script) > MAX_SCRIPT_BYTES ||
+      (value.format !== undefined && value.format !== 'mp4' && value.format !== 'wav') ||
       !isFramePreset(value.preset) || (value.stageScale !== undefined && !isStageScale(value.stageScale)) ||
       (value.resolution !== undefined && !isExportResolution(value.resolution)) ||
       (value.quality !== undefined && !isExportQuality(value.quality)) ||
@@ -109,6 +110,7 @@ function parseExport(body: unknown): ExportRequest {
   if (!binding.success) throw new BodyError('导出舞台缺失、不支持或版本不一致', 409);
   if (!supportsExport(binding.data.stageId, 'server')) throw new BodyError('当前舞台不支持服务端导出');
   const stage = productionStageFor(binding.data.stageId);
+  if (value.format === 'wav' && (!('audioExport' in stage) || stage.audioExport !== 'wav')) throw new BodyError('当前舞台不支持 WAV 导出');
   let stageScale = value.stageScale;
   if ('fixedFraming' in stage) {
     const fixed = stage.fixedFraming;
@@ -117,13 +119,16 @@ function parseExport(body: unknown): ExportRequest {
   }
   const parsed = stage.parseDirectorScript(value.script);
   if (parsed.errors.length || !parsed.steps.length) throw new BodyError('有错误或没有可播放的 JSONL 步骤');
+  if (value.format === 'wav' && 'audioSummary' in stage && !stage.audioSummary(value.script)?.hasSound) {
+    throw new BodyError('本集未编排声音，请先添加配音、配乐、环境声或音效');
+  }
   const episode = value.episode;
   if (episode !== undefined && (!episode || typeof episode.projectId !== 'string' || !PUBLICATION_ID.test(episode.projectId) ||
       typeof episode.episodeId !== 'string' || !PUBLICATION_ID.test(episode.episodeId) || !Number.isSafeInteger(episode.revision) || episode.revision < 0)) {
     throw new BodyError('导出成片的剧集信息无效');
   }
   return {
-    stageBinding: binding.data, script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale, quality: value.quality,
+    format: value.format, stageBinding: binding.data, script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale, quality: value.quality,
     title: typeof value.title === 'string' ? value.title.slice(0, 100) : APP_NAME,
     episode: episode && { projectId: episode.projectId, episodeId: episode.episodeId, revision: episode.revision },
   };
@@ -272,7 +277,7 @@ async function recordVideo(job: Job, origin: string, executablePath: string, ffm
     if (!compatible) throw new Error('导出舞台或版本与请求不一致');
     const adapter = productionStageFor(binding.stageId);
     if ('serverRender' in adapter && adapter.serverRender === 'frames') {
-      stage = '逐帧采样';
+      stage = job.request.format === 'wav' ? '混音' : '逐帧采样';
       await encodeStageFrames(page, job.request, job.state, directory, ffmpeg, ffprobe, signal, message => reportExport(job, message));
       return;
     }
@@ -377,7 +382,7 @@ async function renderVideo(
   job.directory = directory;
   const capturePath = join(directory, 'capture.mp4');
   const browserDirectory = join(directory, 'chrome');
-  const outputPath = join(directory, 'video.mp4');
+  const outputPath = join(directory, exportMedia(job.request).file);
   for (const [id, file] of files) {
     signal.throwIfAborted();
     await writeFile(join(directory, id), new Uint8Array(await file.arrayBuffer()), { signal });
@@ -541,8 +546,8 @@ export function createDirectorExportService({ restricted = false, inContainer = 
           return;
         }
         const job: Job = {
-          state: { id: randomUUID(), title: data.title, episode: data.episode, status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0,
-            logs: [{ message: `已收到导出任务 · ${data.preset} · ${data.resolution ?? '1080p'} · ${EXPORT_QUALITY_LABELS[data.quality ?? 'standard']}` }] },
+          state: { id: randomUUID(), format: data.format, title: data.title, episode: data.episode, status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0,
+            logs: [{ message: data.format === 'wav' ? '已收到 WAV 原声混音任务' : `已收到导出任务 · ${data.preset} · ${data.resolution ?? '1080p'} · ${EXPORT_QUALITY_LABELS[data.quality ?? 'standard']}` }] },
           request: data,
           controller: new AbortController(),
           assets: new Map(),
@@ -563,7 +568,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         job.completion = renderVideo(job, origin, browser, ffmpeg, ffprobe, files, { restricted, inContainer, signal }).then(() => {
           signal.throwIfAborted();
           job.state.status = 'completed';
-          reportExport(job, 'MP4 已就绪，可以下载');
+          reportExport(job, `${exportMedia(data).label} 已就绪，可以下载`);
         }).catch(async (error: unknown) => {
           const failure: unknown = signal.aborted ? signal.reason : error;
           job.assets.clear();
@@ -594,7 +599,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         if (job === active) {
           job.controller.abort();
         } else {
-          if (job.downloads) { json(response, 409, { message: 'MP4 正在下载，请在传输完成后再清理' }); return; }
+          if (job.downloads) { json(response, 409, { message: '文件正在下载，请在传输完成后再清理' }); return; }
           await removeJob(job);
         }
         json(response, 200, job.state);
@@ -606,12 +611,13 @@ export function createDirectorExportService({ restricted = false, inContainer = 
         await pipeline(createReadStream(join(job.directory, assetId)), response);
       } else if ((action === 'file' && request.method === 'GET' || action === 'preview' && ['GET', 'HEAD'].includes(request.method ?? '')) &&
                  job.state.status === 'completed' && job.directory && job.state.sizeBytes !== undefined && job.state.expiresAt !== undefined) {
-        const file = join(job.directory, 'video.mp4');
+        const media = exportMedia(job.request);
+        const file = join(job.directory, media.file);
         const title = job.request.title.replace(/[^\p{L}\p{N} _.-]/gu, '').trim() || APP_NAME;
         const preview = action === 'preview';
         const size = job.state.sizeBytes;
         const range = preview && request.headers.range ? mediaRange(request.headers.range, size) : undefined;
-        const headers = { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+        const headers = { 'Content-Type': media.mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
         if (preview && request.headers.range && !range) {
           response.writeHead(416, { ...headers, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes */${size}` }).end();
           return;
@@ -623,7 +629,7 @@ export function createDirectorExportService({ restricted = false, inContainer = 
           response.writeHead(range ? 206 : 200, {
             ...headers, 'Content-Length': range ? range.end - range.start + 1 : size,
             ...(preview ? { 'Accept-Ranges': 'bytes' }
-              : { 'Content-Disposition': `attachment; filename="${APP_NAME}.mp4"; filename*=UTF-8''${encodeURIComponent(title)}.mp4` }),
+              : { 'Content-Disposition': `attachment; filename="${APP_NAME}.${media.extension}"; filename*=UTF-8''${encodeURIComponent(title)}.${media.extension}` }),
             ...(range && { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` }),
           });
           if (request.method === 'HEAD') response.end();
@@ -663,7 +669,7 @@ export function directorExport(): Plugin {
     server.httpServer?.once('close', () => void service.close());
     server.middlewares.use(EXPORT_PATH, (request, response) => {
       const origin = localOrigin(request);
-      if (!origin) { json(response, 403, { message: '开发预览的 MP4 导出只接受本机请求' }); return; }
+      if (!origin) { json(response, 403, { message: '开发预览的媒体导出只接受本机请求' }); return; }
       service.handle(request, response, request.url ?? '/', origin);
     });
     function publicationFailure(response: ServerResponse, error: unknown) {

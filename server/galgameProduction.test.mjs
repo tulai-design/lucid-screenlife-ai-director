@@ -28,8 +28,10 @@ test('Galgame crew gets only the selected stage tools, script, skills and schema
     const prompt = role === 'director' ? directorMessages(input, access)[0] : memberSystemPrompt(role, input, access);
     assert.match(prompt.content, /Galgame/);
     assert.doesNotMatch(JSON.stringify([access.tools, access.skills, prompt]), /Win7|Windows 7|qq\.login|os\.open|deleted_draft|wallpaperRef|"windows"|"cursor"/i);
+    assert.equal(access.names.has('export_wav'), role === 'director');
     assert.equal(access.names.has('export_mp4'), role === 'director');
     if (role === 'director') {
+      assert.equal(capabilitiesFor(role, { ...input, videoExport: undefined }).names.has('export_wav'), false);
       const tool = access.tools.find(t => t.function.name === 'export_mp4');
       assert.deepEqual(Object.keys(tool.function.parameters.properties).sort(), ['quality', 'resolution']);
       assert.equal(capabilitiesFor(role, { ...input, videoExport: undefined }).names.has('export_mp4'), false);
@@ -100,4 +102,33 @@ test('a selected line may gain 500 ms, never change a neighbouring line or the c
   assert.ok(!writingFor('win7').saveManuscriptSchema.safeParse(data).success);
   assert.deepEqual(stage.candidateIssues(changed, { body }), []);
   assert.ok(stage.candidateIssues(changed.replace('"actor":"lu","text"', '"text"'), { body }).length);
+});
+
+test('the saved mix distinguishes authored voices, inline effects, unvoiced dialogue and onscreen evidence', () => {
+  const summary = stage.audioSummary(example);
+  assert.equal(summary.hasSound, true);
+  assert.equal(summary.lines, 2);
+  assert.equal(summary.voiced, 0);
+  const inline = example.split('\n').filter(row => !row.includes('audio.play')).join('\n');
+  assert.equal(stage.audioSummary(inline).hasSound, true);
+  const silent = inline.replace(',"sound":"bell"', '');
+  assert.equal(stage.audioSummary(silent).hasSound, false);
+  assert.equal(stage.audioSummary(silent.replace('"camera":"push"', '"audio":"heartbeat"')).hasSound, true);
+  const altered = example.replace('"camera":"push"', '"draft":"别走","prop":{"type":"message","title":"短信","body":"不要上车"}')
+    .replace('"id":"intro"', '"id":"intro","voice":"bell"');
+  const mix = stage.audioSummary(altered);
+  assert.equal(mix.voiced, 1);
+  assert.match(mix.cues[0], /第 9 行 promise.*不要上车.*删去「别走」.*那就明天见/);
+});
+
+test('listening adaptation can read evidence but cannot write, delegate, generate or export', () => {
+  const access = text => capabilitiesFor('director', { ...input, script: example, messages: [{ role: 'user', text }] }).names;
+  for (const text of ['请改成纯音频故事', '不看画面也能听懂，应该补什么？', '怎么导出 WAV？', '先配好旁白再导出音频，帮我生成配音']) {
+    const names = access(text);
+    assert.ok(names.has('read_script'));
+    for (const tool of names) assert.match(tool, /^(read_|list_assets|inspect_stage|search_project_resources)/, `${text} ${tool}`);
+  }
+  const names = access('请导出本集 WAV');
+  assert.ok(names.has('export_wav'));
+  for (const tool of ['export_mp4', 'generate_media', 'save_manuscript', 'delegate_to_member']) assert.ok(!names.has(tool));
 });

@@ -8,7 +8,7 @@ import { CREW_ROLES, ROLE_PRESETS, SPECIALIST_CREW_ROLES, type AgentRoleId, type
 import { PRODUCTION_PROTOCOL, contractIssueSchema, type ContractIssue } from './productionContract.ts';
 import type { DirectorSkill, DirectorToolId } from './capabilities';
 import type { StageCheckReport, StageCheckRequest } from './stageCheckProtocol';
-import type { StageFraming, VideoExportOptions } from './stageApi';
+import type { StageFraming, MediaExportOptions, VideoExportOptions } from './stageApi';
 import type { CompactionResult, ContextCapacity, ContextUsage } from './contextProtocol';
 import type { ScriptCandidate } from './scriptDelivery';
 import type { ModelProtocol, ReasoningEffort } from './modelReasoning';
@@ -261,7 +261,7 @@ export type AgentEvent =
   | { id: string; type: 'manuscript-proposal'; proposal: ManuscriptProposal }
   | { id: string; type: 'stage-check'; binding?: ReceiptBinding; check: StageCheckRequest }
   | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string; framing?: StageFraming; purpose?: StageCheckRequest['purpose'] }
-  | { type: 'video-export'; binding?: ReceiptBinding; id: string; requestId: string; options: VideoExportOptions; autoStart: boolean }
-  | { type: 'message-end'; id: string; designDraft?: import('./designPlan.ts').DesignDraft; designBrief?: import('./creativeBrief.ts').CreativeBrief; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: VideoExportOptions }
+  | { type: 'video-export'; binding?: ReceiptBinding; id: string; requestId: string; options: MediaExportOptions; autoStart: boolean }
+  | { type: 'message-end'; id: string; designDraft?: import('./designPlan.ts').DesignDraft; designBrief?: import('./creativeBrief.ts').CreativeBrief; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: MediaExportOptions }
   | { type: 'done' }
   | { type: 'error'; message: string };

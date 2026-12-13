@@ -34,7 +34,14 @@ const provider = createProvider(async (req, res) => {
     message = { content: '当前没有真实音频采样，听感待核对。' };
   } else if (last.role === 'user') {
     const specialist = system.includes('的脚本子 Agent');
-    if (last.content.includes('请导出本集') && names.includes('export_mp4')) {
+    if (system.includes('仅用 export_wav') && names.includes('export_wav')) {
+      calls.push('export_wav');
+      message = { tool_calls: [call('export_wav', {})] };
+    } else if (system.includes('独立收听的改编评估') && last.content.includes('那就明天见。') && names.includes('read_script') &&
+      names.every(name => /^(read_|inspect_stage|list_assets|search_project_resources)/.test(name))) {
+      calls.push('adaptation');
+      message = { content: '建议为寄存柜画面补旁白。请选版后再制作。' };
+    } else if (last.content.includes('请导出本集') && names.includes('export_mp4')) {
       calls.push('export_mp4');
       message = { tool_calls: [call('export_mp4', {})] };
     } else if (names.includes('delegate_to_member') && !specialist) {
@@ -192,6 +199,14 @@ try {
   await page.setViewport({ width: 1440, height: 900 });
   const apply = async () => {
     const button = await page.waitForFunction(() => [...document.querySelectorAll('.studio-proposal button')].filter(b => !b.disabled && b.textContent.includes('应用到本集剧本')).at(-1));
+    // Chat scrolls as the final reply settles. Hit the actual enabled action after layout stabilizes.
+    await page.waitForFunction(async el => {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const before = el.getBoundingClientRect();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const r = el.getBoundingClientRect();
+      return r.top === before.top && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }, {}, button);
     await button.asElement().click();
     await page.waitForFunction(() => document.body.innerText.includes('已应用到本集剧本'));
   };
@@ -253,13 +268,17 @@ try {
       if (video) {
         await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
         await send('请导出本集粗剪 V3 的 MP4。');
-        await page.waitForFunction(() => document.body.innerText.includes('请先应用目标版本'));
+        await page.waitForFunction(() => document.body.innerText.includes('请先应用目标版本') && !document.querySelector('button[aria-label="停止回复"]'));
+        await send('请导出本集粗剪 V3 的 WAV。');
+        await page.waitForFunction(() => document.querySelector('[aria-label="WAV 导出"] [role=alert]')?.textContent.includes('请先应用目标版本'));
       }
     }
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   }
   if (video) {
     assert.equal(calls.filter(name => name === 'export_mp4').length, 2);
+    assert.equal(calls.filter(name => name === 'export_wav').length, 3);
+    assert.ok(calls.includes('adaptation'));
     await video.checkSignals(page, temp);
   }
   console.log('Local model tool calls', calls);

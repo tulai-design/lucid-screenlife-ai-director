@@ -87,6 +87,7 @@ P0 已提交至 `3c49b88`。[P1 实施与验收计划](rough-cut-p1.md)记录方
 | `save_asset` | ● | — | ● | — | ● | — | — |
 | `propose_manuscript` | ● | — | — | — | — | — | — |
 | `propose_script_edits` | ● | — | — | — | — | — | — |
+| `export_wav` | ● | — | — | — | — | — | — |
 | `export_mp4` | ● | — | — | — | — | — | — |
 | `prepare_episode_publication` | ● | — | — | — | — | — | — |
 | `set_publication_artwork` | ● | — | ○ | — | — | — | — |

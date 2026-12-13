@@ -24,6 +24,7 @@ export const DIRECTOR_TOOLS = {
   list_assets: { name: '查看素材引用', description: '列出本轮引用，或按名称查询项目素材库。', group: 'project' },
   inspect_stage: { name: '查询舞台能力', description: '查询舞台的能力分组、动作、锚点和指令。', group: 'project' },
   test_scene: { name: '试跑场次', description: '在独立浏览器舞台试跑当前剧本或修改草案，返回错误行号。', group: 'project' },
+  export_wav: { name: '导出本集 WAV', description: '按已保存的时间轴交付原声混音，保留原有配音和停顿。', group: 'project' },
   export_mp4: { name: '导出本集 MP4', description: '用已保存的本集剧本提交导出，在群聊查看进度和下载成片。', group: 'project' },
   prepare_episode_publication: { name: '准备发布剧集', description: '用已保存 JSONL 生成发布入口，群主可设置标题和封面并确认公开回放。无需原稿、审片或 MP4。', group: 'project' },
   propose_script_edits: { name: '提交剧本提案', description: '将完整候选稿或局部 JSONL 修改交给群主审阅。', group: 'project' },

@@ -1,10 +1,11 @@
+import StudioMediaPlayer from './StudioMediaPlayer';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, Film, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Film, AudioLines, Trash2, X } from 'lucide-react';
 import AITerminal from '@/components/kokonutui/ai-terminal';
 import AIToolApproval from '@/components/kokonutui/ai-tool-approval';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_SCALE_LABELS, exportFrame, type ExportJobState } from '../director/stageApi';
+import { EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_SCALE_LABELS, exportFrame, exportMedia, type ExportJobState } from '../director/stageApi';
 import type { ProjectVideoExport } from './projectStore';
 import { exportLabel, renderProgress, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
 
@@ -77,36 +78,42 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
   const frame = exportFrame(preset, resolution);
   const dimensions = `${frame.width}×${frame.height}`;
   const progress = job && renderProgress(job);
-  const format = `${preset} · ${dimensions} · ${EXPORT_QUALITY_LABELS[quality]}`;
-  const status = record.status === 'released' ? '已清理服务器成片' : expired ? '成片已过期'
+  const audio = record.options.format === 'wav';
+  const { label } = exportMedia(record.options);
+  const Icon = audio ? AudioLines : Film;
+  const format = audio ? '48 kHz · 16 位 · 立体声' : `${preset} · ${dimensions} · ${EXPORT_QUALITY_LABELS[quality]}`;
+  const status = record.status === 'released' ? '已清理服务器文件' : expired ? '文件已过期'
     : record.status === 'declined' ? '已跳过导出' : record.status === 'failed' ? '导出失败'
       : record.status === 'submitting' ? '正在提交导出' : job ? exportLabel(job) : '等待导出';
 
   if (needsApproval) return <div className="studio-chat-export">
     <AIToolApproval className="studio-export-approval" allowAlways={false} labels={{ allow: '确认导出', deny: '暂不导出' }}
-      calls={[{ id: record.requestId, tool: 'export_mp4', title: '导出本集 MP4', input: { 画幅: preset, 分辨率: dimensions, 内容: STAGE_SCALE_LABELS[stageScale], 画质: EXPORT_QUALITY_LABELS[quality] },
-        icon: <Film size={16} />, state: 'approval-requested', disabled: busy }]}
+      calls={[{ id: record.requestId, tool: audio ? 'export_wav' : 'export_mp4', title: `导出本集 ${label}`,
+        input: audio ? { 原声混音: format, 配音: record.options.coverage ?? '仅含已绑定录音', 说明: '不合成配音，设备朗读不入成品' } : { 画幅: preset, 分辨率: dimensions, 内容: STAGE_SCALE_LABELS[stageScale], 画质: EXPORT_QUALITY_LABELS[quality] },
+        icon: <Icon size={16} />, state: 'approval-requested', disabled: busy }]}
       onRespond={(_id, approved) => void action(() => onDecision(approved))} />
     {error && <p role="alert" className="studio-member-error">{error}</p>}
   </div>;
 
   const logs = (job?.logs ?? []).map(log => `${log.line ? `L${log.line} · ` : ''}${log.message}`).join('\n');
-  return <section className="studio-chat-export" aria-label="MP4 导出">
+  return <section className="studio-chat-export" aria-label={`${label} 导出`}>
     <div className="studio-chat-export-heading">
-      <Film size={16} aria-hidden="true" /><strong>导出 MP4</strong><span>{format}</span>
+      <Icon size={16} aria-hidden="true" /><strong>导出 {label}</strong><span>{format}</span>
     </div>
+    {job?.mix && <p className="studio-chat-export-status">本集剧本第 {record.revision} 版 · {job.mix.durationMs / 1000} 秒 · {job.mix.coverage}</p>}
     {job?.frames && <p className="studio-chat-export-status">本集剧本第 {record.revision} 版 · {(job.frames.durationMs / 1000).toFixed(2)} 秒</p>}
     {!ready && <p className="studio-chat-export-status" role="status">
       {status}{active && progress && ` · ${progress.text}`}
     </p>}
     {active && progress && <Progress aria-label="导出进度" value={100 * progress.fraction} />}
     {(record.error || (!ready && job?.message) || error) && <p role="alert" className="studio-member-error">{error || record.error || job?.message}</p>}
-    {ready && <video className="studio-chat-video" aria-label="本集成片预览" controls playsInline preload="none"
+    {ready && audio && <StudioMediaPlayer key={jobId} src={`${EXPORT_PATH}/${jobId}/preview`} name="本集原声试听" />}
+    {ready && !audio && <video className="studio-chat-video" aria-label="本集成片预览" controls playsInline preload="none"
       src={`${EXPORT_PATH}/${jobId}/preview`} onError={() => setPlaybackError(true)} onLoadedData={() => setPlaybackError(false)}
       style={{ aspectRatio: frame.width / frame.height, width: `min(100%, ${380 * frame.width / frame.height}px)` }} />}
     {ready && playbackError && <p role="status" className="studio-chat-export-status">暂时无法播放，可下载 MP4 查看。</p>}
     <div className="studio-chat-export-actions">
-      {ready && <Button size="sm" asChild><a href={`${EXPORT_PATH}/${jobId}/file`}><Download size={15} /> 下载 MP4{job.sizeBytes !== undefined && ` · ${exportSize(job.sizeBytes)}`}</a></Button>}
+      {ready && <Button size="sm" asChild><a href={`${EXPORT_PATH}/${jobId}/file`}><Download size={15} /> 下载 {label}{job.sizeBytes !== undefined && ` · ${exportSize(job.sizeBytes)}`}</a></Button>}
       {active && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(async () => {
         const next = await exportApiRequest<ExportJobState>(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
         setLatest(next);
@@ -114,7 +121,7 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
       {ready && <Button variant="ghost" size="sm" className="studio-danger-ghost" disabled={busy} onClick={() => void action(async () => {
         await exportApiRequest(`${EXPORT_PATH}/${jobId}`, { method: 'DELETE' });
         await onUpdate({ ...record, status: 'released', job });
-      })}><Trash2 size={14} /> 清理成片</Button>}
+      })}><Trash2 size={14} /> {audio ? '清理音频' : '清理成片'}</Button>}
       {logs && <Button variant="ghost" size="sm" aria-expanded={showLog} onClick={() => setShowLog(open => !open)}>
         {showLog ? <ChevronUp size={14} /> : <ChevronDown size={14} />} 日志
       </Button>}
@@ -126,7 +133,7 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
     {ready && expiry !== undefined && <p className="studio-chat-export-status">
       下载有效至 <time dateTime={new Date(expiry).toISOString()}>{new Date(expiry).toLocaleTimeString('zh-CN')}</time>
     </p>}
-    {logs && showLog && <AITerminal className="studio-export-terminal" command="MP4 渲染日志" output={logs}
+    {logs && showLog && <AITerminal className="studio-export-terminal" command={audio ? 'WAV 混音日志' : 'MP4 渲染日志'} output={logs}
       label={status} state={active ? 'input-available' : job?.status === 'failed' || job?.status === 'cancelled' ? 'output-error' : 'output-available'} tailLines={8} />}
   </section>;
 }

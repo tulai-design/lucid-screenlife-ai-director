@@ -147,7 +147,26 @@ async function verifyGalgameExport() {
   const pcm = execFileSync('ffmpeg', ['-v','error','-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-']);
   assert.ok(new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2).some(value => Math.abs(value) > 200));
   await removeExport(url);
-  console.log('Galgame production export verified with project artwork and built-in sound.');
+  form.set('request', JSON.stringify({ ...JSON.parse(form.get('request')), format: 'wav' }));
+  const mix = await fetch(exportPath, { method: 'POST', headers: auth, body: form });
+  const accepted = await mix.json();
+  assert.equal(mix.status, 202, JSON.stringify(accepted));
+  const mixUrl = `${exportPath}/${accepted.id}`;
+  const wav = await waitForExport(mixUrl);
+  assert.equal(wav.mix.completedMs, 1100);
+  assert.equal(wav.frames, undefined);
+  const preview = await fetch(`${mixUrl}/preview`, { headers: { ...auth, Range: 'bytes=0-11' } });
+  assert.equal(preview.status, 206);
+  assert.equal(preview.headers.get('content-type'), 'audio/wav');
+  assert.equal(Buffer.from(await preview.arrayBuffer()).toString('ascii', 8), 'WAVE');
+  const audio = await fetch(`${mixUrl}/file`, { headers: auth });
+  assert.equal(audio.status, 200);
+  assert.match(audio.headers.get('content-disposition'), /\.wav$/);
+  const bytes = await audio.arrayBuffer();
+  assert.equal(bytes.byteLength, wav.sizeBytes);
+  await writeFile(join(smokeDir, 'lucid-galgame-ci.wav'), new Uint8Array(bytes));
+  await removeExport(mixUrl);
+  console.log('Galgame production MP4 and WAV verified with project artwork and built-in sound.');
 }
 
 async function verifyLongExport() {

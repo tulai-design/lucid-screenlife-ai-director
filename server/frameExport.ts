@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import type { Page } from 'puppeteer-core';
-import { EXPORT_FRAME_RATE, EXPORT_PATH, MIX_RATE, exportGeometry, type ExportJobState, type ExportRequest } from '../src/director/stageApi.ts';
+import { EXPORT_FRAME_RATE, EXPORT_PATH, MIX_RATE, exportMedia, exportGeometry, type ExportJobState, type ExportRequest } from '../src/director/stageApi.ts';
 import { productionStageFor } from '../src/stages/production.ts';
 
 export function videoEncoder(request: ExportRequest) {
@@ -38,10 +38,14 @@ export async function encodeStageFrames(page: Page, request: ExportRequest, stat
   }, script);
   const ms = await frames.evaluate(f => f.durationMs);
   if (!Number.isSafeInteger(ms) || ms < 1) throw Error('舞台没有可编码的时长');
-  const count = Math.ceil(ms * EXPORT_FRAME_RATE / 1000);
-  const progress = state.frames = { completed: 0, total: count, durationMs: ms };
-  const { capture, output } = exportGeometry(request);
-  const pcm = join(directory, 'mix.pcm'), file = join(directory, 'video.mp4');
+  const pcm = join(directory, 'mix.pcm'), file = join(directory, exportMedia(request).file);
+  if (request.format === 'wav') {
+    const summary = 'audioSummary' in stage && stage.audioSummary(request.script);
+    if (!summary || !summary.hasSound) throw Error('本集没有可导出的声音');
+    state.mix = { completedMs: 0, durationMs: ms, coverage: summary.coverage };
+    state.status = 'rendering';
+    report(summary.coverage);
+  }
   report(`正在混音 · ${ms} 毫秒 · ${MIX_RATE / 1000} kHz 立体声`);
   async function* mix() {
     for (let start = 0; start < ms; start += 8000) {
@@ -50,9 +54,27 @@ export async function encodeStageFrames(page: Page, request: ExportRequest, stat
       const chunk = Buffer.from(await frames.evaluate((f, a, b) => f.audio(a, b), start, end), 'base64');
       if (chunk.length !== (end - start) * MIX_RATE / 1000 * 4) throw Error('混音长度与舞台时间轴不一致');
       yield chunk;
+      if (state.mix) state.mix.completedMs = end;
     }
   }
   await pipeline(mix(), createWriteStream(pcm), { signal });
+  if (request.format === 'wav') {
+    state.status = 'encoding';
+    report('正在封装 WAV 并核对声道与采样点数');
+    await promisify(execFile)(ffmpeg, ['-v', 'error', '-nostdin', '-f', 's16le', '-ar', String(MIX_RATE), '-ac', '2',
+      '-i', pcm, '-c:a', 'copy', '-rf64', 'auto', '-y', file], { signal });
+    await rm(pcm, { force: true });
+    const { stdout } = await promisify(execFile)(ffprobe, ['-v', 'error', '-show_entries',
+      'stream=codec_name,channels,sample_rate,time_base,duration_ts', '-of', 'json', file], { signal });
+    const { streams } = JSON.parse(stdout);
+    const audio = streams[0];
+    if (streams.length !== 1 || audio.codec_name !== 'pcm_s16le' || audio.channels !== 2 || Number(audio.sample_rate) !== MIX_RATE ||
+        audio.time_base !== `1/${MIX_RATE}` || audio.duration_ts !== ms * MIX_RATE / 1000) throw Error('WAV 规格或采样点数与舞台时间轴不符');
+    return;
+  }
+  const count = Math.ceil(ms * EXPORT_FRAME_RATE / 1000);
+  const progress = state.frames = { completed: 0, total: count, durationMs: ms };
+  const { capture, output } = exportGeometry(request);
   state.status = 'rendering';
   report(`正在逐帧渲染 · ${count} 帧 · ${output.width}×${output.height}`);
   async function* pictures() {

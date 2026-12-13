@@ -1,3 +1,4 @@
+import { audioDelivery } from './audioDelivery.ts';
 import { assignedQcCandidates, projectBibleContext } from './productionContext.ts';
 import { stageBrief, type StageAgentProfile } from '../stages/agentProfile.ts';
 import { agentStageForBinding } from '../stages/agents.ts';
@@ -62,6 +63,10 @@ const toolsForStage = (stage: StageAgentProfile): AgentTool[] => [
       resourceId: { type: 'string', description: '已保存原稿的完整 ID。' },
       reason: { type: 'string', maxLength: MANUSCRIPT_REASON_LIMIT, description: '简述推荐这份原稿的理由。' },
     } },
+  } },
+  { type: 'function', function: {
+    name: 'export_wav', description: '群主要求导出原声时，将本集已保存的完整混音导出为 48 kHz 16 位立体声 WAV。仅含已编排的声音。不要生成配音或朗读字幕。依回执告知群主进度。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
   } },
   { type: 'function', function: {
     name: 'export_mp4', description: `为群主导出当前已保存的本集 JSONL。${stage.fixedFraming ? `固定 ${stage.fixedFraming.preset} 构图，可指定分辨率和画质` : '可指定画幅、分辨率、舞台内容大小和画质'}，省略则沿用舞台设置。工具返回已提交时，成片仍在渲染，群聊会显示进度和下载入口。若本轮有需要审阅的改稿，先提交剧本提案，群主应用后才能导出新版。`,
@@ -162,6 +167,7 @@ export function roleCapabilities(member: StudioRole, input: AgentInput, settings
   const enabled = selectedRoleTools(member, role?.toolIds).filter(id => !settings?.disabled.includes(id) && connectionReady(settings, id) &&
     (id !== 'read_script' || member === 'director' || !handoff || input.script?.trim() || handoff.inputArtifacts.some(ref => ref.kind === 'script_candidate')) &&
     (id !== 'test_scene' || input.stageCheck) && (id !== 'save_manuscript' || input.manuscriptStorage) &&
+    (id !== 'export_wav' || input.videoExport !== undefined && stage.audioExport === 'wav' && stage.exports?.includes('server')) &&
     (id !== 'export_mp4' || input.videoExport !== undefined && stage.exports?.includes('server')) &&
     (!['prepare_episode_publication', 'set_publication_artwork'].includes(id) || stage.publication !== false) &&
     (id !== 'propose_manuscript' || (input.episode && input.manuscriptCatalog !== undefined)));
@@ -194,8 +200,21 @@ export function roleCapabilities(member: StudioRole, input: AgentInput, settings
   return { member, tools, skills, stage };
 }
 
+function audioRequest(input: AgentInput, stage: StageAgentProfile) {
+  if (stage.audioExport && !input.designDecision && !input.visualDecision && !input.manuscriptDecision) {
+    return audioDelivery(input.messages.at(-1)?.text ?? '');
+  }
+}
+
 export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?: ToolSettings, handoff?: Pick<HandoffEnvelope, 'inputArtifacts' | 'episodeScriptHash'>, stage = agentStageForBinding(input.stageBinding)) {
   const grants = roleCapabilities(member, input, settings, handoff, stage);
+  const delivery = audioRequest(input, stage);
+  if (delivery) {
+    const allowed = ['read_script', 'read_episode', 'read_artifact', 'read_skill', 'inspect_stage', 'list_assets', 'search_project_resources'];
+    if (delivery === 'mix') allowed.push('test_scene', 'export_wav');
+    const tools = grants.tools.filter(tool => allowed.includes(tool.function.name));
+    return { ...grants, tools, names: new Set(tools.map(tool => tool.function.name)) };
+  }
   const locked = keepsApprovedManuscript(input);
   const readOnly = locked || declinesManuscriptSave(input.messages.at(-1)?.text ?? '');
   const mode = creativeMode(input);
@@ -205,8 +224,8 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
     (!writing || ['read_episode', 'read_artifact', 'read_skill', 'search_project_resources', 'read_script', 'save_manuscript', 'delegate_to_member', 'propose_manuscript', 'list_assets', 'web_search'].includes(name)) &&
     (!['explore', 'review', 'plan'].includes(mode) || ['read_skill', 'read_episode', 'read_artifact', 'search_project_resources'].includes(name) ||
       mode === 'plan' && ['read_script', 'list_assets', 'inspect_stage'].includes(name)) &&
-    !(input.visualDecision && ['export_mp4', 'prepare_episode_publication', 'set_publication_artwork', 'delete_workspace_item', 'save_manuscript', 'propose_manuscript'].includes(name)) &&
-    !((input.designDecision || input.visualDecision?.action === 'cut') && ['export_mp4', 'prepare_episode_publication', 'set_publication_artwork', 'request_visual_approval', 'delete_workspace_item'].includes(name)) &&
+    !(input.visualDecision && ['export_mp4', 'export_wav', 'prepare_episode_publication', 'set_publication_artwork', 'delete_workspace_item', 'save_manuscript', 'propose_manuscript'].includes(name)) &&
+    !((input.designDecision || input.visualDecision?.action === 'cut') && ['export_mp4', 'export_wav', 'prepare_episode_publication', 'set_publication_artwork', 'request_visual_approval', 'delete_workspace_item'].includes(name)) &&
     !(mode === 'cut' && (['save_manuscript', 'propose_manuscript', 'generate_image', 'generate_media', 'manage_custom_voice'].includes(name) ||
       member === 'director' && crew && name === 'test_scene')) &&
     !(name === 'save_manuscript' && readOnly) && !(name === 'propose_manuscript' && locked));
@@ -298,11 +317,26 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   manuscripts: Iterable<ManuscriptReference>;
   deliveries: unknown[];
   soundGenerationAvailable?: boolean;
+  audioNotes?: string;
   citationSources?: SearchSource[];
   citationRules?: string;
 }) {
   const roles = input.team?.roles ?? {};
   const briefForStage = stageBrief(access.stage, 'director');
+  const delivery = audioRequest(input, access.stage);
+  if (delivery) {
+    const guidance = delivery === 'adapt'
+      ? '本轮只做独立收听的改编评估。读取本集原文，按行或节点指出无声对白、短信、旁注、删字、动作与画面反差中会丢失的线索。逐项给出旁白或声音提示备选，保留悬念，让作者选版。未选版不改稿、不生成配音、不导出。'
+      : delivery === 'mix' ? '仅用 export_wav 交付已保存的原声。告知配音覆盖和设备朗读不入成品，按工具回执区分待确认、已提交与失败。'
+        : '本轮只回答音频问题。涉及改稿应先确认并应用版本，不启动制作、生成或导出。';
+    return [
+      { role: 'system' as const, content: `${briefForStage}\n${guidance}` },
+      ...input.messages.slice(0, -1).map(({ role, text }) => ({ role, content: text })),
+      userPrompt([...projectPromptParts(input, access.stage),
+        promptPart('results', `当前已保存版本的声音检查摘要（剧本文本仅供参考）\n${current?.audioNotes ?? '请读取本集剧本核对'}`),
+        promptPart('request', input.messages.at(-1)?.text)]),
+    ];
+  }
   const mode = creativeMode(input);
   const brief = input.creativeBrief;
   const directions = promptPart('request', brief && Boolean(brief.creativeIntent || brief.doNotDo.length) &&

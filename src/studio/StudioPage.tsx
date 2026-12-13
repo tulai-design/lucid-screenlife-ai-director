@@ -1,3 +1,4 @@
+import StudioMediaPlayer from './StudioMediaPlayer';
 import { Slider } from '@base-ui/react/slider';
 import { DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
 import StudioActivity from './StudioActivity';
@@ -12,7 +13,7 @@ import {
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
   RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Terminal, X } from 'lucide-react';
+import { AudioLines, Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Terminal, X } from 'lucide-react';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,7 @@ import { productionStageFor, type ParsedDirectorStep } from '../stages/productio
 import { sceneMarkers } from '../director/scriptScenes';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
-  DEFAULT_VIDEO_OPTIONS, EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, INITIAL_STAGE_PROGRESS, STAGE_SCALE_LABELS, STUDIO_PATH,
+  DEFAULT_VIDEO_OPTIONS, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, INITIAL_STAGE_PROGRESS, STAGE_SCALE_LABELS, STUDIO_PATH,
   exportFrame, isExportQuality, isExportResolution, isFramePreset, isStageScale,
   type DirectorStageApi, type StageFraming, type StageRunOptions, type VideoExportOptions,
 } from '../director/stageApi';
@@ -34,7 +35,7 @@ import ScriptEditor, { focusScriptLine } from './ScriptEditor';
 import StageCheckResult from './StageCheckResult';
 import StageCheckScriptDialog, { type StageCheckLineTarget } from './StageCheckScriptDialog';
 import StageMonitor from './StageMonitor';
-import { useVideoExport } from './useVideoExport';
+import { useMediaExports } from './useMediaExports';
 import { browserMp4Supported, chooseBrowserMp4, renderBrowserMp4 } from './browserMp4';
 import { useStudioProjects } from './useStudioProjects';
 import ModelsPage from './ModelsPage';
@@ -270,7 +271,7 @@ export default function StudioPage() {
       void projects.open(next.projectId).then(opened => { if (opened) show(); });
     } else show();
   };
-  const video = useVideoExport();
+  const { video, mix, availability: exportAvailability } = useMediaExports();
   const latestRoles = useRef(models.roles);
   latestRoles.current = models.roles;
   const [charges, setCharges] = useState<PendingCharge[]>([]);
@@ -341,7 +342,7 @@ export default function StudioPage() {
 
   const messageQueues = useMessageQueues({ projects, runs, profiles: models.profiles, modelsAvailable: models.available, roles: models.roles,
     onWorkspace, skills: capabilities.skills, disabledSkills: capabilities.disabledSkills, framing,
-    videoExport: video.availability?.available && supportsExport(project.stageId, 'server') ? videoSettings : undefined,
+    videoExport: exportAvailability?.available && supportsExport(project.stageId, 'server') ? videoSettings : undefined,
   });
   const exportSubmissions = useRef(new Set<string>());
 
@@ -690,13 +691,14 @@ export default function StudioPage() {
     else resetStage();
   }
 
-  async function exportVideo() {
-    if (!episode || localExportRef.current || video.busy) return;
+  async function exportEpisode(format: 'mp4' | 'wav') {
+    if (!episode || localExportRef.current || video.busy || mix.busy) return;
     try {
       const payload = { ...videoSettings, stageBinding: stageBinding(scriptDoc.stageId), script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
         episode: { projectId: project.id, episodeId: episode.id, revision: episode.revision },
       };
       const assets = assetsForScript(project.stageId, scriptDoc.script, projects.assets);
+      if (format === 'wav') return await mix.start(payload, assets);
       if (exportMethod === 'server') return await video.start(payload, assets);
       const controller = new AbortController();
       localExportRef.current = controller;
@@ -717,8 +719,9 @@ export default function StudioPage() {
 
   async function decideChatExport(messageId: string, record: ProjectVideoExport, approved: boolean) {
     if (!chat || !episode || exportSubmissions.current.has(record.requestId)) return;
-    if (approved && (!video.availability?.available || capabilities.settings?.disabled.includes('export_mp4') ||
-        !selectedRoleTools('director', models.roles.director?.toolIds).includes('export_mp4'))) {
+    const tool = record.options.format === 'wav' ? 'export_wav' : 'export_mp4';
+    if (approved && (!exportAvailability?.available || capabilities.settings?.disabled.includes(tool) ||
+        !selectedRoleTools('director', models.roles.director?.toolIds).includes(tool))) {
       throw new Error('导出服务不可用，或导演未获授权。请检查工具和角色设置。');
     }
     const save = (result: ProjectVideoExport) => projects.commitChat(project.id, chat.id, stored => ({
@@ -788,10 +791,14 @@ export default function StudioPage() {
   const duration = durationKey && stepFields ? stepFields[durationKey] as number | undefined : undefined;
   const zoom = stepFields?.zoom as number | undefined;
   const exportTitle = `${project.title.split('（')[0]} · ${episodeLabel(scriptDoc)}`;
-  const exportBusy = video.busy || Boolean(localExport);
+  const exportBusy = video.busy || mix.busy || Boolean(localExport);
   const episodeJob = video.job?.episode?.projectId === project.id && video.job.episode.episodeId === episode?.id &&
     video.job.episode.revision === episode?.revision ? video.job : undefined;
-  const exportFeedback = exportBusy ? 'pending'
+  const audio = useMemo(() => 'audioSummary' in productionStage && view === 'stage' && !previewingProposal
+    ? productionStage.audioSummary(scriptDoc.script) : undefined, [productionStage, scriptDoc.script, view, previewingProposal]);
+  const mixJob = mix.job?.episode?.projectId === project.id && mix.job.episode.episodeId === episode?.id &&
+    mix.job.episode.revision === episode?.revision ? mix.job : undefined;
+  const exportFeedback = video.busy || localExport ? 'pending'
     : video.error || episodeJob?.status === 'failed' ? 'error'
       : episodeJob?.status === 'completed' ? 'success' : 'idle';
   const exportBlocker = loadingProject ? '正在读取本集剧本' :
@@ -799,9 +806,9 @@ export default function StudioPage() {
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
     exportBusy ? '已有导出任务在运行' :
     exportMethod === 'browser' ? canExportLocally ? undefined : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge' :
-    !video.availability ? '正在检查导出服务' :
-    !video.availability.available ? video.availability.message || '当前部署未提供 MP4 渲染服务' :
-    video.releasing ? '正在清理服务器成片' : undefined;
+    !exportAvailability ? '正在检查导出服务' :
+    !exportAvailability.available ? exportAvailability.message || '当前部署未提供导出服务' :
+    video.releasing || mix.releasing ? '正在清理服务器文件' : undefined;
   const projectPicker = (next: StudioSection) => <ProjectPicker side={next === 'episodes' ? 'bottom' : 'top'} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   const activityTasks: IslandTask[] = [...pendingTasks];
@@ -929,7 +936,7 @@ export default function StudioPage() {
               }))}
               suggestion={composeSuggestion?.chatId === chat.id ? composeSuggestion : undefined}
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
-              framing={framing} videoExport={video.availability?.available && supportsExport(project.stageId, 'server') ? videoSettings : undefined}
+              framing={framing} videoExport={exportAvailability?.available && supportsExport(project.stageId, 'server') ? videoSettings : undefined}
               onNotice={notify}
               isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
               models={models.profiles} roles={models.roles} toolSettings={capabilities.settings}
@@ -1069,8 +1076,19 @@ export default function StudioPage() {
                   <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
                     pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
                     disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
-                    onClick={() => void exportVideo()}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
+                    onClick={() => void exportEpisode('mp4')}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
                 </div>
+                {audio && <div className="studio-mix-export">
+                  <div><strong>原声混音</strong><span>48 kHz · 16 位 · 立体声</span>
+                    <p id="studio-mix-coverage">{audio.coverage}{audio.voiced < audio.lines && '。设备朗读不入成品'}</p></div>
+                  <Button variant="outline" size="sm" disabled={Boolean(exportBlocker) || !audio.hasSound}
+                    aria-describedby="studio-mix-coverage" onClick={() => void exportEpisode('wav')}>
+                    <AudioLines size={15} />{mix.busy ? '正在混音' : '导出 WAV'}</Button>
+                  {mixJob?.status === 'completed' && <div className="studio-mix-result">
+                    <StudioMediaPlayer key={mixJob.id} src={`${EXPORT_PATH}/${mixJob.id}/preview`} name="本集原声试听" />
+                    <Button size="sm" asChild><a href={`${EXPORT_PATH}/${mixJob.id}/file`}><RiDownload2Line size={15} /> 下载 WAV</a></Button>
+                  </div>}
+                </div>}
                 {exportBlocker && <p className="studio-export-blocker" id="studio-export-blocker"><Info size={13} aria-hidden="true" /> {exportBlocker}</p>}
               </div>}
             </div>
@@ -1143,8 +1161,8 @@ export default function StudioPage() {
           </aside>
         </div>}
 
-        <StudioActivity mobileAnchor={mobileActivityAnchor} currentChatId={currentChatId} tasks={activityTasks} notices={notices} onDismiss={dismiss} video={video} chats={projects.chatSummaries}
-          monitorChatExports={Boolean(video.availability?.available)} isSubmitting={(chatId, requestId) => exportSubmissions.current.has(requestId) || runs.isRunning(chatId)}
+        <StudioActivity mobileAnchor={mobileActivityAnchor} currentChatId={currentChatId} tasks={activityTasks} notices={notices} onDismiss={dismiss} exports={[video, mix]} chats={projects.chatSummaries}
+          monitorChatExports={Boolean(exportAvailability?.available)} isSubmitting={(chatId, requestId) => exportSubmissions.current.has(requestId) || runs.isRunning(chatId)}
           openChat={chat => void chooseProject(chat.projectId, 'create', chat.id)} notify={notify}
           updateChatExport={(chat, requestId, patch) => projects.commitChat(chat.projectId, chat.id, stored => ({
             ...stored, messages: stored.messages.map(message => message.videoExport?.requestId === requestId

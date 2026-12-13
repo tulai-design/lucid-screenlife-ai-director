@@ -163,7 +163,35 @@ function candidateIssues(script: string, manuscript: Extract<ProductionArtifact,
   }
   return issues.slice(0, 30);
 }
+/** Only authored sounds count here. Device read-aloud belongs to rehearsal. */
+function audioSummary(script: string) {
+  const { steps, errors } = readProduction(script);
+  if (errors.length) return;
+  let lines = 0, voiced = 0;
+  const tracks = new Set<string>();
+  const cues: string[] = [], unvoiced: string[] = [];
+  for (const { step, line } of steps) {
+    if (step.op === 'audio.play') tracks.add({ bgm: '配乐', bgs: '环境声', se: '音效' }[step.track]);
+    if (step.op !== 'say') continue;
+    lines++;
+    const location = `第 ${line} 行 ${step.id}`;
+    if (step.voice) voiced++;
+    else unvoiced.push(`${location} · ${step.actor ?? '旁白'}「${step.text}」`);
+    const { prop, draft, audio, framing, cues: inline = [] } = step.direction ?? {};
+    if (inline.some(c => c.sound) || audio === 'heartbeat' || audio === 'ringing') tracks.add('音效');
+    const screen = [
+      prop && `屏幕「${prop.title}」${prop.body}`, draft && `删去「${draft}」后显示「${step.text}」`,
+      framing === 'camera' && `监控画面「${step.text}」`,
+      ...inline.filter(c => c.ruby).map(c => `「${c.phrase}」的旁注「${c.ruby}」`),
+    ].filter(Boolean);
+    if (screen.length) cues.push(`${location} · ${screen.join(' · ')}`);
+  }
+  const coverage = voiced ? `${lines} 句中 ${voiced} 句有配音` : tracks.size ? `无配音，仅含${[...tracks].join('、')}` : '未编排声音';
+  return { lines, voiced, hasSound: tracks.size > 0 || voiced > 0, coverage, cues, unvoiced };
+}
+
 export const galgameProduction = {
+  audioSummary,
   ...galgame, parseDirectorScript, visitMedia, resolveProjectAssets, candidateIssues, SOUND_URLS,
   dialoguePause: { op: 'say', field: 'holdMs' } as const,
   describeCue(script: string, line: number) {

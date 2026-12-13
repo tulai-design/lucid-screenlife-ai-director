@@ -5,6 +5,7 @@ export interface StageAgentProfile {
   readonly id: string;
   readonly name: string;
   readonly exports?: readonly ('server' | 'browser')[];
+  readonly audioExport?: 'wav';
   readonly publication?: boolean;
   readonly fixedFraming?: import('../director/stageApi.ts').StageFraming;
   readonly engineVersion: string;

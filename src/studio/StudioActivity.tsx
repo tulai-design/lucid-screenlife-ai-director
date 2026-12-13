@@ -7,7 +7,7 @@ import { RUN_CHANGED } from './runFence';
 import { RUN_STAGE_LABELS,type RecoveryRun } from '../director/recoveryProtocol';
 import { StatusIsland, type IslandTask } from '@/components/kokonutui/status-island';
 import type { ExportJobState } from '../director/stageApi';
-import { EXPORT_PATH } from '../director/stageApi';
+import { EXPORT_PATH, exportMedia } from '../director/stageApi';
 import type { ProjectVideoExport, StudioChatSummary } from './projectStore';
 import { exportLabel, renderProgress, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
 
@@ -24,13 +24,13 @@ function jobTask(id: string, job: ExportJobState, actions: { cancel(): void; rel
   return {
     id, status: running ? 'running' : job.status === 'failed' ? 'error' : 'done',
     label: exportLabel(job),
-    detail: job.status === 'failed' ? job.message : [job.title, job.frames && `${job.frames.durationMs / 1000} 秒`,
+    detail: job.status === 'failed' ? job.message : [job.title, job.mix && `${job.mix.durationMs / 1000} 秒`, job.frames && `${job.frames.durationMs / 1000} 秒`,
       ready && job.sizeBytes !== undefined && exportSize(job.sizeBytes)].filter(Boolean).join(' · '),
     progress: renderProgress(job)?.fraction,
     persistent: ready,
     action: running ? { label: '取消', onClick: actions.cancel }
-      : ready ? { label: '下载 MP4', onClick: () => download(`${EXPORT_PATH}/${job.id}/file`) } : undefined,
-    secondaryAction: ready ? { label: '清理成片', onClick: actions.release } : undefined,
+      : ready ? { label: `下载 ${exportMedia(job).label}`, onClick: () => download(`${EXPORT_PATH}/${job.id}/file`) } : undefined,
+    secondaryAction: ready ? { label: job.format === 'wav' ? '清理音频' : '清理成片', onClick: actions.release } : undefined,
   };
 }
 
@@ -77,12 +77,12 @@ function useChatJobs(chats: StudioChatSummary[], enabled: boolean) {
   return jobs;
 }
 
-export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss, video, chats, currentChatId, monitorChatExports, isSubmitting, openChat, updateChatExport, notify }: {
+export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss, exports, chats, currentChatId, monitorChatExports, isSubmitting, openChat, updateChatExport, notify }: {
   mobileAnchor: HTMLDivElement | null;
   tasks: IslandTask[];
   notices: IslandTask[];
   onDismiss(id: string): void;
-  video: { job: ExportJobState | null; starting: boolean; error: string; cancel(): Promise<unknown>; release(): Promise<unknown>; dismiss(): void };
+  exports: { format: string; job: ExportJobState | null; starting: boolean; error: string; cancel(): Promise<unknown>; release(): Promise<unknown>; dismiss(): void }[];
   chats: StudioChatSummary[];
   currentChatId?: string;
   monitorChatExports: boolean;
@@ -109,12 +109,15 @@ export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss
       label:record.status==='waiting_approval'?'制作待确认':'制作可继续',detail:`${chat.title} · ${RUN_STAGE_LABELS[record.lastCompletedStage]}`,
       action:{label:'打开任务',onClick:()=>openChat(chat)}});
   }
-  if (video.starting) all.push({ id: 'mp4-submit', label: '正在提交导出', status: 'running' });
-  if (video.job) all.push(jobTask(`mp4:${video.job.id}`, video.job, {
-    cancel: () => { void video.cancel(); },
-    release: () => { void video.release(); },
-  }));
-  if (video.error) all.push({ id: `mp4-error:${video.job?.id ?? ''}:${video.error}`, label: '导出失败', status: 'error', detail: video.error });
+  for (const task of exports) {
+    const { format, starting, job, error } = task;
+    if (starting) all.push({ id: `${format}-submit`, label: `正在提交 ${format.toUpperCase()}`, status: 'running' });
+    if (job) all.push(jobTask(`${format}:${job.id}`, job, {
+      cancel: () => { void task.cancel(); },
+      release: () => { void task.release(); },
+    }));
+    if (error) all.push({ id: `${format}-error:${job?.id ?? ''}:${error}`, label: `${format.toUpperCase()} 导出失败`, status: 'error', detail: error });
+  }
   for (const chat of chats) for (const record of chat.videoExports ?? []) {
     const submitting = record.status === 'submitting' && isSubmitting(chat.id, record.requestId);
     if (record.status === 'approval' || record.status === 'submitting' && !submitting) {
@@ -151,7 +154,9 @@ export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss
   function dismiss(id: string) {
     if (notices.some(notice => notice.id === id)) onDismiss(id);
     else {
-      if (id === `mp4:${video.job?.id}` || id.startsWith('mp4-error:') && !video.job) video.dismiss();
+      for (const task of exports) {
+        if (id === `${task.format}:${task.job?.id}` || id.startsWith(`${task.format}-error:`) && !task.job) task.dismiss();
+      }
       setDismissed(previous => new Set([...Array.from(previous).slice(-127), id]));
     }
   }

@@ -64,7 +64,8 @@ import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../s
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
 import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
-import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, audioOnlyExport, directReplayPublication, requestedExport, requiresPassedStageCheck } from './exportIntent';
+import { audioDelivery } from '../src/director/audioDelivery.ts';
+import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, directReplayPublication, requestedExport, requiresPassedStageCheck } from './exportIntent';
 import {
   capabilitiesFor, cutReviewMessages, declinesManuscriptSave, directorMessages,
   type AgentTool,
@@ -376,7 +377,8 @@ async function runAgent(
   const roles = input.team?.roles ?? {};
   const settings = publicTools(config);
   const profile = agentStageForBinding(input.stageBinding);
-  const { parseDirectorScript, SOUND_URLS } = productionStageFor(profile.id);
+  const stage = productionStageFor(profile.id);
+  const { parseDirectorScript, SOUND_URLS } = stage;
   const capability = (member: StudioRole) => capabilitiesFor(member, input, settings, undefined, profile);
   const memberModelReady = (member: SpecialistRole) => {
     const profileId = roles[member]?.profileId;
@@ -392,9 +394,14 @@ async function runAgent(
   const recentDeliveries = new Map<SpecialistRole, string>();
   const videoDefaults = director.names.has('export_mp4') && input.videoExport ? { ...input.videoExport, ...profile.fixedFraming } : undefined;
   const cardAction = input.manuscriptDecision || input.visualDecision || input.designDecision;
-  const exportIntent = cardAction ? undefined : videoDefaults && requestedExport(ownerRequest, videoDefaults);
+  const delivery = cardAction ? undefined : audioDelivery(ownerRequest);
+  const audio = delivery && 'audioSummary' in stage ? stage.audioSummary(input.script) : undefined;
+  const mixRequested = delivery === 'mix';
+  const audioIntent = mixRequested && director.names.has('export_wav') && input.videoExport
+    ? { ...input.videoExport, ...profile.fixedFraming, format: 'wav' as const, coverage: audio?.coverage } : undefined;
+  const exportIntent = audioIntent ?? (cardAction ? undefined : videoDefaults && requestedExport(ownerRequest, videoDefaults));
   const requestedVideo = cardAction ? undefined : requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
-  const mode = creativeMode(input);
+  const mode = delivery && profile.audioExport ? 'other' : creativeMode(input);
   const replayRequest = !cardAction && mode !== 'cut' && /发布|上线/.test(ownerRequest) && !requestedVideo;
   const directPublication = replayRequest ? directReplayPublication(ownerRequest) : undefined;
   const roughCut = mode === 'cut' && !requestedVideo;
@@ -404,7 +411,7 @@ async function runAgent(
   let pendingCut: { taskId: string; cut: ScriptProposal } | undefined;
   let cutReview: Promise<void> | undefined;
   let cutObstacle: { obstacle: string; issues: ContractIssue[] } | undefined;
-  const scriptRequested = roughCut || !cardAction && mode === 'other' && (wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest));
+  const scriptRequested = roughCut || !delivery && !cardAction && mode === 'other' && (wantsScriptDelivery(ownerRequest) || requestsScriptRevision(ownerRequest));
   const checkBeforeExport = requiresPassedStageCheck(ownerRequest);
   const stageFraming = exportIntent ?? input.stageFraming ?? input.videoExport ?? { preset: DEFAULT_FRAME_PRESET };
   const checkFraming = { preset: stageFraming.preset, stageScale: stageFraming.stageScale };
@@ -498,6 +505,16 @@ async function runAgent(
     emit({ type: 'done' });
   }
 
+  if (mixRequested && (!audioIntent || !audio?.hasSound)) {
+    finishWithReason(!profile.audioExport ? '当前舞台尚未开放独立音频导出。' : !input.videoExport ? '当前舞台导出服务尚不可用。'
+      : !audioIntent ? '导演未获授权使用「导出本集 WAV」。请检查角色配置和工具开关。'
+      : !audio ? '请先应用可播放的本集剧本，再导出 WAV。' : '本集还没有声音，请先编排配音、配乐、环境声或音效。设备朗读仅供试听。');
+    return;
+  }
+  if (delivery === 'unsupported' && profile.audioExport) {
+    finishWithReason('目前支持导出完整原声混音，格式为 48 kHz、16 位立体声 WAV。请确认是否采用这个规格。');
+    return;
+  }
   if (exportIntent && profile.fixedFraming && !sameStageFraming(exportIntent, profile.fixedFraming)) {
     finishWithReason(`当前舞台使用 ${profile.fixedFraming.preset} 固定构图，暂不支持指定的画幅或内容大小。`);
     return;
@@ -602,7 +619,7 @@ async function runAgent(
     let toolError: ReturnType<typeof diagnosticError> | undefined;
     let upstream: ReturnType<typeof toolUpstreamDiagnostic>;
     try {
-      if (input.recovery && ['export_mp4','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill','create_episode','propose_project_bible','save_project_resource'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
+      if (input.recovery && ['export_mp4','export_wav','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill','create_episode','propose_project_bible','save_project_resource'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
       if (!access.names.has(name)) artifactFailure('PERMISSION_DENIED', '该工具未对这个角色启用');
       const assignedTask = tasks.records.get(messageId);
       const editRef = !assignedTask?.envelope.episodeScriptHash && assignedTask?.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
@@ -917,25 +934,28 @@ async function runAgent(
         completedTask = delivery.handoff;
         output = citations.size ? { ...delivery, citationSources: [...citations.values()] } : delivery;
         detail = `${STUDIO_ROLES[draft.member].name} · ${delivery.handoff.status}`;
-      } else if (name === 'export_mp4') {
+      } else if (name === 'export_mp4' || name === 'export_wav') {
+        const wav = name === 'export_wav';
+        if (wav && !audioIntent) throw new Error('需要群主明确要求导出本集原声混音。');
+        if (!wav && delivery) throw new Error('本轮仅要求声音，不能提交 MP4。');
         if (replayRequest) throw new Error('公开 JSONL 回放请调用 prepare_episode_publication。导出 MP4 需要群主明确要求。');
-        if (!videoDefaults) throw new Error('本轮没有可用的导出服务');
+        if (!videoDefaults && !audioIntent) throw new Error('本轮没有可用的导出服务');
         if (waitingOnTools) throw new Error('请等本步的成员、素材和试跑交付后再提交导出');
         if (reviseBeforeExport || proposal || finalizationProposed) throw new Error('请先提交改稿提案，应用到本集后再导出新版');
         if (exportRequested) throw new Error('本轮已有一项导出请求，请在聊天里查看');
         if (DENIED_EXPORT.test(ownerRequest)) throw new Error('群主本轮要求暂缓导出');
-        if (audioOnlyExport(ownerRequest)) throw new Error('本轮仅要求声音，不能提交 MP4。当前舞台尚未开放独立音频导出。');
         if (OTHER_EXPORT_FORMAT.test(ownerRequest)) throw new Error('舞台 MP4 支持 1080p 或 1440p，请先和群主确认规格');
         const script = parseDirectorScript(input.script);
         if (!script.steps.length || script.errors.length) throw new Error('本集需要先保存一份可以播放的 JSONL');
-        const options = exportIntent ?? exportOptions(args, videoDefaults);
+        const options = exportIntent ?? exportOptions(args, videoDefaults!);
         if (profile.fixedFraming && !sameStageFraming(options, profile.fixedFraming)) throw Error(`当前舞台仅支持 ${profile.fixedFraming.preset} 固定构图`);
         if (checkBeforeExport && (!passedScripts.has(input.script) || !sameStageFraming(options, checkFraming))) {
           throw new Error('请按导出的画幅和内容大小完整试跑当前剧本，再提交导出');
         }
         exportRequested = true;
-        const receipt = await requestVideoExport(messageId, options, Boolean(exportIntent), toolSignal);
-        output = receipt;
+        const confirmMissingVoice = wav && audio && audio.voiced < audio.lines && !/原声|混音|现有|已有|无配音|不用配音|WAV/i.test(ownerRequest);
+        const receipt = await requestVideoExport(messageId, options, Boolean(exportIntent) && !confirmMissingVoice, toolSignal);
+        output = wav ? { ...receipt, format: 'WAV', coverage: audio?.coverage } : receipt;
         if (receipt.status === 'failed') failure = receipt.reason;
         detail = receipt.status === 'queued' ? '导出任务已提交' : receipt.reason;
       } else if (name === 'propose_script_edits') {
@@ -1204,7 +1224,7 @@ async function runAgent(
     scriptFinished(outcome);
     return outcome;
   });
-  const directMentions = input.recovery ? recovered.map(handoff=>({handoff,route:routeHandoff(handoff)})) : await Promise.all((input.team?.mentions ?? []).filter(member => mode !== 'explore' && (!writing || member === 'writer')).map(async member => {
+  const directMentions = input.recovery ? recovered.map(handoff=>({handoff,route:routeHandoff(handoff)})) : await Promise.all((input.team?.mentions ?? []).filter(member => !delivery && mode !== 'explore' && (!writing || member === 'writer')).map(async member => {
     try { return await delegate({ member, objective: ownerRequest.slice(0,2000) || '回应群主本次要求', constraints: [], purpose: mode !== 'plan' && (member === 'writer' && saveRequested || member === 'script_engineer' && scriptRequested) ? 'produce' : 'consult' }, 'owner'); }
     catch (error) {
       signal.throwIfAborted();
@@ -1219,6 +1239,8 @@ async function runAgent(
   }
   const messages: ProviderMessage[] = directorMessages(input, director, {
     members, assets, catalogSize: catalog.size, manuscripts: manuscriptCatalog.values(), deliveries: directMentions,
+    audioNotes: audio ? JSON.stringify({ lines: audio.lines, voiced: audio.voiced, coverage: audio.coverage,
+      ...(delivery === 'adapt' && { screenCues: audio.cues.slice(0, 30), unvoiced: audio.unvoiced.slice(0, 30) }) }).slice(0, 6000) : undefined,
     citationSources: [...citations.values()], citationRules: citationRules(director), soundGenerationAvailable,
   });
   let lastProblem = '';
@@ -1252,7 +1274,7 @@ async function runAgent(
         nudgedForDelivery = true;
         messages.push({ role: 'assistant', content: reply.content || null, ...reply.continuation },
           { role: 'user', content: missingFinalization ? (manuscriptCatalog.size ? CONTINUE_FINALIZATION : '群主确认了之前的故事稿。请先用 save_manuscript 保存被确认的完整大纲或原稿，再调用 propose_manuscript 供确认。不要重新写故事或 JSONL。') : missingManuscript ? mode === 'revise' ? '请按已选原稿提交 edits 逐字替换，不能改写整稿。需要澄清时说明具体缺口。' : CONTINUE_MANUSCRIPT :
-            missingExport ? '群主已明确要求导出当前剧集。请在可以导出时调用 export_mp4，并以工具回执为准。' : CONTINUE_MESSAGE });
+            missingExport ? `群主已明确要求导出当前剧集。请在可以导出时调用 ${audioIntent ? 'export_wav' : 'export_mp4'}，并以工具回执为准。` : CONTINUE_MESSAGE });
         emit({ type: 'message-end', id: messageId, text: text.trim() });
         id = undefined;
         text = '';
@@ -1262,7 +1284,7 @@ async function runAgent(
       const failure = deliverScript && !finalizationProposed ? '本轮尚未生成可审阅的 JSONL 提案'
         : missingFinalization ? lastProblem || '本轮尚未提交定稿建议'
         : missingManuscript ? lastProblem || '本轮原稿尚未保存到资源库'
-        : missingExport ? lastProblem || '本轮尚未提交 MP4 导出'
+        : missingExport ? lastProblem || `本轮尚未提交 ${audioIntent ? 'WAV' : 'MP4'} 导出`
         : unfinishedHandoff ? '本轮仍有制作步骤尚未交付'
         : !answer && !toolCompleted && !directMentions.length && !exportRequested ? lastProblem || '模型没有返回可显示的回复' : undefined;
       emit({ type: 'message-end', id: messageId, text: answer, failure });
@@ -1275,7 +1297,7 @@ async function runAgent(
     const waitingOnTools = handingOff || authorized.includes('generate_image');
     const changesPending = authorized.some(name => name === 'test_scene' || name === 'propose_script_edits' || name === 'propose_manuscript');
     const execute = (call: ToolCall) => executeTool(call, messageId, step, director, signal, waitingOnTools ||
-      call.function.name === 'export_mp4' && changesPending);
+      ['export_mp4', 'export_wav'].includes(call.function.name) && changesPending);
     const outputs: Awaited<ReturnType<typeof execute>>[] = [];
     outputs.push(...await executeToolBatch(calls, execute, roughCut));
     if (writingBlock && !savedManuscripts.size) {

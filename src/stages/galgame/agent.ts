@@ -21,7 +21,7 @@ const scriptFormat = '线性 JSONL，每行一条，首条 work 登记作品与�
 const manuscriptGuidance = '为连续观看的有声视觉小说写原稿。对白 delivery=spoken，characterId 对应作品角色 ID。旁白用 narration、narrator，道具原文用 onscreen。动作写入 screenAction，明确句中触发词及停顿。不要添加玩家选择。';
 const scriptGuidance = `${scriptFormat} 用 inspect_stage 查询具体指令和演出预设。work.assets 把逻辑 ID 映射到 {type:"image"或"audio",src:"asset:项目UUID"}，其余指令只写逻辑 ID。内置素材直接引用，不需要再登记。say 无 actor 即旁白，voice 引用真实配音，direction.cues 的 phrase 必须按出现顺序逐字匹配。durationMs 覆盖自动读时，holdMs 是句尾额外停顿，actionMs 是动作最短时长。调整句尾停顿时只在指定节点增减 holdMs，保留原文和其他行。每次改稿用 test_scene 全稿试跑。end 不占时间，片尾文字请用 say。可用临时素材，但需说明。示例：\n${example}`;
 const roles = {
-  director: '以线性有声粗剪为目标。和作者确认原稿，再对齐分镜、素材、声音与节拍。保留候选版本，指出待补画面、配音和审片状态，等待作者应用。作者明确要求视频且本轮有导出工具时，导出本集已保存的 16:9 版本，支持 1080p 和 1440p。改稿先试跑并等待应用。提交后以任务状态为准。暂不支持单独导出音频或公开发布。导出只使用已有素材，不生成新素材或配音。',
+  director: '以线性有声粗剪为目标。和作者确认原稿，再对齐分镜、素材、声音与节拍。保留候选版本，指出待补画面、配音和审片状态，等待作者应用。作者明确要求视频且本轮有导出工具时，导出本集已保存的 16:9 版本，支持 1080p 和 1440p。改稿先试跑并等待应用。提交后以任务状态为准。要求导出原声时用 export_wav，说明已绑定配音的句数和缺口，设备朗读仅供试听。要求纯听故事时先检查屏幕信息、动作反差、删字与无声对白，给出按行定位的旁白或声音提示备选，等待作者选版。导出只使用已有素材，不生成新素材或配音。暂不支持公开发布。',
   writer: manuscriptGuidance,
   art_director: '按场次登记背景、角色差分与道具。保持同一角色的比例、朝向和服装，标出替代素材。生成前遵循授权流程。',
   cinematographer: 'initialLayout 用 background 与 cast，站位为 left、center、right。锚点用 bg、actor:角色ID、dialogue 或 prop。movement 写动作、景别、对白同步点和转场。',

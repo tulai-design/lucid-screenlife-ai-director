@@ -81,6 +81,7 @@ Studio 浏览器 ←─ NDJSON 消息、工具事件、提案 ── Node 导演
 | `save_manuscript` | 导演、编剧 | 保存标题和完整 Markdown 正文到本地原稿库，回传原稿引用。 |
 | `propose_manuscript` | 导演 | 从已保存的原稿中推荐本集定稿，请群主确认。 |
 | `propose_script_edits` | 导演 | 按原始行号提交改动，或使用 `checkId` 提交全稿试跑通过的原版候选。 |
+| `export_wav` | 导演 | 在支持的舞台上导出本集原声混音，沿用已编排的录音和音效。 |
 | `export_mp4` | 导演 | 针对已保存的本集剧本请求导出，回传任务编号或待确认状态。 |
 | `inspect_workspace` | 导演 | 查询当前项目、剧集、群成员、角色配置及工具和技能库。 |
 | `update_workspace_info` | 导演 | 修改当前项目或指定剧集的标题、简介。 |

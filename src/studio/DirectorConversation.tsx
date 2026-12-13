@@ -92,6 +92,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   generate_image: ['正在生成图片', '已生成图片'],
   save_asset: ['正在保存素材', '已保存素材'],
   inspect_media_generation: ['正在核对媒体生成能力', '已核对媒体生成能力'],
+  export_wav: ['正在请求混音', '已发送混音请求'],
   export_mp4: ['正在请求导出', '已发送导出请求'],
   prepare_episode_publication: ['正在准备发布', '已准备发布'],
 };
@@ -763,7 +764,7 @@ export default function DirectorConversation({
     const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
     const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
       ? { ...tool, state: 'error' as const, detail: tool.detail ? `回复已中断 · ${tool.detail}` : '回复已中断' } : tool) : item.tools;
-    const traceTools = (tools ?? []).filter(tool => (!item.videoExport || tool.name !== 'export_mp4') &&
+    const traceTools = (tools ?? []).filter(tool => (!item.videoExport || !['export_mp4', 'export_wav'].includes(tool.name)) &&
       (!inThread || tool.name !== 'generate_image' || tool.state === 'error'));
     return <>
       {Boolean(item.attachments?.length) && <div className="studio-chat-attachments" data-owner={item.role === 'user'}>{item.attachments?.map((attachment, index) => {
@@ -867,7 +868,7 @@ export default function DirectorConversation({
             {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
             {supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
           </>}
-          {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
+          {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 {proposal.exportAfterApply.format === 'wav' ? 'WAV' : 'MP4'}。</p>}
           {stale && <p>本集定稿、剧本或画幅已更新，请按当前版本重新试跑。</p>}
         </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
           {proposal.status === 'applied' && <Button size="sm" variant="outline" onClick={onViewScript}><ExternalLink size={13} /> 查看本集剧本</Button>}</div>}

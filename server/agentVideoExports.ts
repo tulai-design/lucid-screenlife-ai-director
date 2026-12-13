@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { isVideoExportReceipt, type AgentEvent, type VideoExportReceipt } from '../src/director/agentProtocol.ts';
-import type { VideoExportOptions } from '../src/director/stageApi.ts';
+import type { MediaExportOptions } from '../src/director/stageApi.ts';
 
 export type RequestVideoExport = (
-  messageId: string, options: VideoExportOptions, autoStart: boolean, signal: AbortSignal,
+  messageId: string, options: MediaExportOptions, autoStart: boolean, signal: AbortSignal,
 ) => Promise<VideoExportReceipt>;
 
 export function agentVideoExports() {

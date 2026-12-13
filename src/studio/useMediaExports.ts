@@ -4,33 +4,26 @@ import { getEpisodeForExport, type ProjectAsset } from './projectStore';
 import { PRODUCTION_STORAGE_PREFIX } from '../director/productionContract';
 import { exportActive, exportApiRequest as apiRequest, exportErrorStatus, submitVideoExport, type ExportAvailability } from './videoExportClient';
 
-const SESSION_JOB = `${PRODUCTION_STORAGE_PREFIX}export`;
+type Format = 'mp4' | 'wav';
 
-function rememberJob(id?: string) {
+function rememberJob(key: string, id?: string) {
   try {
-    if (id) sessionStorage.setItem(SESSION_JOB, id);
-    else sessionStorage.removeItem(SESSION_JOB);
+    if (id) sessionStorage.setItem(key, id);
+    else sessionStorage.removeItem(key);
   } catch { /* Export also works with browser storage disabled. */ }
 }
 
-function restoreJob(): ExportJobState | null {
+function restoreJob(key: string, format: Format): ExportJobState | null {
   try {
-    const id = sessionStorage.getItem(SESSION_JOB);
-    return id ? { id, title: '', status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0 } : null;
+    const id = sessionStorage.getItem(key);
+    return id ? { id, format, title: '', status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0 } : null;
   } catch {
     return null;
   }
 }
 
-export function useVideoExport() {
+export function useMediaExports() {
   const [availability, setAvailability] = useState<ExportAvailability | null>(null);
-  const [job, setJob] = useState(restoreJob);
-  const [starting, setStarting] = useState(false);
-  const [releasing, setReleasing] = useState(false);
-  const [error, setError] = useState('');
-  const activeId = job && exportActive(job) ? job.id : null;
-  const trackedId = activeId ?? (job?.status === 'completed' ? job.id : null);
-
   useEffect(() => {
     const controller = new AbortController();
     void apiRequest<ExportAvailability>(EXPORT_PATH, { signal: controller.signal }).then(setAvailability, (failure: unknown) => {
@@ -38,6 +31,21 @@ export function useVideoExport() {
     });
     return () => controller.abort();
   }, []);
+
+  const video = useExportJob('mp4');
+  const mix = useExportJob('wav');
+  return { availability, video, mix };
+}
+
+// Both files remain available after exporting the other format or refreshing the studio.
+function useExportJob(format: Format) {
+  const key = `${PRODUCTION_STORAGE_PREFIX}export:${format}`;
+  const [job, setJob] = useState(() => restoreJob(key, format));
+  const [starting, setStarting] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const [error, setError] = useState('');
+  const activeId = job && exportActive(job) ? job.id : null;
+  const trackedId = activeId ?? (job?.status === 'completed' ? job.id : null);
 
   useEffect(() => {
     if (!trackedId) return;
@@ -55,7 +63,7 @@ export function useVideoExport() {
       } catch (failure) {
         if (controller.signal.aborted) return;
         setJob(null);
-        rememberJob();
+        rememberJob(key);
         if (exportErrorStatus(failure) === 404) return;
         setError(failure instanceof Error ? failure.message : '读取导出进度失败');
       }
@@ -65,13 +73,13 @@ export function useVideoExport() {
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [trackedId]);
+  }, [key, trackedId]);
 
   async function start(payload: ExportRequest, assets: ProjectAsset[] = []) {
     setStarting(true);
     setError('');
     setJob(null);
-    rememberJob();
+    rememberJob(key);
     try {
       if (payload.episode) {
         const { projectId, episodeId, revision } = payload.episode;
@@ -80,8 +88,8 @@ export function useVideoExport() {
           throw Error('当前画面和本集已保存的剧本不一致，请确认版本后再导出');
         }
       }
-      const next = await submitVideoExport(payload, assets);
-      rememberJob(next.id);
+      const next = await submitVideoExport({ ...payload, format }, assets);
+      rememberJob(key, next.id);
       setJob(next);
       return next;
     } catch (failure) {
@@ -103,7 +111,7 @@ export function useVideoExport() {
   function dismiss() {
     setJob(null);
     setError('');
-    rememberJob();
+    rememberJob(key);
   }
 
   async function release() {
@@ -114,14 +122,14 @@ export function useVideoExport() {
       await apiRequest(`${EXPORT_PATH}/${job.id}`, { method: 'DELETE' });
       dismiss();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '清理服务器成片失败');
+      setError(failure instanceof Error ? failure.message : '清理服务器文件失败');
     } finally {
       setReleasing(false);
     }
   }
 
   return {
-    availability, job, starting, releasing, error, busy: starting || activeId !== null, start, cancel, dismiss, release,
+    format, job, starting, releasing, error, busy: starting || activeId !== null, start, cancel, dismiss, release,
     downloadUrl: job?.status === 'completed' ? `${EXPORT_PATH}/${job.id}/file` : null,
   };
 }

@@ -71,7 +71,7 @@ export function sameStageFraming(first: StageFraming, second: StageFraming) {
 export function isVideoExportOptions(value: unknown): value is VideoExportOptions {
   if (!isStageFraming(value)) return false;
   const { resolution, quality } = value as StageFraming & Partial<VideoExportOptions>;
-  return isExportResolution(resolution) && (quality === undefined || isExportQuality(quality));
+  return !('format' in value) && isExportResolution(resolution) && (quality === undefined || isExportQuality(quality));
 }
 
 export function stageViewport(preset: FramePreset, scale: StageScale = 'normal') {
@@ -164,7 +164,15 @@ export interface DirectorStageApi {
   openStudio(visible: boolean): void;
 }
 
-export interface ExportRequest extends Omit<VideoExportOptions, 'resolution'> {
+/** Audio keeps the saved stage framing for the same preflight and revision checks. */
+export type MediaExportOptions = VideoExportOptions & { format?: 'mp4' | 'wav'; coverage?: string };
+
+export function exportMedia({ format }: Pick<MediaExportOptions, 'format'>) {
+  return format === 'wav' ? { label: 'WAV', file: 'audio.wav', mime: 'audio/wav', extension: 'wav' }
+    : { label: 'MP4', file: 'video.mp4', mime: 'video/mp4', extension: 'mp4' };
+}
+
+export interface ExportRequest extends Omit<MediaExportOptions, 'resolution'> {
   stageBinding: StageBinding;
   script: string;
   baseUrl: string | null;
@@ -176,6 +184,8 @@ export interface ExportRequest extends Omit<VideoExportOptions, 'resolution'> {
 export interface ExportEpisode { projectId: string; episodeId: string; revision: number }
 
 export interface ExportJobState {
+  format?: MediaExportOptions['format'];
+  mix?: { completedMs: number; durationMs: number; coverage: string };
   id: string;
   title: string;
   status: 'preparing' | 'rendering' | 'encoding' | 'completed' | 'failed' | 'cancelled';

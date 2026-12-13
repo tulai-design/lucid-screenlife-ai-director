@@ -592,7 +592,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const target = version ? cuts[Number(version[1]) - 1] : cuts.find(item => item.id === saved.previewedCutId);
     const namedCut = version || target && /这版|这一版|正在预览|刚才那版/.test(user.text);
     if (namedCut && (cuts.length || /粗剪/.test(user.text)) && !isCurrentAppliedCut(episode, target?.proposal, framing)) {
-      exportConflict = target ? '指定的粗剪与本集已保存剧本不一致。请先应用目标版本，再导出 MP4。' : '找不到指定的粗剪版本，请检查版本号。';
+      exportConflict = target ? '指定的粗剪与本集已保存剧本不一致。请先应用目标版本，再导出。' : '找不到指定的粗剪版本，请检查版本号。';
     }
     const preferred = target?.proposal?.artifacts?.candidate.id;
     const applied = version && targetsBeat(history.at(-1)?.text ?? '') && isCurrentAppliedCut(episode, target?.proposal, framing)

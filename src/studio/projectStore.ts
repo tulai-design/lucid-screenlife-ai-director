@@ -19,7 +19,7 @@ import {
   type AgentAsset, type AgentDelivery, type AgentMessage, type AgentToolCall, type GeneratedImage, type ManuscriptDraft, type ManuscriptProposal, type ScriptProposal, type SearchSource, type RoleConfig, type SpecialistRole, type StudioRole,
 } from '../director/agentProtocol.ts';
 import { ASSET_ID, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../director/projectAssets.ts';
-import { sameStageFraming, type ExportJobState, type StageFraming, type VideoExportOptions } from '../director/stageApi.ts';
+import { sameStageFraming, type ExportJobState, type StageFraming, type MediaExportOptions } from '../director/stageApi.ts';
 import type { StageCheckPurpose } from '../director/stageCheckProtocol.ts';
 import type { ContextSummary, ContextUsage } from '../director/contextProtocol';
 import { completeStageCheck, proposalFromCandidate, type ScriptCandidate } from '../director/scriptDelivery.ts';
@@ -40,7 +40,7 @@ export type ProjectToolCall = AgentToolCall & { stageCheckSnapshot?: StageCheckS
 
 export interface ProjectVideoExport {
   requestId: string;
-  options: VideoExportOptions;
+  options: MediaExportOptions;
   revision: number;
   status: 'approval' | 'submitting' | 'submitted' | 'failed' | 'declined' | 'expired' | 'released';
   job?: ExportJobState;
@@ -98,7 +98,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
     manuscriptId?: string | null;
     kept?: boolean;
     comparison?: { parent: ArtifactRef; scene: number; beat: number; beforeEnd: number; afterEnd: number; changes: string[] };
-    exportAfterApply?: VideoExportOptions;
+    exportAfterApply?: MediaExportOptions;
     status: 'pending' | 'applied' | 'rejected';
   };
 }
@@ -636,7 +636,7 @@ export function passedCandidates(chat: StudioChat): ScriptCandidate[] {
   return accepted;
 }
 
-export function reviewedCandidate(episode: StudioEpisode, candidate: ScriptCandidate, exportAfterApply?: VideoExportOptions): NonNullable<ProjectMessage['proposal']> {
+export function reviewedCandidate(episode: StudioEpisode, candidate: ScriptCandidate, exportAfterApply?: MediaExportOptions): NonNullable<ProjectMessage['proposal']> {
   if (!matchesStage(candidate.report.evidence, stageBinding(episode.stageId))) throw new Error('候选与剧集舞台版本不一致');
   return {
     ...proposalFromCandidate(episode.script, candidate), before: episode.script, baseRevision: episode.revision,
