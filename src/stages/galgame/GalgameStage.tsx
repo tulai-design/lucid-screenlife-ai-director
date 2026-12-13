@@ -1,26 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, EyeOff, FastForward, FolderOpen, GitFork, LockKeyhole, Pause, Play, Save, Settings2, Volume2, VolumeX, RotateCcw, AudioLines } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { SIMULATOR_PATH } from '../registry';
 import { PlayerAudio } from './audio';
 import { advance, snapshot, startRun, type Run } from './engine/run';
 import { Library, type Panel } from './Library';
-import { effectsOf, Line, Scene, themeStyle, typeset } from './Scene';
+import { Dialogue, effectsOf, Scene, themeStyle } from './Scene';
+import { cueState, normalGlyphMs, typeset } from './engine/typeset';
 import { milestone, milestones, preferences, remember, remembered, saves, showcase, slotName, write, type Entry, type Preferences } from './progress';
 import { loadWork, type Work } from './work';
 import './player.css';
 import './library.css';
 import './effects/effects.css';
 import { samples, type Category } from './effects/catalog';
-import { Prop } from './effects/Props';
 import type { Frame } from './engine/run';
+
+const directory = '/galgame/last-train';
+const ReelReview = lazy(() => import('./cut/ReelReview'));
 
 function Back() {
   return <Button asChild variant="ghost" className="vn-back"><a href={SIMULATOR_PATH}><ArrowLeft />模拟器</a></Button>;
 }
 
 type Session = { serial: number; previous?: Frame; run: Run; entered: number; restored: boolean; clip?: number; reel: boolean };
-function Player({ work, initial }: { work: Work; initial: Run }) {
+function Player({ work, initial, review, initialGallery, onReview }: {
+  work: Work; initial: Run; review: boolean; initialGallery: boolean; onReview: () => void;
+}) {
   const { story } = work;
   const { manifest } = story;
   const prefix = `lucid:galgame:1:${manifest.id}`;
@@ -29,7 +34,7 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
   const [routes, setRoutes] = useState(() => milestones(story, `${version}:routes`));
   const [session, setSession] = useState<Session>();
   const [suspended, setSuspended] = useState<Entry>();
-  const [panel, setPanel] = useState<Panel>();
+  const [panel, setPanel] = useState<Panel | undefined>(initialGallery ? 'gallery' : undefined);
   const [preset, setPreset] = useState<string>();
   const [saved, setSaved] = useState(() => saves(story, prefix));
   const [group, changeGroup] = useState<Category>();
@@ -71,9 +76,7 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
   const text = prompt.kind === 'wait' ? '' : prompt.text;
   const direction = prompt.kind === 'say' ? prompt.direction : undefined;
   const line = useMemo(() => typeset(text, direction), [text, direction]);
-  const fired = line.spans.filter(span => span.start < shown && span.cue);
-  const expression = fired.filter(span => span.cue?.expression).pop()?.cue?.expression;
-  const shake = fired.filter(span => span.cue?.shake).length;
+  const { expression, shake } = cueState(line, shown);
   const typing = shown < line.pauses.length;
   const elapsed = () => session ? Math.max(0, Math.round((pauseAt.current ?? performance.now()) - session.entered)) : 0;
   const focus = () => stage.current?.focus({ preventScroll: true });
@@ -237,7 +240,7 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
     }
     else if (mode === 'skip') id = window.setTimeout(() => step(), 100);
     else if (typing) {
-      const speed = { slow: 86, normal: 47, fast: 23, instant: 0 }[prefs.speed];
+      const speed = { slow: 86, normal: normalGlyphMs, fast: 23, instant: 0 }[prefs.speed];
       id = window.setTimeout(() => {
         let end = shown+1;
         while (line.rates[end] === 0 && !line.pauses[end]) end++;
@@ -253,6 +256,7 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
     return () => clearTimeout(id);
   }, [session, typing, shown, prefs, panel, hidden, mode, line]);
   useEffect(() => {
+    if (review) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape' && panel) navigate();
@@ -277,9 +281,9 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+  if (review) return null;
   const latest = Object.entries(saved).filter(([, value]) => value.entry).sort((a, b) => b[1].stamp - a[1].stamp)[0]?.[0];
   const chosen = clip === undefined && prompt.kind === 'choice' ? remembered(`${version}:choices`) : [];
-  const speaker = prompt.kind === 'say' && prompt.speaker ? manifest.actors[prompt.speaker] : undefined;
   const sound = <Button variant="ghost" onClick={() => configure({ ...prefs, mute: !prefs.mute })} aria-label={prefs.mute ? '开启声音' : '静音'}>{prefs.mute ? <VolumeX /> : <Volume2 />}</Button>;
   const settings = <Button variant="ghost" aria-label="设置" onClick={() => navigate('settings')}><Settings2 /></Button>;
   return <main ref={stage} tabIndex={-1} aria-label={manifest.title} className="vn" style={themeStyle(manifest.theme)}
@@ -290,6 +294,7 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
       expression={session ? expression : undefined} paused={!!panel} snap={snap} reduced={reduced} shake={shake} />
     {panel ? <Library key={panel} group={group} changeGroup={changeGroup} entries={entries} reduced={reduced} work={work} panel={panel} preset={preset} navigate={navigate} run={session && clip === undefined ? run : undefined}
       playReel={reel.length ? () => { show(reel[0], false, 0, 0, true); setMode('auto'); } : undefined}
+      reviewReel={work.reel ? onReview : undefined}
       saved={saved} save={save} toggleLock={toggleLock} routes={[...routes.values()]} gallery={gallery} watch={watch}
       resume={entry => show(entry.run, true, entry.elapsed)} prefs={prefs} change={configure} /> : hidden ?
       <Button className="vn-forward" aria-label="显示界面" onClick={hide} /> : <>
@@ -323,12 +328,9 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
       </section>}
       {session && prompt.kind === 'say' && <>
         <Button className="vn-forward" variant="ghost" aria-label={typing ? '显示完整台词' : '下一句'} onClick={() => step()} />
-        {direction?.prop && <Prop key={`p${session.serial}`} item={direction.prop} />}
-        {direction?.layout === 'thoughts' && <div className="vn-thoughts" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <span key={i}>{text}</span>)}</div>}
-        <section className="vn-dialogue" key={session.serial}>
-          <div className="vn-speaker"><i />{speaker?.name ?? '旁白'}<i /></div>
-          <p aria-label={text}><Line line={line} shown={shown} />{!typing && <ChevronDown className="vn-next" aria-hidden="true" />}</p>
-        </section>
+        <Dialogue key={session.serial} work={work} frame={run.frame} line={line} shown={shown}>
+          {!typing && <ChevronDown className="vn-next" aria-hidden="true" />}
+        </Dialogue>
         <nav className="vn-bar">
           {clip !== undefined ? <>
             <Button aria-label="连播" aria-pressed={mode === 'auto'} onClick={() => toggleMode('auto')}>{mode === 'auto' ? <Pause /> : <Play />}</Button>
@@ -361,10 +363,16 @@ function Player({ work, initial }: { work: Work; initial: Run }) {
 
 export default function GalgameStage() {
   const [loaded, setLoaded] = useState<{ work: Work; initial: Run }>();
+  // A direct review never mounts the game or reads its saves. Coming from the gallery keeps a suspended run alive.
+  const [view, setView] = useState<'direct' | 'title' | 'review' | 'gallery'>(() => location.hash === '#cut' ? 'direct' : 'title');
+  function toggleReview(open: boolean) {
+    history.replaceState(history.state, '', location.pathname + location.search + (open ? '#cut' : ''));
+    setView(open ? 'review' : 'gallery');
+  }
   const [error, setError] = useState('');
   useEffect(() => {
     const request = new AbortController();
-    loadWork('/galgame/last-train', request.signal).then(work => {
+    loadWork(directory, request.signal).then(work => {
       if (request.signal.aborted) return;
       document.title = `${work.story.manifest.title} · Galgame`;
       setLoaded({ work, initial: startRun(work.story) });
@@ -372,5 +380,13 @@ export default function GalgameStage() {
     return () => request.abort();
   }, []);
   if (!loaded) return <main className="vn vn-loading"><Back /><p role="status">{error || '正在载入故事…'}</p></main>;
-  return <Player {...loaded} />;
+  const { work } = loaded;
+  const review = view === 'direct' || view === 'review';
+  return <>
+    {view !== 'direct' && <Player {...loaded} review={review} initialGallery={view === 'gallery'} onReview={() => toggleReview(true)} />}
+    {review && <Suspense fallback={<main className="vn vn-loading" role="status">正在载入剪辑…</main>}>
+      {work.reel ? <ReelReview story={work.reel} url={work.url} timingUrl={`${directory}/reel.timing.json`} onBack={() => toggleReview(false)} />
+        : <main className="vn vn-loading"><Button onClick={() => toggleReview(false)}>返回鉴赏</Button><p role="alert">{work.reelError || '没有可预览的剪辑'}</p></main>}
+    </Suspense>}
+  </>;
 }

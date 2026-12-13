@@ -1,9 +1,11 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Frame } from './engine/run';
-import type { Direction, Manifest } from './engine/protocol';
+import type { Manifest } from './engine/protocol';
+import type { typeset } from './engine/typeset';
 import type { Work } from './work';
 import { Surface } from './effects/Surface';
 import { pose } from './effects/pose';
+import { Prop } from './effects/Props';
 
 export function themeStyle(theme: Manifest['theme']) {
   if (!theme) return {};
@@ -22,9 +24,9 @@ export { effectsOf } from './effects/catalog';
 const signs = { exclaim: '!', question: '?', sweat: '💧', angry: '💢', heart: '♥', silence: '…', idea: '💡', music: '♫', sleep: 'Z zz', steam: '💨', blush: '' };
 interface SceneProps {
   work: Work; frame: Frame; mini?: boolean; title?: boolean; previous?: Frame;
-  expression?: string; paused?: boolean; snap?: boolean; reduced?: boolean; shake?: number;
+  expression?: string; paused?: boolean; snap?: boolean; reduced?: boolean; shake?: number; offsetMs?: number;
 }
-export function Scene({ work, frame, mini, title, previous, expression, paused = false, snap = false, reduced = false, shake }: SceneProps) {
+export function Scene({ work, frame, mini, title, previous, expression, paused = false, snap = false, reduced = false, shake, offsetMs }: SceneProps) {
   const { world, prompt } = frame;
   const d = !title && prompt.kind === 'say' ? prompt.direction : undefined;
   const speaker = prompt.kind === 'say' ? prompt.speaker : undefined;
@@ -55,46 +57,37 @@ export function Scene({ work, frame, mini, title, previous, expression, paused =
       {title && <span className="vn-particles">{Array.from({ length: 38 }, (_, i) =>
         <i key={i} style={{ left: `${i * 29 % 99}%`, top: `${i * 47 % 95}%`, animationDelay: `${-i * .63}s`,
           animationDuration: `${5 + i % 7}s`, width: 2 + i % 5 }} />)}</span>}
-      {!title && <Surface expression={expression} work={work} frame={frame} previous={previous} paused={paused} snap={snap} reduced={reduced} />}
+      {!title && <Surface expression={expression} work={work} frame={frame} previous={previous} paused={paused} snap={snap} reduced={reduced} offsetMs={offsetMs} />}
     </>}
   </span>;
 }
 
-type Cue = NonNullable<Direction['cues']>[number];
-export function typeset(text: string, direction?: Direction) {
-  const spans: { start: number; chars: string[]; cue?: Cue }[] = [];
-  const draft = Array.from(direction?.draft ?? '');
-  const pauses: number[] = draft.flatMap(() => [0,0]);
-  const rates: number[] = draft.map(() => 1).concat(draft.map(() => .55));
-  if (draft.length) pauses[draft.length] = 530;
-  function append(value: string, cue?: Cue) {
-    if (!value) return;
-    const chars = Array.from(value);
-    spans.push({ start: pauses.length, chars, cue });
-    chars.forEach((_, index) => {
-      pauses.push(index === 0 ? cue?.pause ?? 0 : 0);
-      rates.push(cue?.speed === 'instant' ? 0 : cue?.speed === 'fast' ? .36 : cue?.speed === 'slow' ? 2.6 : 1);
-    });
-  }
-  let offset = 0;
-  for (const cue of direction?.cues ?? []) {
-    const start = text.indexOf(cue.phrase, offset);
-    if (start < 0) continue;
-    append(text.slice(offset, start)); append(cue.phrase, cue); offset = start + cue.phrase.length;
-  }
-  append(text.slice(offset));
-  return { spans, pauses, rates, draft, lettering: direction?.lettering };
+export function Dialogue({ work, frame, line, shown, children }: {
+  work: Work; frame: Frame; line: ReturnType<typeof typeset>; shown: number; children?: ReactNode;
+}) {
+  const { prompt } = frame;
+  if (prompt.kind !== 'say') return null;
+  const { direction, speaker, text } = prompt;
+  return <>
+    {direction?.prop && <Prop item={direction.prop} />}
+    {direction?.layout === 'thoughts' && <div className="vn-thoughts" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <span key={i}>{text}</span>)}</div>}
+    <section className="vn-dialogue">
+      <div className="vn-speaker"><i />{speaker ? work.story.manifest.actors[speaker].name : '旁白'}<i /></div>
+      <p aria-label={text}><Line line={line} shown={shown} />{children}</p>
+    </section>
+  </>;
 }
-export function Line({ line, shown }: { line: ReturnType<typeof typeset>; shown: number }) {
+
+function Line({ line, shown }: { line: ReturnType<typeof typeset>; shown: number }) {
   const { draft, lettering } = line;
   if (shown < draft.length*2) return <span aria-hidden="true" className="vn-draft">{draft.slice(0,Math.min(shown,draft.length*2-shown)).join('')}</span>;
   return <span aria-hidden="true" data-lettering={lettering}>{line.spans.map(({ start, chars, cue }) => {
     const count = Math.max(0, shown - start);
     const animate = lettering || cue?.style === 'wave' || cue?.style === 'bounce';
-    const content = animate ? chars.map((char, i) => <span className="vn-glyph" key={i} data-visible={i < count}
+    const content = animate ? chars.map((char, i) => <span className="vn-glyph" key={i} data-glyph={start+i} data-visible={i < count}
       style={{ '--phase': `${-i * .12}s` } as CSSProperties}>{char}</span>) :
       <>{chars.slice(0,count).join('')}{count < chars.length && <span style={{ visibility: 'hidden' }}>{chars.slice(count).join('')}</span>}</>;
-    return <span key={start} data-mark={cue?.style} data-pending={!count}>
+    return <span key={start} data-glyph={start} data-mark={cue?.style} data-pending={!count}>
       {cue?.ruby ? <ruby>{content}<rt>{cue.ruby}</rt></ruby> : content}
     </span>;
   })}</span>;

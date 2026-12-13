@@ -56,19 +56,22 @@ export class AudioRack {
     this.context = undefined; this.input = this.output = this.synth = undefined;
     this.sources.clear();
   }
-  apply(effect: Direction['audio'], music: HTMLAudioElement | undefined, sources: HTMLAudioElement[], instant: boolean) {
+  apply(effect: Direction['audio'], music: HTMLAudioElement | undefined, sources: HTMLAudioElement[], instant: boolean, elapsedMs = 0) {
     this.reset(); this.effect = effect;
     if (!effect) return;
     this.music = music;
     if (music && ['tape','slow','stop'].includes(effect)) {
       music.preservesPitch = false;
       if (effect === 'slow') music.playbackRate = .73;
-      else if (instant || effect === 'stop') this.musicMuted = music.muted = true;
-      else this.tape = window.setInterval(() => {
-        if (this.paused) return;
-        music.playbackRate = Math.max(.3, music.playbackRate - .045);
-        if (music.playbackRate <= .3) { this.musicMuted = music.muted = true; clearInterval(this.tape); }
-      }, 60);
+      else if (instant || effect === 'stop' || elapsedMs >= 960) this.musicMuted = music.muted = true;
+      else {
+        music.playbackRate = 1 - .045 * Math.floor(elapsedMs / 60);
+        this.tape = window.setInterval(() => {
+          if (this.paused) return;
+          music.playbackRate = Math.max(.3, music.playbackRate - .045);
+          if (music.playbackRate <= .3) { this.musicMuted = music.muted = true; clearInterval(this.tape); }
+        }, 60);
+      }
       return;
     }
     if (!window.AudioContext) return;
@@ -93,7 +96,10 @@ export class AudioRack {
       } else filter.connect(output);
     } else if (effect === 'pan') {
       const pan = ctx.createStereoPanner();
-      pan.pan.setValueAtTime(-.95,now).linearRampToValueAtTime(.95,now+1.8).linearRampToValueAtTime(0,now+3.3);
+      const t = elapsedMs / 1000;
+      pan.pan.setValueAtTime(t < 1.8 ? -.95 + 1.9*t/1.8 : Math.max(0, .95*(3.3-t)/1.5), now);
+      if (t < 1.8) pan.pan.linearRampToValueAtTime(.95, now+1.8-t);
+      if (t < 3.3) pan.pan.linearRampToValueAtTime(0, now+3.3-t);
       input.connect(pan).connect(output); this.graph.push(pan);
     } else {
       input.connect(output);
@@ -113,6 +119,8 @@ export class AudioRack {
         reverb.buffer = tail; input.connect(reverb).connect(gain).connect(output); this.graph.push(reverb,gain);
       } else if (!instant && (effect === 'heartbeat' || effect === 'ringing')) {
         const pulse = (offset: number, hz: number, volume: number, duration: number) => {
+          offset -= elapsedMs / 1000;
+          if (offset < 0) return;
           const tone = ctx.createOscillator(), gain = ctx.createGain(), start = now+offset;
           tone.frequency.value = hz; gain.gain.setValueAtTime(0,start).linearRampToValueAtTime(volume,start+.025)
             .exponentialRampToValueAtTime(.0001,start+duration);

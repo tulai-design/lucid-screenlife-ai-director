@@ -2,7 +2,7 @@ import { AudioRack } from './effects/AudioRack';
 import type { Frame, Loop } from './engine/run.ts';
 import { defaults, type Preferences } from './progress.ts';
 
-/** Only the live player owns media. Previews and history never start audio. */
+/** Each active player owns its media. Sampling a still frame never starts audio. */
 export class PlayerAudio {
   private rack = new AudioRack();
   private loops = new Map<Loop, { asset: string; since: number; audio: HTMLAudioElement }>();
@@ -55,9 +55,11 @@ export class PlayerAudio {
     const audio = new Audio(this.resolve(asset));
     this.mix(audio, track);
     if (offset !== undefined) {
-      audio.loop = true;
+      audio.loop = track === 'bgm' || track === 'bgs';
       if (offset > 0) audio.onloadedmetadata = () => {
-        if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = (offset / 1000) % audio.duration;
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          audio.currentTime = audio.loop ? (offset / 1000) % audio.duration : Math.min(offset / 1000, audio.duration);
+        }
       };
     }
     try { this.rack.connect(audio); } catch { this.warn('当前环境无法应用音频特效'); }
@@ -91,12 +93,12 @@ export class PlayerAudio {
     this.effects.clear();
     this.stopVoice();
   }
-  speak(frame: Frame) {
+  speak(frame: Frame, offset = 0) {
     this.stopVoice();
     const { prompt } = frame;
     if (prompt.kind !== 'say') return;
     if (prompt.voice) {
-      const voice = this.voice = this.start(prompt.voice, 'voice');
+      const voice = this.voice = this.start(prompt.voice, 'voice', offset);
       voice.onended = voice.onerror = () => { if (this.voice === voice) this.stopVoice(); };
     } else if (this.settings.narrate && !this.settings.mute && this.settings.voice) {
       const voice = window.speechSynthesis?.getVoices().find(item => item.localService && /^zh[-_]CN/i.test(item.lang));
@@ -120,12 +122,18 @@ export class PlayerAudio {
     this.effects.add(audio);
     audio.onended = () => { this.effects.delete(audio); this.rack.release(audio); };
   }
-  sync(frame: Frame, restoring = false, elapsed = 0) {
+  sync(frame: Frame, restoring = false, elapsed = 0, cut?: { voiceOffsetMs?: number }) {
     if (restoring) this.stop();
     this.rack.pause(false);
     for (const track of ['bgm', 'bgs'] as const) {
       const current = this.loops.get(track), next = frame.world.loops[track];
-      if (current?.asset === next?.asset && current?.since === next?.since) continue;
+      if (current?.asset === next?.asset && current?.since === next?.since) {
+        // A preceding tape stop or slow motion may have shifted the music off the cut clock.
+        if (cut && current && current.audio.playbackRate !== 1 && current.audio.duration > 0) {
+          current.audio.currentTime = ((frame.time + elapsed - current.since) / 1000) % current.audio.duration;
+        }
+        continue;
+      }
       if (current) this.release(current.audio);
       this.loops.delete(track);
       if (next) this.loops.set(track, { ...next, audio: this.start(next.asset, track, frame.time + elapsed - next.since) });
@@ -134,9 +142,14 @@ export class PlayerAudio {
       const { prompt } = frame;
       const effect = prompt.kind === 'say' ? prompt.direction?.audio : prompt.kind === 'choice' && prompt.timer ? 'heartbeat' : undefined;
       this.rack.apply(effect,
-        this.loops.get('bgm')?.audio, [...Array.from(this.loops.values(), track => track.audio), ...this.effects], restoring);
+        this.loops.get('bgm')?.audio, [...Array.from(this.loops.values(), track => track.audio), ...this.effects], restoring && !cut, cut ? elapsed : 0);
     } catch { this.rack.reset(); this.warn('当前环境无法应用音频特效'); }
     this.configure(this.settings);
+    if (cut) {
+      if (cut.voiceOffsetMs !== undefined) this.speak(frame, cut.voiceOffsetMs);
+      else this.stopVoice();
+      return;
+    }
     if (restoring) return;
     for (const asset of frame.sounds) this.sound(asset);
     this.speak(frame);

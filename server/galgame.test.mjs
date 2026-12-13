@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { compileStory } from '../src/stages/galgame/engine/compile.ts';
 import { advance, replay, rollback, snapshot, restore, startRun } from '../src/stages/galgame/engine/run.ts';
+import { compileTimeline, sampleTimeline } from '../src/stages/galgame/engine/timeline.ts';
 import { checkRoute, coverage } from '../src/stages/galgame/engine/routes.ts';
 
 const root = new URL('../public/galgame/last-train/', import.meta.url);
@@ -246,12 +247,86 @@ test('timed choices enforce a legal fallback on the logical clock and retain sav
   await assert.rejects(tiny({ ...choice, timer: { ms: 1100, fallback: 'missing' } }, go, end), code('TIMER'));
 });
 
+async function compileReel() {
+  const { afterEnding, reel, ...shared } = manifest;
+  return compileStory({ ...shared, ...reel }, await readFile(new URL(reel.script, root), 'utf8'));
+}
+
 test('the bonus short uses the same compiler, nine reachable scenes and its own ending', async () => {
   const { showcase } = await import('../src/stages/galgame/progress.ts');
-  const { afterEnding, reel, ...shared } = manifest;
-  const bonus = await compileStory({ ...shared, ...reel }, await readFile(new URL(reel.script, root), 'utf8'));
+  const bonus = await compileReel();
   assert.deepEqual(bonus.warnings, []);
   assert.equal(showcase(bonus).length, 9);
   assert.equal(checkRoute(bonus, { name: 'reel', choices: [], ending: 'reel.end' }).status, 'passed');
-  assert.equal(train.index.has(reel.entry), false);
+  assert.equal(train.index.has(manifest.reel.entry), false);
+});
+
+test('the linear cut extends one beat without shifting earlier cues or restarting the music', async () => {
+  const story = await compileReel();
+  const timing = await json(new URL('reel.timing.json', root));
+  const v1 = await compileTimeline(story, timing);
+  const v2 = await compileTimeline(story, { ...timing, 'reel.ask': { ...timing['reel.ask'], holdMs: 500 } });
+  assert.equal(v1.storyDigest, v2.storyDigest);
+  assert.notEqual(v1.digest, v2.digest);
+  assert.equal((await compileTimeline(story, timing)).digest, v1.digest);
+  assert.equal(v1.durationMs, 34000);
+  assert.equal(v2.durationMs, 34500);
+  for (const cut of [v1, v2]) {
+    const { frame } = replay(story, cut.inputs);
+    assert.equal(frame.node, 'reel.end');
+    assert.equal(frame.time, cut.durationMs);
+    assert.deepEqual(frame.world.loops, { bgm: { asset: 'piano', since: 0 }, bgs: { asset: 'rain', since: 0 } });
+  }
+  assert.deepEqual(v1.sounds, [
+    { node: 'reel.message', atMs: 3290, asset: 'bell' },
+    { node: 'reel.minute', atMs: 16400, asset: 'bell' },
+  ]);
+  assert.deepEqual(v2.sounds, [v1.sounds[0], { ...v1.sounds[1], atMs: 16900 }]);
+  assert.deepEqual(v2.beats.map(b => b.frame), v1.beats.map(({ frame }) =>
+    frame.time < 11800 ? frame : { ...frame, time: frame.time + 500 }));
+  assert.equal(sampleTimeline(v1, 11800).frame.node, 'reel.static');
+  assert.equal(sampleTimeline(v2, 11800).frame.node, 'reel.ask');
+  assert.equal(sampleTimeline(v2, 12300).frame.node, 'reel.static');
+});
+
+test('sampling time restores the visible line, including edits and inline expressions, without firing sounds', async () => {
+  const cut = await compileTimeline(await compileReel(), await json(new URL('reel.timing.json', root)));
+  const smile = sampleTimeline(cut, 9089);
+  assert.equal(sampleTimeline(cut, 9088).expression, undefined);
+  assert.equal(smile.expression, 'smile');
+  assert.equal(sampleTimeline(cut, 12720).shake, 1);
+  for (const ms of [11800, 15200, 16400]) assert.deepEqual(sampleTimeline(cut, ms).frame.world.actors, {});
+  assert.equal(sampleTimeline(cut, 21400).frame.world.actors.right.image, 'xia.smile');
+  assert.deepEqual(sampleTimeline(cut, 16400).frame.sounds, []);
+  const reply = sampleTimeline(cut, 27365);
+  assert.equal(reply.shown, 2 * reply.line.draft.length + 1);
+  assert.deepEqual(sampleTimeline(cut, 9089), smile);
+  assert.equal(sampleTimeline(cut, 33999).frame.node, 'reel.letter');
+  for (const outside of [-1, 34000, NaN]) assert.equal(sampleTimeline(cut, outside), undefined);
+});
+
+test('speech, on-screen action and text run concurrently, with exactly one additional hold', async () => {
+  // Use a registered audio asset as a stand-in for measured voice metadata.
+  const story = await tiny({ id: 'ask', op: 'say', text: '好吗？', voice: 'bell' },
+    { id: 'pause', op: 'wait', ms: 300 }, end);
+  const measured = new Map([[manifest.assets.bell.sha256, 2600]]);
+  const short = { ask: { actionMs: 2000, holdMs: 500 } };
+  const cut = await compileTimeline(story, short, measured);
+  assert.deepEqual(cut.inputs, [{ node: 'ask', elapsed: 3100 }, { node: 'pause', elapsed: 300 }]);
+  assert.equal(sampleTimeline(cut, 2599).voiceOffsetMs, 2599);
+  assert.equal(sampleTimeline(cut, 2600).voiceOffsetMs, undefined);
+  assert.equal(sampleTimeline(cut, 3100).frame.node, 'pause');
+  assert.equal((await compileTimeline(story, { ask: { actionMs: 3000 } }, measured)).durationMs, 3300);
+  await assert.rejects(compileTimeline(story, short), code('VOICE_DURATION'));
+  await assert.rejects(compileTimeline(story, { ask: { durationMs: 2200 } }, measured), code('BEAT_TOO_SHORT'));
+});
+
+test('linear timing reports invalid edits and cannot silently choose or reuse an ambiguous beat', async () => {
+  const story = await tiny({ id: 'hello', op: 'say', text: '你好', direction: { cues: [{ phrase: '好', pause: 800 }] } }, end);
+  await assert.rejects(compileTimeline(story, { hello: { durationMs: 200 } }), code('BEAT_TOO_SHORT'));
+  await assert.rejects(compileTimeline(story, { hello: { holdMs: -10 } }), code('TIMING'));
+  await assert.rejects(compileTimeline(story, { missing: { holdMs: 100 } }), code('TIMING_TARGET'));
+  await assert.rejects(compileTimeline(train), e => e.issues[0].node === 'office' && code('CHOICE')(e));
+  await assert.rejects(compileTimeline(postcard), code('REPEATED_BEAT'));
+  await assert.rejects(compileTimeline(await tiny(end)), code('EMPTY_CUT'));
 });

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronRight, GitFork, LockKeyhole, LockKeyholeOpen, Minus, Play, Plus, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, Clapperboard, GitFork, LockKeyhole, LockKeyholeOpen, Minus, Play, Plus, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { replay, type Run } from './engine/run';
 import { history, manual, milestone, pathLabels, pathOf, slotName, slots, summary, type Entry, type Preferences, type Saved } from './progress';
@@ -61,12 +61,12 @@ function RouteTree({ runs, current, selected, choose }: { runs: Run[]; current?:
 
 interface Props {
   work: Work; run?: Run; panel: Panel; preset?: string; navigate: (panel?: Panel) => void;
-  playReel?: () => void; group?: Category; changeGroup: (key?: Category) => void; entries: Sample[]; reduced: boolean;
+  playReel?: () => void; reviewReel?: () => void; group?: Category; changeGroup: (key?: Category) => void; entries: Sample[]; reduced: boolean;
   routes: Run[]; gallery: Run[]; watch: (index: number, continuous?: boolean) => void;
   saved: Record<string, Saved>; save: (slot: string) => void; toggleLock: (slot: string) => void;
   resume: (entry: Entry) => void; prefs: Preferences; change: (p: Preferences) => void;
 }
-export function Library({ playReel, group, changeGroup, entries, reduced, work, run, panel, preset, navigate, routes, gallery, watch, saved, save, toggleLock, resume, prefs, change }: Props) {
+export function Library({ playReel, reviewReel, group, changeGroup, entries, reduced, work, run, panel, preset, navigate, routes, gallery, watch, saved, save, toggleLock, resume, prefs, change }: Props) {
   const { story } = work;
   const [selected, setSelected] = useState<string | undefined>(preset);
   const list = useRef<HTMLDivElement>(null);
@@ -103,6 +103,9 @@ export function Library({ playReel, group, changeGroup, entries, reduced, work, 
         <Button aria-label="特效图鉴" onClick={() => changeGroup('镜头')}>特效图鉴<ChevronRight /></Button>
         <Button aria-label="全部连播" onClick={() => watch(0, true)}><Play />全部连播</Button></div>
       <div className="vn-gallery vn-scroll">
+        {reviewReel && <Button data-reel="cut" aria-label="剪辑预览" onClick={reviewReel}>
+          <span className="vn-reel-icon"><Clapperboard /></span><span><small>剪辑预览　·　对比两个版本</small>
+          《{story.manifest.reel?.title}》<span>含闪光与画面晃动</span></span><ChevronRight /></Button>}
         {playReel && <Button data-reel="true" aria-label="番外试映" onClick={playReel}>
           <span className="vn-reel-icon"><Play /></span><span><small>番外试映　·　声画与文字联动</small>
           《{story.manifest.reel?.title}》<span>含闪光与画面晃动</span></span><ChevronRight /></Button>}

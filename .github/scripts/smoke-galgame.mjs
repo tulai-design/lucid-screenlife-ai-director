@@ -53,6 +53,79 @@ try {
   await click('演出鉴赏');
   await shot('gallery');
   assert.equal(await page.$$eval('[data-clip]', els => els.length), 11);
+  // The production view has its own clock, clean viewport and audio, independent of the gallery player's progress.
+  const gameState = () => page.evaluate(() => JSON.stringify(localStorage));
+  const initialState = await gameState();
+  await click('剪辑预览');
+  const control = name => page.click(`.cut-review [aria-label="${name}"]`);
+  const screen = node => page.waitForFunction(node => document.querySelector('.cut-picture iframe')?.contentDocument
+    ?.querySelector('.vn')?.dataset.node === `reel.${node}`, {}, node);
+  const seekCut = async (ms, duration = 34000) => {
+    const rect = await page.$eval('.cut-seek', s => s.getBoundingClientRect().toJSON());
+    await page.mouse.click(rect.x + rect.width * ms / duration, rect.y + rect.height / 2);
+    await page.waitForFunction(ms => Math.abs(+document.querySelector('.cut-review').dataset.time - ms) < 50, {}, ms);
+  };
+  const still = () => page.$eval('.cut-picture iframe', frame => {
+    const doc = frame.contentDocument;
+    return { camera: doc.defaultView.getComputedStyle(doc.querySelector('.vn-camera')).transform,
+      face: doc.querySelector('.vn-actor')?.src.split('/').pop().split('?')[0],
+      canvas: doc.querySelector('canvas')?.toDataURL(), text: doc.querySelector('.vn-dialogue p')?.innerText };
+  });
+  await screen('title');
+  assert.equal(await page.$$eval('[data-beat]', items => items.length), 9);
+  assert.deepEqual(await page.$eval('.cut-picture iframe', el => [el.contentWindow.innerWidth, el.contentWindow.innerHeight,
+    el.contentDocument.querySelectorAll('button, nav, .vn-bar, .vn-header, .vn-next').length]), [1280, 720, 0]);
+  await shot('cut-cover');
+  await control('开始试映');
+  await screen('message');
+  await page.waitForFunction(() => window.played.some(source => source.src.includes('bell.mp3')));
+  await control('暂停');
+  await page.waitForSelector('.cut-review[data-playing=false]');
+  assert.ok(await page.evaluate(() => window.played.every(a => a.paused)));
+  const frozen = await still();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.deepEqual(await still(), frozen);
+  await seekCut(8500); await screen('ask');
+  const early = await still();
+  assert.equal(early.face, 'xia.webp');
+  await seekCut(11000);
+  const late = await still();
+  assert.equal(late.face, 'smile.webp');
+  assert.notEqual(early.camera, late.camera);
+  await seekCut(8500);
+  assert.deepEqual(await still(), early, 'reverse seek restores completed camera motion and deterministic particles');
+  await seekCut(12000); await screen('static');
+  const compareAt = await page.$eval('.cut-review', el => el.dataset.time);
+  await page.click('.cut-header [role=group] button:last-child'); await screen('ask');
+  assert.equal(await page.$eval('.cut-review', el => el.dataset.time), compareAt);
+  assert.equal((await still()).face, 'smile.webp');
+  assert.ok(await page.$('.cut-slider input[max="34500"]'));
+  await shot('cut-compare');
+  await page.setViewport({ width: 390, height: 844 }); await shot('cut-phone');
+  await page.setViewport({ width: 820, height: 390 }); await shot('cut-landscape');
+  assert.ok(await page.$eval('.cut-picture iframe', f => f.contentWindow.innerWidth === 1280 && f.getBoundingClientRect().height > 200));
+  await page.setViewport({ width: 1366, height: 768 });
+  await control('下一幕'); await screen('static');
+  await control('上一幕'); await screen('ask');
+  await control('从改动处播放');
+  await page.waitForFunction(() => window.played.some(a => a.src.includes('piano.mp3') && a.currentTime >= 8 && !a.paused));
+  await control('静音');
+  assert.ok(await page.evaluate(() => window.played.filter(a => !a.paused).every(a => a.muted)));
+  await control('开启声音');
+  await seekCut(18000, 34500); await screen('minute');
+  await page.waitForSelector('.cut-review[data-playing=true]');
+  assert.equal(await page.evaluate(() => window.played.filter(a => !a.loop).length), 1, 'seeking skips earlier one-shots');
+  await page.click('[data-beat="reel.minute"]');
+  await page.waitForFunction(() => window.played.filter(a => !a.loop).length === 2);
+  await seekCut(34000, 34500);
+  await page.waitForSelector('[aria-label=从头播放]'); await screen('letter');
+  assert.equal(await page.$eval('.cut-review', el => el.dataset.time), '34500');
+  assert.ok(await page.evaluate(() => window.played.every(a => a.paused)));
+  await control('从头播放'); await screen('title');
+  await control('返回鉴赏'); await page.waitForSelector('.vn-gallery');
+  await page.waitForFunction(() => window.buses.every(bus => bus.state === 'closed') && window.played.every(a => a.paused));
+  assert.equal(await gameState(), initialState);
+  await page.evaluate(() => { window.buses = []; window.played = []; });
   await click('番外试映'); await at('reel.title');
   assert.equal(await page.$eval('[aria-label=连播]', el => el.getAttribute('aria-pressed')), 'true');
   await click('连播');
@@ -227,8 +300,16 @@ try {
   delete alternateManifest.afterEnding;
   delete alternateManifest.reel;
   alternateManifest.theme = { accent: '#aabbcc', ink: '#372134', paper: '#fefefe', font: 'sans', corners: 'soft', dialogue: 'full' };
-  let alternate = true;
+  let alternate = true, voiceReview = false;
   page.on('request', req => {
+    if (voiceReview && req.url().endsWith('/reel.jsonl')) return req.respond({ status: 200, contentType: 'text/plain', body: [
+      { id: 'reel.start', op: 'bg.show', asset: 'station.night' },
+      { id: 'music', op: 'audio.play', track: 'bgm', asset: 'rain' },
+      { id: 'reel.ask', op: 'say', text: '试音', voice: 'piano' },
+      { id: 'end', op: 'end', text: '试音完成' },
+    ].map(step => JSON.stringify(step)).join('\n') });
+    if (voiceReview && req.url().endsWith('/reel.timing.json')) return req.respond({ status: 200, contentType: 'application/json', body: '{}' });
+    if (voiceReview) return req.continue();
     if (alternate && req.url().endsWith('/manifest.json')) return req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(alternateManifest) });
     if (alternate && req.url().endsWith('/main.jsonl')) return req.respond({ status: 200, contentType: 'text/plain', body: [
       { id: 'station', op: 'audio.play', asset: 'piano', track: 'bgm' },
@@ -253,12 +334,53 @@ try {
   assert.equal(await page.$eval('.vn-dialogue', el => el.offsetWidth === el.parentElement.offsetWidth), true);
   await page.waitForFunction(() => window.played.filter(el => !el.paused && el.currentTime > 0).length === 5);
   assert.ok(await page.evaluate(() => Math.abs(window.played[0].volume - .45 * .42) < .001));
+  // Exercise the editor calculation against the actual duration of the voice-track test file.
+  const measured = await page.evaluate(async () => {
+    const { loadWork } = await import('/src/stages/galgame/work.ts');
+    const { compileTimeline, sampleTimeline } = await import('/src/stages/galgame/engine/timeline.ts');
+    const { story } = await loadWork('/galgame/last-train', new AbortController().signal);
+    const voiceMs = Math.ceil(window.played[4].duration * 1000);
+    const cut = await compileTimeline(story, { line: { holdMs: 500 } }, new Map([[story.manifest.assets.piano.sha256, voiceMs]]));
+    return { voiceMs, end: cut.durationMs, before: sampleTimeline(cut, voiceMs - 1).voiceOffsetMs,
+      playingDuringHold: sampleTimeline(cut, voiceMs).voiceOffsetMs !== undefined, sounds: cut.sounds.map(sound => sound.asset) };
+  });
+  assert.equal(measured.end, measured.voiceMs + 500);
+  assert.equal(measured.before, measured.voiceMs - 1);
+  assert.equal(measured.playingDuringHold, false);
+  assert.deepEqual(measured.sounds, ['bell', 'bell']);
   await page.tap('[aria-label=自动]');
   await page.waitForFunction(() => window.played[4].currentTime > 1.7);
   await at('line');
   await page.tap('.vn-forward'); await at('done');
   assert.ok(await page.evaluate(() => window.played[0].paused && !window.played[1].paused && window.played[4].paused));
   alternate = false;
+  // Open the direct link with existing saves and non-default preferences. The cut must not read either.
+  voiceReview = true;
+  await page.evaluateOnNewDocument(() => {
+    const get = Storage.prototype.getItem;
+    window.gameReads = [];
+    Storage.prototype.getItem = function (key) {
+      if (key.startsWith('lucid:galgame:')) window.gameReads.push(key);
+      return get.call(this, key);
+    };
+  });
+  await page.evaluate(() => history.replaceState(null, '', '#cut'));
+  await page.reload(); await screen('ask');
+  await page.tap('.cut-header [role=group] button:last-child');
+  const length = measured.voiceMs + 500;
+  await page.waitForSelector(`.cut-slider input[max="${length}"]`);
+  await seekCut(12000, length);
+  await page.tap('.cut-play');
+  await page.waitForFunction(() => window.played.some(a => !a.loop && a.currentTime >= 11.9 && a.currentTime < 14 && !a.paused));
+  assert.ok(await page.evaluate(() => window.played.some(a => a.loop && Math.abs(a.volume - .5 * .42) < .001)));
+  await page.tap('[aria-label=暂停]');
+  await seekCut(measured.voiceMs + 200, length);
+  await page.tap('.cut-play');
+  await page.waitForSelector('[aria-label=从头播放]');
+  assert.equal(await page.evaluate(() => window.played.filter(a => !a.loop).length), 1, 'hold after speech never restarts the voice');
+  assert.deepEqual(await page.evaluate(() => window.gameReads), []);
+  await page.tap('[aria-label=返回鉴赏]');
+  voiceReview = false;
   await page.reload(); await at('title');
   assert.ok(await page.$('.vn-bg[src*=platform]'));
   assert.equal(await page.$('.vn-actor'), null);
@@ -270,7 +392,7 @@ try {
   await Promise.all([page.waitForNavigation(), page.tap('.vn-back')]);
   await page.waitForSelector('a[href="/simulator/win7"]');
   assert.deepEqual(errors, []);
-  console.log('PASS: atlas, transitions, cues, timed choices, Web Audio, gallery, typewriter, four audio channels, single bell, A → rewind → B → reload → C, touch, missing artwork and exit.');
+  console.log(`PASS: two cuts, pause, reverse seek, clean frame, audio cues and restart, measured voice-track timing (${measured.voiceMs} ms + 500 ms hold), atlas, transitions, cues, timed choices, Web Audio, gallery, typewriter, four audio channels, single bell, A → rewind → B → reload → C, touch, missing artwork and exit.`);
 } finally {
   // Edge's updater can inherit the test browser's pipes after the browser exits.
   const child = browser?.process();

@@ -46,12 +46,21 @@ function capture(work: Work, frame: Frame, width: number, height: number, invali
 }
 
 /** One bounded, scene-local compositor. Still frames and completed finite effects stop scheduling work. */
-export function Surface({ work, frame, previous, paused, snap, reduced, expression }: {
-  work: Work; frame: Frame; previous?: Frame; expression?: string; paused: boolean; snap: boolean; reduced: boolean;
+export function Surface({ work, frame, previous, paused, snap, reduced, expression, offsetMs }: {
+  work: Work; frame: Frame; previous?: Frame; expression?: string; paused: boolean; snap: boolean; reduced: boolean; offsetMs?: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const d = frame.prompt.kind === 'say' ? frame.prompt.direction : undefined;
   const time = useRef(0);
+  const controlled = offsetMs !== undefined;
+  const paint = useRef<(() => void) | undefined>(undefined);
+  // The cut clock also drives paused seeks. Keep decoded layers across samples of the same shot.
+  useLayoutEffect(() => {
+    if (offsetMs !== undefined) {
+      time.current = offsetMs / 1000;
+      paint.current?.();
+    }
+  }, [offsetMs]);
   const filter = d?.atmosphere;
   const sample = !!filter && ['wave','heat','glitch','rgb','radial','streak'].includes(filter);
   const grain = filter === 'film' || filter === 'crt';
@@ -65,13 +74,13 @@ export function Surface({ work, frame, previous, paused, snap, reduced, expressi
     const clock = time.current;
     const moving = filter === 'wave' || filter === 'glitch' || filter === 'heat';
     const still = sample && !moving ? document.createElement('canvas') : undefined;
-    const mask = d.mask && previous && !snap && !reduced ? loadMask(work.url(d.mask)) : undefined;
+    const mask = d.mask && previous && !snap && !reduced ? loadMask(work.url(d.mask), refresh) : undefined;
     function run(fn: () => void) { c!.save(); fn(); c!.restore(); }
     function draw(now: number) {
       id = 0;
-      if (now-last < 32) { id = requestAnimationFrame(draw); return; }
+      if (!controlled && now-last < 32) { id = requestAnimationFrame(draw); return; }
       last = now;
-      const t = time.current = paused || reduced ? clock : clock + Math.max(0, now - start) / 1000;
+      const t = time.current = controlled ? time.current : paused || reduced ? clock : clock + Math.max(0, now - start) / 1000;
       const finite = !snap && !reduced;
       c!.clearRect(0,0,el!.width,el!.height);
       if (still) c!.drawImage(still,0,0);
@@ -85,7 +94,7 @@ export function Surface({ work, frame, previous, paused, snap, reduced, expressi
         const progress = t / 1.1;
         run(() => transition(c!,old!.buffer,d!.transition!,progress,mask?.frame(progress,old!.buffer)));
       }
-      if (!reduced && !paused && (d!.particle || grain || d!.framing === 'camera' || d!.framing === 'window' || d!.framing === 'drops' ||
+      if (!controlled && !reduced && !paused && (d!.particle || grain || d!.framing === 'camera' || d!.framing === 'window' || d!.framing === 'drops' ||
           moving || (finite && ((d!.impact && t < 1.45) || (old && t < 1.1))))) id = requestAnimationFrame(draw);
     }
     function refresh() {
@@ -112,9 +121,10 @@ export function Surface({ work, frame, previous, paused, snap, reduced, expressi
       if (sample || d!.impact === 'slice' || d!.impact === 'hitstop') src = capture(work,frame,w,h,refresh,expression);
       refresh();
     }
+    if (controlled) paint.current = () => draw(0);
     resize();
     const observer = new ResizeObserver(resize); observer.observe(el);
-    return () => { cancelAnimationFrame(id); observer.disconnect(); mask?.dispose(); old?.dispose(); src?.dispose(); };
-  }, [d, frame, work, previous, paused, snap, reduced, sample, filter, grain, expression]);
+    return () => { paint.current = undefined; cancelAnimationFrame(id); observer.disconnect(); mask?.dispose(); old?.dispose(); src?.dispose(); };
+  }, [d, frame, work, previous, paused, snap, reduced, sample, filter, grain, expression, controlled]);
   return active ? <canvas ref={canvas} className="vn-surface" aria-hidden="true" /> : null;
 }

@@ -269,3 +269,6 @@
 
 .vn-presets [data-slot=button][aria-current=true] { color:var(--gold); border-color:var(--gold); background:#fff1c813; }
 .vn-choice:has(.vn-timer) { animation:none; }
+.vn-library .vn-gallery:has([data-reel=cut]) [data-reel] { grid-column:auto; }
+.vn-library .vn-gallery [data-reel=cut] { background:linear-gradient(120deg,#e3b16c30,#bf775b18); }
+.vn-library .vn-gallery [data-reel=cut] .vn-reel-icon svg { width:1.25em; fill:none; }

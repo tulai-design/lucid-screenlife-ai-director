@@ -1,5 +1,5 @@
 /** Decode once at a bounded resolution. A failed image leaves the caller's crossfade in place. */
-export function loadMask(url: string) {
+export function loadMask(url: string, ready?: () => void) {
   const image = new Image();
   const mask = document.createElement('canvas');
   const ctx = mask.getContext('2d');
@@ -18,6 +18,7 @@ export function loadMask(url: string) {
       levels[i] = .2126 * data[i*4] + .7152 * data[i*4+1] + .0722 * data[i*4+2];
     }
     pixels = ctx.createImageData(mask.width, mask.height);
+    ready?.();
   };
   image.src = url;
   return {

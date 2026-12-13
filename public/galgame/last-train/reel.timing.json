@@ -1,0 +1,11 @@
+{
+  "reel.title":   { "durationMs": 2400 },
+  "reel.message": { "durationMs": 5600 },
+  "reel.ask":     { "durationMs": 3800 },
+  "reel.static":  { "durationMs": 3400 },
+  "reel.tock":    { "durationMs": 1200 },
+  "reel.minute":  { "durationMs": 5000 },
+  "reel.promise": { "durationMs": 4200 },
+  "reel.reply":   { "durationMs": 3200 },
+  "reel.letter":  { "durationMs": 5200 }
+}
