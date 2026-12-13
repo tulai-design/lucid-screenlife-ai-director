@@ -16,6 +16,7 @@ const image = await readFile('public/stories/autumn-camera-2010/assets/zhanqiao_
 const screenshots = process.env.MEDIA_SCREENSHOT_DIR;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 let imagePosts = 0, mediaPosts = 0, uploadPosts = 0, voicePosts = 0;
+let interruptedVideo, interruptedPolls = 0;
 let sourceAssets;
 let voiceDeleted = false;
 let savedAssetRefs;
@@ -30,6 +31,7 @@ const provider = createServer(async (request, response) => {
   if (request.url === '/v1/images/generations') {
     imagePosts++;
     request.resume();
+    if (imagePosts === 1) { response.destroy(); return; }
     response.end(JSON.stringify({ data: [{ task_id: 'task_fixture_image' }] })); return;
   }
   if (request.url === '/v1/tasks/task_fixture_image') {
@@ -75,12 +77,16 @@ const provider = createServer(async (request, response) => {
     mediaPosts++;
     const requestBody = JSON.parse(raw);
     const taskId = 'task_' + mediaPosts;
+    if (request.url === '/v1/videos/generations' && !interruptedVideo) interruptedVideo = taskId;
     submittedRequests.set(taskId, requestBody);
     response.end(JSON.stringify({ code: 200, data: [{ task_id: taskId }] })); return;
   }
   if (request.url.startsWith('/v1/tasks/')) {
     const taskId = request.url.split('/').at(-1).split('?')[0];
     const submitted = submittedRequests.get(taskId);
+    if (taskId === interruptedVideo && ++interruptedPolls === 1) {
+      response.writeHead(503); response.end('{}'); return;
+    }
     const sound = submitted.model === 'seed-audio-1.5';
     const groups = submitted.task_type === 'separate' ? [{ url: ['https://cdn1.suno.ai/fixture.wav', 'https://cdn1.suno.ai/fixture.wav'],
       items: [{ type: 'speaker', description: '对白' }, { type: 'bgm', description: '背景音乐' }] }]
@@ -115,7 +121,12 @@ const provider = createServer(async (request, response) => {
     return;
   }
   if (prompt.includes('IMAGE_PREVIEW_PROBE')) {
-    if (!lastTool) return replyWithTool('generate_image', { prompt: '夜景照片', size: '16:9' });
+    if (!lastTool) return replyWithTool('generate_image', { prompt: prompt.includes('UNKNOWN_POST') ? '第一版夜景' : '夜景照片', size: '16:9' });
+    if (lastTool.error) {
+      assert.match(lastTool.error, /提交结果未知/);
+      response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '请先核对服务商记录。' }, finish_reason: 'stop' }] }));
+      return;
+    }
     const generated = JSON.parse(body.messages.find(message => message.role === 'tool').content).asset;
     if (lastTool.asset) return replyWithTool('save_asset', { source: generated.ref, purpose: '本集封面', idempotencyKey: '20000000-0000-4000-8000-000000000003' });
     assert.equal(lastTool.ref, generated.ref, 'Saving a just-generated image must return the original asset');
@@ -249,10 +260,14 @@ try {
   const url = `${origin}/studio?story=${fixture.projectId}&chat=${fixture.chatId}`;
   await page.goto(url);
   await page.waitForSelector('.studio-composer textarea');
-  const confirmGeneration = async (allow = true) => {
-    const name = allow ? '允许本次生成' : '跳过生成';
+  const confirmGeneration = async (allow = true, retry = false) => {
+    const name = !allow ? '跳过生成' : retry ? '确认再次提交' : '允许本次生成';
     const selector = '.studio-thread [data-chat-message="assistant"] .studio-media-charge';
     await page.waitForSelector(selector, { visible: true });
+    const cardText = await page.$eval(selector, node => node.innerText);
+    assert.match(cardText, /请在 2 分钟内确认/);
+    assert.match(cardText, cardText.includes('确认生成视频') ? /视频生成另需数分钟/ : /生成时间另计/);
+    assert.equal(cardText.includes('重新提交可能重复计费'), retry);
     assert.equal(await page.$('[role="dialog"]'), null, 'Approvals must not take over the page');
     assert.equal(await page.$('[data-generation-kind]'), null, 'Do not show a generation animation before a decision');
     if (!allow) {
@@ -272,7 +287,10 @@ try {
       await page.click('.studio-workbench-back');
       await page.waitForSelector(selector, { visible: true });
     }
-    if (screenshots) await (await page.$(selector)).screenshot({ path: join(screenshots, 'media-approval.png') });
+    if (screenshots) {
+      const file = retry ? 'media-approval-retry.png' : cardText.includes('确认生成视频') ? 'media-approval-video.png' : 'media-approval.png';
+      await (await page.$(selector)).screenshot({ path: join(screenshots, file) });
+    }
     await page.$eval(selector, (card, name) => [...card.querySelectorAll('button')].find(button => button.innerText === name).click(), name);
     await page.waitForSelector(selector, { hidden: true });
   };
@@ -296,6 +314,9 @@ try {
     await page.type('.studio-composer textarea', text);
     await page.click('button[aria-label="发送消息"]');
     await confirmGeneration();
+    if (text === 'VIDEO_happywan 生成视频') {
+      await page.waitForFunction(() => /正在重查进度\s*已用 \d+:\d{2}/.test(document.querySelector('[data-generation-kind="video"]')?.textContent));
+    }
     expected += text.startsWith('SEED_SPLIT') || text.startsWith('SEED_DUBBING') ? 2 : 1;
     await page.waitForFunction(count => document.querySelectorAll('.studio-chat-media-list figure').length === count, {}, expected).catch(async error => {
       throw new Error(`${text}, expected ${expected}: ${error.message}\n${await page.$eval('.studio-main', element => element.innerText)}`);
@@ -303,6 +324,7 @@ try {
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   }
   assert.equal(mediaPosts, 11);
+  assert.equal(interruptedPolls, 2, 'A temporary status outage must query the same task again');
   assert.equal(uploadPosts, 3, 'Repeated local references should reuse three uploaded files');
   for (const text of ['VOICE_REGISTER 注册旁白声音', 'VOICE_GET 查询声音']) {
     await page.type('.studio-composer textarea', text);
@@ -411,9 +433,16 @@ try {
   assert.deepEqual(dispatched, { by: 'director', status: 'DONE', audio: 1, directorGenerated: false });
   assert.equal(mediaPosts, 14);
 
-  await page.type('.studio-composer textarea', 'IMAGE_PREVIEW_PROBE 生成一张夜景图片');
+  await page.type('.studio-composer textarea', 'IMAGE_PREVIEW_PROBE UNKNOWN_POST 生成一张夜景图片');
   await page.click('button[aria-label="发送消息"]');
   await confirmGeneration();
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.equal(imagePosts, 1, 'An ambiguous image POST must not be automatically retried');
+  await page.reload();
+  await page.waitForSelector('.studio-composer textarea');
+  await page.type('.studio-composer textarea', 'IMAGE_PREVIEW_PROBE 生成一张夜景图片');
+  await page.click('button[aria-label="发送消息"]');
+  await confirmGeneration(true, true);
   const imageLoading = '[data-generation-kind="image"]';
   await page.waitForSelector(imageLoading, { visible: true });
   const webgl = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));
@@ -422,7 +451,7 @@ try {
   await page.waitForSelector('.studio-chat-image-open[aria-label^="放大查看 生图-"] img');
   await page.waitForSelector('.studio-chat-image-fx', { hidden: true });
   await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
-  assert.equal(imagePosts, 1);
+  assert.equal(imagePosts, 2, 'Only explicit reapproval may submit the second request');
   assert.equal(await page.$$eval('.studio-thread .studio-chat-image-open[aria-label^="放大查看 生图-"]', nodes => nodes.length), 1);
   assert.deepEqual(await page.evaluate(async ({ projectId, chatId }) => {
     const { getChat, listAssets } = await import('/src/studio/projectStore.ts');

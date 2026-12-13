@@ -20,6 +20,14 @@ export function toolUpstreamDiagnostic(error: unknown): UpstreamDiagnostic | und
   return error instanceof Error && error.cause ? toolUpstreamDiagnostic(error.cause) : undefined;
 }
 
+/** Only retry read-only task status queries, never the billable submission. */
+export function retryableTaskQuery(error: unknown) {
+  const diagnostic = toolUpstreamDiagnostic(error);
+  if (!diagnostic) return false;
+  const status = diagnostic.httpStatus;
+  return status === undefined || status === 408 || status === 429 || status >= 500;
+}
+
 export async function providerRequest<T>(
   endpoint: string | URL, options: RequestInit, apiKey: string,
   connectionError: () => string, read: (response: Response) => Promise<T>,
@@ -201,8 +209,7 @@ export async function pollImage(taskId: string, { baseUrl, apiKey }: ToolConfig[
           return task;
         });
       } catch (error) {
-        const status = toolUpstreamDiagnostic(error)?.httpStatus;
-        if (!deadline.aborted && (status === undefined || status === 429 || status >= 500) && ++retries <= 3) continue;
+        if (!deadline.aborted && retryableTaskQuery(error) && ++retries <= 3) continue;
         throw error;
       }
       retries = 0;

@@ -13,6 +13,8 @@ import { BUILTIN_SKILLS, DIRECTOR_TOOLS, LOCAL_SKILL_ID, MAX_LOCAL_SKILLS, MAX_S
 
 export type WorkspaceTarget = { scope: 'project' } | { scope: 'episode'; episodeNumber?: number };
 const saveAssetSchema = z.strictObject({ source: textSchema(300), purpose: textSchema(1000), idempotencyKey: uuidSchema });
+// This timer ends when the author decides. Provider polling has its own deadline.
+export const MEDIA_APPROVAL_MS = 2 * 60_000;
 export type MediaCharge = {
   name: 'confirm_media_charge'; kind: 'image' | 'sound' | 'music' | 'video'; model: string;
   provider: string; params: string; quote: string; hash: string;

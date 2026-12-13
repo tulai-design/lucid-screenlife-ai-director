@@ -4,6 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mediaTasks, parseMediaResults } from './mediaGeneration.ts';
+import { startAgentDeadline } from './agentDeadline.ts';
+import { DEFAULT_AGENT_TIMING } from '../src/director/capabilities.ts';
+import { MEDIA_APPROVAL_MS } from '../src/director/workspaceTools.ts';
+import { workspaceRequests } from './workspaceRequests.ts';
 import { generationRequest, mediaGenerationSchema } from '../src/director/mediaGeneration.ts';
 
 const input = { kind: 'music', request: { model: 'suno', version: 'v6', custom: false, instrumental: true, prompt: '夜晚的钢琴配乐', audio_format: 'wav' } };
@@ -54,6 +58,73 @@ test('aborting polling and restarting the service reuses the submitted task with
   assert.equal(files.length, 3);
   assert.equal(new Set(files.map(file => file.id)).size, 3);
   assert.equal(files[0].type, 'audio/wav');
+});
+
+test('approving near the deadline allows a ten-minute video and retries only reads of the original task', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'lucid-long-video-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const video = { kind: 'video', request: { model: 'happywan', prompt: '城市街景', duration: 5, resolution: '720P', aspect_ratio: '16:9' } };
+  const clock = t.mock.timers;
+  clock.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  const round = startAgentDeadline(new AbortController().signal, DEFAULT_AGENT_TIMING.roundMaxMinutes * 60_000, 'round');
+  const member = startAgentDeadline(round.signal, DEFAULT_AGENT_TIMING.memberMaxMinutes * 60_000, 'member');
+  const bridge = workspaceRequests();
+  let requestId;
+  const approval = bridge.runner(event => { requestId = event.requestId; })('art', { name: 'confirm_media_charge', kind: 'video' }, member.signal);
+  clock.tick(MEDIA_APPROVAL_MS - 1000);
+  assert.equal(bridge.accept(requestId, { detail: '允许', output: { approved: true } }), 'ok');
+  assert.ok((await approval).output.approved);
+  let posts = 0, polls = 0;
+  const events = [];
+  const startedAt = Date.now();
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.method === 'POST') {
+      posts++;
+      return Response.json({ data: [{ task_id: 'long_video' }] });
+    }
+    if (String(url) === 'https://upload.apimart.ai/long.mp4') return new Response(Buffer.from('0000ftypisom'));
+    assert.equal(url, connection.baseUrl + '/tasks/long_video?language=zh');
+    clock.tick(5000);
+    options.signal.throwIfAborted();
+    polls++;
+    if (polls === 25) throw new Error('offline');
+    if (polls === 26 || polls === 27) return Response.json({}, { status: 503 });
+    if (polls === 90) return Response.json({}, { status: 429 });
+    if (polls <= 120) return Response.json({ data: { status: polls < 10 ? 'queued' : 'processing' } });
+    return Response.json({ data: { status: 'completed', result: { videos: [{ url: 'https://upload.apimart.ai/long.mp4' }] } } });
+  });
+  const files = await mediaTasks(directory, 1).generate(connection, video, { ...identity, actor: 'art_director' }, member.signal,
+    detail => events.push(detail), async () => {});
+  assert.ok(Date.now() - startedAt > 10 * 60_000);
+  assert.equal(member.signal.aborted, false);
+  assert.equal(posts, 1);
+  assert.equal(files[0].providerTaskId, 'long_video');
+  assert.deepEqual(events.filter(detail => detail.includes('重查')).map(detail => detail.match(/\d\/3/)[0]), ['1/3', '2/3', '3/3', '1/3']);
+  member.clear(); round.clear();
+});
+
+test('polling stops after three retries or one permanent error, and preserves the task number', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'lucid-media-status-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let posts = 0, polls = 0, status = 502;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    if (options.method === 'POST') { posts++; return Response.json({ data: [{ task_id: 'music_1' }] }); }
+    polls++;
+    return Response.json({}, { status });
+  });
+  const run = recovering => mediaTasks(directory, 1).generate(connection, input, identity, new AbortController().signal, () => {}, async () => {}, recovering);
+  await assert.rejects(run(false), /502.*music_1/);
+  assert.equal(polls, 4);
+  status = 403;
+  await assert.rejects(run(true), /403.*music_1/);
+  assert.equal(polls, 5);
+  assert.equal(posts, 1);
+  assert.equal((await mediaTasks(directory).list(identity))[0].providerTaskId, 'music_1');
 });
 
 test('an ambiguous charged POST never retries, even after process restart', async t => {

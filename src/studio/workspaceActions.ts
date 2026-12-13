@@ -1,12 +1,12 @@
-import { providerOperationSchema } from '../director/recoveryProtocol';
-import { mediaOperationSchema } from '../director/mediaGeneration';
+import { providerOperationSchema, type ProviderOperation } from '../director/recoveryProtocol';
+import { mediaOperationSchema, type MediaOperation } from '../director/mediaGeneration';
 import { readMediaReference } from './mediaReferenceRead';
 import { requestVisualApproval } from './visualApprovalStore';
 import { estimateMediaQuote } from '../director/mediaQuoteTool';
 import { hashContract } from '../director/productionContract';
 import type { StageFraming } from '../director/stageApi';
 import { assertRunFence } from './runFence';
-import { write,result } from './workspaceDatabase';
+import { database, write, result } from './workspaceDatabase';
 import { checkRunFence } from './runFence';
 import type { RunFence } from '../director/recoveryProtocol';
 import { repairStatus } from './repairStore';
@@ -17,7 +17,7 @@ import { validateCandidateReview } from '../director/candidateReview';
 import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation';
 import { SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleSettings, type StudioRole } from '../director/agentProtocol';
 import { DIRECTOR_TOOLS, PROJECT_READ_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
-import { isLocalProject, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
+import { isLocalProject, type MediaCharge, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
 import { episodeLabel } from './EpisodeLibrary';
 import { publicationImages } from './publicationImages';
 import type { ChatScope } from './messageQueue';
@@ -27,7 +27,22 @@ import type { useStudioProjects } from './useStudioProjects';
 import { readEpisode, searchProjectResources } from './seriesActions';
 import { publicationReplay } from './publicationReplay';
 
-export type ChargeTarget = { projectId: string; chatId: string; taskId: string };
+export type ChargeTarget = { projectId: string; chatId: string; taskId: string; previousUnconfirmed: boolean };
+
+// A rephrased prompt can still be a retry. Report the last submission of this kind
+// without assuming that two prompts are identical or that either was billed.
+async function previousSubmissionUnknown(projectId: string, episodeId: string, charge: MediaCharge) {
+  const db = await database();
+  const store = db.transaction('providerOperations').objectStore('providerOperations');
+  const operations: (ProviderOperation | MediaOperation)[] = await result(store.index('projectId').getAll(projectId));
+  let last: ProviderOperation | MediaOperation | undefined;
+  for (const item of operations) {
+    if (item.episodeId !== episodeId || (last && last.updatedAt >= item.updatedAt)) continue;
+    if (('input' in item ? item.input.kind : 'image') !== charge.kind || new URL(item.baseUrl).origin !== charge.provider) continue;
+    last = item;
+  }
+  return last?.state === 'unknown' && !last.providerTaskId;
+}
 export type WorkspaceAction = (scope: ChatScope & { runId: string; taskId: string; fence?: RunFence }, command: WorkspaceCommand, signal: AbortSignal,
   proposeDeletion: (proposal: Omit<WorkspaceDeletion, 'status'>) => Promise<void>, actor: StudioRole) => Promise<WorkspaceResult>;
 
@@ -43,7 +58,7 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
 
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
   readRoles: () => RoleSettings, framing: StageFraming,
-  authorize?: (charge: import('../director/workspaceTools').MediaCharge, signal: AbortSignal, target: ChargeTarget) => Promise<boolean>): WorkspaceAction {
+  authorize?: (charge: MediaCharge, signal: AbortSignal, target: ChargeTarget) => Promise<boolean>): WorkspaceAction {
   return async ({ projectId, episodeId, id: chatId, runId, taskId, fence }, command, signal, proposeDeletion, actor) => {
     const [project, episodes, chat] = await Promise.all([getProject(projectId), listEpisodes(projectId), getChat(projectId, chatId)]);
     signal.throwIfAborted();
@@ -58,7 +73,8 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');
     }
     if (command.name === 'confirm_media_charge') {
-      const approved = Boolean(await authorize?.(command, signal, { projectId, chatId, taskId }));
+      const previousUnconfirmed = await previousSubmissionUnknown(projectId, episodeId, command);
+      const approved = Boolean(await authorize?.(command, signal, { projectId, chatId, taskId, previousUnconfirmed }));
       signal.throwIfAborted();
       if (fence) await checkRunFence(fence);
       return { detail: approved ? '已允许本次生成' : '未授权生成，请复用现有素材', output: { approved, hash: command.hash } };

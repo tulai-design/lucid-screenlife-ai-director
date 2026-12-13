@@ -24,8 +24,8 @@ import type { useCapabilities } from './useCapabilities';
 
 const TIMING_FIELDS = [
   { key: 'modelIdleSeconds', label: '模型无进展时限（秒）', help: '收到正文、思考或工具参数时重新计时。实际执行工具期间，使用工具自身的时限。' },
-  { key: 'memberMaxMinutes', label: '子 Agent 单次派工上限（分钟）', help: '从派工开始计时，涵盖该成员的多次模型请求和工具执行。' },
-  { key: 'roundMaxMinutes', label: '整轮群聊上限（分钟）', help: '从本轮开始计时，涵盖导演和子 Agent。达到上限时停止本轮。' },
+  { key: 'memberMaxMinutes', label: '子 Agent 单次派工上限（分钟）', help: '从派工开始计时，包含等待你确认和媒体生成的时间。长视频任务请留足时间。' },
+  { key: 'roundMaxMinutes', label: '整轮群聊上限（分钟）', help: '从本轮开始计时，涵盖导演和子 Agent。达到上限会停止本轮等待，已提交的生成任务仍可能在服务商处运行。' },
 ] as const;
 
 function AgentTimingDialog({ timing, onSave, onClose }: {

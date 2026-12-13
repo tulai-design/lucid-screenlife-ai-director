@@ -1189,6 +1189,7 @@
 .studio-media-charge [data-call-id] { padding: 0; background: transparent; }
 .studio-media-charge dl { grid-template-columns: auto minmax(0, 1fr); background: var(--studio-paper); }
 .studio-media-charge dd { white-space: normal; overflow-wrap: anywhere; }
+.studio-charge-warning { margin-top: 8px; color: var(--studio-danger); font-size: 13px; line-height: 1.55; }
 .studio-charge-prompt { margin: 8px 0 3px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .studio-media-charge pre { max-height: min(26dvh, 200px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .studio-media-charge [data-call-id] > div:last-child > div { flex-wrap: wrap; justify-content: flex-end; }

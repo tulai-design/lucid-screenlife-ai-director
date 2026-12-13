@@ -2,7 +2,7 @@ import StudioActivity from './StudioActivity';
 import { useStudioNotices } from './useStudioNotices';
 import type { IslandTask } from '@/components/kokonutui/status-island';
 import type { PendingCharge } from './MediaChargeCard';
-import type { MediaCharge, WorkspaceDeletion } from '../director/workspaceTools';
+import { MEDIA_APPROVAL_MS, type MediaCharge, type WorkspaceDeletion } from '../director/workspaceTools';
 import { createWorkspaceAction, type ChargeTarget } from './workspaceActions';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
@@ -269,14 +269,15 @@ export default function StudioPage() {
       let settled = false;
       const id = crypto.randomUUID();
       const cancel = () => decide(false);
-      const timer = window.setTimeout(cancel, 120_000);
+      const expiresAt = Date.now() + MEDIA_APPROVAL_MS;
+      const timer = window.setTimeout(cancel, MEDIA_APPROVAL_MS);
       function decide(approved: boolean) {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
         setCharges(items => items.filter(item => item.decide !== decide));
-        resolve(approved && !signal.aborted);
+        resolve(approved && !signal.aborted && Date.now() < expiresAt);
       }
       signal.addEventListener('abort', cancel, { once: true });
       setCharges(items => [...items, { ...target, id, charge, decide }]);
@@ -795,9 +796,12 @@ export default function StudioPage() {
         continue;
       }
       const tools = [...(liveMessages?.values() ?? [])].flatMap(message => message.tools ?? []).filter(tool => tool.state === 'running');
+      const generating = tools.find(tool => tool.name === 'generate_media')?.media?.kind;
       activityTasks.push({ id: runId, status: 'running',
         label: compacting ? '正在整理上下文' : tools.some(tool => tool.name === 'test_scene') ? '正在后台静音试跑'
-          : tools.some(tool => tool.name === 'generate_image') ? '正在生成图片' : '创作群聊进行中',
+          : tools.some(tool => tool.name === 'generate_image') ? '正在生成图片'
+          : generating === 'video' ? '正在生成视频' : generating === 'music' ? '正在生成音乐'
+          : generating === 'audio' ? '正在生成音频' : '创作群聊进行中',
         detail: name, progress: compacting?.total ? compacting.completed / compacting.total : undefined,
         action: { label: '停止', onClick: () => { if (!conversation) { runs.stop(id); return; } void messageQueues.stop(conversation).catch(failure => notify(failure instanceof Error ? failure.message : '无法停止群聊', 'error')); } },
       });

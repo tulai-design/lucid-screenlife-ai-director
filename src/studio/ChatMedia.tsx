@@ -1,4 +1,4 @@
-import { AudioLines, Film } from 'lucide-react';
+import { AudioLines, Film, Music2 } from 'lucide-react';
 import type { ProjectAsset, ProjectMessage } from './projectStore';
 import { useObjectUrl } from './MediaPreviewDialog';
 import StudioMediaPlayer, { MusicPlayer, VoicePlayer } from './StudioMediaPlayer';
@@ -62,10 +62,10 @@ export default function ChatMedia({ message, assets, streaming, projectId }: {
     })}
     {tasks.map(tool => {
       const kind = tool.media?.kind ?? 'media';
-      if (streaming && tool.state === 'running') return <MediaGenerationState key={tool.id} kind={kind} detail={tool.detail}
+      if (streaming && tool.state === 'running') return <MediaGenerationState key={tool.id} kind={kind} detail={tool.detail} startedAt={tool.startedAt}
         aspectRatio={kind === 'video' ? generationRatio(tool.media?.aspectRatio, 16 / 9) : undefined} />;
-      const Icon = kind === 'audio' ? AudioLines : Film;
-      const label = kind === 'audio' ? '音频' : kind === 'video' ? '视频' : '媒体';
+      const Icon = kind === 'audio' ? AudioLines : kind === 'music' ? Music2 : Film;
+      const label = kind === 'audio' ? '音频' : kind === 'video' ? '视频' : kind === 'music' ? '音乐' : '媒体';
       return <p key={tool.id} className="studio-chat-media-status"><Icon size={15} aria-hidden="true" />
         {message.replyStatus === 'stopped' ? `已停止等待${label}` : `${label}生成未完成`}
         {tool.state === 'error' && tool.detail && <span>· {tool.detail}</span>}

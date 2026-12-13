@@ -1,7 +1,7 @@
 import { contractIssueSchema } from '../src/director/productionContract.ts';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '../src/director/agentProtocol.ts';
-import type { WorkspaceCommand, WorkspaceResult } from '../src/director/workspaceTools.ts';
+import { MEDIA_APPROVAL_MS, type WorkspaceCommand, type WorkspaceResult } from '../src/director/workspaceTools.ts';
 
 export type RequestWorkspace = (id: string, command: WorkspaceCommand, signal: AbortSignal) => Promise<WorkspaceResult>;
 
@@ -33,7 +33,7 @@ export function workspaceRequests() {
           const timer = setTimeout(() => {
             cleanup();
             reject(new Error('浏览器未能及时确认工作区操作，请检查当前项目'));
-          }, command.name === 'confirm_media_charge' ? 125_000 : 15_000);
+          }, command.name === 'confirm_media_charge' ? MEDIA_APPROVAL_MS + 5_000 : 15_000);
           pending.set(requestId, reply => { cleanup(); resolve(reply); });
           signal.addEventListener('abort', abort, { once: true });
           try { emit({ type: 'workspace-request', id, requestId, command }); }

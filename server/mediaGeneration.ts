@@ -6,7 +6,7 @@ import { generationRequest, mediaOperationSchema, type MediaGeneration, type Med
 import { hashContract } from '../src/director/productionContract.ts';
 import { MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets.ts';
 import { directorConfigDirectory } from './directorConfigDirectory.ts';
-import { providerRequest, ToolUpstreamError } from './directorToolServices.ts';
+import { providerRequest, retryableTaskQuery, ToolUpstreamError } from './directorToolServices.ts';
 import { diagnosticError, diagnosticSnapshot } from './diagnostics.ts';
 import { readProviderBytes, readProviderJson } from './localHttp.ts';
 import { referenceUploads, type ReadReference } from './mediaReferenceUploads.ts';
@@ -64,7 +64,7 @@ export function mediaTasks(directory = join(directorConfigDirectory(), 'media-op
       method: body ? 'POST' : 'GET', signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]), redirect: 'error',
       headers: { Authorization: 'Bearer ' + connection.apiKey, 'Content-Type': 'application/json' },
       ...(body && { body: JSON.stringify(body) }),
-    }, connection.apiKey, () => '媒体供应商请求未完成，请保留原任务查询', async response => {
+    }, connection.apiKey, () => body ? '媒体提交结果未知，请先核对服务商记录，避免重复计费' : '媒体任务进度查询中断', async response => {
       const data = await readProviderJson(response);
       if (!response.ok || typeof data.code === 'number' && data.code !== 200) throw new Error(`媒体请求失败（HTTP ${response.status}）：${String(record(data.error).message ?? '供应商拒绝请求')}`);
       return data;
@@ -117,20 +117,34 @@ export function mediaTasks(directory = join(directorConfigDirectory(), 'media-op
     if (!operation.providerTaskId) throw new Error('原媒体提交结果未知，已保留记录，请核对供应商任务后处理');
     const taskId = operation.providerTaskId;
     const query = input.kind === 'music' ? '/music/tasks/' : '/tasks/';
-    const queryUrl = connection.baseUrl + query + encodeURIComponent(taskId) + '?language=zh';
+    const path = query + encodeURIComponent(taskId) + '?language=zh';
+    const queryUrl = connection.baseUrl + path;
     function taskError(message: string, task: Record<string, unknown>) {
       const failure = new Error(message);
       return new ToolUpstreamError(message, { endpoint: queryUrl, httpStatus: 200,
         request: diagnosticSnapshot({ method: 'GET', url: queryUrl }), response: diagnosticSnapshot(task, [connection.apiKey]),
         error: diagnosticError(failure) }, failure);
     }
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(20 * 60 * 1000)]);
+    // Preserve the original time budget across retries, including result download.
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(20 * 60_000)]);
     let task: Record<string, unknown>;
+    let retries = 0;
     for (;;) {
-      await delay(pollMs, undefined, { signal: deadline });
-      task = record((await json(connection, query + encodeURIComponent(taskId) + '?language=zh', deadline)).data);
+      try {
+        await delay(pollMs, undefined, { signal: deadline });
+        task = record((await json(connection, path, deadline)).data);
+        retries = 0;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!deadline.aborted && retryableTaskQuery(error) && ++retries <= 3) {
+          progress(`正在重查进度（${retries}/3） · ${taskId}`);
+          continue;
+        }
+        const reason = deadline.aborted ? '等待媒体生成超时' : error instanceof Error ? error.message : '暂时无法查询生成进度';
+        throw new Error(`${reason.slice(0, 280)}，请按原任务号查询，避免重复提交 · ${taskId}`, { cause: error });
+      }
       if (task.status === 'completed') break;
-      if (task.status === 'failed' || task.status === 'cancelled') {
+      if (task.status === 'failed' || task.status === 'cancelled' || task.status === 'canceled') {
         operation = { ...operation, state: 'failed', reason: String(record(task.error).message ?? '媒体生成失败').slice(0, 500), updatedAt: Date.now() };
         await save(key, operation); await onRecord(operation);
         throw taskError(operation.reason + ' · ' + taskId, task);
@@ -145,6 +159,7 @@ export function mediaTasks(directory = join(directorConfigDirectory(), 'media-op
     let outputs: ReturnType<typeof parseMediaResults>;
     try { outputs = parseMediaResults(input, task); }
     catch (error) { throw taskError(error instanceof Error ? error.message : '媒体结果无效', task); }
+    progress(`正在下载生成结果 · ${taskId}`);
     const files: GeneratedMedia[] = [];
     for (const [index, item] of outputs.entries()) {
       const url = new URL(item.url);
