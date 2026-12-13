@@ -16,7 +16,7 @@ const visualSampleSchema = z.strictObject({
 export const stageStepEvidenceSchema = z.strictObject({
   line: z.number().int().positive(), op: textSchema(80), sceneId: textSchema(160), beatId: z.string().max(160).nullable(),
   startMs: msSchema, endMs: msSchema, timing: z.enum(['exact', 'estimated', 'unavailable']),
-  elapsedWallMs: msSchema, beforeCamera: cameraSchema, afterCamera: cameraSchema,
+  cameraMotion: z.boolean().optional(), elapsedWallMs: msSchema, beforeCamera: cameraSchema, afterCamera: cameraSchema,
   beforeText: z.array(visualSampleSchema).max(30),
   subtitleBounds: rectSchema.nullable(), declaredSubtitle: z.strictObject({ text: z.string().max(2000), durationMs: msSchema, position: z.enum(['bottom', 'top', 'center']), blocking: z.boolean() }).nullable(),
   visibleText: z.array(visualSampleSchema).max(30), subtitle: z.strictObject({ text: z.string().max(2000), position: z.enum(['bottom', 'top', 'center']), visible: z.boolean() }),

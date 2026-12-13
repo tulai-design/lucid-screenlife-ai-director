@@ -19,9 +19,10 @@ export function episodeLabel({ number, title }: StudioEpisode) {
   return title === sequence ? sequence : `${sequence} · ${title}`;
 }
 
-export function DetailsDialog({ title, description, nameLabel, initialName, initialSummary, summaryLabel, submitLabel, onSave, onClose }: {
+export function DetailsDialog({ children, title, description, nameLabel, initialName, initialSummary, summaryLabel, submitLabel, onSave, onClose }: {
   title: string;
   description: string;
+  children?: React.ReactNode;
   nameLabel: string;
   initialName: string;
   initialSummary: string;
@@ -54,6 +55,7 @@ export function DetailsDialog({ title, description, nameLabel, initialName, init
       <form className="studio-dialog-form" onSubmit={event => void save(event)}>
         <Label htmlFor="studio-details-name">{nameLabel}</Label>
         <Input id="studio-details-name" value={name} onChange={event => setName(event.target.value)} maxLength={EPISODE_TITLE_LIMIT} disabled={saving} autoFocus required />
+        {children}
         <Label htmlFor="studio-details-summary">{summaryLabel}</Label>
         <Textarea id="studio-details-summary" value={summary} onChange={event => setSummary(event.target.value)} rows={4} maxLength={EPISODE_SUMMARY_LIMIT} disabled={saving} />
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
@@ -77,7 +79,7 @@ interface EpisodeLibraryProps {
   onOpenChat(): void;
   onWriteScript(): void;
   onOpenScript(): void;
-  onPublish(id: string): void;
+  onPublish?(id: string): void;
   onDelete(id: string): Promise<unknown>;
   onCreate(title: string, summary: string): Promise<unknown>;
   onUpdate(id: string, title: string, summary: string): Promise<unknown>;
@@ -183,7 +185,7 @@ export default function EpisodeLibrary({
           <div className="studio-episode-location"><Clapperboard size={15} /><span>{episode ? `第 ${episode.number} 集` : '剧集'}</span></div>
           {episode && <div className="studio-episode-bar-actions">
             <Button size="sm" variant="ghost" disabled={loading} onClick={onOpenChat}><MessageCircle size={14} /> 群聊</Button>
-            <Button size="sm" variant="outline" disabled={loading} onClick={() => onPublish(episode.id)}><Globe size={14} /> 发布</Button>
+            {onPublish && <Button size="sm" variant="outline" disabled={loading} onClick={() => onPublish(episode.id)}><Globe size={14} /> 发布</Button>}
           </div>}
         </header>
         {loading ? <div className="studio-episode-empty" role="status">正在读取剧集…</div> : !episode ? <div className="studio-episode-empty">

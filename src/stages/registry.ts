@@ -40,6 +40,11 @@ export function supportsExport(id: ProductionStageId, mode: 'browser' | 'server'
   return productionManifest(id).exports.includes(mode);
 }
 
+export function supportsPublication(id: ProductionStageId) {
+  const stage = productionManifest(id);
+  return !('publication' in stage) || stage.publication !== false;
+}
+
 export function matchesStage(value: Partial<StageBinding> | undefined, expected: StageBinding) {
   return Boolean(value && expected && value.stageId === expected.stageId && value.engineVersion === expected.engineVersion &&
     value.capabilityVersion === expected.capabilityVersion);
@@ -68,5 +73,6 @@ export function resolveStage(path: string, params: URLSearchParams) {
   if (!stage) return;
   const requested = params.get('mode') ?? 'preview';
   const mode = modes.find(value => value === requested);
+  if (mode === 'offline-export' && !supportsExport(stage.id, 'browser') || mode === 'replay' && !supportsPublication(stage.id)) return;
   if (mode) return { id: stage.id, mode };
 }

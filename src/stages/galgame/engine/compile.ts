@@ -19,6 +19,11 @@ function visit(graph: number[][], starts: number[]) {
 
 /** The index, flow graph and diagnostics are all derived from the same JSONL. */
 export async function compileStory(input: unknown, script: string): Promise<Story> {
+  const story = parseStory(input, script);
+  return { ...story, digest: await hashContract({ manifest: story.manifest, script }) };
+}
+
+export function parseStory(input: unknown, script: string): Omit<Story, 'digest'> {
   const parsed = manifestSchema.safeParse(input);
   if (!parsed.success) throw new StoryError(parsed.error.issues.map(issue => ({ ...header, code: 'MANIFEST', severity: 'error',
     message: `${issue.path.join('.')} ${issue.message}` })));
@@ -139,5 +144,5 @@ export async function compileStory(input: unknown, script: string): Promise<Stor
     else if (!canEnd.has(i) && edges[i].some(to => to <= i)) report(at, 'NO_EXIT', '此处存在没有结局出口的循环');
   }
   checkErrors();
-  return { manifest, digest: await hashContract({ manifest, script }), steps, locations, index, edges, warnings: issues };
+  return { manifest, steps, locations, index, edges, warnings: issues };
 }

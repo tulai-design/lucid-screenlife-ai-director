@@ -4,6 +4,8 @@ import type { AgentRoleId, CrewSkillId } from '../director/crewProtocol.ts';
 export interface StageAgentProfile {
   readonly id: string;
   readonly name: string;
+  readonly exports?: readonly ('server' | 'browser')[];
+  readonly publication?: boolean;
   readonly engineVersion: string;
   readonly capabilityVersion: string;
   readonly roles: Readonly<Partial<Record<AgentRoleId, string>>>;

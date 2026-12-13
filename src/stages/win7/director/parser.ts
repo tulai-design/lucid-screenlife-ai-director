@@ -135,6 +135,6 @@ export function parseDirectorScript(input: string): ParseResult {
   return { steps, errors };
 }
 
-export function serializeJsonl(steps: DirectorStep[]): string {
+export function serializeJsonl(steps: readonly unknown[]): string {
   return steps.map((s) => JSON.stringify(s)).join('\n');
 }

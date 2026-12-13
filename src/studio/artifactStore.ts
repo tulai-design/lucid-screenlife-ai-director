@@ -1,3 +1,5 @@
+import { isCurrentAppliedCut } from './messageQueue.ts';
+import type { StudioChat } from './projectStore';
 import { productionManifest } from '../stages/registry.ts';
 import { assertRunFence, announceRun } from './runFence.ts';
 import { visualBlocked, type VisualApproval } from '../director/visualApproval.ts';
@@ -112,7 +114,7 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
   if (parent && (request.kind !== 'manuscript' || request.previous || parent.kind !== 'manuscript' || parent.projectId !== scope.projectId || parent.episodeId !== scope.episodeId)) artifactFailure('SCOPE_MISMATCH', '底稿必须是本集保存的原稿');
   const upstreamRefs = bodyRefs(request.body);
   const dependencies = await Promise.all(upstreamRefs.map(ref => pending.find(item => sameArtifact(item, ref)) ?? readArtifact({ ...scope, episodeId: request.kind === 'project_bible' ? ref.episodeId ?? scope.episodeId : scope.episodeId, actor: 'owner' }, ref)));
-  validateArtifactDependencies(request.kind, request.body, dependencies);
+  if (request.kind !== 'script_candidate') validateArtifactDependencies(request.kind, request.body, dependencies);
   const id = request.previous?.id ?? `${ARTIFACT_PREFIX[request.kind]}:${request.kind === 'asset' && request.media ? request.media.id : crypto.randomUUID()}`;
   const payload = artifactSchema.parse({
     schemaVersion: ARTIFACT_SCHEMA_VERSION, stageId: await projectStageId(scope.projectId), projectId: scope.projectId, episodeId: request.kind === 'asset' || request.kind === 'project_bible' ? null : scope.episodeId, runId: scope.runId, taskId: scope.taskId,
@@ -160,7 +162,7 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
   const writeKey = `${scope.projectId}:${scope.runId}:${scope.taskId}:${request.idempotencyKey}`;
   const commit = async (tx: IDBTransaction) => {
     signal?.throwIfAborted();
-    const { episode } = await scoped(tx, scope);
+    const { episode, chat } = await scoped(tx, scope);
     if (episode.stageId !== payload.stageId) artifactFailure('SCOPE_MISMATCH', '工件舞台与项目不一致');
     if (request.kind !== 'project_bible' && upstreamRefs.length) {
       const approvals = await result<VisualApproval[]>(tx.objectStore('approvals').index('projectId').getAll(scope.projectId));
@@ -176,6 +178,14 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
     if (previousWrite) {
       if (previousWrite.requestHash !== requestHash) artifactFailure('INVALID_CONTRACT', '相同幂等键的内容发生变化');
       return currentArtifact(tx, previousWrite.ref);
+    }
+    if (payload.kind === 'script_candidate') {
+      const { parentCandidate, execution, baseRevision } = payload.body;
+      const original = dependencies.find(item => item.kind === 'script_candidate' && parentCandidate && sameArtifact(item, parentCandidate));
+      const applied = original?.kind === 'script_candidate' && baseRevision === episode.revision && original.body.script === episode.script &&
+        (chat as StudioChat).messages.some(({ proposal }) => proposal?.artifacts && sameArtifact(proposal.artifacts.candidate, original) &&
+          isCurrentAppliedCut(episode, proposal, execution.framing));
+      validateArtifactDependencies(payload.kind, payload.body, dependencies, applied ? parentCandidate : undefined);
     }
     if (parent) {
       await currentArtifact(tx, parent);

@@ -83,7 +83,7 @@ export function manuscriptMarkdown(stageId: ArtifactRef['stageId'], body: Extrac
 }
 
 /** Shared server preflight and browser validation. Body references resolve before any write. */
-export function validateArtifactDependencies(kind: ProductionArtifact['kind'], body: unknown, dependencies: ProductionArtifact[]) {
+export function validateArtifactDependencies(kind: ProductionArtifact['kind'], body: unknown, dependencies: ProductionArtifact[], appliedParent?: ArtifactRef) {
   const manuscript = dependencies.find(item => item.kind === 'manuscript');
   const problems: ContractIssue[] = [];
   const beats = (sceneId: string, beatId: string, path: ContractIssue['path']) => {
@@ -105,7 +105,9 @@ export function validateArtifactDependencies(kind: ProductionArtifact['kind'], b
     if (candidate.parentCandidate) {
       const parent = dependencies.find(item => item.kind === 'script_candidate' && sameArtifact(item, candidate.parentCandidate!));
       if (parent?.kind !== 'script_candidate' || !candidate.originChatId || parent.body.originChatId !== candidate.originChatId ||
-          parent.body.baseRevision !== candidate.baseRevision || !sameArtifact(parent.body.manuscript, candidate.manuscript)) {
+          parent.body.baseRevision !== candidate.baseRevision && !(appliedParent && sameArtifact(appliedParent, parent) &&
+            parent.body.baseRevision !== undefined && parent.body.baseRevision + 1 === candidate.baseRevision) ||
+          !sameArtifact(parent.body.manuscript, candidate.manuscript)) {
         artifactFailure('SCOPE_MISMATCH', '父候选与当前会话、正式稿基准或拍摄依据不一致', ['parentCandidate']);
       }
     }

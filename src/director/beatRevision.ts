@@ -18,11 +18,15 @@ export function targetsBeat(request: string) {
 }
 
 export function locateBeat(parent: Parent, request: string) {
+  // The quoted dialogue is context. A line about waiting or a loud voice is not an editing command.
+  request = request.replace(/(· 节点 [a-zA-Z][\w.-]*) · .*?「[^\n]*」 · \d+:\d{2}\.\d{2}/g, '$1');
   const scene = ordinal(request, '场'), beat = ordinal(request, '拍');
   const volume = /音量|响一点|响些|响点|大声|小声|调响|(?:声音|音轨|音乐|音效|咳嗽声|提示音).{0,10}(?:轻一点|调低|调高|大一点|小一点)/.test(request);
   const pause = /停顿|等待|多停|少停|停半秒/.test(request);
   const lines = parent.script.split(/\r?\n/);
-  const { steps } = productionStageFor(parent.execution.stageId).parseDirectorScript(parent.script);
+  const stage = productionStageFor(parent.execution.stageId);
+  const dialogue = 'dialoguePause' in stage ? stage.dialoguePause : undefined;
+  const { steps } = stage.parseDirectorScript(parent.script);
   if (parent.script.trimStart().startsWith('[')) throw Error('请先为剧本标注场次和节拍。');
   const layout = evidenceLayout(parent.script, steps);
   // Candidate storage assigns setup steps to Beat 01. Only explicit beats are editable.
@@ -62,10 +66,15 @@ export function locateBeat(parent: Parent, request: string) {
   ) || lines.slice(start, end).some(line => /^\s*\/\/.*\b(?:Beat|Scene)\s+\d+/i.test(line))) {
     throw Error('这一拍缺少明确标记或有重复位置，请先核对场次和节拍。');
   }
-  const waits = commands.filter(({row,step}) => group.includes(row) && step.op === 'wait');
+  const node = dialogue && /节点[：:\s]+([a-zA-Z][\w.-]*)/.exec(request)?.[1];
+  const selectedCommands = commands.filter(({row,step}) => group.includes(row) && (!node || node === step.id));
+  if (node && !selectedCommands.length) throw Error('指定节点不属于这一拍，请核对候选版本。');
+  const spoken = selectedCommands.filter(({ step }) => step.op === dialogue?.op);
+  const waits = spoken.length ? spoken : selectedCommands.filter(({step}) => step.op === 'wait');
   if (pause && waits.length !== 1) throw Error('这一拍的等待位置不唯一，请指定只有一处等待的节拍。');
   const direction = /响一点|响点|响些|大声|调高|大一点/.test(request) ? 1 : /小声|轻一点|调低|小一点/.test(request) ? -1 : 0;
   return { ...selected, start, end, direction, volumeLine: volume ? track[0].row.lines.start : undefined,
+    ...(pause && spoken.length && dialogue && { pauseField: dialogue.field }),
     waitLine: pause ? waits[0].row.lines.start : undefined, halfSecond: pause && /半秒|500\s*毫秒|0\.5\s*秒/.test(request)
       ? (/缩短|减少|少停|快半秒/.test(request) ? -500 : 500) : undefined };
 }
@@ -88,17 +97,18 @@ export function checkBeatResult(original: string, revised: string, range: BeatRa
   if (range.volumeLine || range.waitLine) {
     if (end !== range.end) throw Error('调整音量或等待不能增删指令');
     for (let line = range.start; line <= range.end; line++) {
-      const field = line === range.volumeLine ? 'volume' : line === range.waitLine ? 'ms' : undefined;
+      const field = line === range.volumeLine ? 'volume' : line === range.waitLine ? (range.pauseField ?? 'ms') : undefined;
       if (!field) {
         if (before[line-1] !== after[line-1]) throw Error('不能改变其他音轨或指令');
         continue;
       }
       const old = JSON.parse(before[line-1]), next = JSON.parse(after[line-1]);
-      const from = old[field] ?? 1, to = next[field];
+      const from = old[field] ?? (field === range.pauseField ? 0 : 1), to = next[field];
       if (!Number.isFinite(to) || from === to || field === 'volume' && (to < 0 || to > 1 || (to - from) * range.direction < 0) || Object.keys(next).length !== Object.keys({ ...old, [field]: to }).length ||
         Object.keys(old).some(key => key !== field && JSON.stringify(old[key]) !== JSON.stringify(next[key])) ||
-        field === 'ms' && range.halfSecond && to - from !== range.halfSecond) throw Error('请只调整指定音量和停顿，并核对变化量');
-      changes.push(field === 'ms' ? `等待 ${from} → ${to} 毫秒` : `${old.id ?? old.sound ?? '音轨'} 音量 ${from} → ${to}`);
+        field !== 'volume' && (!Number.isSafeInteger(to) || to < (field === 'ms' ? 1 : 0)) ||
+        field !== 'volume' && range.halfSecond && to - from !== range.halfSecond) throw Error('请只调整指定音量和停顿，并核对变化量');
+      changes.push(field !== 'volume' ? `${field === range.pauseField ? '句尾停顿' : '等待'} ${from} → ${to} 毫秒` : `${old.id ?? old.sound ?? '音轨'} 音量 ${from} → ${to}`);
     }
   }
   if (before.join('\n') === after.join('\n')) throw Error('选定节拍没有变化');

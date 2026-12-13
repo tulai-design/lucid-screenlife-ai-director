@@ -1,5 +1,5 @@
 import { matchesStage, stageBinding } from '../stages/registry.ts';
-import { sameStageFraming } from '../director/stageApi.ts';
+import { sameStageFraming, type StageFraming } from '../director/stageApi.ts';
 import type { ComposerMessage } from '../components/kokonutui/ai-composer';
 import type { ManuscriptDecision } from '../director/agentProtocol';
 import type { ReasoningEffort } from '../director/modelReasoning';
@@ -28,6 +28,16 @@ export interface ChatScope { id: string; episodeId: string; projectId: string }
 
 export const EMPTY_QUEUE: ChatMessageQueue = { items: [] };
 export const MAX_CHAT_MESSAGE_LENGTH = 60_000;
+
+// A confirmed cut can be used as a parent for one new edit, never as a second application.
+export function isCurrentAppliedCut(episode: StudioEpisode, proposal: ProjectMessage['proposal'], framing?: StageFraming) {
+  return Boolean(proposal?.roughCut && proposal.status === 'applied' && proposal.artifacts &&
+    proposal.baseRevision + 1 === episode.revision && proposal.episodeId === episode.id &&
+    proposal.script === episode.script && (proposal.manuscriptId ?? null) === (episode.selectedManuscriptId ?? null) &&
+    proposal.checkFraming && framing && sameStageFraming(proposal.checkFraming, framing) &&
+    (!episode.framing || sameStageFraming(episode.framing, framing)) &&
+    matchesStage(proposal.checkReport?.evidence, stageBinding(episode.stageId)));
+}
 
 export function isProposalStale(episode: StudioEpisode, proposal: NonNullable<ProjectMessage['proposal']>) {
   return Boolean(proposal.checkReport?.evidence && !matchesStage(proposal.checkReport.evidence, stageBinding(episode.stageId))) ||

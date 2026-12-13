@@ -1,27 +1,9 @@
+import { measure } from './measure';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { compileTimeline } from '../engine/timeline';
 import type { Work } from '../work';
 import { CutPlayer, type Edition } from './CutPlayer';
-
-function measure(url: string, signal: AbortSignal): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const media = new Audio();
-    const finish = () => {
-      const ms = Math.ceil(media.duration * 1000);
-      media.onloadedmetadata = media.onerror = null;
-      signal.removeEventListener('abort', finish);
-      media.removeAttribute('src');
-      media.load();
-      if (Number.isSafeInteger(ms) && ms > 0) resolve(ms);
-      else reject(new Error('无法读取配音时长，请检查音频文件'));
-    };
-    signal.addEventListener('abort', finish, { once: true });
-    media.onloadedmetadata = media.onerror = finish;
-    media.preload = 'metadata';
-    media.src = url;
-  });
-}
 
 async function loadEditions({ story, url }: Work, timingUrl: string, signal: AbortSignal) {
   const response = await fetch(timingUrl, { signal, cache: 'no-cache' });

@@ -1,4 +1,4 @@
-import { BUNDLED_STORY_STAGE, DEFAULT_STAGE } from '../stages/registry.ts';
+import { BUNDLED_STORY_STAGE, DEFAULT_STAGE, type ProductionStageId } from '../stages/registry.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork';
 import { saveDesignPlan, type DesignChange } from './designPlanStore';
 import { useEffect, useRef, useState } from 'react';
@@ -228,13 +228,13 @@ export function useStudioProjects(report: (message: string) => void) {
     } finally { switching.current = false; setLoading(false); }
   }
 
-  async function create(title: string, description: string) {
+  async function create(title: string, description: string, stageId: ProductionStageId) {
     if (loading || switching.current) throw new Error('正在打开项目，请稍候');
     switching.current = true;
     setLoading(true);
     try {
       await writes.current;
-      const created = await createProject({ ...BLANK, id: `local-${crypto.randomUUID()}`, title, description, updatedAt: Date.now() });
+      const created = await createProject({ ...BLANK, stageId, id: `local-${crypto.randomUUID()}`, title, description, updatedAt: Date.now() });
       await showOpenedProject(created);
       return created;
     } finally { switching.current = false; setLoading(false); }

@@ -29,6 +29,7 @@ import { bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
 import { contextHistory, historyTooLarge, prepareContextInput, type BundledAgentAsset } from './chatContext';
 import type { StageFraming } from '../director/stageApi';
+import { isCurrentAppliedCut } from './messageQueue';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitWorkspaceReceipt, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
 import { startChatVideoExport, updateChatVideoExport } from './chatVideoExport';
 import { checkStagePlayback } from './checkStagePlayback';
@@ -582,7 +583,9 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const version = /(?:^|按|改|在|用|基于|粗剪|\s)v\s*(\d+)(?![\d.])/i.exec(history.at(-1)?.text ?? '');
     const target = version ? cuts[Number(version[1]) - 1] : cuts.find(item => item.id === saved.previewedCutId);
     const preferred = target?.proposal?.artifacts?.candidate.id;
-    const available = snapshot?.scriptCandidates ?? await artifactCandidates(project.id, episode.id, episode.revision, chatId, { preferred, rejected });
+    const applied = version && targetsBeat(history.at(-1)?.text ?? '') && isCurrentAppliedCut(episode, target?.proposal, framing)
+      ? target?.proposal : undefined;
+    const available = snapshot?.scriptCandidates ?? await artifactCandidates(project.id, episode.id, applied?.baseRevision ?? episode.revision, chatId, { preferred, rejected });
     const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history,
       preparedAssets, research, mentions.filter(member => saved.members.includes(member)), available);
     if (snapshot?.manuscriptDecision) input.contextSummary = snapshot.contextSummary;
@@ -647,7 +650,9 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       }
       input.parentCandidate = snapshot ? snapshot.parentCandidate : !input.manuscriptDecision && (scoped || reuse || version || input.visualDecision?.action === 'cut') ? prior : undefined;
       const parent = input.parentCandidate && await readArtifact(scope, input.parentCandidate);
-      if (parent && (parent.kind !== 'script_candidate' || parent.body.originChatId !== chatId || parent.body.baseRevision !== episode.revision ||
+      if (parent && (parent.kind !== 'script_candidate' || parent.body.originChatId !== chatId ||
+          parent.body.baseRevision !== episode.revision && !(applied?.artifacts && sameArtifact(applied.artifacts.candidate, parent) &&
+            parent.body.baseRevision === applied.baseRevision && parent.body.script === episode.script) ||
           confirmed?.approved && (!input.episode.manuscript || !sameArtifact(input.episode.manuscript.artifact, parent.body.manuscript)))) {
         throw Error('选定的粗剪与当前会话或原稿不一致');
       }

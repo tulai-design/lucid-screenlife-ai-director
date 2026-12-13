@@ -1,6 +1,4 @@
-import type { parseDirectorScript } from './parser.ts';
-
-type Step = ReturnType<typeof parseDirectorScript>['steps'][number]['step'];
+type Step = { op: string };
 export function editorFields(step: Step) {
   const selectableTarget = (
     'target' in step || ['type', 'cursor.click', 'cursor.dblclick', 'cursor.move', 'cursor.hover', 'camera.focus', 'camera.fit'].includes(step.op)

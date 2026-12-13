@@ -1,3 +1,4 @@
+import { supportsPublication } from '../stages/registry';
 import { reviewVersions } from './manuscriptReview';
 import DesignPlanCard from './DesignPlanCard';
 import type { DesignChange } from './designPlanStore';
@@ -757,6 +758,7 @@ export default function DirectorConversation({
     const proposal = item.proposal;
     const comparison = proposal?.comparison;
     const previous = comparison && conversation.find(row => row.proposal?.artifacts && sameArtifact(row.proposal.artifacts.candidate, comparison.parent));
+    const cutMs = proposal?.roughCut && proposal.checkReport?.evidence?.steps.at(-1)?.endMs;
     const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
     const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
     const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
@@ -834,7 +836,7 @@ export default function DirectorConversation({
           <span className="studio-proposal-icon"><CodeXml size={16} /></span>
           <div>
             <strong>{proposal.status === 'applied' ? '本集剧本' : proposal.roughCut ? `粗剪 v${cutVersions.get(item.id)}` : '剧本候选'} · {episode.scriptFile}</strong>
-            <p className="studio-episode-kicker">{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'}</p>
+            <p className="studio-episode-kicker">{cutMs ? `${(cutMs / 1000).toFixed(2)} 秒 · ` : ''}{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'}</p>
           </div>
           <span className="studio-profile-state" data-connected={proposal.status === 'applied'}>
             {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : proposal.kept ? '已保留' : '待审阅'}
@@ -863,7 +865,7 @@ export default function DirectorConversation({
           <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}><Check size={14} /> 应用到本集剧本</Button>
           {proposal.roughCut && <>
             {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
-            <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>
+            {supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
           </>}
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 MP4。</p>}
           {stale && <p>本集定稿、剧本或画幅已更新，请按当前版本重新试跑。</p>}

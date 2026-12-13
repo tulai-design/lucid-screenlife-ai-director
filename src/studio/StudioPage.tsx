@@ -1,4 +1,5 @@
-import { DEFAULT_STAGE, stageBinding } from '../stages/registry.ts';
+import { Slider } from '@base-ui/react/slider';
+import { DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
 import StudioActivity from './StudioActivity';
 import { useStudioNotices } from './useStudioNotices';
 import type { IslandTask } from '@/components/kokonutui/status-island';
@@ -66,6 +67,7 @@ const COMPACT_WORKSPACE = '(max-width: 960px)';
 
 type View = 'conversation' | 'script' | 'stage';
 type ResourceTab = ResourceLocation;
+const clock = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${(Math.floor(ms % 60000 / 10) / 100).toFixed(2).padStart(5, '0')}`;
 type ProposalPreview = { script: string; framing: StageFraming; throughLine?: number };
 
 interface StudioLocation {
@@ -134,8 +136,11 @@ function stepSummary(step: ParsedDirectorStep['step']) {
   if ('text' in step && typeof step.text === 'string') return step.text;
   if ('target' in step && typeof step.target === 'string') return step.target;
   if ('appId' in step) return step.appId;
-  if ('ms' in step) return `${step.ms} ms`;
+  if ('ms' in step && typeof step.ms === 'number') return `${step.ms} ms`;
   if ('src' in step) return step.src;
+  if ('asset' in step && typeof step.asset === 'string') return step.asset;
+  if ('actor' in step && typeof step.actor === 'string') return step.actor;
+  if ('title' in step && typeof step.title === 'string') return step.title;
   return '';
 }
 
@@ -223,7 +228,10 @@ export default function StudioPage() {
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
   const [previewingProposal, setPreviewingProposal] = useState<ProposalPreview>();
   const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
-  const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing }), [videoDefaults, episode?.framing]);
+  const productionStage = productionStageFor(project.stageId);
+  const fixedFraming = 'fixedFraming' in productionStage ? productionStage.fixedFraming : undefined;
+  const canPublish = supportsPublication(project.stageId);
+  const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing, ...fixedFraming }), [videoDefaults, episode?.framing, fixedFraming]);
   const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
   const framing = useMemo(() => ({ preset, stageScale }), [preset, stageScale]);
   const monitorFraming = previewingProposal?.framing ?? framing;
@@ -235,6 +243,7 @@ export default function StudioPage() {
   const [startingPreview, setStartingPreview] = useState(false);
   const [picking, setPicking] = useState(false);
   const stageRef = useRef<DirectorStageApi | null>(null);
+  const resumeAfterSeek = useRef(false);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const stageVersionRef = useRef(0);
   const replay = useRef<{ script: string; options: StageRunOptions } | null>(null);
@@ -331,11 +340,10 @@ export default function StudioPage() {
 
   const messageQueues = useMessageQueues({ projects, runs, profiles: models.profiles, modelsAvailable: models.available, roles: models.roles,
     onWorkspace, skills: capabilities.skills, disabledSkills: capabilities.disabledSkills, framing,
-    videoExport: video.availability?.available ? videoSettings : undefined,
+    videoExport: video.availability?.available && supportsExport(project.stageId, 'server') ? videoSettings : undefined,
   });
   const exportSubmissions = useRef(new Set<string>());
 
-  const productionStage = productionStageFor(project.stageId);
   const { parseDirectorScript, serializeJsonl } = productionStage;
   const parsed = useMemo(() => parseDirectorScript(scriptDoc.script), [scriptDoc.script, parseDirectorScript]);
   // The editor and exports always use the episode. The monitor follows the cut and its audition range.
@@ -374,6 +382,7 @@ export default function StudioPage() {
     unsubscribeRef.current = null;
     stageRef.current?.stop();
     stageRef.current = null;
+    resumeAfterSeek.current = false;
     for (const url of previewUrls.current) URL.revokeObjectURL(url);
     previewUrls.current = [];
     if (previewingProposal) setSceneResult(undefined);
@@ -492,8 +501,8 @@ export default function StudioPage() {
     }
   }
 
-  async function createProject(title: string, description: string) {
-    const created = await projects.create(title, description);
+  async function createProject(title: string, description: string, stageId: ProductionStageId) {
+    const created = await projects.create(title, description, stageId);
     resetEpisodeControls();
     closeStage();
     navigate('create', { projectId: created.id });
@@ -580,20 +589,31 @@ export default function StudioPage() {
     if (line <= scriptDoc.script.split('\n').length) selectLine(line);
   }
 
+  const cuts = useMemo(() => (chat?.messages ?? []).flatMap(item => item.proposal?.roughCut ? [item.proposal] : []), [chat?.messages]);
+  const cutIndex = useMemo(() => cuts.map(cut => cut.script).lastIndexOf(monitor.script), [cuts, monitor.script]);
+  const cue = useMemo(() => 'describeCue' in productionStage && progress.line ? productionStage.describeCue(monitor.script, progress.line) : undefined,
+    [productionStage, monitor.script, progress.line]);
+  function requestChange() {
+    if (!chat || !cue) return;
+    const version = cutIndex < 0 ? `本集剧本第 ${scriptDoc.revision} 版` : `粗剪 V${cutIndex + 1}`;
+    setComposeSuggestion({ chatId: chat.id, text: `请修改${version}的这一处，其他节拍保持不变。\n${cue} · ${clock(progress.elapsedMs ?? 0)}\n` });
+    changeView('conversation');
+  }
+
   function openMonitorLine(line: number) {
     if (previewingProposal) openCheckLine(previewingProposal, line);
     else selectLine(line);
   }
 
-  function play(throughLine?: number, proposal?: ProposalPreview) {
-    if ((!valid && proposal === undefined) || previewBusy || loadingProject) return;
+  function play(throughLine?: number, proposal?: ProposalPreview, compareMs?: number) {
+    if ((!valid && proposal === undefined) || (previewBusy && compareMs === undefined) || loadingProject) return;
     const source = proposal?.script ?? scriptDoc.script;
     const nextUrls = new Map<string, string>();
     try {
       for (const asset of assetsForScript(project.stageId, source, projects.assets)) nextUrls.set(asset.id, URL.createObjectURL(asset.file));
       const script = productionStage.resolveProjectAssets(source, id => nextUrls.get(id));
       if (view !== 'script' || matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
-      resetStage({ script, options: { baseUrl: project.baseUrl, throughLine: throughLine ?? proposal?.throughLine } });
+      resetStage({ script, options: { baseUrl: project.baseUrl, throughLine: throughLine ?? proposal?.throughLine, startMs: compareMs, startPaused: compareMs !== undefined } });
       previewUrls.current = [...nextUrls.values()];
       if (proposal) {
         setSceneResult(undefined);
@@ -871,7 +891,7 @@ export default function StudioPage() {
         {section === 'episodes' && <EpisodeLibrary key={project.id} project={project} episode={episode} episodes={projects.episodes}
           manuscripts={manuscripts} projectPicker={projectPicker('episodes')} loading={loadingProject} onSelect={id => chooseEpisode(id, 'episodes')}
           onOpenChat={() => navigate('create')} onWriteScript={writeEpisodeScript} onOpenScript={() => navigate('create', { view: 'script' })}
-          onPublish={setPublication}
+          onPublish={canPublish ? setPublication : undefined}
           onDelete={id => deleteWorkspace({ projectId: project.id, episodeId: id })}
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={notify} />}
@@ -905,7 +925,7 @@ export default function StudioPage() {
               }))}
               suggestion={composeSuggestion?.chatId === chat.id ? composeSuggestion : undefined}
               onSuggestionUsed={() => setComposeSuggestion(undefined)}
-              framing={framing} videoExport={video.availability?.available ? videoSettings : undefined}
+              framing={framing} videoExport={video.availability?.available && supportsExport(project.stageId, 'server') ? videoSettings : undefined}
               onNotice={notify}
               isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
               models={models.profiles} roles={models.roles} toolSettings={capabilities.settings}
@@ -945,7 +965,7 @@ export default function StudioPage() {
                     {progress.status === 'playing' ? '回放中' : progress.status === 'paused' ? '已暂停' : picking ? '点选锚点' : '就绪'}
                   </span>
                 </div>
-                <div className="studio-framing-controls">
+                {fixedFraming ? <span className="studio-profile-state">{productionStage.name} · {fixedFraming.preset}</span> : <div className="studio-framing-controls">
                   <Select value={monitorFraming.preset} disabled={previewBusy || !!previewingProposal} onValueChange={ratio => { if (isFramePreset(ratio)) changeFraming({ preset: ratio }); }}>
                     <SelectTrigger className="studio-render-select" aria-label="画幅" title="画幅"><SelectValue /></SelectTrigger>
                     <SelectContent align="end" position="popper">
@@ -958,7 +978,7 @@ export default function StudioPage() {
                       {Object.entries(STAGE_SCALE_LABELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                </div>
+                </div>}
                 {view === 'script' && <Button variant="ghost" size="icon-sm" className="studio-monitor-close" aria-label="收起舞台" title="收起舞台" onClick={closeStage}><RiCloseLine size={15} /></Button>}
               </div>
               <StageMonitor key={`${project.id}:${project.stageId}:${stageVersion}`} stageId={project.stageId} framing={monitorFraming} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
@@ -971,13 +991,46 @@ export default function StudioPage() {
                   {progress.status === 'playing' ? <><RiPauseFill size={17} /> 暂停</> : <><RiPlayFill size={17} /> {progress.status === 'paused' ? '继续' : '播放'}</>}
                 </Button>
                 <Button variant="outline" size="icon-sm" className="studio-icon-button" title="停止回放" aria-label="停止回放" disabled={!previewBusy} onClick={stopPreview}><RiStopFill size={16} /></Button>
-                <Progress className="studio-progress" aria-label="回放进度" value={progress.totalSteps ? (progress.stepIndex + 1) / progress.totalSteps * 100 : 0} />
-                <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${monitor.steps.length} 步`}</span>
+                {progress.durationMs ? <>
+                  <Slider.Root className="studio-cut-slider" value={progress.elapsedMs ?? 0} step={10} largeStep={1000} max={progress.durationMs}
+                    onValueChange={value => {
+                      const stage = stageRef.current;
+                      if (stage?.getStatus() === 'playing') {
+                        resumeAfterSeek.current = true;
+                        stage.pause();
+                      }
+                      stage?.seek?.(value);
+                    }} onValueCommitted={value => {
+                      if (resumeAfterSeek.current && value < progress.durationMs!) stageRef.current?.resume();
+                      resumeAfterSeek.current = false;
+                    }}>
+                    <Slider.Control><Slider.Track><Slider.Indicator /><Slider.Thumb aria-label="粗剪时间" getAriaValueText={() => clock(progress.elapsedMs ?? 0)} /></Slider.Track></Slider.Control>
+                  </Slider.Root>
+                  <span className="studio-step-counter">{clock(progress.elapsedMs ?? 0)} / {clock(progress.durationMs)}</span>
+                </> : <><Progress className="studio-progress" aria-label="回放进度" value={progress.totalSteps ? (progress.stepIndex + 1) / progress.totalSteps * 100 : 0} />
+                <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${monitor.steps.length} 步`}</span></>}
               </div>
-              {previewingProposal && <div className="studio-render-actions">
+              {fixedFraming && <div className="studio-render-actions studio-cut-actions">
+                {cuts.length > 0 && <Select value={cutIndex < 0 ? 'episode' : String(cutIndex)} onValueChange={value => {
+                  const cut = cuts[Number(value)];
+                  play(undefined, cut ? { script: cut.script, framing: cut.checkFraming ?? framing } : undefined, progress.elapsedMs ?? 0);
+                }}>
+                  <SelectTrigger aria-label="同一时间比较版本" size="sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>{valid && <SelectItem value="episode">本集剧本</SelectItem>}
+                    {cuts.map((cut, i) => <SelectItem key={i} value={String(i)}>粗剪 V{i + 1}{cut.status === 'applied' ? ' · 已应用' : ''}</SelectItem>)}
+                  </SelectContent>
+                </Select>}
+                <span title={cue}>{cue ?? (previewingProposal ? '正在预览，尚未更改本集' : '播放后可定位到具体台词')}</span>
+                {progress.beatStartMs !== undefined && <Button size="sm" variant="ghost" onClick={() => {
+                  stageRef.current?.seek?.(progress.beatStartMs!);
+                  stageRef.current?.resume();
+                }}>重播本句</Button>}
+                <Button size="sm" variant="outline" disabled={!cue || !chat} onClick={requestChange}>让导演改这里</Button>
+              </div>}
+              {!fixedFraming && previewingProposal && <div className="studio-render-actions">
                 <p className="studio-export-blocker"><Info size={13} aria-hidden="true" />预览不会改动本集。发布和导出使用本集已保存的剧本。</p>
               </div>}
-              {view === 'stage' && !previewingProposal && <div className="studio-render-actions">
+              {view === 'stage' && !previewingProposal && productionStage.exports.length > 0 && <div className="studio-render-actions">
                 <div className="studio-render-resolution">
                   <Select value={exportMethod} disabled={exportBusy} onValueChange={value => {
                     if (value === 'browser' || value === 'server') setExportMethod(value);
@@ -1007,7 +1060,7 @@ export default function StudioPage() {
                   <span className="studio-frame-label">{frame.width} × {frame.height}</span>
                 </div>
                 <div className="studio-detail-actions">
-                  {episode && <Button variant="outline" size="sm" disabled={loadingProject} onClick={() => setPublication(episode.id)}><Globe size={14} /> 发布本集</Button>}
+                  {canPublish && episode && <Button variant="outline" size="sm" disabled={loadingProject} onClick={() => setPublication(episode.id)}><Globe size={14} /> 发布本集</Button>}
                   <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
                     pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
                     disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
@@ -1076,7 +1129,8 @@ export default function StudioPage() {
                 }}><RiCrosshair2Line size={16} /></Button>
               </div>}
               {lineEditable && (durationKey || editableZoom) && <div className="studio-timing">
-                {durationKey && <NumberField key={`${selectedLine}:${durationKey}:${duration}`} label="时长 ms" value={duration} min={0} step={1} onChange={(value) => changeStepField(durationKey, value)} />}
+                {durationKey && <NumberField key={`${selectedLine}:${durationKey}:${duration}`} label="时长 ms" value={duration} min={durationKey === 'durationMs' ? 1 : 0} step={1} onChange={(value) => changeStepField(durationKey, value)} />}
+                {durationKey === 'durationMs' && <NumberField key={`${selectedLine}:hold:${stepFields?.holdMs}`} label="句尾停顿 ms" value={Number(stepFields?.holdMs ?? 0)} min={0} step={100} onChange={value => changeStepField('holdMs', value)} />}
                 {editableZoom && <NumberField key={`${selectedLine}:zoom:${zoom}`} label="缩放" value={zoom} min={0.1} step={0.05} onChange={(value) => changeStepField('zoom', value)} />}
               </div>}
               <Button variant="outline" size="sm" className="studio-button studio-play-here" disabled={!selected || !valid || previewBusy} onClick={() => play(selectedLine)}><RiPlayFill size={15} /> 播放至此</Button>
@@ -1097,7 +1151,7 @@ export default function StudioPage() {
         onDelete={item => { setChatListOpen(false); setDeletingChat(item); }} onClose={() => setChatListOpen(false)} />
       {deletingChat && <WorkspaceDeleteDialog label={deletingChat.title} kind="chat" onDelete={() => deleteChat(deletingChat)} onClose={() => setDeletingChat(undefined)} />}
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
-      {publicationEpisode && <PublishEpisodeDialog key={publicationEpisode.id} project={project} episode={publicationEpisode}
+      {canPublish && publicationEpisode && <PublishEpisodeDialog key={publicationEpisode.id} project={project} episode={publicationEpisode}
         assets={projects.assets} framing={publicationEpisode.framing ?? (publicationEpisode.id === episode?.id ? framing : DEFAULT_VIDEO_OPTIONS)} onNotice={notify} onStartTask={beginTask}
         onSaveDraft={(patch, draft) => projects.updatePublicationArtwork(project.id, publicationEpisode.id, patch, draft)}
         onUploadArtwork={async file => {

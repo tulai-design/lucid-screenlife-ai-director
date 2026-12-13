@@ -39,8 +39,8 @@ export const designSheetBodySchema = z.strictObject({
 }).refine(({ blocks }) => new Set(blocks.map(block => block.id)).size === blocks.length && blocks.every(block => !block.beatId || block.sceneId), '段落标识必须唯一，节拍必须属于场次');
 const authoringSchemas = stageContracts.map(stage => ({
   stage,
-  manuscript: createManuscriptSchema(stage),
-  storyboard: createStoryboardSchema(stage, {
+  manuscript: createManuscriptSchema({ delivery: stage.delivery, requires: stage.requires }),
+  storyboard: createStoryboardSchema({ layout: stage.layout, blocking: stage.blocking }, {
     manuscript: typedRef('manuscript'), check: typedRef('script_check'), asset: typedRef('asset'), execution: executionStampSchema,
   }).refine(body => body.execution.stageId === stage.id && body.manuscript.stageId === stage.id, '分镜与原稿的舞台不一致'),
 }));

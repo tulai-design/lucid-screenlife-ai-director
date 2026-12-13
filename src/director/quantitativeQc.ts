@@ -29,7 +29,7 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
   const sampled = evidence.mode === 'playback' && runtime?.complete && runtime.maxSampleGapMs <= QC_RULES.maxSampleGapMs && evidence.coverage === 'full';
   const relevant = {
     reading: evidence.steps.some(productionStage.review.hasReading),
-    motion: evidence.steps.some(step => productionStage.review.hasCameraMotion(step.op) || step.beforeCamera.scale !== step.afterCamera.scale || step.beforeCamera.x !== step.afterCamera.x || step.beforeCamera.y !== step.afterCamera.y),
+    motion: evidence.steps.some(step => step.cameraMotion || productionStage.review.hasCameraMotion(step.op) || step.beforeCamera.scale !== step.afterCamera.scale || step.beforeCamera.x !== step.afterCamera.x || step.beforeCamera.y !== step.afterCamera.y),
     occlusion: evidence.steps.some(step => step.declaredSubtitle?.text || step.subtitle.visible),
     audio_sync: evidence.steps.some(step => step.audioEvents.length || productionStage.review.hasInterfaceSound(step.op)),
   };

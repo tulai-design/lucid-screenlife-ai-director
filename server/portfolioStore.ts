@@ -1,4 +1,4 @@
-import { productionManifest, type StageBinding } from '../src/stages/registry.ts';
+import { supportsPublication, productionManifest, type StageBinding } from '../src/stages/registry.ts';
 import { stageBindingSchema } from '../src/director/productionContract.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -149,6 +149,7 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
 
   function publish(input: PublishEpisodeInput, files: Map<string, Blob>) {
     return write(async () => {
+      if (!supportsPublication(input.stageBinding.stageId)) throw new BodyError('当前舞台尚未开放发布');
       const custom = artworkFile(input.cover);
       const titleImage = artworkFile(input.titleImage);
       const previous = await get(input.projectId);

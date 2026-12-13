@@ -10,7 +10,7 @@ import type { StudioChat, StudioEpisode } from './projectStore.ts';
 import { ARTIFACT_STORES, currentArtifact, requireManuscriptApproval } from './artifactStore.ts';
 import { database, result, write } from './workspaceDatabase.ts';
 import { assertRunFence, backgroundLeaseId, announceRun, LEASE_MS, runLeaseId } from './runFence.ts';
-import { hasQueueApproval } from './messageQueue.ts';
+import { hasQueueApproval, isCurrentAppliedCut } from './messageQueue.ts';
 import { requireDraftAction } from './messageQueue.ts';
 import { requireVisualDecision } from './visualApprovalStore.ts';
 import { requireDesignPick } from './designPlanStore.ts';
@@ -47,8 +47,12 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     if (input.reviewDraft) await currentArtifact(tx, input.reviewDraft);
     for (const ref of materials) {
       const artifact = await currentArtifact(tx, ref);
+      const appliedParent = artifact.kind === 'script_candidate' && input.parentCandidate && sameArtifact(input.parentCandidate, ref) &&
+        artifact.body.script === episode.script && chat.messages.some(({ proposal }) => proposal?.artifacts &&
+          sameArtifact(proposal.artifacts.candidate, ref) && proposal.baseRevision === artifact.body.baseRevision &&
+          isCurrentAppliedCut(episode, proposal, input.stageFraming));
       if (ref.projectId !== projectId || ref.episodeId && ref.episodeId !== episodeId ||
-          artifact.kind === 'script_candidate' && (artifact.body.originChatId !== chatId || artifact.body.baseRevision !== episode.revision)) {
+          artifact.kind === 'script_candidate' && (artifact.body.originChatId !== chatId || artifact.body.baseRevision !== episode.revision && !appliedParent)) {
         throw Error('所选材料与当前会话、剧集或正式剧本不一致');
       }
     }

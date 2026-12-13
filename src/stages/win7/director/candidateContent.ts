@@ -135,7 +135,7 @@ export function candidateIssues(script: string, manuscript: Manuscript) {
       });
       if (match === -1) {
         const misplaced = displays.find(item => item.text.includes(expected));
-        issue(key, misplaced?.line ?? beat?.line, delivery, `缺少${characterId}的${deliveryHints[delivery]}「${text.slice(0, 150)}」。${misplaced ? '请核对发言人和呈现方式。' : '请在本拍还原原文。'}`);
+        issue(key, misplaced?.line ?? beat?.line, delivery, `缺少${characterId}的${delivery in deliveryHints ? deliveryHints[delivery as keyof typeof deliveryHints] : delivery}「${text.slice(0, 150)}」。${misplaced ? '请核对发言人和呈现方式。' : '请在本拍还原原文。'}`);
       } else if (delivery !== 'onscreen') displays.splice(match, 1);
     }
     for (const action of required) if (!beat?.actions.has(action)) {

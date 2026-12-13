@@ -5,11 +5,12 @@ import { advance, startRun, type Frame } from './run.ts';
 import { cueState, normalGlyphMs, typeset } from './typeset.ts';
 
 const maxMs = 86_400_000;
-const timingSchema = z.record(id, z.strictObject({
+export const timingFields = {
   durationMs: z.number().int().min(1).max(maxMs).optional(),
   actionMs: z.number().int().min(0).max(maxMs).optional(),
   holdMs: z.number().int().min(0).max(maxMs).optional(),
-}));
+};
+const timingSchema = z.record(id, z.strictObject(timingFields));
 
 type Line = ReturnType<typeof typeset>;
 interface Beat {

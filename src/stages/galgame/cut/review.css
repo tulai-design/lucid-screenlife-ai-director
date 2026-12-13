@@ -141,3 +141,5 @@
 .cut-poster > span > span { display: flex; align-items: center; justify-content: center; gap: .8em; font-size: clamp(12px, 1.6cqw, 20px); padding: .65em 1.45em; letter-spacing: .12em; border: 1px solid #f5c68d9c; border-radius: 2px; background: #1219279c; }
 .cut-poster > span svg { width: .85em; height: .85em; fill: currentColor; }
 .cut-poster:hover > span > span { color: #121721; background: var(--amber); }
+.cut-director { position: fixed; inset: 0; display: grid; place-items: center; background: #0b0f17; color: #a0acbf; font: 24px var(--font-ui); }
+.cut-director > .cut-picture { width: 100vw; height: 100dvh; max-height: none; }

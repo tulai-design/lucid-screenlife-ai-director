@@ -114,6 +114,9 @@ export type DirectorRunResult = (
 export type DirectorStatus = 'idle' | 'playing' | 'paused';
 
 export interface StageProgress {
+  beatStartMs?: number;
+  elapsedMs?: number;
+  durationMs?: number;
   status: DirectorStatus;
   stepIndex: number;
   totalSteps: number;
@@ -126,6 +129,8 @@ export const INITIAL_STAGE_PROGRESS: StageProgress = {
 };
 
 export interface StageRunOptions {
+  startMs?: number;
+  startPaused?: boolean;
   baseUrl?: string | null;
   throughLine?: number;
   validate?: boolean;
@@ -140,6 +145,7 @@ export interface DirectorStageApi {
   playJsonl(script: string, baseUrl?: string | null): Promise<boolean>;
   playStory(storyId: string): Promise<boolean>;
   enableAudio?(): void;
+  seek?(ms: number): void;
   pause(): void;
   resume(): void;
   stop(): void;

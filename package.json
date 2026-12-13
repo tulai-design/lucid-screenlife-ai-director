@@ -22,6 +22,7 @@
     "test:recovery": "node .github/scripts/smoke-recovery.mjs",
     "test:qc": "node .github/scripts/smoke-qc.mjs",
     "test:artifacts": "node --experimental-transform-types .github/scripts/smoke-artifacts.mjs",
+    "test:galgame-production": "node --experimental-transform-types --test server/galgameProduction.test.mjs && node .github/scripts/smoke-galgame-production.mjs",
     "test:galgame": "node --experimental-transform-types --test server/galgame.test.mjs && node .github/scripts/smoke-galgame.mjs",
     "test:stage-independence": "node .github/scripts/smoke-stage-independence.mjs",
     "test:stage-evidence": "node .github/scripts/smoke-stage-evidence.mjs",
