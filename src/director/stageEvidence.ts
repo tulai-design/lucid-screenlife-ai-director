@@ -87,13 +87,7 @@ export function declaredStepDuration(step: Record<string, unknown>): { ms: numbe
 
 export function evidenceLayout(script: string, steps: readonly { line: number }[]) {
   const lines = script.split(/\r?\n/);
-  const explicit = lines.flatMap((line, i) => {
-    const match = /^\s*\/\/\s*(?:=+\s*)?(Scene \d+)(?:\s|$|[/:])/i.exec(line);
-    return match ? [{ sceneId: `Scene ${match[1].split(' ')[1]}`, line: i + 1 }] : [];
-  });
-  if (explicit.length && steps[0]?.line < explicit[0].line) explicit.unshift({ sceneId: '初始化', line: 1 });
-  const markers = (explicit.length ? explicit : sceneMarkers(script, steps).map((marker, i) => ({ sceneId: `Scene ${String(i + 1).padStart(2, '0')}`, line: marker.line })))
-    .map((marker, i, all) => ({ ...marker, beatId: null, throughLine: steps.filter(step => step.line >= marker.line && step.line < (all[i + 1]?.line ?? Infinity)).at(-1)?.line ?? marker.line }));
+  const markers = sceneMarkers(script, steps).map(({ sceneId, line, throughLine }) => ({ sceneId, line, throughLine, beatId: null }));
   const beatByLine: Record<number, string> = {};
   let beat: string | undefined;
   lines.forEach((line, i) => {

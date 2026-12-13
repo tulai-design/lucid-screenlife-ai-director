@@ -1,10 +1,20 @@
 export function sceneMarkers(script: string, steps: ReadonlyArray<{ line: number }>) {
   const lines = script.split('\n');
-  const markers = lines.flatMap((text, index) => {
-    const match = /^\s*\/\/\s*(?:={3,}\s*(.+?)\s*={3,}|\d+\.\s*(.+?))\s*$/.exec(text);
-    return match ? [{ label: match[1] || match[2], line: index + 1 }] : [];
+  const markers: { label: string; line: number; sceneId: string }[] = [];
+  lines.forEach((text, index) => {
+    const comment = /^\s*\/\/\s*(.*?)\s*$/.exec(text)?.[1];
+    if (!comment) return;
+    const title = /^={3,}\s*(.+?)\s*={3,}$/.exec(comment)?.[1] ?? /^\d+\.\s*(.+)$/.exec(comment)?.[1];
+    const label = title ?? comment;
+    const explicit = /^Scene\s+(\d+)\b/i.exec(label);
+    if (!explicit && (!title || /^Beat\s+\d+/i.test(title))) return;
+    const sceneId = explicit ? `Scene ${explicit[1]}` : `Scene ${String(markers.length + 1).padStart(2, '0')}`;
+    if (explicit && markers.at(-1)?.sceneId === sceneId && /\bBeat\s+\d+/i.test(label)) return;
+    markers.push({ sceneId, label: label.replace(/\s*[/：:-]?\s*\bBeat\s+\d+.*$/i, '').trim(), line: index + 1 });
   });
-  if (!markers.length || steps[0]?.line < markers[0].line) markers.unshift({ label: '场景初始化', line: 1 });
+  if (!markers.length || steps[0]?.line < markers[0].line) {
+    markers.unshift({ label: '场景初始化', line: 1, sceneId: markers.length ? '初始化' : 'Scene 01' });
+  }
   let cursor = 0;
   return markers.flatMap((marker, index) => {
     const until = markers[index + 1]?.line ?? lines.length + 1;
