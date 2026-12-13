@@ -17,9 +17,15 @@ test('pin just the cough and its wait to parent lines, preserve other sounds and
   for (const [startLine,deleteCount] of [[3,0],[6,2],[7,0],[2,1]]) assert.throws(()=>checkBeatEdits(range,[{startLine,deleteCount}]));
 });
 test('ambiguous, missing and unmapped targets stop before a trial', () => {
-  for (const text of ['第二场声音响一点','第二场停顿多半秒','第三场第一拍','第二场第三拍']) assert.throws(()=>locateBeat(parent,text));
+  for (const text of ['第二场声音响一点','第二场停顿多半秒','第三场第一拍','第二场第三拍','第二场音轨 ID: missing 响一点']) assert.throws(()=>locateBeat(parent,text));
   assert.throws(()=>locateBeat({...parent,script:script.replaceAll('cough','other')},request));
   assert.throws(()=>locateBeat({...parent,script:script.replace('Scene 02 / Beat 01','无标记')},request));
   const range = locateBeat(parent,'第二场第二拍改一处');
   assert.throws(()=>checkBeatResult(script,script.replace('900','100'),range));
+});
+
+test('a fixed-level effect cannot pretend to be an adjustable track', () => {
+  const fixed = script.replace(play('cough',0.35), '{"op":"audio.sfx","sound":"ding"}');
+  assert.throws(() => locateBeat({...parent,script:fixed},'第二场音轨 ID: missing 响一点'), /独立音轨/);
+  assert.throws(() => locateBeat({...parent,script:fixed},'第二场第一拍 ding 响一点'), /独立音轨|独立音量/);
 });

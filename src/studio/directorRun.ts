@@ -638,7 +638,9 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       const request = history.at(-1)?.text ?? '';
       const scoped = !input.visualDecision && !input.designDecision && !input.manuscriptDecision && targetsBeat(request) &&
         (Boolean(prior) || cuts.length > 0) && !/换个故事|新故事|重新开拍/.test(request);
-      if (scoped && (!prior || target && (!target.proposal?.artifacts || !sameArtifact(target.proposal.artifacts.candidate, prior)))) {
+      const pinnedCut = snapshot ? cuts.find(item => prior && item.proposal?.artifacts && sameArtifact(item.proposal.artifacts.candidate, prior))
+        : target ?? cuts.filter(item => item.proposal?.status !== 'rejected').at(-1);
+      if (scoped && (!prior || rejected.has(prior.id) || pinnedCut && (!pinnedCut.proposal?.artifacts || !sameArtifact(pinnedCut.proposal.artifacts.candidate, prior)))) {
         throw Error('指定粗剪已过期或不可用，请重新选择要修改的版本。');
       }
       input.parentCandidate = snapshot ? snapshot.parentCandidate : !input.manuscriptDecision && (scoped || reuse || version || input.visualDecision?.action === 'cut') ? prior : undefined;

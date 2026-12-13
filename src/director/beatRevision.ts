@@ -23,6 +23,7 @@ export function locateBeat(parent: Parent, request: string) {
   const pause = /停顿|等待|多停|少停|停半秒/.test(request);
   const lines = parent.script.split(/\r?\n/);
   const { steps } = parseDirectorScript(parent.script);
+  if (parent.script.trimStart().startsWith('[')) throw Error('请先为剧本标注场次和节拍。');
   const layout = evidenceLayout(parent.script, steps);
   const rows = parent.lineMap.filter(row =>
     (scene === undefined || Number(row.beat.sceneId.slice(6)) === scene) &&
@@ -31,8 +32,9 @@ export function locateBeat(parent: Parent, request: string) {
   if (!rows.length) throw Error('这版粗剪没有指定的场次或节拍，请重新选择。');
   const commands = rows.map(row => ({ row, step: JSON.parse(lines[row.lines.start - 1]) }));
   const tracks = commands.filter(({step}) => ['audio.play', 'audio.volume', 'audio.sfx'].includes(step.op));
+  const requestedId = /(?:音轨|track)\s*(?:ID)?[：:\s]+([a-z0-9_.-]+)/i.exec(request)?.[1];
   const named = tracks.filter(({step}) => typeof step.id === 'string' && step.id && request.includes(step.id));
-  const track = named.length ? named : tracks.filter(({step}) => {
+  const track = requestedId ? tracks.filter(({step}) => step.id === requestedId) : named.length ? named : tracks.filter(({step}) => {
     const ref = [step.id, step.src, step.sound].join(' ');
     if (/咳嗽|咳声/.test(request)) return /咳|cough/i.test(ref);
     if (/配乐|背景音乐/.test(request)) return /music|bgm|配乐|音乐/i.test(ref);
@@ -41,6 +43,7 @@ export function locateBeat(parent: Parent, request: string) {
   });
   if (volume && track.length !== 1) throw Error('无法唯一确定独立音轨，请指定拍号和音轨 ID。可选音轨：' +
     (tracks.map(({step}) => step.id ?? step.sound ?? step.src).join('、') || '本段没有独立音轨'));
+  if (volume && track[0].step.op === 'audio.sfx') throw Error('内置音效没有独立音量控制，请选择可调音轨。');
   const selected = volume ? track[0].row.beat : rows[0].beat;
   if (!volume && choices.length !== 1) throw Error('请选择具体位置：' + choices.join('、'));
   const group = rows.filter(row => row.beat.sceneId === selected.sceneId && row.beat.beatId === selected.beatId);
@@ -74,8 +77,8 @@ export function checkBeatResult(original: string, revised: string, range: BeatRa
   const end = range.end + after.length - before.length;
   if (end < range.start || before.slice(0, range.start - 1).some((line,i) => line !== after[i]) ||
     before.slice(range.end).some((line,i) => line !== after[end+i])) throw Error('不能更改选定节拍以外的指令');
-  const comments = (lines: string[]) => lines.filter(line => /^\s*\/\//.test(line)).join('\n');
-  if (comments(before) !== comments(after) || !after.slice(range.start-1,end).some(line => /^\s*\{/.test(line))) throw Error('不能删除节拍或改变定位标记');
+  const comments = (lines: string[]) => lines.flatMap((line, index) => /^\s*(?:\/\/|#)/.test(line) ? [[index,line]] : []);
+  if (JSON.stringify(comments(before.slice(range.start-1,range.end))) !== JSON.stringify(comments(after.slice(range.start-1,end))) || !after.slice(range.start-1,end).some(line => /^\s*\{/.test(line))) throw Error('不能删除节拍或改变定位标记');
   const changes: string[] = [];
   if (range.volumeLine || range.waitLine) {
     if (end !== range.end) throw Error('调整音量或等待不能增删指令');
@@ -87,7 +90,8 @@ export function checkBeatResult(original: string, revised: string, range: BeatRa
       }
       const old = JSON.parse(before[line-1]), next = JSON.parse(after[line-1]);
       const from = old[field] ?? 1, to = next[field];
-      if (!Number.isFinite(to) || from === to || field === 'volume' && (to < 0 || to > 1 || (to - from) * range.direction < 0) || JSON.stringify({ ...old, [field]: to }) !== JSON.stringify(next) ||
+      if (!Number.isFinite(to) || from === to || field === 'volume' && (to < 0 || to > 1 || (to - from) * range.direction < 0) || Object.keys(next).length !== Object.keys({ ...old, [field]: to }).length ||
+        Object.keys(old).some(key => key !== field && JSON.stringify(old[key]) !== JSON.stringify(next[key])) ||
         field === 'ms' && range.halfSecond && to - from !== range.halfSecond) throw Error('请只调整指定音量和停顿，并核对变化量');
       changes.push(field === 'ms' ? `等待 ${from} → ${to} 毫秒` : `${old.id ?? old.sound ?? '音轨'} 音量 ${from} → ${to}`);
     }

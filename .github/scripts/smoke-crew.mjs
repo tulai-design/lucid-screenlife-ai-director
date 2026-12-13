@@ -927,6 +927,16 @@ try {
     }, {}, rough, version);
   };
   await playCut(1, 0.35);
+  const runIds = () => page.evaluate(async data => {
+    const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
+    return (await listRecoveryRuns(data.id, data.chat)).map(run => run.id).sort();
+  }, rough);
+  const beforeClarification = await runIds();
+  await page.type('.studio-composer textarea', '第二场偷登 QQ，咳嗽声响一点，停顿多半秒。');
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(() => document.body.innerText.includes('无法唯一确定独立音轨') && !document.querySelector('button[aria-label="停止回复"]'));
+  assert.deepEqual(await runIds(), beforeClarification, 'A missing cough track must not start production');
+  assert.deepEqual(await cuts(), [cutScript]);
   await send('第二场提示音响一点，停顿再慢半秒。');
   const second = messageCut(0.55, 1400);
   assert.deepEqual(await cuts(), [cutScript, second]);
