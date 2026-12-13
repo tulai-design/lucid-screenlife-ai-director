@@ -11,6 +11,7 @@ export interface QueuedChatMessage extends ComposerMessage {
   id: string;
   version: number;
   reasoningEffort?: QueuedReasoning;
+  visualDecision?: import('../director/visualApproval.ts').VisualDecision;
   manuscriptDecision?: ManuscriptDecision;
   designPick?: import('./designPlanStore.ts').DesignPick;
 }

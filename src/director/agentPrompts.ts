@@ -225,7 +225,8 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
     (!writing || ['read_episode', 'read_artifact', 'read_skill', 'search_project_resources', 'read_script', 'save_manuscript', 'delegate_to_member', 'propose_manuscript', 'list_assets', 'web_search'].includes(name)) &&
     (!['explore', 'review', 'plan'].includes(mode) || ['read_skill', 'read_episode', 'read_artifact', 'search_project_resources'].includes(name) ||
       mode === 'plan' && ['read_script', 'list_assets', 'inspect_stage'].includes(name)) &&
-    !(input.designDecision && ['export_mp4', 'prepare_episode_publication', 'set_publication_artwork', 'request_visual_approval', 'delete_workspace_item'].includes(name)) &&
+    !(input.visualDecision && ['export_mp4', 'prepare_episode_publication', 'set_publication_artwork', 'delete_workspace_item', 'save_manuscript', 'propose_manuscript'].includes(name)) &&
+    !((input.designDecision || input.visualDecision?.action === 'cut') && ['export_mp4', 'prepare_episode_publication', 'set_publication_artwork', 'request_visual_approval', 'delete_workspace_item'].includes(name)) &&
     !(mode === 'cut' && (['save_manuscript', 'propose_manuscript', 'generate_image', 'generate_media', 'manage_custom_voice'].includes(name) ||
       member === 'director' && crew && name === 'test_scene')) &&
     !(name === 'save_manuscript' && readOnly) && !(name === 'propose_manuscript' && locked));

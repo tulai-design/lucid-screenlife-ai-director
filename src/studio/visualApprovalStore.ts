@@ -1,10 +1,11 @@
-import { sameArtifact } from '../director/artifactProtocol';
-import { visualRequestSchema, type VisualApproval, type VisualRequest } from '../director/visualApproval';
-import { hashContract } from '../director/productionContract';
-import { ARTIFACTS_CHANGED, ARTIFACT_STORES, currentArtifact, type ArtifactScope } from './artifactStore';
-import { assertRunFence, announceRun } from './runFence';
-import { result, write } from './workspaceDatabase';
-import type { StudioChat } from './projectStore';
+import { sameArtifact } from '../director/artifactProtocol.ts';
+import { EMPTY_QUEUE, putQueuedMessage } from './messageQueue.ts';
+import { visualDecisionText, type VisualAction, type VisualDecision, visualRequestSchema, type VisualApproval, type VisualRequest } from '../director/visualApproval.ts';
+import { hashContract } from '../director/productionContract.ts';
+import { ARTIFACTS_CHANGED, ARTIFACT_STORES, currentArtifact, type ArtifactScope } from './artifactStore.ts';
+import { assertRunFence, announceRun } from './runFence.ts';
+import { result, write } from './workspaceDatabase.ts';
+import type { StudioChat } from './projectStore.ts';
 
 export async function requestVisualApproval(scope: ArtifactScope, raw: VisualRequest) {
   if (scope.actor !== 'director') throw new Error('只有导演可以提交视觉审批');
@@ -59,19 +60,55 @@ export async function requestVisualApproval(scope: ArtifactScope, raw: VisualReq
   return saved;
 }
 
-export async function decideVisualApproval(projectId: string, chatId: string, id: string, approved: boolean, reason: string) {
-  if (!approved && !reason.trim()) throw new Error('请填写希望美术修改的内容');
-  if (reason.length > 2000) throw new Error('修改意见最多 2000 字');
+async function approvalFor(tx: IDBTransaction, chat: StudioChat, id: string) {
+  const row = await result<VisualApproval>(tx.objectStore('approvals').get(id));
+  const card = chat.visualApprovals?.find(item => item.id === id);
+  if (!row || !card || row.action !== 'visual_asset' || row.chatId !== chat.id || row.projectId !== chat.projectId ||
+      row.episodeId !== chat.episodeId || row.taskId !== card.taskId || row.status !== card.status ||
+      !sameArtifact(row.target, card.target)) throw Error('关键图审批已变化，请刷新查看');
+  return row;
+}
+
+export async function requireVisualDecision(tx: IDBTransaction, chat: StudioChat, pick: VisualDecision, runId: string) {
+  const row = await approvalFor(tx, chat, pick.approvalId);
+  if (row.continuationId !== runId || row.status !== (pick.action === 'cut' ? 'approved' : 'rejected') ||
+      row.decidedBy !== 'owner' || !sameArtifact(row.target, pick.target)) throw Error('关键图决定已变化，不能继续');
+  await currentArtifact(tx, row.target);
+}
+
+export async function decideVisualApproval(card: VisualApproval, action: VisualAction, reason = '', model?: string) {
+  const { projectId, chatId, id } = card;
+  if (action === 'reject' && !reason.trim()) throw Error('请填写希望美术修改的内容');
+  if (reason.length > 2000) throw Error('修改意见最多 2000 字');
   const saved = await write(ARTIFACT_STORES, async tx => {
     const chat = await result<StudioChat>(tx.objectStore('chats').get(chatId));
-    if (chat?.projectId !== projectId) throw new Error('审批会话不存在');
-    const store = tx.objectStore('approvals');
-    const previous = await result<VisualApproval>(store.get(id));
-    if (!previous || previous.chatId !== chatId || previous.projectId !== projectId) throw new Error('审批不属于当前群聊');
-    if (previous.status !== 'pending') throw new Error('此审批已经处理，请刷新后查看结果');
-    if (approved) await currentArtifact(tx, previous.target);
-    const next: VisualApproval = { ...previous, status: approved ? 'approved' : 'rejected', reason: reason.trim(), decidedBy: 'owner', decidedAt: Date.now() };
-    await result(store.put(next));
+    const episode = await result(tx.objectStore('episodes').get(card.episodeId));
+    if (chat?.projectId !== projectId || chat.episodeId !== card.episodeId || episode?.projectId !== projectId) throw Error('审批会话不存在');
+    const previous = await approvalFor(tx, chat, id);
+    if (previous.taskId !== card.taskId || !sameArtifact(previous.target, card.target)) throw Error('送审图片版本已变化');
+    const status = action === 'reject' || action === 'redo' ? 'rejected' : 'approved';
+    const continuing = action === 'cut' || action === 'redo';
+    if (previous.status === status && (!continuing || previous.continuationId)) {
+      if (action === 'reject' && previous.reason !== reason.trim()) throw Error('另一窗口已提交不同的修改意见');
+      return previous;
+    }
+    if (previous.status !== card.status || (action === 'redo' ? previous.status !== 'rejected' :
+        previous.status !== 'pending' && !(action === 'cut' && previous.status === 'approved'))) {
+      throw Error('此审批已经处理，请刷新后查看结果');
+    }
+    if (action !== 'reject') await currentArtifact(tx, previous.target);
+    const next: VisualApproval = previous.status === 'pending' ? {
+      ...previous, status, reason: action === 'reject' ? reason.trim() : '', decidedBy: 'owner', decidedAt: Date.now(),
+    } : { ...previous };
+    if (continuing) {
+      if (!model) throw Error('请选择导演模型');
+      next.continuationId = crypto.randomUUID();
+      chat.messageQueue = putQueuedMessage(chat.messageQueue ?? EMPTY_QUEUE, {
+        id: next.continuationId, version: 0, model, files: [], sources: [], text: visualDecisionText(next),
+        visualDecision: { approvalId: id, target: next.target, action },
+      }, false);
+    }
+    await result(tx.objectStore('approvals').put(next));
     await result(tx.objectStore('chats').put({ ...chat, visualApprovals: chat.visualApprovals?.map(item => item.id === id ? next : item), updatedAt: Date.now() }));
     return next;
   });

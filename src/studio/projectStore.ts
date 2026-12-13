@@ -1,3 +1,4 @@
+import { requireVisualDecision } from './visualApprovalStore.ts';
 import { requireDesignPick, type DesignPlan } from './designPlanStore.ts';
 import { assertRunFence } from './runFence.ts';
 import type { RunFence } from '../director/recoveryProtocol.ts';
@@ -84,6 +85,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   };
   designPlan?: DesignPlan;
   designPick?: QueuedChatMessage['designPick'];
+  visualDecision?: QueuedChatMessage['visualDecision'];
   manuscriptDecision?: QueuedChatMessage['manuscriptDecision'];
   proposal?: ScriptProposal & {
     baseRevision: number;
@@ -441,6 +443,12 @@ export async function sendQueuedMessage(projectId: string, id: string, entry: Qu
     const queue = beginQueuedMessage(chat, episode, entry);
     if (!queue || episode.id !== preparedEpisode.id || episode.revision !== preparedEpisode.revision ||
       episode.script !== preparedEpisode.script || episode.selectedManuscriptId !== preparedEpisode.selectedManuscriptId) return;
+    const stored = chat.messageQueue?.items.find(item => item.id === entry.id);
+    if (stored?.visualDecision || entry.visualDecision) {
+      if (!stored?.visualDecision || JSON.stringify(stored.visualDecision) !== JSON.stringify(entry.visualDecision) ||
+          stored.text !== entry.text || stored.model !== entry.model) throw Error('关键图任务已变化');
+      await requireVisualDecision(tx, chat, stored.visualDecision, entry.id);
+    }
     if (entry.designPick) await requireDesignPick(tx, chat, episode, entry.designPick, entry.id);
     if (entry.manuscriptDecision) {
       const { approvalId, artifact } = entry.manuscriptDecision;

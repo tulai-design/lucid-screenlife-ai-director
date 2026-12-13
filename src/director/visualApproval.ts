@@ -11,7 +11,13 @@ export const visualRequestSchema = z.strictObject({
   replaces: uuidSchema.optional(),
 });
 export type VisualRequest = z.infer<typeof visualRequestSchema>;
+export const visualDecisionSchema = z.strictObject({
+  approvalId: uuidSchema, action: z.enum(['cut', 'redo']), target: visualRequestSchema.shape.target,
+});
+export type VisualDecision = z.infer<typeof visualDecisionSchema>;
+export type VisualAction = VisualDecision['action'] | 'select' | 'reject';
 export interface VisualApproval {
+  continuationId?: string;
   id: string;
   projectId: string;
   episodeId: string;
@@ -38,6 +44,6 @@ export function visualDecisionText(item: VisualApproval) {
   const target = JSON.stringify(item.target);
   const scope = item.beats.map(beat => `${beat.sceneId}/${beat.beatId}`).join('、') || '剧集封面';
   return item.status === 'approved'
-    ? `群主已确认关键图片审批 ${item.id}，用途：${item.purpose}，范围：${scope}，素材版本：${target}。继续相关制作。`
+    ? `群主已确认关键图片审批 ${item.id}，用途：${item.purpose}，范围：${scope}，素材版本：${target}。采用此图并更新粗剪，沿用原稿和无关场次。`
     : `群主拒绝关键图片审批 ${item.id}，用途：${item.purpose}，范围：${scope}，构图：${item.composition}，原因：${item.reason}，素材版本：${target}。请导演派美术仅重做相关图片。新图保存后调用 request_visual_approval，replaces 设为 ${item.id}，重新送审。保留无关场次和原稿。`;
 }

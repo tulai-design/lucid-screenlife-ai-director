@@ -106,7 +106,7 @@ try {
     assert((await visual.requestVisualApproval(visualScope, visualRequest)).id === approval.id, 'Approval retry created another card');
     await rejects(() => store.readArtifact(cameraScope, artifactRef(imageBoard)), 'APPROVAL_REQUIRED');
     assert((await store.readArtifact({ ...scope, actor: 'owner' }, ms)).id === ms.id, 'Visual review invalidated the manuscript');
-    await visual.decideVisualApproval(projectId, chat.id, approval.id, true, '');
+    await visual.decideVisualApproval(approval, 'select');
     assert((await store.readArtifact(cameraScope, artifactRef(imageBoard))).id === imageBoard.id, 'Approved image remained blocked');
     await db.deleteProjectAsset(projectId, photo.id);
     await rejects(() => store.readArtifact(cameraScope, artifactRef(imageBoard)), 'ASSET_MISSING');

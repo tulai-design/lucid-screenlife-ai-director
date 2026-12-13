@@ -102,6 +102,7 @@ export function writingMode(mode: ReturnType<typeof creativeMode>) {
 /** Restrict only clear creative requests. Administrative and delivery actions keep their own routes. */
 export function creativeMode(input: AgentInput) {
   const request = input.messages.at(-1)?.text.trim() ?? '';
+  if (input.visualDecision) return input.visualDecision.action === 'cut' ? 'cut' : 'other';
   if (input.designDecision || input.manuscriptDecision) return 'cut';
   // Story text often mentions QQ going online, invitations or a character publishing a post.
   // Evaluate the instruction separately when the author ends a paste with an explicit command.

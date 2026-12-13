@@ -10,6 +10,7 @@ import { ARTIFACT_STORES, currentArtifact, requireManuscriptApproval } from './a
 import { database, result, write } from './workspaceDatabase.ts';
 import { assertRunFence, backgroundLeaseId, announceRun, LEASE_MS, runLeaseId } from './runFence.ts';
 import { hasQueueApproval } from './messageQueue.ts';
+import { requireVisualDecision } from './visualApprovalStore.ts';
 import { requireDesignPick } from './designPlanStore.ts';
 
 export async function listRecoveryRuns(projectId: string, chatId?: string) {
@@ -47,6 +48,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
         throw Error('所选材料与当前会话、剧集或正式剧本不一致');
       }
     }
+    if (input.visualDecision) await requireVisualDecision(tx, chat, input.visualDecision, runId);
     if (input.designDecision) {
       if (input.designDecision.chatId !== chatId || !sameBrief(input.designDecision.creativeBrief, input.creativeBrief)) throw Error('方案与当前对话或已选取舍不符');
       await requireDesignPick(tx, chat, episode, input.designDecision, runId);

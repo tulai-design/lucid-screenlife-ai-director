@@ -34,7 +34,7 @@ export function selectedMaterials(input: AgentInput) {
   const sheets = input.designDecision?.sheets ?? [];
   const requested = new Set((input.assets ?? []).map(asset => asset.ref).filter(id => id.startsWith('asset:')));
   if (baseline) for (const id of referencedAssets(baseline.script)) requested.add(`asset:${id}`);
-  const refs = [source, parent, ...(input.designDecision?.attachments ?? []), ...sheets.map(sheet => sheet.ref),
+  const refs = [source, parent, input.visualDecision?.action === 'cut' ? input.visualDecision.target : undefined, ...(input.designDecision?.attachments ?? []), ...sheets.map(sheet => sheet.ref),
     ...sheets.flatMap(sheet => sheet.body.blocks.flatMap(block => block.assets)),
     ...input.artifacts.filter(item => item.ref.kind === 'asset' && requested.has(item.ref.id)).map(item => item.ref),
   ].filter((ref): ref is ArtifactRef => Boolean(ref));

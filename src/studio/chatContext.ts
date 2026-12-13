@@ -180,7 +180,7 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
   const mode = creativeMode(input);
   if (mode === 'explore' || writingMode(mode)) {
     // Keep author choices across compaction, excluding assistant suggestions, dialogue and transient commands.
-    const prior = chat.messages.filter(item => item.role === 'user' && !item.manuscriptDecision && !item.designPick);
+    const prior = chat.messages.filter(item => item.role === 'user' && !item.visualDecision && !item.manuscriptDecision && !item.designPick);
     let brief = input.creativeBrief;
     if (prior.at(-1)?.text === request) prior.pop();
     if (/^(?:新故事|换个故事|另起一个故事|忘掉之前的要求)/.test(request.trim())) return input;

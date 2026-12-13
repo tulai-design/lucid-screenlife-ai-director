@@ -532,7 +532,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     let preparedAssets = references;
     const user: ProjectMessage = {
       id: roundId, roundId, startedAt: Date.now(), role: 'user', text: message.text.trim() || '请查看我引用的资源。',
-      manuscriptDecision: queued?.entry.manuscriptDecision, designPick: queued?.entry.designPick,
+      visualDecision: queued?.entry.visualDecision, manuscriptDecision: queued?.entry.manuscriptDecision, designPick: queued?.entry.designPick,
     };
     const firstLine = user.text.trim().split(/\r?\n/, 1)[0];
     const title = [...firstLine].slice(0, MAX_CHAT_TITLE_LENGTH).join('');
@@ -572,6 +572,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history,
       preparedAssets, research, mentions.filter(member => saved.members.includes(member)), available);
     if (snapshot?.manuscriptDecision) input.contextSummary = snapshot.contextSummary;
+    input.visualDecision = snapshot?.visualDecision ?? user.visualDecision;
     input.manuscriptDecision = snapshot?.manuscriptDecision ?? user.manuscriptDecision;
     input.designDecision = snapshot?.designDecision ?? (user.designPick && await loadDesignDecision(saved, user.designPick));
     if (input.designDecision) {
@@ -586,7 +587,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       viewingDraft && (targetDraft.versions.length || /原稿|稿子/.test(user.text));
     const ambiguousEdit = targetDraft.available.length > 1 && (mode === 'rewrite' ||
       !available.length && mode !== 'cut' && /修改|换成|改成|试试用/.test(user.text));
-    if (!snapshot && !input.manuscriptDecision && !input.designDecision && !input.reviewDraft && (missingDraft || ambiguousEdit)) {
+    if (!snapshot && !input.visualDecision && !input.manuscriptDecision && !input.designDecision && !input.reviewDraft && (missingDraft || ambiguousEdit)) {
       const choices = targetDraft.versions.map((ref, i) => {
         const draft = targetDraft.available.find(item => sameArtifact(item.artifact, ref));
         return draft && `第 ${i + 1} 版《${draft.title}》`;
@@ -611,7 +612,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       else if (request) input.creativeBrief = authorBrief(request.text);
     } else if (planRequest && planRequest !== user.text) input.creativeBrief = authorBrief(planRequest);
     const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing, ['plan', 'review', 'explore'].includes(mode));
-    if (!snapshot && version && mode === 'cut' && !input.designDecision) {
+    if (!snapshot && !input.visualDecision && version && mode === 'cut' && !input.designDecision) {
       const ref = target?.proposal?.artifacts?.candidate;
       const selected = available.find(item => ref && item.artifacts && sameArtifact(ref, item.artifacts.candidate));
       if (!selected) throw new Error('指定的粗剪已过期或不可用，请选择当前版本。');
@@ -622,7 +623,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       const prior = input.scriptCandidates?.[0]?.artifacts?.candidate;
       const { reuse, text } = roughCutSource(saved.messages.flatMap(item => item.role === 'system' ? [] :
         [{ role: item.role, member: item.member, text: item.text }]), Boolean(prior));
-      input.parentCandidate = snapshot ? snapshot.parentCandidate : !input.manuscriptDecision && (reuse || version) ? prior : undefined;
+      input.parentCandidate = snapshot ? snapshot.parentCandidate : !input.manuscriptDecision && (reuse || version || input.visualDecision?.action === 'cut') ? prior : undefined;
       const parent = input.parentCandidate && await readArtifact(scope, input.parentCandidate);
       if (parent && (parent.kind !== 'script_candidate' || parent.body.originChatId !== chatId || parent.body.baseRevision !== episode.revision ||
           confirmed?.approved && (!input.episode.manuscript || !sameArtifact(input.episode.manuscript.artifact, parent.body.manuscript)))) {
@@ -638,9 +639,10 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         if (pinned && reviewed?.creativeBrief && sameArtifact(pinned, reviewed.artifact) && !snapshot && !parent) {
           input.creativeBrief = creativeBrief(reviewed.creativeBrief, input.creativeBrief);
         }
+        if (input.visualDecision && !pinned && !episode.script.trim()) throw Error('图片已选定，请先提供原稿或粗剪再更新。');
         const title = `拍摄依据 · 第 ${episode.number} 集`;
         const source = pinned ? await readArtifact(scope, pinned) : await saveArtifact(scope, {
-          kind: 'manuscript', shootingSource: true, summary: title, idempotencyKey: `${roundId}:source`, body: { title, markdown: text, scenes: [] },
+          kind: 'manuscript', shootingSource: true, summary: title, idempotencyKey: `${roundId}:source`, body: { title, markdown: input.visualDecision ? episode.script : text, scenes: [] },
         }, signal);
         if (source.kind !== 'manuscript') throw new Error('无法锁定拍摄原文');
         input.episode.source = { title: source.body.title, text: manuscriptMarkdown(source.body), artifact: artifactRef(source) };

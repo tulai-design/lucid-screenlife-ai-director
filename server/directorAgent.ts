@@ -22,6 +22,7 @@ import { isArtifactTool } from '../src/director/artifactTools.ts';
 import { artifactFailure, artifactIssues, bodyRefs, manuscriptMarkdown, saveManuscriptSchema, ArtifactValidationError, validateArtifactCapabilities, validateArtifactDependencies } from '../src/director/artifactValidation.ts';
 import { sceneIdSchema, scopeSchema, uuidSchema, type ContractIssue } from '../src/director/productionContract.ts';
 import { creativeBriefSchema, creativeBrief, sameBrief } from '../src/director/creativeBrief.ts';
+import { visualDecisionSchema } from '../src/director/visualApproval.ts';
 import { designContribution, directorDesignSchema, designDecisionSchema, type DesignDraft } from '../src/director/designPlan.ts';
 import { hashContract } from '../src/director/productionContract.ts';
 import { buildCandidateReview, qcReportDraftSchema } from '../src/director/candidateReview.ts';
@@ -211,6 +212,9 @@ function parseInput(value: unknown): AgentInput {
   projectBibleContext(input.projectBible, input as AgentInput);
   const brief = creativeBriefSchema.safeParse(input.creativeBrief);
   if (!input.chatId || !uuidSchema.safeParse(input.chatId).success || !brief.success) throw new BodyError('会话或本轮创作要求无效');
+  const visual = visualDecisionSchema.safeParse(input.visualDecision);
+  if (input.visualDecision !== undefined && (!visual.success || decision || input.designDecision ||
+      !input.artifacts.some(item => sameArtifact(item.ref, visual.data.target)))) throw new BodyError('关键图决定与本轮材料不符');
   const design = input.designDecision && designDecisionSchema.safeParse(input.designDecision);
   const source = episode?.manuscript?.artifact ?? episode?.source?.artifact;
   const parent = input.parentCandidate && artifactRefSchema.safeParse(input.parentCandidate);
@@ -243,6 +247,7 @@ function parseInput(value: unknown): AgentInput {
     protocolVersion: PRODUCTION_PROTOCOL, runFence,recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
     chatId: input.chatId, creativeBrief: creativeBrief(brief.data),
     reviewDraft: reviewDraft?.success ? reviewDraft.data : undefined,
+    visualDecision: visual.success ? visual.data : undefined,
     designDecision: design?.success ? design.data : undefined,
     manuscriptDecision: decision && { approvalId: decision.approvalId, artifact: decision.artifact },
     episode: episode && {
@@ -692,6 +697,8 @@ async function runAgent(
             }
           }
         }
+        if (command.name === 'request_visual_approval' && input.visualDecision?.action === 'redo' &&
+            command.data.replaces !== input.visualDecision.approvalId) throw Error('重做只能替换本次退回的关键图');
         const receipt = await requestWorkspace(messageId, command, toolSignal);
         if ('error' in receipt) throw receipt.issues ? new ArtifactValidationError(receipt.issues) : new Error(receipt.error);
         detail = receipt.detail || workspaceToolLabel(name);

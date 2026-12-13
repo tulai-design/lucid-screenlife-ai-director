@@ -18,7 +18,6 @@ import WorkspaceDeletionCard from './WorkspaceDeletionCard';
 import ProjectBibleCard from './ProjectBibleCard';
 import VisualApprovalCard from './VisualApprovalCard';
 import { decideVisualApproval } from './visualApprovalStore';
-import { visualDecisionText, type VisualApproval } from '../director/visualApproval';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity, ArrowUpRight, Bookmark, BookOpen, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileDiff, FileText, Globe, Image as ImageIcon, Music2, Paperclip, PenLine, Play, Plug, Settings2, Sparkles, Users, X,
@@ -485,11 +484,6 @@ export default function DirectorConversation({
     });
   }
 
-  function continueVisual(approval: VisualApproval) {
-    if (!model?.configured) { onSettings(); return; }
-    send({ text: visualDecisionText(approval), model: model.id, sources: [], files: [] });
-  }
-
   function queueMessage(message: ComposerMessage, mode: 'next' | 'immediate') {
     setError('');
     const profile = models.find(item => item.id === message.model);
@@ -588,7 +582,7 @@ export default function DirectorConversation({
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
   const isEmpty = !conversation.some(message => message.role !== 'system');
   const transcript = useMemo(() => (isEmpty ? [] : conversation).map(message => {
-    if (message.manuscriptDecision || message.designPick) return { id: message.id, role: 'system' as const, text: message.text };
+    if (message.visualDecision || message.manuscriptDecision || message.designPick) return { id: message.id, role: 'system' as const, text: message.text };
     if (message.role === 'assistant' && isSpecialistRole(message.member)) return { id: message.id, role: 'assistant' as const, text: '' };
     return message;
   }), [conversation, isEmpty]);
@@ -789,8 +783,9 @@ export default function DirectorConversation({
         }))} />)}
       {chat.visualApprovals?.filter(approval => approval.taskId === item.id).map(approval => <VisualApprovalCard key={approval.id}
         approval={approval} asset={assets.find(asset => `asset:${asset.id}` === approval.target.id)} busy={active}
-        onContinue={() => continueVisual(approval)} onDecision={async (approved, reason) => {
-          await decideVisualApproval(project.id, chat.id, approval.id, approved, reason);
+        onDecision={async (action, reason) => {
+          if ((action === 'cut' || action === 'redo') && !model?.configured) { onSettings(); return; }
+          await decideVisualApproval(approval, action, reason, model?.id);
           await onCommit(stored => stored);
         }} />)}
       {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
@@ -868,7 +863,7 @@ export default function DirectorConversation({
       isMessageStreaming={message => isStreaming(messages.get(message.id))}
       beforeMessage={message => {
         const item = messages.get(message.id);
-        if (item?.manuscriptDecision || item?.designPick) return null;
+        if (item?.visualDecision || item?.manuscriptDecision || item?.designPick) return null;
         if (item?.role === 'user') return <p className="studio-owner-name">你 <span>群主</span><MemberIcon member="owner" /></p>;
         if (item?.role !== 'assistant') return null;
         return isSpecialistRole(item.member) ? renderMemberMessage(item, item.member) : renderIdentity(item);

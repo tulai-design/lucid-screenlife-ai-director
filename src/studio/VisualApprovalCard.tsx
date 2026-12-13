@@ -5,12 +5,11 @@ import { Textarea } from '@/components/ui/textarea';
 import AIToolApproval from '@/components/kokonutui/ai-tool-approval';
 import MediaPreviewDialog, { useObjectUrl } from './MediaPreviewDialog';
 import type { ProjectAsset } from './projectStore';
-import type { VisualApproval } from '../director/visualApproval';
+import type { VisualAction, VisualApproval } from '../director/visualApproval';
 
-export default function VisualApprovalCard({ approval, asset, busy, onDecision, onContinue }: {
+export default function VisualApprovalCard({ approval, asset, busy, onDecision }: {
   approval: VisualApproval; asset?: ProjectAsset; busy: boolean;
-  onDecision(approved: boolean, reason: string): Promise<void>;
-  onContinue(): void;
+  onDecision(action: VisualAction, reason: string): Promise<void>;
 }) {
   const src = useObjectUrl(asset?.file);
   const [preview, setPreview] = useState(false);
@@ -18,9 +17,9 @@ export default function VisualApprovalCard({ approval, asset, busy, onDecision, 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const opener = useRef<HTMLButtonElement>(null);
-  async function decide(approved: boolean) {
+  async function decide(action: VisualAction) {
     setPending(true); setError('');
-    try { await onDecision(approved, reason); }
+    try { await onDecision(action, reason); }
     catch (error) { setError(error instanceof Error ? error.message : '审批保存失败'); }
     finally { setPending(false); }
   }
@@ -33,14 +32,19 @@ export default function VisualApprovalCard({ approval, asset, busy, onDecision, 
     {approval.beats.length > 0 && <small>{approval.beats.map(beat => `${beat.sceneId} / ${beat.beatId}`).join(' · ')}</small>}
     {approval.status === 'pending' ? <>
       <Textarea aria-label="图片修改意见" placeholder="需要重做时，填写希望修改的内容" maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} disabled={busy || pending} />
-      <AIToolApproval className="studio-export-approval" allowAlways={false} labels={{ allow: '确认图片', deny: '退回美术' }}
+      <AIToolApproval className="studio-export-approval" allowAlways={false} labels={{ allow: '仅选定此图', deny: '退回美术' }}
         calls={[{ id: approval.id, tool: 'request_visual_approval', title: '确认关键图片', icon: <ImageIcon size={16} />,
-          input: { 用途: approval.purpose }, state: 'approval-requested', disabled: busy || pending }]}
-        onRespond={(_id, approved) => void decide(approved)} />
+          input: { 用途: approval.purpose }, state: 'approval-requested', disabled: busy || pending || !asset }]}
+        onRespond={(_id, approved) => void decide(approved ? 'select' : 'reject')} />
     </> : approval.status !== 'superseded' && <>
       {approval.reason && <p>修改意见 · {approval.reason}</p>}
-      <Button variant="outline" size="sm" disabled={busy} onClick={onContinue}>{approval.status === 'rejected' ? '让美术重做' : '继续制作'}</Button>
     </>}
+    {approval.status !== 'superseded' && (approval.continuationId
+      ? <p role="status">{approval.status === 'rejected' ? '重做' : '更新粗剪'}请求已受理</p>
+      : <Button variant="outline" size="sm" disabled={busy || pending || !asset}
+          onClick={() => void decide(approval.status === 'rejected' ? 'redo' : 'cut')}>
+          {approval.status === 'rejected' ? '让美术重做' : '采用此图并更新粗剪'}
+        </Button>)}
     {error && <p role="alert" className="studio-member-error">{error}</p>}
     {preview && asset && <MediaPreviewDialog items={[{ key: asset.id, kind: 'local', asset, name: asset.name, type: asset.type, isImage: true, isAudio: false }]}
       index={0} onChangeIndex={() => {}} onClose={() => setPreview(false)} restoreFocus={() => opener.current?.focus()} />}

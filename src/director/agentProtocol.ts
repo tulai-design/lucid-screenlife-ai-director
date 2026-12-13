@@ -202,6 +202,7 @@ export interface AgentInput {
   creativeBrief: import('./creativeBrief.ts').CreativeBrief;
   runFence?: RunFence;
   reviewDraft?: ArtifactRef;
+  visualDecision?: import('./visualApproval.ts').VisualDecision;
   manuscriptDecision?: ManuscriptDecision;
   designDecision?: import('./designPlan.ts').DesignDecision;
   recovery?: { tasks: import('./handoffProtocol').HandoffRecord[]; outputs: ArtifactRef[] };
