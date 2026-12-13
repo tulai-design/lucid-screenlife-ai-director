@@ -281,7 +281,13 @@ try {
       }), 'Expanded generation details and actions must fit the mobile conversation');
       if (screenshots) await (await page.$(selector)).screenshot({ path: join(screenshots, 'media-approval-mobile.png') });
       await page.setViewport({ width: 1440, height: 900 });
-      await page.click('.studio-main [aria-label="舞台"]');
+      // The responsive composer remounts its toolbar when the breakpoint changes.
+      await page.waitForFunction(() => {
+        const stage = document.querySelector('.studio-main [aria-label="舞台"]');
+        if (!stage?.getClientRects().length || stage.disabled) return false;
+        stage.click();
+        return true;
+      });
       await page.waitForSelector(selector, { hidden: true });
       assert.equal(await page.$('[role="dialog"]'), null);
       await page.click('.studio-workbench-back');
