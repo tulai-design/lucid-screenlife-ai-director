@@ -57,7 +57,7 @@ export function reorderQueuedMessages(queue: ChatMessageQueue, ids: readonly str
 }
 
 export function hasQueueApproval(chat: StudioChat, episode: StudioEpisode) {
-  return Boolean(chat.visualApprovals?.some(item => item.status === 'pending' || item.status === 'rejected')) || chat.messages.some(({ proposal, manuscriptProposal, videoExport, bibleProposals }) =>
+  return chat.messages.some(({ proposal, manuscriptProposal, videoExport, bibleProposals }) =>
     proposal?.status === 'pending' && !proposal.roughCut && !isProposalStale(episode, proposal) ||
     manuscriptProposal?.status === 'pending' && !manuscriptProposal.automatic && manuscriptProposal.episodeId === episode.id &&
       (manuscriptProposal.previousId === (episode.selectedManuscriptId ?? null) || manuscriptProposal.resourceId === episode.selectedManuscriptId) ||

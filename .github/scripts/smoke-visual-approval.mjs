@@ -98,7 +98,7 @@ try {
     try { await visual.requestVisualApproval({ ...scope, actor: 'director' }, { idempotencyKey: crypto.randomUUID(), target: { ...refs[1], revision: refs[1].revision + 1 }, purpose: '过期引用', composition: '检查', beats: [] }); } catch { staleDenied = true; }
     return { denied, staleDenied, blocked: queue.hasQueueApproval(chat, episode), status: chat.visualApprovals[0].status };
   }, { projectId, chatId, firstId, refs });
-  assert.deepEqual(rejected, { denied: true, staleDenied: true, blocked: true, status: 'rejected' });
+  assert.deepEqual(rejected, { denied: true, staleDenied: true, blocked: false, status: 'rejected' });
   proposal = { ...proposal, idempotencyKey: crypto.randomUUID(), target: refs[1], replaces: firstId };
   await page.evaluate(() => [...document.querySelectorAll('.studio-visual-approval button')].find(button => button.textContent.includes('让美术重做')).click());
   await page.waitForFunction(() => document.querySelectorAll('.studio-visual-approval').length === 2);

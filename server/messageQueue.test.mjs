@@ -79,3 +79,14 @@ test('recovering an interrupted round keeps later messages and ordinary stop lea
   assert.equal(nextQueuedMessage(chat({ ...stopped, paused: undefined }), episode), pending);
   assert.equal(removeQueuedMessage(stopped, pending.id).paused, undefined);
 });
+
+test('visual review only gates dependent artifacts, including after rejection', () => {
+  const first = entry('聊聊开场');
+  for (const status of ['pending', 'rejected']) {
+    const state = { ...chat({ items: [first] }), visualApprovals: [{ status }] };
+    assert.equal(nextQueuedMessage(state, episode), first);
+    assert.equal(beginQueuedMessage(state, episode, first)?.activeId, first.id);
+    state.messages.push({ videoExport: { status: 'approval', revision: episode.revision } });
+    assert.equal(nextQueuedMessage(state, episode), undefined);
+  }
+});
