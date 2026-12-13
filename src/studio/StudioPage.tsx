@@ -67,6 +67,7 @@ const COMPACT_WORKSPACE = '(max-width: 960px)';
 
 type View = 'conversation' | 'script' | 'stage';
 type ResourceTab = ResourceLocation;
+type ProposalPreview = { script: string; framing: StageFraming; throughLine?: number };
 
 interface StudioLocation {
   projectId: string;
@@ -220,7 +221,7 @@ export default function StudioPage() {
   }
   const [section, setSection] = useState(readSection);
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
-  const [previewingProposal, setPreviewingProposal] = useState<{ script: string; framing: StageFraming; throughLine?: number }>();
+  const [previewingProposal, setPreviewingProposal] = useState<ProposalPreview>();
   const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
   const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing }), [videoDefaults, episode?.framing]);
   const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
@@ -335,7 +336,15 @@ export default function StudioPage() {
   const exportSubmissions = useRef(new Set<string>());
 
   const parsed = useMemo(() => parseDirectorScript(scriptDoc.script), [scriptDoc.script]);
-  const scenes = useMemo(() => sceneMarkers(scriptDoc.script, parsed.steps), [scriptDoc.script, parsed.steps]);
+  // The editor and exports always use the episode. The monitor follows the cut and its audition range.
+  const monitor = useMemo(() => {
+    const script = previewingProposal?.script ?? scriptDoc.script;
+    const { steps, errors } = previewingProposal ? parseDirectorScript(script) : parsed;
+    const end = previewingProposal?.throughLine;
+    const visible = end === undefined ? steps : steps.filter(step => step.line <= end);
+    return { script, steps: visible, errors, scenes: sceneMarkers(script, visible) };
+  }, [previewingProposal, scriptDoc.script, parsed]);
+  const monitorValid = monitor.steps.length > 0 && !monitor.errors.length && !loadingProject;
   const errorLines = useMemo(() => new Set(parsed.errors.map(({ line }) => line)), [parsed.errors]);
   const selected = parsed.steps.find(({ line }) => line === selectedLine);
   const valid = parsed.steps.length > 0 && parsed.errors.length === 0 && !loadingProject;
@@ -365,6 +374,7 @@ export default function StudioPage() {
     stageRef.current = null;
     for (const url of previewUrls.current) URL.revokeObjectURL(url);
     previewUrls.current = [];
+    if (previewingProposal) setSceneResult(undefined);
     setPreviewingProposal(undefined);
     replay.current = next ?? null;
     setProgress(INITIAL_STAGE_PROGRESS);
@@ -533,7 +543,7 @@ export default function StudioPage() {
     if (next === view) return;
     const compact = matchMedia(COMPACT_WORKSPACE).matches;
     if (next === 'stage') setStageOpen(true);
-    if (next === 'conversation' || (next === 'script' && compact && stageOpen)) closeStage();
+    if (next === 'conversation' || (next === 'script' && (compact || previewingProposal) && stageOpen)) closeStage();
     setRoute(current => ({ ...current, view: next }));
     setPicking(false);
     const url = new URL(location.href);
@@ -554,7 +564,7 @@ export default function StudioPage() {
   function openCheckLine(check: StageCheckSnapshot, line: number) {
     if (line < 1) return;
     const arrayScript = check.script.trimStart().startsWith('[');
-    if (arrayScript || check.script !== scriptDoc.script) {
+    if (previewingProposal || arrayScript || check.script !== scriptDoc.script) {
       let source = check.script;
       if (arrayScript) {
         try {
@@ -568,17 +578,25 @@ export default function StudioPage() {
     if (line <= scriptDoc.script.split('\n').length) selectLine(line);
   }
 
-  function play(throughLine?: number, proposal?: string, proposalFraming: StageFraming = framing) {
+  function openMonitorLine(line: number) {
+    if (previewingProposal) openCheckLine(previewingProposal, line);
+    else selectLine(line);
+  }
+
+  function play(throughLine?: number, proposal?: ProposalPreview) {
     if ((!valid && proposal === undefined) || previewBusy || loadingProject) return;
-    const source = proposal ?? scriptDoc.script;
+    const source = proposal?.script ?? scriptDoc.script;
     const nextUrls = new Map<string, string>();
     try {
       for (const asset of assetsForScript(source, projects.assets)) nextUrls.set(asset.id, URL.createObjectURL(asset.file));
       const script = resolveProjectAssets(source, id => nextUrls.get(id));
       if (view !== 'script' || matchMedia(COMPACT_WORKSPACE).matches) changeView('stage');
-      resetStage({ script, options: { baseUrl: project.baseUrl, throughLine } });
+      resetStage({ script, options: { baseUrl: project.baseUrl, throughLine: throughLine ?? proposal?.throughLine } });
       previewUrls.current = [...nextUrls.values()];
-      if (proposal !== undefined) setPreviewingProposal({ script: proposal, framing: proposalFraming, throughLine });
+      if (proposal) {
+        setSceneResult(undefined);
+        setPreviewingProposal(proposal);
+      }
       setStageOpen(true);
     } catch (failure) {
       for (const url of nextUrls.values()) URL.revokeObjectURL(url);
@@ -587,7 +605,7 @@ export default function StudioPage() {
   }
 
   async function checkScene(scene: { label: string; throughLine: number }) {
-    if (!valid || previewBusy || sceneCheck.current) return;
+    if (!monitorValid || previewBusy || sceneCheck.current) return;
     const controller = new AbortController();
     sceneCheck.current = controller;
     setCheckingScene(scene.throughLine);
@@ -595,9 +613,9 @@ export default function StudioPage() {
     try {
       const checkId = crypto.randomUUID();
       const report = await checkStagePlayback({
-        checkId, script: scriptDoc.script, throughLine: scene.throughLine, scene: scene.label,
+        checkId, script: monitor.script, throughLine: scene.throughLine, scene: scene.label,
       }, {
-        baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), ...framing,
+        baseUrl: project.baseUrl, library: new Map(projects.assets.map(asset => [asset.id, asset])), ...monitorFraming,
         onSurface(surface) {
           setScenePreview(surface ? { id: checkId, scene: scene.label, realtime: false, surface, stop() {
             controller.abort();
@@ -606,7 +624,7 @@ export default function StudioPage() {
         },
       }, controller.signal);
       if (!controller.signal.aborted) {
-        setSceneResult({ script: scriptDoc.script, scene: scene.label, report, framing });
+        setSceneResult({ script: monitor.script, scene: scene.label, report, framing: monitorFraming });
         notify(report.status === 'passed' ? `试跑通过 · ${scene.label}` : `试跑需要检查 · ${scene.label}`,
           report.status === 'passed' ? 'done' : 'error');
       }
@@ -827,7 +845,7 @@ export default function StudioPage() {
             <Button variant="outline" size="sm" className="studio-workbench-back" title="返回创作群聊" onClick={() => changeView('conversation')}><RiArrowLeftLine size={15} /><span>对话</span></Button>
             <div className="studio-workbench-title" title={exportTitle}>
               <h1>{exportTitle}</h1>
-              <small>{parsed.errors.length ? `${parsed.errors.length} 个脚本错误` : `${parsed.steps.length} 步 · ${scenes.length} 场`}</small>
+              <small>{monitor.errors.length ? `${monitor.errors.length} 个脚本错误` : `${monitor.steps.length} 步 · ${monitor.scenes.length} 场`}</small>
             </div>
           </div>
           <div className="studio-workbench-right">
@@ -917,26 +935,26 @@ export default function StudioPage() {
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status, proposal) => projects.decide(project.id, chat.id, id, status, proposal)}
               onSaveDesign={(id, change) => projects.saveDesign(project.id, chat.id, id, change)}
               onManuscriptDecision={(id, action, card) => projects.decideManuscript(project.id, chat.id, id, action, card)}
-              onPreview={(script, checked, throughLine) => play(throughLine, script, checked)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
+              onPreview={(script, checked, throughLine) => play(undefined, { script, framing: checked ?? framing, throughLine })} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>
 
           {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>
             <div className="studio-preview-panel">
               <div className="studio-panel-head studio-preview-head">
                 <div className="studio-panel-title-group">
-                  <h2><MonitorPlay size={16} /><span>{previewingProposal ? '提案预览' : '舞台监视器'}</span></h2>
+                  <h2><MonitorPlay size={16} /><span>{previewingProposal?.throughLine ? '片段试听' : previewingProposal ? '提案预览' : '舞台监视器'}</span></h2>
                   <span className="studio-profile-state" data-connected={progress.status === 'playing'}>
                     {progress.status === 'playing' ? '回放中' : progress.status === 'paused' ? '已暂停' : picking ? '点选锚点' : '就绪'}
                   </span>
                 </div>
                 <div className="studio-framing-controls">
-                  <Select value={monitorFraming.preset} disabled={previewBusy} onValueChange={ratio => { if (isFramePreset(ratio)) changeFraming({ preset: ratio }); }}>
+                  <Select value={monitorFraming.preset} disabled={previewBusy || !!previewingProposal} onValueChange={ratio => { if (isFramePreset(ratio)) changeFraming({ preset: ratio }); }}>
                     <SelectTrigger className="studio-render-select" aria-label="画幅" title="画幅"><SelectValue /></SelectTrigger>
                     <SelectContent align="end" position="popper">
                       {FRAME_RATIOS.map(ratio => <SelectItem key={ratio} value={ratio}>{ratio}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <Select value={monitorFraming.stageScale ?? 'normal'} disabled={previewBusy} onValueChange={scale => { if (isStageScale(scale)) changeFraming({ stageScale: scale }); }}>
+                  <Select value={monitorFraming.stageScale ?? 'normal'} disabled={previewBusy || !!previewingProposal} onValueChange={scale => { if (isStageScale(scale)) changeFraming({ stageScale: scale }); }}>
                     <SelectTrigger className="studio-render-select" aria-label="桌面内容大小"><SelectValue /></SelectTrigger>
                     <SelectContent align="end" position="popper">
                       {Object.entries(STAGE_SCALE_LABELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
@@ -947,18 +965,21 @@ export default function StudioPage() {
               </div>
               <StageMonitor key={stageVersion} framing={monitorFraming} picking={picking} onReady={onStageReady} onPick={(anchor) => { if (selectableTarget) changeStepField('target', anchor); if (view === 'stage' && matchMedia(COMPACT_WORKSPACE).matches) changeView('script'); else setPicking(false); }} />
               <div className="studio-transport">
-                <Button size="sm" className="studio-button studio-primary" disabled={progress.status === 'idle' && (!valid && !previewingProposal || startingPreview)} onClick={() => {
+                <Button size="sm" className="studio-button studio-primary" disabled={progress.status === 'idle' && (!monitorValid || startingPreview)} onClick={() => {
                   if (progress.status === 'playing') stageRef.current?.pause();
                   else if (progress.status === 'paused') stageRef.current?.resume();
-                  else play(previewingProposal?.throughLine, previewingProposal?.script, previewingProposal?.framing);
+                  else play(undefined, previewingProposal);
                 }}>
                   {progress.status === 'playing' ? <><RiPauseFill size={17} /> 暂停</> : <><RiPlayFill size={17} /> {progress.status === 'paused' ? '继续' : '播放'}</>}
                 </Button>
                 <Button variant="outline" size="icon-sm" className="studio-icon-button" title="停止回放" aria-label="停止回放" disabled={!previewBusy} onClick={stopPreview}><RiStopFill size={16} /></Button>
                 <Progress className="studio-progress" aria-label="回放进度" value={progress.totalSteps ? (progress.stepIndex + 1) / progress.totalSteps * 100 : 0} />
-                <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${parsed.steps.length} 步`}</span>
+                <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${monitor.steps.length} 步`}</span>
               </div>
-              {view === 'stage' && <div className="studio-render-actions">
+              {previewingProposal && <div className="studio-render-actions">
+                <p className="studio-export-blocker"><Info size={13} aria-hidden="true" />预览不会改动本集。发布和导出使用本集已保存的剧本。</p>
+              </div>}
+              {view === 'stage' && !previewingProposal && <div className="studio-render-actions">
                 <div className="studio-render-resolution">
                   <Select value={exportMethod} disabled={exportBusy} onValueChange={value => {
                     if (value === 'browser' || value === 'server') setExportMethod(value);
@@ -1001,27 +1022,27 @@ export default function StudioPage() {
             <Tabs className="studio-outline" value={panel} onValueChange={(value) => setPanel(value as typeof panel)} aria-label="回放细节">
               <div className="studio-outline-head">
                 <TabsList className="studio-tabs" aria-label="回放视图">
-                  <TabsTrigger value="scenes"><Clapperboard size={13} /> 场次 <span>{scenes.length}</span></TabsTrigger>
-                  <TabsTrigger value="steps"><ListChecks size={13} /> 步骤 <span>{parsed.steps.length}</span></TabsTrigger>
+                  <TabsTrigger value="scenes"><Clapperboard size={13} /> 场次 <span>{monitor.scenes.length}</span></TabsTrigger>
+                  <TabsTrigger value="steps"><ListChecks size={13} /> 步骤 <span>{monitor.steps.length}</span></TabsTrigger>
                   <TabsTrigger value="logs"><Terminal size={13} /> 日志</TabsTrigger>
                 </TabsList>
               </div>
               <TabsContent value="scenes" className="studio-outline-content">
-                {scenes.length ? scenes.map((scene) => <div className="studio-outline-row" key={scene.line}>
-                  <Button variant="ghost" className="studio-row-button" title={scene.label} onClick={() => selectLine(scene.line)}><span className="studio-line-ref">L{scene.line}</span><span>{scene.label}</span><small>{scene.count} 步</small></Button>
-                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="检查本场运行路径" aria-label={`试跑${scene.label}`} aria-busy={checkingScene === scene.throughLine} disabled={previewBusy || !valid || checkingScene !== undefined} onClick={() => void checkScene(scene)}><ListChecks size={15} /></Button>
-                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !valid} onClick={() => play(scene.throughLine)}><RiPlayFill size={16} /></Button>
+                {monitor.scenes.length ? monitor.scenes.map((scene) => <div className="studio-outline-row" key={scene.line}>
+                  <Button variant="ghost" className="studio-row-button" title={scene.label} onClick={() => openMonitorLine(scene.line)}><span className="studio-line-ref">L{scene.line}</span><span>{scene.label}</span><small>{scene.count} 步</small></Button>
+                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="检查本场运行路径" aria-label={`试跑${scene.label}`} aria-busy={checkingScene === scene.throughLine} disabled={previewBusy || !monitorValid || checkingScene !== undefined} onClick={() => void checkScene(scene)}><ListChecks size={15} /></Button>
+                  <Button variant="ghost" size="icon-sm" className="studio-icon-button" title="从头回放至本场结束" aria-label={`回放至${scene.label}`} disabled={previewBusy || !monitorValid} onClick={() => play(scene.throughLine, previewingProposal)}><RiPlayFill size={16} /></Button>
                 </div>) : <p className="studio-empty">暂无可用场次</p>}
                 {sceneResult?.report && <StageCheckResult id={sceneResult.scene ?? scriptDoc.id} report={sceneResult.report} framing={sceneResult.framing}
                   label={sceneResult.scene} onOpenLine={line => openCheckLine(sceneResult, line)} />}
               </TabsContent>
               <TabsContent value="steps" className="studio-outline-content">
-                {parsed.steps.length ? parsed.steps.map((step) => <Button variant="ghost" className="studio-row-button studio-step-row" key={step.line} data-active={step.line === progress.line && progress.status !== 'idle'} onClick={() => selectLine(step.line)}>
+                {monitor.steps.length ? monitor.steps.map((step) => <Button variant="ghost" className="studio-row-button studio-step-row" key={step.line} data-active={step.line === progress.line && progress.status !== 'idle'} onClick={() => openMonitorLine(step.line)}>
                   <span className="studio-line-ref">L{step.line}</span><code>{step.step.op}</code><span className="studio-step-summary">{stepSummary(step.step)}</span>
                 </Button>) : <p className="studio-empty">暂无可执行步骤</p>}
               </TabsContent>
               <TabsContent value="logs" className="studio-outline-content">
-                {progress.logs.length ? progress.logs.map((log, index) => <Button variant="ghost" className="studio-row-button studio-step-row" key={`${log.line}-${index}`} onClick={() => selectLine(log.line)}><span className="studio-line-ref">L{log.line}</span><span>{log.message}</span></Button>) : <p className="studio-empty">播放剧本后显示运行日志</p>}
+                {progress.logs.length ? progress.logs.map((log, index) => <Button variant="ghost" className="studio-row-button studio-step-row" key={`${log.line}-${index}`} onClick={() => openMonitorLine(log.line)}><span className="studio-line-ref">L{log.line}</span><span>{log.message}</span></Button>) : <p className="studio-empty">播放剧本后显示运行日志</p>}
               </TabsContent>
             </Tabs>
           </section>}

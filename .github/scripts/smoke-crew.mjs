@@ -914,6 +914,11 @@ try {
   }, rough);
   assert.deepEqual(await cuts(), [cutScript]);
   assert.match(await page.$eval('.studio-proposal', element => element.innerText), /播放粗剪/);
+  const checkOutline = async (steps, lastSceneCount) => {
+    assert.equal(await page.$eval('.studio-workbench-title small', el => el.textContent), `${steps} 步 · 2 场`);
+    assert.deepEqual(await page.$$eval('.studio-outline-row small', rows => rows.map(row => row.textContent)), ['2 步', `${lastSceneCount} 步`]);
+    assert.equal(await page.$('.studio-render-actions button'), null, 'A proposal must not expose export or publication of a different script');
+  };
   const playCut = async (version, volume) => {
     playedTrack = undefined;
     const buttons = await page.$$('.studio-proposal > .studio-proposal-actions button:first-child');
@@ -923,6 +928,7 @@ try {
     assert.ok(playedTrack, `No unmuted message track in rough cut v${version}`);
     assert.match(playedTrack.sourceRef, /\/sounds\/qq2010\/msg\.wav$/);
     assert.ok(Math.abs(playedTrack.volume - volume) < 0.001, `Unexpected v${version} volume ${playedTrack.volume}`);
+    await checkOutline(5, 3);
     await page.click('.studio-workbench-back');
     await page.waitForSelector('.studio-composer textarea', { visible: true });
     await page.waitForFunction(async (data, version) => {
@@ -983,6 +989,31 @@ try {
     assert.match(playedTrack.sourceRef, /msg\.wav$/);
     assert.ok(Math.abs(playedTrack.volume - volume) < 0.001);
     await page.waitForFunction(() => document.querySelector('.studio-step-counter')?.textContent.includes('/ 4'));
+    await checkOutline(4, 2);
+    if (index === 1) {
+      const tabs = await page.$$('.studio-outline [role="tab"]');
+      await tabs[1].click();
+      await page.waitForSelector('.studio-outline .studio-step-row', { visible: true });
+      const rows = await page.$$('.studio-outline .studio-step-row');
+      assert.equal(rows.length, 4);
+      await rows.at(-1).click();
+      await page.waitForSelector('.studio-check-dialog textarea[readonly]');
+      assert.equal(await page.$eval('.studio-check-dialog textarea', el => el.value), second);
+      await page.click('.studio-check-dialog-close');
+      await page.waitForSelector('.studio-check-dialog', { hidden: true });
+      await tabs[0].click();
+      await page.waitForSelector('button[aria-label="试跑Scene 02"]:enabled');
+      assert.ok(await page.$('.studio-framing-controls [aria-label="画幅"]:disabled'));
+      await page.click('button[aria-label="试跑Scene 02"]');
+      await page.waitForSelector('.studio-outline .studio-check-evidence');
+      assert.match(await page.$eval('.studio-outline .studio-check-evidence', el => el.textContent), /Scene 02 · L8/);
+      playedTrack = undefined;
+      await page.click('button[aria-label="回放至Scene 02"]');
+      await page.waitForFunction(() => document.querySelector('.studio-step-counter')?.textContent.includes('4 / 4'));
+      assert.ok(playedTrack && Math.abs(playedTrack.volume - volume) < 0.001);
+      await page.click('.studio-workbench-segment button:first-child');
+      await page.waitForFunction(() => document.querySelector('.studio-workbench-title small')?.textContent === '0 步 · 0 场');
+    }
     await page.click('.studio-workbench-back');
     await page.waitForSelector('.studio-composer textarea', { visible: true });
   }
