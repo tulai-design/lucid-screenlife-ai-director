@@ -11,6 +11,7 @@ import { runFenceSchema } from '../src/director/recoveryProtocol.ts';
 import { handoffRecordSchema } from '../src/director/handoffProtocol.ts';
 import { quantitativeQc } from '../src/director/quantitativeQc.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
+import { checkBeatEdits, checkBeatResult, locateBeat, targetsBeat } from '../src/director/beatRevision.ts';
 import { fetchArtifact, resolveArtifactRead } from './artifactAccess.ts';
 import { MemberTasks } from './memberTasks.ts';
 import { executeToolBatch } from './toolExecution.ts';
@@ -491,6 +492,7 @@ async function runAgent(
     return;
   }
 
+  const localParent = roughCut && !cardAction && targetsBeat(ownerRequest) ? input.parentCandidate : undefined;
   const previousCandidate = input.parentCandidate ? input.scriptCandidates?.[0] : roughCut ? undefined : candidates.values().next().value;
   if (requestedVideo && !scriptRequested && !input.script.trim()) {
     finishWithReason(previousCandidate ? '请先从全稿试跑结果点击「审阅此版」，再应用到本集剧本。' : '本集剧本为空，请先编排并应用 JSONL，再导出 MP4。');
@@ -801,7 +803,17 @@ async function runAgent(
           if (locked.kind !== 'script_candidate') artifactFailure('STALE_ARTIFACT', '锁定候选不可读');
           readSource = locked.body.script;
         }
+        let local;
+        if (localParent && !probe && !qcCandidate) {
+          if (assignedTask && !tasks.allowed(messageId, localParent)) throw Error('未分配指定的父候选');
+          const parent = await fetchArtifact(requestWorkspace, messageId, localParent, toolSignal);
+          if (parent.kind !== 'script_candidate' || parent.body.script !== previousCandidate?.script) throw Error('父候选版本已变化');
+          readSource = parent.body.script;
+          local = locateBeat(parent.body, ownerRequest);
+          if (edits) checkBeatEdits(local, edits);
+        }
         const script = candidate ?? (edits === undefined || Array.isArray(edits) && edits.length === 0 ? readSource : applyScriptEdits(readSource, edits).script);
+        if (local) checkBeatResult(readSource, script, local);
         if (!script.trim()) throw new Error('原剧本为 0 行，请把完整 JSONL 放入 candidate，再试跑候选稿');
         const { steps, errors } = parseDirectorScript(script);
         const selectedScene = scene ? resolveSceneTitle(scene, sceneMarkers(script, steps).map(item => ({ ...item, label: item.label.slice(0, 160) }))) : undefined;
@@ -927,6 +939,12 @@ async function runAgent(
             proof.body.runtimeReport.evidence?.sourceHash !== await hashContract(source.body.script) ||
             !sameStageFraming(proof.body.execution.framing, checkFraming) || !sameStageFraming(source.body.execution.framing, checkFraming)) {
           artifactFailure('EVIDENCE_MISSING', '候选原文、拍摄依据、画幅或全稿试跑凭证不一致');
+        }
+        if (localParent) {
+          if (!source.body.parentCandidate || !sameArtifact(source.body.parentCandidate, localParent)) throw Error('请提交从指定版本修改的新候选');
+          const parent = await fetchArtifact(requestWorkspace, messageId, localParent, toolSignal);
+          if (parent.kind !== 'script_candidate') throw Error('无法核对父候选');
+          checkBeatResult(parent.body.script, source.body.script, locateBeat(parent.body, ownerRequest));
         }
         const candidate = checkedProposal({ ...checked, report: proof.body.runtimeReport }, value.summary);
         if (checkBeforeExport && (!candidate.checkFraming || !sameStageFraming(candidate.checkFraming, checkFraming))) {

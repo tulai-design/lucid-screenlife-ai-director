@@ -1,3 +1,4 @@
+import { checkBeatResult, locateBeat, targetsBeat, type BeatRange } from '../director/beatRevision';
 import { reviewState, reviewTarget } from './manuscriptReview';
 import { authorBrief, creativeBrief, revisionBrief } from '../director/creativeBrief';
 import { selectedMaterials } from '../director/productionContext';
@@ -143,6 +144,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   let fence:RunFence|undefined;
   let planAnchors: string[] | undefined;
   let planRequest = '';
+  let localEdit: { ref: ArtifactRef; script: string; range: BeatRange } | undefined;
   let lockedSource: ArtifactRef | undefined;
   let lockedMaterials: ArtifactRef[] = [];
   let planAttachments: ArtifactRef[] = [];
@@ -397,6 +399,10 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
                 const locked = await readArtifact(scope, sourceRef);
                 if (locked.kind !== 'manuscript') throw Error('拍摄依据类型无效');
                 source = locked;
+                if (localEdit && !candidate) {
+                  if (!dependencies.some(ref => sameArtifact(ref, localEdit!.ref))) throw Error('本次派工未锁定选中的父候选');
+                  checkBeatResult(localEdit.script, script, localEdit.range);
+                }
                 candidate ??= await persistCandidate(scope, script, checkId, checkedFraming, sourceRef, dependencies, base.revision, selectedBrief);
               }
               const trial = new AbortController();
@@ -624,13 +630,29 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       const prior = input.scriptCandidates?.[0]?.artifacts?.candidate;
       const { reuse, text } = roughCutSource(saved.messages.flatMap(item => item.role === 'system' ? [] :
         [{ role: item.role, member: item.member, text: item.text }]), Boolean(prior));
-      input.parentCandidate = snapshot ? snapshot.parentCandidate : !input.manuscriptDecision && (reuse || version || input.visualDecision?.action === 'cut') ? prior : undefined;
+      const request = history.at(-1)?.text ?? '';
+      const scoped = !input.visualDecision && !input.designDecision && !input.manuscriptDecision && targetsBeat(request) &&
+        (Boolean(prior) || cuts.length > 0) && !/换个故事|新故事|重新开拍/.test(request);
+      if (scoped && (!prior || target && (!target.proposal?.artifacts || !sameArtifact(target.proposal.artifacts.candidate, prior)))) {
+        throw Error('指定粗剪已过期或不可用，请重新选择要修改的版本。');
+      }
+      input.parentCandidate = snapshot ? snapshot.parentCandidate : !input.manuscriptDecision && (scoped || reuse || version || input.visualDecision?.action === 'cut') ? prior : undefined;
       const parent = input.parentCandidate && await readArtifact(scope, input.parentCandidate);
       if (parent && (parent.kind !== 'script_candidate' || parent.body.originChatId !== chatId || parent.body.baseRevision !== episode.revision ||
           confirmed?.approved && (!input.episode.manuscript || !sameArtifact(input.episode.manuscript.artifact, parent.body.manuscript)))) {
         throw Error('选定的粗剪与当前会话或原稿不一致');
       }
       if (parent) {
+        if (scoped) {
+          try {
+            localEdit = { ref: artifactRef(parent), script: parent.body.script, range: locateBeat(parent.body, request) };
+          } catch (error) {
+            const text = error instanceof Error ? error.message : '请选择要修改的场次和节拍。';
+            await onCommit(stored => ({ ...stored, messages: [...stored.messages, { id: crypto.randomUUID(), role: 'assistant', member: 'director', roundId, text }] }));
+            finished = true;
+            return { sent: true, status: 'completed' };
+          }
+        }
         input.scriptCandidates = input.scriptCandidates?.filter(item => item.artifacts && sameArtifact(item.artifacts.candidate, parent));
         if (!snapshot) input.creativeBrief = revisionBrief(parent.body.creativeBrief, input.creativeBrief, user.text);
       } else input.scriptCandidates = [];
