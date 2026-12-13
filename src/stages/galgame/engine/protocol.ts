@@ -30,6 +30,7 @@ export const directionSchema = z.strictObject({
   movement: z.enum(ids('movement')).optional(), material: z.enum(ids('material')).optional(),
   emote: z.enum(ids('emote')).optional(), target: id.optional(), impact: z.enum(ids('impact')).optional(),
   layout: z.enum(ids('layout')).optional(), lettering: z.enum(ids('lettering')).optional(), draft: text.optional(),
+  muteTyping: z.boolean().optional(),
   box: z.enum(ids('box')).optional(), audio: z.enum(ids('audio')).optional(),
   prop: z.strictObject({ type: z.enum(ids('prop')), title: text.max(42), body: text.max(120) }).optional(),
   cues: z.array(cue).max(24).optional(),
@@ -40,7 +41,7 @@ const scriptFile = z.string().regex(/^[a-zA-Z0-9_-]+\.jsonl$/);
 export const manifestSchema = z.strictObject({
   format: z.literal('galgame-package/1'), id, title: text, chapter: text,
   subtitle: text.optional(), caption: text.optional(), weather: z.literal('rain').optional(),
-  theme: theme.optional(), showcase: z.boolean().optional(),
+  typingSound: z.boolean().optional(), theme: theme.optional(), showcase: z.boolean().optional(),
   afterEnding: z.strictObject({ ending: id, background: id, hideActors: z.boolean().optional() }).optional(),
   reel: z.strictObject({ title: text, script: scriptFile, entry: id }).optional(),
   script: scriptFile, entry: id,

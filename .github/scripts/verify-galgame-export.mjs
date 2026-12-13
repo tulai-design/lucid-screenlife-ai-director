@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const ffmpeg = (...args) => execFileSync(process.env.FFMPEG_BIN || 'ffmpeg', ['-v', 'error', ...args]);
 const videoPost = res => res.request().method() === 'POST' && res.url().endsWith('/api/director/export');
-async function verify(response, folder, name, ms, width, projectId) {
+export async function verify(response, folder, name, ms, width, projectId) {
   let job = await response.json();
   assert.equal(response instanceof Response ? response.status : response.status(), 202, JSON.stringify(job));
   if (projectId) assert.equal(job.episode.projectId, projectId);
@@ -67,13 +67,35 @@ export async function manualExport(page, folder, result) {
   await page.click('button[aria-label="舞台"]');
   await page.waitForSelector('button.studio-render-button:not(:disabled)');
   assert.equal(await page.$('[aria-label="MP4 导出方式"]'), null);
+  const typingSwitch = '.studio-typing-sound [role="switch"]';
+  assert.equal(await page.$eval(typingSwitch, el => el.getAttribute('aria-checked')), 'false');
+  await page.click(typingSwitch);
+  await page.waitForSelector(`${typingSwitch}[aria-checked="true"]`);
+  await page.waitForFunction(() => document.querySelector('#studio-mix-coverage')?.innerText.includes('打字音'));
+  await page.waitForFunction(async (id, manuscriptId) => {
+    const episode = (await (await import('/src/studio/projectStore.ts')).listEpisodes(id))[0];
+    return episode.revision === 2 && episode.script.includes('"typingSound":true') && (episode.scriptManuscriptId ?? null) === manuscriptId;
+  }, {}, result.projectId, result.manuscriptId ?? null);
   assert.equal(await page.evaluate(() => document.body.innerText.includes('发布本集')), false);
   await page.setViewport({ width: 390, height: 844 });
-  await page.waitForFunction(() => [...document.querySelectorAll('.studio-render-resolution button,.studio-render-button')].every(el => {
+  await page.waitForFunction(() => [...document.querySelectorAll('.studio-render-resolution button,.studio-render-button,.studio-typing-sound [role="switch"]')].every(el => {
     const r = el.getBoundingClientRect(); return r.width && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
   }));
   await page.waitForFunction(() => Boolean(document.querySelector('iframe[title="Galgame 舞台预览"]')?.contentWindow.__SIM_DIRECTOR__));
   if (process.env.CREW_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.CREW_SCREENSHOT_DIR, 'export-mobile.png') });
+  await page.click('.studio-transport .studio-primary');
+  await page.waitForFunction(() => document.querySelector('iframe[title="Galgame 舞台预览"]')?.contentWindow.keysPlayed > 0);
+  await page.click('.studio-transport .studio-primary');
+  const paused = await page.evaluate(() => {
+    const player = document.querySelector('iframe[title="Galgame 舞台预览"]').contentWindow;
+    const count = player.keysPlayed;
+    player.__SIM_DIRECTOR__.seek(2100);
+    player.__SIM_DIRECTOR__.seek(500);
+    return player.keysPlayed === count && player.__SIM_DIRECTOR__.getStatus() === 'paused';
+  });
+  assert.ok(paused, 'paused seeks must be silent');
+  await page.click('[aria-label="停止回放"]');
+  await page.waitForSelector(`${typingSwitch}:not(:disabled)`);
   const submitted = page.waitForResponse(videoPost);
   await page.click('button.studio-render-button');
   await verify(await submitted, folder, 'manual', result.durations[1], 1920, result.projectId);
@@ -90,6 +112,10 @@ export async function manualExport(page, folder, result) {
   const restored = Object.values(ids).map(id => page.waitForResponse(res => res.url().endsWith(`/api/director/export/${id}`) && res.status() === 200));
   await page.reload();
   await Promise.all(restored);
+  if (!await page.$(typingSwitch)) await page.click('button[aria-label="舞台"]');
+  await page.waitForSelector(`${typingSwitch}[aria-checked="true"]`);
+  await page.click(typingSwitch);
+  await page.waitForSelector(`${typingSwitch}[aria-checked="false"]`);
   await page.setViewport({ width: 1440, height: 900 });
 }
 
@@ -180,6 +206,24 @@ export async function checkSignals(page, folder) {
     for (const [id, blob] of assets) body.set(id, blob);
     return fetch(url, { method:'POST', headers:{ origin:url.origin }, body });
   };
+  const keyScript = [
+    { op: 'work', title: '打字音', typingSound: true },
+    { op: 'say', id: 'type', text: '票，明天。', durationMs: 700,
+      direction: { cues: [{ phrase: '明', pause: 200 }, { phrase: '天', speed: 'instant' }] } },
+    { op: 'say', id: 'quiet', text: '那就明天见。', durationMs: 500, direction: { muteTyping: true } },
+    { op: 'end', id: 'done', text: '完' },
+  ].map(s => JSON.stringify(s)).join('\n');
+  const keys = { ...request, script: keyScript, resolution: '1080p' };
+  assert.equal((await post({ ...keys, format: 'wav', script: keyScript.replace('true', 'false') })).status, 400);
+  const keyWav = await verify(await post({ ...keys, format: 'wav' }), folder, 'typing', 1200, 0);
+  const keyVideo = await verify(await post(keys), folder, 'typing', 1200, 1920);
+  for (const at of [47, 341]) {
+    assert.ok(keyWav.rms(at, at + 12) > 100 && keyVideo.rms(at, at + 12) > 100, `Missing strike at ${at}`);
+  }
+  for (const [from, to] of [[0, 47], [83, 341], [377, 1200]]) {
+    assert.equal(keyWav.rms(from, to), 0, `Unexpected strike at ${from}`);
+    assert.ok(keyVideo.rms(from + 12, to - 12) < 10);
+  }
   assert.equal((await post({ ...request, script })).status, 400);
   assert.equal((await post({ ...request, script, preset:'9:16' }, files)).status, 400);
   for (const format of ['mp3', 'flac']) assert.equal((await post({ ...request, format, script }, files)).status, 400);

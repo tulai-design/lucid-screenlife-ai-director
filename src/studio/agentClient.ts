@@ -13,6 +13,12 @@ import type { StageCheckReport } from '../director/stageCheckProtocol';
 import type { CompactionInput, CompactionResult } from '../director/contextProtocol';
 
 export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
+export async function generateSpeech(request: import('../director/speech').Speech, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(`${AGENT_PATH}/speech`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
+  if (!response.ok || !response.headers.get('content-type')?.includes('audio/mpeg')) return readResponse<never>(response);
+  return response.blob();
+}
+
 export async function manageCustomVoice(request: { action: 'list'; page: number; page_size: number } | { action: 'get' | 'delete'; id: string }, signal?: AbortSignal) {
   return readResponse<unknown>(await fetch(`${AGENT_PATH}/voices`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal }));
 }

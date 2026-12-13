@@ -1,4 +1,5 @@
 import type { PlayerAudio } from '../audio';
+import { keyIntervalMs } from '../engine/typeset.ts';
 import { sampleTimeline, type Timeline } from '../engine/timeline.ts';
 
 export interface Position { cut: Timeline; ms: number; playing: boolean }
@@ -9,9 +10,10 @@ export class Playback {
   private origin = 0;
   private beat = -1;
   private sound = 0;
+  private typingFrom = 0;
   position: Position;
 
-  constructor(cut: Timeline, private audio: Pick<PlayerAudio, 'sync' | 'pause' | 'sound' | 'stop' | 'dispose'>,
+  constructor(cut: Timeline, private audio: Pick<PlayerAudio, 'sync' | 'pause' | 'type' | 'sound' | 'stop' | 'dispose'>,
     private update: (next: Position) => void) {
     this.position = { cut, ms: 0, playing: false };
   }
@@ -35,6 +37,16 @@ export class Playback {
     while (this.sound < cut.sounds.length && cut.sounds[this.sound].atMs <= ms) {
       this.audio.sound(cut.sounds[this.sound++].asset);
     }
+    // A delayed paint may reveal a whole word. Play only the most recent fresh strike.
+    const { frame, offsetMs } = sample;
+    const keys = cut.beats[sample.index].keys;
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const key = keys[i];
+      if (key.atMs > offsetMs) continue;
+      if (frame.time + key.atMs >= this.typingFrom && offsetMs - key.atMs < keyIntervalMs) this.audio.type(key.index);
+      break;
+    }
+    this.typingFrom = ms + 1;
     this.publish({ cut, ms, playing: true });
   }
 
@@ -69,6 +81,7 @@ export class Playback {
     if (this.beat !== -1) this.audio.stop();
     this.beat = -1;
     const ms = Math.max(0, Math.min(Math.round(target), cut.durationMs));
+    this.typingFrom = ms;
     this.sound = cut.sounds.findIndex(cue => cue.atMs >= ms);
     if (this.sound === -1) this.sound = cut.sounds.length;
     this.publish({ cut, ms, playing: false });

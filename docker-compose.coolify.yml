@@ -10,6 +10,7 @@ services:
       # Coolify uses this variable to create a route for the service on container port 80.
       SERVICE_URL_LUCID_SCREENLIFE_AI_DIRECTOR_80: /
       DIRECTOR_STUDIO_PASSWORD: "${DIRECTOR_STUDIO_PASSWORD:-}"
+      FISH_API_KEY: "${FISH_API_KEY:-}"
       DIRECTOR_PUBLIC_ORIGIN: "${DIRECTOR_PUBLIC_ORIGIN:-}"
       UMAMI_SCRIPT_URL: "${UMAMI_SCRIPT_URL:-}"
       UMAMI_WEBSITE_ID: "${UMAMI_WEBSITE_ID:-}"

@@ -6,6 +6,12 @@ type Location = { sceneId: string; beatId: string | null; line: number };
 type Rule = typeof QC_RULE_IDS[number];
 const beat = (item: Location) => ({ sceneId: /^Scene [0-9]{2,4}$/.test(item.sceneId) ? item.sceneId : 'Scene 01', beatId: item.beatId && /^Beat [0-9]{2,4}$/.test(item.beatId) ? item.beatId : 'Beat 01' });
 
+/** A full, silent run that supplies only per-step observations cannot improve by replaying it. */
+export function manualPlaybackReview(evidence?: StageEvidence) {
+  return evidence?.mode === 'playback' && evidence.coverage === 'full' && !evidence.observation &&
+    evidence.limitations.includes('sampling_not_continuous') && evidence.limitations.includes('audio_not_observed');
+}
+
 /** Pure deterministic assessment: callers may not replace hard outcomes with model claims. */
 export function quantitativeQc(evidence: StageEvidence): QcAssessment {
   const productionStage = productionStageFor(evidence.stageId);
@@ -110,7 +116,11 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
   for (const rule of QC_RULE_IDS) {
     const failed = issues.some(issue => issue.rule === rule);
     if (failed) rules[rule] = { status: 'fail', evidenceIds: [...new Set(issues.filter(issue => issue.rule === rule).flatMap(issue => issue.evidenceIds))].slice(0,100) };
-    else if (relevant[rule] && (!sampled || !ids[rule].length || overflow)) unavailable(rule, '缺少完整真实播放采样或采样间隔/体积超限，请播放审片后复验');
+    else if (relevant[rule] && (!sampled || !ids[rule].length || overflow)) {
+      const manual = rule === 'audio_sync' ? '本次为静音回放，未测实际声音输出。请人工试听配音、音效和同步。'
+        : '已完成回放，当前舞台只记录离散画面。请人工核对阅读停留、运动和遮挡。';
+      unavailable(rule, manualPlaybackReview(evidence) ? manual : '缺少完整真实播放采样或采样间隔/体积超限，请播放审片后复验');
+    }
     else if (ids[rule].length && rules[rule].status !== 'unavailable') rules[rule] = { status: 'pass', evidenceIds: ids[rule].slice(0,100) };
   }
   return qcAssessmentSchema.parse({ ruleVersion: QC_RULES.version, verdict: issues.length || Object.values(rules).some(rule => rule.status === 'unavailable' || rule.status === 'fail') ? 'REVISE' : 'PASS', rules, evidence: proofs, issues, preserve: [] });

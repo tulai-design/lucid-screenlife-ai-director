@@ -1,6 +1,6 @@
 import CustomVoiceManager from './CustomVoiceManager';
 import { useState } from 'react';
-import { Check, FileCode2, Globe2, ImagePlus, RotateCcw, Settings2, Trash2, Users, UsersRound, Wrench, X } from 'lucide-react';
+import { AudioLines, Check, FileCode2, Globe2, ImagePlus, RotateCcw, Settings2, Trash2, Users, UsersRound, Wrench, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfigInput } from './ConfigInput';
@@ -15,7 +15,7 @@ import { SPECIALIST_ROLES, STUDIO_ROLES, type RoleSettings } from '../director/a
 import { MODEL_PROVIDERS } from '../director/modelProviders';
 import type { useCapabilities } from './useCapabilities';
 
-type ExternalTool = 'web_search' | 'generate_image' | 'generate_media';
+type ExternalTool = 'generate_speech' | 'web_search' | 'generate_image' | 'generate_media';
 
 function ServiceDialog({ tool, settings, update, onClose }: {
   tool: ExternalTool;
@@ -32,13 +32,14 @@ function ServiceDialog({ tool, settings, update, onClose }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const search = tool === 'web_search';
-  const hasKey = search ? settings.search[service].hasKey && settings.search[service].baseUrl === searchUrl.trim() : settings.image.hasKey;
+  const fish = tool === 'generate_speech';
+  const hasKey = fish ? settings.fish?.hasKey : search ? settings.search[service].hasKey && settings.search[service].baseUrl === searchUrl.trim() : settings.image.hasKey;
 
   async function save() {
     setSaving(true);
     setError('');
     try {
-      await update(search ? { type: 'search-config', service, baseUrl: searchUrl, apiKey: key, clearKey }
+      await update(fish ? { type: 'fish-config', apiKey: key, clearKey } : search ? { type: 'search-config', service, baseUrl: searchUrl, apiKey: key, clearKey }
         : { type: 'image-config', baseUrl: imageUrl, options: image, apiKey: key, clearKey });
       onClose();
     } catch (failure) {
@@ -49,11 +50,11 @@ function ServiceDialog({ tool, settings, update, onClose }: {
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
     <DialogContent className="studio-dialog studio-capability-dialog" showCloseButton={false}>
       <DialogHeader>
-        <DialogTitle>{search ? '配置搜索服务' : tool === 'generate_media' ? '配置 APIMart 媒体生成' : '配置 APIMart 生图'}</DialogTitle>
-        <DialogDescription>{search ? '每家服务的地址和密钥独立保存。' : tool === 'generate_media' ? '音频、视频和图片生成共用 APIMart 地址与密钥。' : '指定生成图片时使用的模型、线路和分辨率。'}</DialogDescription>
+        <DialogTitle>{fish ? '配置 Fish Audio' : search ? '配置搜索服务' : tool === 'generate_media' ? '配置 APIMart 媒体生成' : '配置 APIMart 生图'}</DialogTitle>
+        <DialogDescription>{fish ? '密钥由导演服务保管。配音工作台与获授权的成员共用此连接。' : search ? '每家服务的地址和密钥独立保存。' : tool === 'generate_media' ? '音频、视频和图片生成共用 APIMart 地址与密钥。' : '指定生成图片时使用的模型、线路和分辨率。'}</DialogDescription>
       </DialogHeader>
       <form className="studio-dialog-form" autoComplete="off" onSubmit={event => { event.preventDefault(); void save(); }}>
-        {search ? <>
+        {fish ? <p className="studio-config-help">使用 s3-pro-free 开发档，受公平使用限额约束。生成时将文本、语速和选定的音色 ID 发送至 Fish Audio。{settings.fish?.environment && '服务端已配置环境密钥，移除手填密钥后仍可使用。'}</p> : search ? <>
           <Label htmlFor="studio-search-config-provider">搜索服务</Label>
           <Select value={service} disabled={saving} onValueChange={value => {
             if (!isSearchService(value)) return;
@@ -115,7 +116,7 @@ function ServiceDialog({ tool, settings, update, onClose }: {
   </Dialog>;
 }
 
-export default function ToolsPage({ capabilities, roles }: { capabilities: ReturnType<typeof useCapabilities>; roles: RoleSettings }) {
+export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?(): void; capabilities: ReturnType<typeof useCapabilities>; roles: RoleSettings }) {
   const { settings, updateTools, toolError } = capabilities;
   const [editing, setEditing] = useState<ExternalTool>();
   const [voicesOpen, setVoicesOpen] = useState(false);
@@ -149,12 +150,12 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
     {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取工具配置…</p>}
     <div className="studio-group-header">
       <h2>外部服务</h2>
-      <span className="studio-count-pill">3</span>
+      <span className="studio-count-pill">4</span>
     </div>
     <div className="studio-service-grid">
-      {(['web_search', 'generate_image', 'generate_media'] as const).map(id => {
+      {(['web_search', 'generate_image', 'generate_media', 'generate_speech'] as const).map(id => {
         const info = DIRECTOR_TOOLS[id];
-        const Icon = id === 'web_search' ? Globe2 : ImagePlus;
+        const Icon = id === 'web_search' ? Globe2 : id === 'generate_speech' ? AudioLines : ImagePlus;
         const ready = connectionReady(settings, id);
         const enabled = settings && !settings.disabled.includes(id);
         return <section key={id} className="studio-index-section studio-service-card" aria-label={info.name}>
@@ -164,7 +165,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
             {toggle(id)}
           </div>
           <div className="studio-service-fields">
-            {id === 'web_search' ? <>
+            {id === 'generate_speech' ? <><span className="studio-config-help">api.fish.audio</span><strong>S3 Pro · 免费开发档</strong></> : id === 'web_search' ? <>
               <Label htmlFor="studio-active-search">当前搜索服务</Label>
               <Select value={settings?.searchService ?? 'tavily'} disabled={!settings || updating} onValueChange={service => {
                 if (isSearchService(service)) void update({ type: 'search-service', service });
@@ -178,6 +179,7 @@ export default function ToolsPage({ capabilities, roles }: { capabilities: Retur
             </>}
           </div>
           <div className="studio-capability-footer">
+            {id === 'generate_speech' && <Button variant="ghost" size="sm" disabled={!onSpeech || !enabled || !ready} onClick={onSpeech}><AudioLines size={14} />自由合成</Button>}
             {id === 'generate_media' && <Button variant="ghost" size="sm" disabled={!settings?.image.configured} onClick={() => setVoicesOpen(true)}><Users size={14} />声音管理</Button>}
             <span className="studio-profile-state" data-connected={ready && enabled}>{!enabled && settings ? '已停用' : ready ? '已配置' : '待配置'}</span>
             <span className="studio-role-usage" title={usage(id)}><Users size={12} /> {usage(id)}</span>

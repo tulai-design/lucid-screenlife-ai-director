@@ -18,6 +18,9 @@ export class PlayerAudio {
 
   get speaking() { return !!this.voice || !!this.reading; }
   configure(settings: Preferences) {
+    if (settings.typingSound && !this.settings.typingSound) {
+      try { this.rack.prepare(); } catch { this.warn('当前环境无法播放打字音'); }
+    }
     this.settings = settings;
     for (const [track, { audio }] of this.loops) this.mix(audio, track);
     for (const audio of this.effects) this.mix(audio, 'se');
@@ -119,12 +122,15 @@ export class PlayerAudio {
     }
     this.configure(this.settings);
   }
+  type(index: number) {
+    if (!this.settings.mute && this.settings.se) this.rack.type(index);
+  }
   sound(asset: string) {
     const audio = this.start(asset, 'se');
     this.effects.add(audio);
     audio.onended = () => { this.effects.delete(audio); this.rack.release(audio); };
   }
-  sync(frame: Frame, restoring = false, elapsed = 0, cut?: { voiceOffsetMs?: number }) {
+  sync(frame: Frame, restoring = false, elapsed = 0, cut?: { voiceOffsetMs?: number; typingSound?: boolean }) {
     if (restoring) this.stop();
     this.rack.pause(false);
     for (const track of ['bgm', 'bgs'] as const) {
@@ -142,6 +148,7 @@ export class PlayerAudio {
     }
     try {
       const { prompt } = frame;
+      if (cut?.typingSound) this.rack.prepare();
       const effect = prompt.kind === 'say' ? prompt.direction?.audio : prompt.kind === 'choice' && prompt.timer ? 'heartbeat' : undefined;
       this.rack.apply(effect,
         this.loops.get('bgm')?.audio, [...Array.from(this.loops.values(), track => track.audio), ...this.effects], restoring && !cut, cut ? elapsed : 0);

@@ -86,10 +86,22 @@ export function hasQueueApproval(chat: StudioChat, episode: StudioEpisode) {
   );
 }
 
+/** An approved draft can supersede its own failed turn, never another active production. */
+export function canPassCheckpoint(chat: StudioChat, checkpoint: { id: string; chatId: string; status: string }) {
+  const queue = chat.messageQueue;
+  const immediate = queue?.items.find(item => item.id === queue.immediateId);
+  if (!immediate?.manuscriptDecision) return Boolean(immediate);
+  return checkpoint.status === 'failed' && checkpoint.chatId === chat.id && chat.messages.some(message =>
+    message.roundId === checkpoint.id && message.manuscriptProposal?.status === 'applied' &&
+    message.manuscriptProposal.continuation?.id === immediate.id);
+}
+
 export function nextQueuedMessage(chat: StudioChat, episode: StudioEpisode) {
   const queue = chat.messageQueue;
   if (!queue?.items.length || queue.activeId || queue.paused) return;
-  return queue.items.find(item => item.id === queue.immediateId) ?? (!hasQueueApproval(chat, episode) ? queue.items[0] : undefined);
+  const immediate = queue.items.find(item => item.id === queue.immediateId);
+  if (immediate && !immediate.manuscriptDecision) return immediate;
+  return hasQueueApproval(chat, episode) ? undefined : immediate ?? queue.items[0];
 }
 
 export function interruptedRoundId(chat: StudioChat) {

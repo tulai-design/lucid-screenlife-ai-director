@@ -1,6 +1,8 @@
+import { productionStageFor } from '../stages/production.ts';
+import { reviewDubbing } from './dubbingReview.ts';
 import { stageBinding } from '../stages/registry.ts';
 import type { VideoExportReceipt } from '../director/agentProtocol';
-import { assetsForScript, getEpisodeForExport, listAssets, type ProjectMessage, type ProjectVideoExport, type StudioEpisode, type StudioProject } from './projectStore';
+import { assetsForScript, getProject, getEpisodeForExport, listAssets, type ProjectMessage, type ProjectVideoExport, type StudioEpisode, type StudioProject } from './projectStore';
 import { submitVideoExport } from './videoExportClient';
 
 export async function startChatVideoExport(project: StudioProject, episode: StudioEpisode, request: ProjectVideoExport,
@@ -17,6 +19,12 @@ export async function startChatVideoExport(project: StudioProject, episode: Stud
         current.selectedManuscriptId !== episode.selectedManuscriptId ||
         (current.scriptManuscriptId !== undefined && current.scriptManuscriptId !== current.selectedManuscriptId)) {
       throw new Error('本集剧本已更新，请基于当前版本重新请求导出');
+    }
+    const stage = productionStageFor(current.stageId);
+    if ('dubbing' in stage) {
+      const latest = await getProject(project.id);
+      const review = reviewDubbing(stage.dubbing.read(current.script), current, latest?.voiceProfiles, assets);
+      if (review.blocker) throw new Error(review.blocker);
     }
     const referenced = assetsForScript(current.stageId, current.script, assets);
     uploadStarted = true;

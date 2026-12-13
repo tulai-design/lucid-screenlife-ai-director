@@ -19,6 +19,7 @@
     "test:run-details": "node .github/scripts/smoke-run-details.mjs",
     "test:visual-approval": "node .github/scripts/smoke-visual-approval.mjs",
     "test:media-generation": "node .github/scripts/smoke-media-generation.mjs",
+    "test:dubbing": "node .github/scripts/smoke-dubbing.mjs",
     "test:recovery": "node .github/scripts/smoke-recovery.mjs",
     "test:qc": "node .github/scripts/smoke-qc.mjs",
     "test:artifacts": "node --experimental-transform-types .github/scripts/smoke-artifacts.mjs",

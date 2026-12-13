@@ -117,3 +117,18 @@ test('a visibility gap is not counted as readable exposure even when the same te
   const audit=quantitativeQc(await evidence({samples:[sample(0,[text('你好')]),sample(700),sample(750,[text('你好')]),sample(1450)]}));
   assert.equal(audit.rules.reading.status,'fail');
 });
+
+
+test('a full step-only silent playback remains unverified without recommending a futile repeat', async () => {
+  const observed = await evidence();
+  delete observed.observation;
+  observed.limitations = ['sampling_not_continuous', 'audio_not_observed', 'speaker_output_not_measured'];
+  observed.steps[0].declaredSubtitle = { text: '明天见' };
+  const result = quantitativeQc(observed);
+  assert.equal(result.verdict, 'REVISE');
+  assert.equal(result.rules.occlusion.status, 'unavailable');
+  assert.match(result.rules.occlusion.reason, /人工核对/);
+  const review = { rules: { occlusion: 'unavailable' }, findings: [] };
+  assert.equal(needsPlaybackEvidence(review, observed), false);
+  assert.equal(needsPlaybackEvidence(review, { ...observed, mode: 'validation' }), true);
+});

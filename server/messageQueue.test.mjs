@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  EMPTY_QUEUE, beginQueuedMessage, finishQueuedMessage, interruptedRoundId, nextQueuedMessage,
+  EMPTY_QUEUE, beginQueuedMessage, canPassCheckpoint, finishQueuedMessage, interruptedRoundId, nextQueuedMessage,
   prioritizeQueuedMessage, putQueuedMessage, removeQueuedMessage, reorderQueuedMessages,
 } from '../src/studio/messageQueue.ts';
 
@@ -89,4 +89,19 @@ test('visual review only gates dependent artifacts, including after rejection', 
     state.messages.push({ videoExport: { status: 'approval', revision: episode.revision } });
     assert.equal(nextQueuedMessage(state, episode), undefined);
   }
+});
+
+
+test('approving a saved draft continues past its own failed turn without skipping another review or running job', () => {
+  const draft = { ...entry('continue'), manuscriptDecision: { action: 'cut' } };
+  const queue = putQueuedMessage(EMPTY_QUEUE, draft, true);
+  const saved = { roundId: 'writing', manuscriptProposal: { status: 'applied', continuation: { id: draft.id } } };
+  const room = { ...chat(queue, [saved]), id: 'room' };
+  const failure = { id: 'writing', chatId: room.id, status: 'failed' };
+  assert.equal(canPassCheckpoint(room, failure), true);
+  for (const change of [{ status: 'running' }, { status: 'paused' }, { id: 'another' }, { chatId: 'other' }]) {
+    assert.equal(canPassCheckpoint(room, { ...failure, ...change }), false);
+  }
+  assert.equal(nextQueuedMessage(room, episode), draft);
+  assert.equal(nextQueuedMessage(chat(queue, [saved, { videoExport: { status: 'approval', revision: 2 } }]), episode), undefined);
 });

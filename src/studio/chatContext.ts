@@ -1,3 +1,5 @@
+import { productionStageFor } from '../stages/production.ts';
+import { reviewDubbing, voiceReviewSummary } from './dubbingReview.ts';
 import { stageBinding } from '../stages/registry.ts';
 import { reviewTarget } from './manuscriptReview.ts';
 import { creativeMode, writingMode } from '../director/creationIntent.ts';
@@ -176,10 +178,15 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
       manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text, artifact: manuscript.artifact } : undefined,
     },
     research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
-    assetCatalog, stageCheck: true, stageFraming: context.framing, manuscriptStorage: true, manuscriptCatalog, videoExport,
+    voiceProfiles: project.voiceProfiles, assetCatalog, stageCheck: true, stageFraming: context.framing, manuscriptStorage: true, manuscriptCatalog, videoExport,
     team: { members: chat.members, removedMembers: chat.removedMembers, mentions: mentions.filter(isSpecialistRole), roles: activeRoles },
     skills: skills.filter(skill => LOCAL_SKILL_ID.test(skill.id) && assigned.has(skill.id)),
   };
+  const stage = productionStageFor(episode.stageId);
+  if ('dubbing' in stage && episode.script.trim()) {
+    const sheet = stage.dubbing.read(episode.script);
+    if (!sheet.error) input.voiceReview = voiceReviewSummary(reviewDubbing(sheet, episode, project.voiceProfiles, context.assets));
+  }
   const mode = creativeMode(input);
   if (mode === 'explore' || writingMode(mode)) {
     // Keep author choices across compaction, excluding assistant suggestions, dialogue and transient commands.

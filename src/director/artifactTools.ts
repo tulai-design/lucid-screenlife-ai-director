@@ -22,7 +22,7 @@ export function artifactToolsFor(stage: StageAgentProfile) {
   return Object.entries(parameters).flatMap(([name, schema]) => schema ? [{ type: 'function', function: {
     name, description: name === 'read_artifact' ? '读取锁定原稿传 {"kind":"manuscript"}，本轮最新审阅稿加 version:"latest"。其他工件传 id，可加 revision。跨集和历史版本先搜索目录。无需复制 ref、项目 ID 或哈希。'
       : name === 'submit_qc_report' ? '提交审片说明与可选的补充发现、保留亮点。系统绑定本次指派候选与最新播放凭证，并生成量化规则、证据和最终结论。'
-      : '保存类型化制作工件。只使用当前工件引用；修订时提供 previous，重试复用同一 idempotencyKey。成功以浏览器落盘回执为准。',
+      : '保存制作工件。summary 和 body 同级，不能写在 body 内。只使用当前工件引用。修订时提供 previous，重试复用同一 idempotencyKey。成功以浏览器落盘回执为准。',
     parameters: schema,
   } }] : []);
 }

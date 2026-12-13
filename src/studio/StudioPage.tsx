@@ -1,3 +1,4 @@
+import { reviewDubbing } from './dubbingReview';
 import StudioMediaPlayer from './StudioMediaPlayer';
 import { Slider } from '@base-ui/react/slider';
 import { DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
@@ -21,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { productionStageFor, type ParsedDirectorStep } from '../stages/production.ts';
 import { sceneMarkers } from '../director/scriptScenes';
@@ -63,6 +65,8 @@ import './studio.css';
 
 const DirectorConversation = lazy(() => import('./DirectorConversation'));
 const SkillsPage = lazy(() => import('./SkillsPage'));
+const ChatDubbing = lazy(() => import('./DubbingDesk').then(module => ({ default: module.ChatDubbing })));
+const DubbingDesk = lazy(() => import('./DubbingDesk'));
 const ToolsPage = lazy(() => import('./ToolsPage'));
 const COMPACT_WORKSPACE = '(max-width: 960px)';
 
@@ -794,6 +798,14 @@ export default function StudioPage() {
   const exportBusy = video.busy || mix.busy || Boolean(localExport);
   const episodeJob = video.job?.episode?.projectId === project.id && video.job.episode.episodeId === episode?.id &&
     video.job.episode.revision === episode?.revision ? video.job : undefined;
+  const [dubbingEpisode, setDubbingEpisode] = useState<string>();
+  const review = useMemo(() => {
+    if (!episode) return;
+    if (section === 'tools' && dubbingEpisode === episode.id) return reviewDubbing({ lines: [], usage: [] }, episode, project.voiceProfiles, projects.assets);
+    if (section === 'create' && 'dubbing' in productionStage && !previewingProposal) {
+      return reviewDubbing(productionStage.dubbing.read(episode.script), episode, project.voiceProfiles, projects.assets);
+    }
+  }, [productionStage, episode, previewingProposal, section, project.voiceProfiles, projects.assets, dubbingEpisode]);
   const audio = useMemo(() => 'audioSummary' in productionStage && view === 'stage' && !previewingProposal
     ? productionStage.audioSummary(scriptDoc.script) : undefined, [productionStage, scriptDoc.script, view, previewingProposal]);
   const mixJob = mix.job?.episode?.projectId === project.id && mix.job.episode.episodeId === episode?.id &&
@@ -804,6 +816,7 @@ export default function StudioPage() {
   const exportBlocker = loadingProject ? '正在读取本集剧本' :
     parsed.errors.length ? '修正 JSONL 错误后才能导出' :
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
+    review?.blocker ? review.blocker :
     exportBusy ? '已有导出任务在运行' :
     exportMethod === 'browser' ? canExportLocally ? undefined : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge' :
     !exportAvailability ? '正在检查导出服务' :
@@ -843,7 +856,7 @@ export default function StudioPage() {
         continue;
       }
       const tools = [...(liveMessages?.values() ?? [])].flatMap(message => message.tools ?? []).filter(tool => tool.state === 'running');
-      const generating = tools.find(tool => tool.name === 'generate_media')?.media?.kind;
+      const generating = tools.find(tool => tool.name === 'generate_media' || tool.name === 'generate_speech')?.media?.kind;
       activityTasks.push({ id: runId, status: 'running',
         label: compacting ? '正在整理上下文' : tools.some(tool => tool.name === 'test_scene') ? '正在后台静音试跑'
           : tools.some(tool => tool.name === 'generate_image') ? '正在生成图片'
@@ -868,6 +881,10 @@ export default function StudioPage() {
         onDeleteChat={item => setDeletingChat(item)}
         onNewChat={() => void createConversation()} onNewProject={() => setNewProjectOpen(true)} onSignOut={studioAuthenticationRequired ? () => void signOut() : undefined} />
 
+      {episode && review && dubbingEpisode === episode.id && <Suspense fallback={null}>
+        <DubbingDesk key={episode.id} quick={section === 'tools'} review={review} episode={episode} projects={projects} capabilities={capabilities}
+          selectedLine={selectedLine} onClose={() => setDubbingEpisode(undefined)} />
+      </Suspense>}
       <div className="studio-main">
         {section === 'create' && view !== 'conversation' && <header className="studio-workbench-header">
           <div className="studio-workbench-left">
@@ -878,6 +895,8 @@ export default function StudioPage() {
             </div>
           </div>
           <div className="studio-workbench-right">
+            {review && episode && <Button variant="outline" size="sm" className="dub-open" aria-label="配音工作台" disabled={loadingProject || exportBusy}
+              onClick={() => { if (previewBusy) stopPreview(); setDubbingEpisode(episode.id); }}><AudioLines size={15} />配音<span>工作台</span></Button>}
             {view === 'script' && <Button variant="outline" size="sm" className="studio-split-toggle" aria-pressed={stageOpen}
               disabled={loadingProject || !scriptDoc.id} title={stageOpen ? '收起分屏预览' : '打开分屏舞台预览'}
               onClick={() => stageOpen ? closeStage() : setStageOpen(true)}>
@@ -918,10 +937,15 @@ export default function StudioPage() {
           onDeleteResource={deleteResource} onDeleteAsset={deleteAsset} onNotice={notify} />}
         {section === 'settings' && <ModelsPage models={models} capabilities={capabilities} />}
         {section === 'skills' && <Suspense fallback={<p className="studio-empty">正在打开技能库…</p>}><SkillsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
-        {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
+        {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} onSpeech={episode && !loadingProject ? () => setDubbingEpisode(episode.id) : undefined} /></Suspense>}
         {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
+              dubbingCard={view === 'conversation' && review && (review.rows.length > 0 || chat.messages.some(item =>
+                item.role === 'user' && /配音|音色|试音|声音档案|fish\s*audio/i.test(item.text))) && <Suspense fallback={null}>
+                <ChatDubbing key={episode.id} review={review} episode={episode} projects={projects} capabilities={capabilities}
+                  disabled={exportBusy || runs.activeChats.has(chat.id)} />
+              </Suspense>}
               runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
               charges={charges.filter(item => item.projectId === project.id && item.chatId === chat.id)}
               recentChats={projects.chats.filter(item => item.id !== chat.id).slice(0, 4)}
@@ -1080,7 +1104,12 @@ export default function StudioPage() {
                 </div>
                 {audio && <div className="studio-mix-export">
                   <div><strong>原声混音</strong><span>48 kHz · 16 位 · 立体声</span>
-                    <p id="studio-mix-coverage">{audio.coverage}{audio.voiced < audio.lines && '。设备朗读不入成品'}</p></div>
+                    <p id="studio-mix-coverage">{audio.coverage}{audio.voiced < audio.lines && '。设备朗读不入成品'}{review && review.unverified > 0 && `。${review.unverified} 句录音待核对`}</p></div>
+                  {'setTypingSound' in productionStage && <Label className="studio-typing-sound"
+                    title={previewBusy ? '请先停止预览' : '随本集剧本保存，影响预览、MP4 和 WAV'}>
+                    打字音<Switch checked={audio.typingSound} disabled={!episode || !valid || previewBusy || exportBusy}
+                      onCheckedChange={enabled => changeScript(productionStage.setTypingSound(scriptDoc.script, enabled))} />
+                  </Label>}
                   <Button variant="outline" size="sm" disabled={Boolean(exportBlocker) || !audio.hasSound}
                     aria-describedby="studio-mix-coverage" onClick={() => void exportEpisode('wav')}>
                     <AudioLines size={15} />{mix.busy ? '正在混音' : '导出 WAV'}</Button>
@@ -1089,6 +1118,7 @@ export default function StudioPage() {
                     <Button size="sm" asChild><a href={`${EXPORT_PATH}/${mixJob.id}/file`}><RiDownload2Line size={15} /> 下载 WAV</a></Button>
                   </div>}
                 </div>}
+                {'productionNote' in parsed && parsed.productionNote && <p className="studio-production-note"><Info size={13} aria-hidden="true" />{parsed.productionNote}</p>}
                 {exportBlocker && <p className="studio-export-blocker" id="studio-export-blocker"><Info size={13} aria-hidden="true" /> {exportBlocker}</p>}
               </div>}
             </div>

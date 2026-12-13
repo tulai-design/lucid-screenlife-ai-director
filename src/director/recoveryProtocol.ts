@@ -8,8 +8,8 @@ export const runFenceSchema = z.strictObject({ projectId: workspaceIdSchema, epi
 export type RunFence = z.infer<typeof runFenceSchema>;
 export const receiptBindingSchema = runFenceSchema.extend({ taskId: uuidSchema, taskAttempt: revisionSchema, idempotencyKey: z.string().min(1).max(200) });
 export type ReceiptBinding = z.infer<typeof receiptBindingSchema>;
-export const RUN_STAGES = ['INIT','MANUSCRIPT_SAVED','ASSETS_READY','STORYBOARD_READY','SCRIPT_CHECKED','QC_PASSED','PROPOSED'] as const;
-export const RUN_STAGE_LABELS = { INIT:'准备制作', MANUSCRIPT_SAVED:'原稿已保存', ASSETS_READY:'素材已准备', STORYBOARD_READY:'分镜已准备', SCRIPT_CHECKED:'全稿试跑完成', QC_PASSED:'审片通过', PROPOSED:'提案待确认' } as const;
+export const RUN_STAGES = ['INIT','MANUSCRIPT_SAVED','PREPARATION_SAVED','STORYBOARD_READY','CANDIDATE_SAVED','SCRIPT_CHECKED','QC_PASSED','PROPOSED'] as const;
+export const RUN_STAGE_LABELS = { INIT:'准备制作', MANUSCRIPT_SAVED:'原稿已保存', PREPARATION_SAVED:'已保存筹备资料', CANDIDATE_SAVED:'已保存候选剧本', STORYBOARD_READY:'分镜已准备', SCRIPT_CHECKED:'全稿试跑完成', QC_PASSED:'审片通过', PROPOSED:'提案待确认' } as const;
 export const recoveryRunSchema = z.strictObject({
   protocolVersion: z.literal(PRODUCTION_PROTOCOL), id: uuidSchema, projectId: workspaceIdSchema, episodeId: workspaceIdSchema, chatId: uuidSchema,
   attempt: revisionSchema, revision: revisionSchema, token: uuidSchema.nullable(), updatedAt: timestampSchema,

@@ -6,7 +6,7 @@ import { PlayerAudio } from './audio';
 import { advance, snapshot, startRun, type Run } from './engine/run';
 import { Library, type Panel } from './Library';
 import { Dialogue, effectsOf, Scene, themeStyle } from './Scene';
-import { cueState, normalGlyphMs, typeset } from './engine/typeset';
+import { cueState, normalGlyphMs, revealTimes, typeset, typingCues } from './engine/typeset';
 import { milestone, milestones, preferences, remember, remembered, saves, showcase, slotName, write, type Entry, type Preferences } from './progress';
 import { loadWork, type Work } from './work';
 import './player.css';
@@ -30,7 +30,10 @@ function Player({ work, initial, review, initialGallery, onReview }: {
   const { manifest } = story;
   const prefix = `lucid:galgame:1:${manifest.id}`;
   const version = `${prefix}:${story.digest}`;
-  const [prefs, setPrefs] = useState(() => preferences(`${prefix}:settings`));
+  const [prefs, setPrefs] = useState<Preferences>(() => {
+    const stored = preferences(`${prefix}:settings`);
+    return { ...stored, typingSound: stored.typingSound ?? manifest.typingSound ?? false };
+  });
   const [routes, setRoutes] = useState(() => milestones(story, `${version}:routes`));
   const [session, setSession] = useState<Session>();
   const [suspended, setSuspended] = useState<Entry>();
@@ -76,6 +79,10 @@ function Player({ work, initial, review, initialGallery, onReview }: {
   const text = prompt.kind === 'wait' ? '' : prompt.text;
   const direction = prompt.kind === 'say' ? prompt.direction : undefined;
   const line = useMemo(() => typeset(text, direction), [text, direction]);
+  const speed = { slow: 86, normal: normalGlyphMs, fast: 23, instant: 0 }[prefs.speed];
+  const keys = useMemo(() => prefs.typingSound && !direction?.muteTyping && speed
+    ? new Set(typingCues(line, revealTimes(line, speed)).map(key => key.index)) : undefined,
+  [line, prefs.typingSound, direction, speed]);
   const { expression, shake } = cueState(line, shown);
   const typing = shown < line.pauses.length;
   const elapsed = () => session ? Math.max(0, Math.round((pauseAt.current ?? performance.now()) - session.entered)) : 0;
@@ -240,13 +247,13 @@ function Player({ work, initial, review, initialGallery, onReview }: {
     }
     else if (mode === 'skip') id = window.setTimeout(() => step(), 100);
     else if (typing) {
-      const speed = { slow: 86, normal: normalGlyphMs, fast: 23, instant: 0 }[prefs.speed];
       id = window.setTimeout(() => {
         let end = shown+1;
         while (line.rates[end] === 0 && !line.pauses[end]) end++;
         for (const span of line.spans) {
           if (span.start >= shown && span.start < end && span.cue?.sound) audio.sound(span.cue.sound);
         }
+        if (keys?.has(shown)) audio.type(shown);
         setShown(end);
       }, speed * line.rates[shown] + line.pauses[shown]);
     } else if (mode === 'auto' && prompt.kind === 'say') {
@@ -254,7 +261,7 @@ function Player({ work, initial, review, initialGallery, onReview }: {
       schedule();
     }
     return () => clearTimeout(id);
-  }, [session, typing, shown, prefs, panel, hidden, mode, line]);
+  }, [session, typing, shown, prefs, panel, hidden, mode, line, keys, speed]);
   useEffect(() => {
     if (review) return;
     const onKey = (event: KeyboardEvent) => {

@@ -20,10 +20,35 @@ const FOLLOWUP_WRITE = /(?:然后|之后|以后|后|再|并|接着)(?:请|帮我
 const clauses = (text: string) => text.trim().split(/[\n，。；、,;]+/).map(clause => clause.trim());
 const scriptReadOnly = (clause: string) => SCRIPT_READ.test(clause) && !FOLLOWUP_WRITE.test(clause);
 
+export function existingMediaOnly(text: string) {
+  return /(?:仅|只)(?:能|允许|可以|先)?(?:使?用|复用)(?:当前|现有|已有|内置)(?:的)?(?:素材|资源|图片和声音|$|[，。；、,;\s])|(?:不要|不必|不用|无需|禁止|别|不许|先不|暂不|不)(?:再|去|直接|实际)?(?:生成|制作|调用|做|用|添加|新增)?(?:任何|新的?)?(?:收费|付费|花钱|新素材|素材|媒体|生成工具)|(?:不要|不用|禁止|别|先不|暂不)(?:再|实际)?生成(?:了|任何东西)?(?:$|[，。；、,;\s])/.test(text);
+}
+
+// Scope generation to the owner's request. Crew discussion, pasted receipts and older turns are not consent.
+export function requestedMedia(text: string) {
+  const parts = clauses(text).filter(part => !/[?？]|如何|怎么|能否|能不能|是否|如果|估价|报价|权限|配置|不要|不用|无需|不必|禁止|别(?:再|去|做|动|生成|画|用|给|合成)|不(?:做|生成|配音|画|需要)|先不|暂不|只讨论/.test(part));
+  const deny = existingMediaOnly(text);
+  const image = !deny && !/(?:不要|不用|无需|禁止|别|先不|暂不|不)(?:再|去)?(?:生成|画|做|用)?(?:任何|新的?)?(?:图|插画|主图|立绘|生图)/.test(text) &&
+    parts.some(part => /(?:生图工具|生成|绘制|画|生一张).{0,25}(?:张|图片|主图|插画|立绘|背景图)|(?:请|帮我|直接|现在|用工具)生图/.test(part));
+  const speech = !deny && !/(?:不要|不用|无需|禁止|别|先不|暂不|不)(?:再|去)?(?:生成|做|动|改|合成)?(?:任何|新的?)?(?:配音|语音|录音|补录|重录)/.test(text) &&
+    parts.some(part => /(?:用|请|给|做|要|生成|合成|安排|录制|加上|补上|男女主).{0,55}(?:配音|试音|录音|语音)|^(?:配音|试音)(?:试试|一下|吧|$)/i.test(part));
+  return { image, speech };
+}
+
+export function turnMedia(input: AgentInput) {
+  if (input.manuscriptDecision) return input.manuscriptDecision.action === 'cut' ? { image: input.manuscriptDecision.image, speech: input.manuscriptDecision.speech } : {};
+  if (input.designDecision || input.visualDecision || input.recovery) return {};
+  return requestedMedia(input.messages.at(-1)?.text ?? '');
+}
+
+export function protectsScript(text: string) {
+  return /(?:别|不要|不用|不必|无需|禁止|不)(?:再|去)?(?:动|改|修改|改动|重写|调整)(?:本集|正式|现有|当前)?(?:剧本|脚本|原稿)/.test(text);
+}
+
 export function wantsStandaloneAudio(request: string) {
   const text = request.trim();
   if (/[?？]|不(?:要|用|必|生成|制作|实际|调用|付费|收费)|别(?:生成|制作|做|调用|实际)|等待确认|暂不|先不|只(?:想|要)?(?:问|查|了解)|(?:先|只|仅)(?:估价|估算|报价|查询|检查|测试权限)|费用|权限|能力|文档|参数|配置|如果|是否|能不能|能否|如何|怎么|剧本|JSONL|视频|成片|分镜/i.test(text)) return false;
-  return /^(?:(?:请|帮我|给我|现在|直接)\s*)*(?:让\s*音效(?:成员|角色)?\s*)?(?:用\s*seed[ -]?audio(?:[ -]?1\.5)?\s*)?(?:生成|合成|制作|做)[^。；\n]{0,80}(?:音频|音效|环境声|雨声|配乐|音乐|旁白|人声|对白音轨)/i.test(text);
+  return /^(?:(?:请|帮我|给我|现在|直接)\s*)*(?:让\s*音效(?:成员|角色)?\s*)?(?:用\s*(?:seed[ -]?audio(?:[ -]?1\.5)?|fish\s*audio)\s*)?(?:生成|合成|制作|做)[^。；\n]{0,80}(?:音频|音效|环境声|雨声|配乐|音乐|旁白|人声|对白音轨|语音|配音)/i.test(text);
 }
 
 export function wantsDirectScript(messages: AgentMessage[]) {
@@ -110,6 +135,9 @@ export function creativeMode(input: AgentInput) {
   const parts = clauses(request).filter(Boolean);
   const last = parts.at(-1) ?? '';
   const instruction = /^(?:@脚本\s*)?(?:现在|就|按这个故事|按原文|请|帮我|直接|照这个|照这版|给我|开始|先)*(?:开拍|拍(?:出来|成短片)?|做一版粗剪)[吧了！!\s]*$/.test(last) ? last : request;
+  const media = turnMedia(input);
+  if ((media.image || media.speech) && !/先别拍|先不拍|暂不开拍|只看方案|先出方案|只讨论|先讨论|先给我看方案|先给我一份拍摄方案/.test(request) &&
+      (protectsScript(request) || !/原稿|编写|写一|故事|开拍|剧本|粗剪|拍出来/.test(request))) return 'other';
   if (/先别拍|暂时不拍|先不拍|不想拍|不要拍(?!成)|别动剧本|不用开拍|(?:别|不要|不用|暂不|先不|不急着)\s*(?:开拍|拍摄|拍出来|制作剧本|生成剧本)/.test(instruction) ||
       /(?:先|只|帮我|请)(?:给我|让我)?(?:要|提供|写|设计)?(?:看看?|讨论|确认|出|做)?(?:一下)?(?:一份|个|一版)?(?:怎么拍|拍摄方案|方案|分镜|设计包)/.test(instruction)) return 'plan';
   const draft = input.reviewDraft || input.episode?.manuscript?.artifact;

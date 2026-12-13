@@ -330,3 +330,25 @@ test('linear timing reports invalid edits and cannot silently choose or reuse an
   await assert.rejects(compileTimeline(postcard), code('REPEATED_BEAT'));
   await assert.rejects(compileTimeline(await tiny(end)), code('EMPTY_CUT'));
 });
+
+test('typing follows visible glyphs, ignores erasure, punctuation and instant spans, and preserves timing', async () => {
+  const script = [
+    { op: 'say', id: 'ticket', text: '车票， 明天见！', direction: { cues: [
+      { phrase: '明天', pause: 500, speed: 'instant' }, { phrase: '见', speed: 'slow' },
+    ] } },
+    { op: 'say', id: 'draft', text: '走。', direction: { draft: '留' } },
+    { op: 'say', id: 'quiet', text: '嘘。', direction: { muteTyping: true } }, end,
+  ].map(s => JSON.stringify(s)).join('\n');
+  const make = async typingSound => compileTimeline(await compileStory({ ...tinyManifest, entry: 'ticket', typingSound }, script));
+  const on = await make(true), off = await make(false);
+  assert.equal(off.durationMs, on.durationMs);
+  assert.notEqual(off.digest, on.digest);
+  assert.ok(off.beats.every(beat => !beat.keys.length));
+  assert.deepEqual(on.beats[0].keys, [{ index: 0, atMs: 47 }, { index: 6, atMs: 810 }]);
+  assert.deepEqual(on.beats[1].keys.map(c => c.index), [0, 2]);
+  assert.deepEqual(on.beats[2].keys, []);
+  for (const { frame, keys } of on.beats) for (const key of keys) {
+    assert.equal(sampleTimeline(on, frame.time + key.atMs - 1).shown, key.index);
+    assert.equal(sampleTimeline(on, frame.time + key.atMs).shown, key.index + 1);
+  }
+});

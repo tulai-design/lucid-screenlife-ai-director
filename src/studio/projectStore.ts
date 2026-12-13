@@ -1,3 +1,6 @@
+import { canConfirmTake } from './dubbingReview.ts';
+import { requestedMedia } from '../director/creationIntent.ts';
+import { FISH_MODEL, profileSchema, profileFor, type VoiceApproval, type VoiceProfile, type VoiceTake } from '../director/speech.ts';
 import { productionStageFor } from '../stages/production.ts';
 import { matchesStage, productionManifest, stageBinding, type ProductionStageId } from '../stages/registry.ts';
 import { requireDraftAction } from './messageQueue.ts';
@@ -110,12 +113,14 @@ export interface StudioProject {
   description: string;
   baseUrl: string | null;
   bundledAssets: string[];
+  voiceProfiles?: VoiceProfile[];
   lastEpisodeNumber?: number;
   continuity?: { revision: number; text: string; updatedAt: number };
   updatedAt: number;
 }
 
 export interface StudioEpisode {
+  voiceApprovals?: VoiceApproval[];
   readonly stageId: ProductionStageId;
   id: string;
   projectId: string;
@@ -211,6 +216,7 @@ function defaultEpisode(projectId: string, updatedAt: number, stageId: Productio
 }
 
 export interface ProjectAsset {
+  voiceTake?: VoiceTake;
   id: string;
   projectId: string;
   name: string;
@@ -595,12 +601,16 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
       await result(tx.objectStore('episodes').put(nextEpisode));
       // Commit the answer and the next step together. A repeated click sees an applied proposal.
       continuation = { id: crypto.randomUUID(), action };
+      const owner = chat.messages.slice().reverse().find(item => item.role === 'user');
+      const media = action === 'cut' && owner && owner.id === message.roundId ? requestedMedia(owner.text) : undefined;
       const entry: QueuedChatMessage = {
         id: continuation.id, version: 0, model: proposal.model, reasoningEffort: proposal.reasoningEffort,
         text: action === 'plan' ? `已确认原稿《${resource.title}》，请先出拍摄方案，暂不开拍。` : `已确认原稿《${resource.title}》，继续编排本集剧本。`, sources: [], files: [],
-        manuscriptDecision: { action, approvalId: manuscriptApprovalId, artifact: resource.artifact },
+        manuscriptDecision: { action, approvalId: manuscriptApprovalId, artifact: resource.artifact,
+          ...(media?.image && { image: true }), ...(media?.speech && { speech: true }) },
       };
-      messageQueue = { ...messageQueue, items: [entry, ...messageQueue?.items ?? []], paused: undefined };
+      // This explicit card click starts a fresh turn even after a failed writer response.
+      messageQueue = { ...messageQueue, items: [entry, ...messageQueue?.items ?? []], immediateId: entry.id, paused: undefined };
     }
     const nextChat: StudioChat = {
       ...chat, messageQueue, updatedAt: Date.now(),
@@ -651,6 +661,45 @@ export function stageCandidateForTool(tool: ProjectToolCall): ScriptCandidate | 
     return { checkId: tool.stageCheckId, script, report: tool.stageCheck, ...(tool.stageCheck.artifacts && { artifacts: tool.stageCheck.artifacts }),
       ...(tool.stageCheckSnapshot?.framing && { framing: tool.stageCheckSnapshot.framing }) };
   }
+}
+
+export async function saveVoiceProfile(id: string, role: Pick<VoiceProfile, 'actor' | 'speaker'>, value?: VoiceProfile) {
+  return write('projects', async tx => {
+    const store = tx.objectStore('projects');
+    const project = await result<StudioProject | undefined>(store.get(id));
+    if (!project) throw new Error('本地项目不存在');
+    const profiles = (project.voiceProfiles ?? []).filter(item => item.actor !== role.actor || item.speaker !== role.speaker);
+    if (value) profiles.push(profileSchema.parse({ ...value, actor: role.actor, speaker: role.speaker }));
+    if (profiles.length > 300) throw new Error('每个项目最多保存 300 个声音档案');
+    const next = { ...project, voiceProfiles: profiles, updatedAt: Date.now() };
+    await result(store.put(next));
+    return next;
+  });
+}
+
+export async function approveVoice(episode: StudioEpisode, node: string, take?: { assetId: string; durationMs: number; fromChat?: boolean }) {
+  return write(['projects', 'episodes', 'assets'], async tx => {
+    const current = await ownedEpisode(tx, episode.projectId, episode.id);
+    const project = await result<StudioProject | undefined>(tx.objectStore('projects').get(episode.projectId));
+    const stage = productionStageFor(current.stageId);
+    if (!project || !('dubbing' in stage) || current.revision !== episode.revision || current.script !== episode.script) throw new Error('剧本已更新，请重新核对台词');
+    const voiceApprovals = (current.voiceApprovals ?? []).filter(item => item.node !== node);
+    if (take) {
+      const asset = await result<ProjectAsset | undefined>(tx.objectStore('assets').get(take.assetId));
+      if (asset?.projectId !== current.projectId || !asset.type.startsWith('audio/')) throw new Error('本项目找不到该录音');
+      const line = stage.dubbing.read(current.script).lines.find(row => row.node === node);
+      if (!line) throw new Error('请重新核对台词');
+      const profile = profileFor(project.voiceProfiles, line);
+      if (take.fromChat && (!asset.voiceTake || !canConfirmTake(asset.voiceTake, current.id, line, profile))) {
+        throw new Error('录音与本句或当前音色不符，请重新核对');
+      }
+      voiceApprovals.push({ node, text: line.text, actor: line.actor, speaker: line.speaker, assetId: asset.id, profile });
+    }
+    const script = stage.dubbing.bind(current.script, node, take);
+    const next = { ...current, script, voiceApprovals, revision: current.revision + 1, updatedAt: Date.now() };
+    await result(tx.objectStore('episodes').put(next));
+    return next;
+  });
 }
 
 export async function updateProjectInfo(id: string, title?: string, description?: string): Promise<StudioProject> {
@@ -822,8 +871,9 @@ function projectFiles(projectId: string, files: File[], source?: ProjectAsset['s
   });
 }
 
-export async function addProjectFiles(projectId: string, files: File[], source?: ProjectAsset['source']): Promise<ProjectAsset[]> {
+export async function addProjectFiles(projectId: string, files: File[], source?: ProjectAsset['source'], voiceTake?: VoiceTake): Promise<ProjectAsset[]> {
   const assets = projectFiles(projectId, files, source);
+  if (voiceTake && assets.length === 1) assets[0].voiceTake = voiceTake;
   const artifacts = await Promise.all(assets.map(mediaArtifact));
   return write(['projects', 'assets', 'artifacts', 'artifactHeads'], async tx => {
     if (!await result(tx.objectStore('projects').getKey(projectId))) throw new Error('本地项目不存在');
@@ -890,13 +940,13 @@ export async function saveGeneratedMedia(projectId: string, media: import('../di
   }
   const bytes = Uint8Array.from(atob(media.base64), char => char.charCodeAt(0));
   if (!bytes.length || bytes.length > maximum) throw new Error('生成媒体超出素材容量');
-  const asset: ProjectAsset = { id: media.id, projectId, name: media.name, type: media.type, file: new Blob([bytes], { type: media.type }), addedAt: Date.now(), source: media.model === 'suno' ? { kind: 'generated', music: true } : { kind: 'generated' } };
+  const asset: ProjectAsset = { voiceTake: media.voiceTake, id: media.id, projectId, name: media.name, type: media.type, file: new Blob([bytes], { type: media.type }), addedAt: Date.now(), source: media.model === 'suno' ? { kind: 'generated', music: true } : { kind: 'generated' } };
   if (media.coverBase64 && /^image\/(jpeg|png|webp)$/.test(media.coverType ?? '') && media.coverBase64.length < 7_000_000) {
     asset.cover = new Blob([Uint8Array.from(atob(media.coverBase64), char => char.charCodeAt(0))], { type: media.coverType });
   }
   const artifact = await mediaArtifact(asset);
   if (!artifact || artifact.kind !== 'asset') throw new Error('无法创建媒体工件');
-  const origin = JSON.parse(JSON.stringify({ kind: 'generated', provider: 'APIMart', taskId: media.providerTaskId, model: media.model,
+  const origin = JSON.parse(JSON.stringify({ kind: 'generated', provider: media.model === FISH_MODEL ? 'Fish Audio' : 'APIMart', taskId: media.providerTaskId, model: media.model,
     resultIndex: media.resultIndex, durationSeconds: media.durationSeconds, credits: media.credits, cost: media.cost, lyrics: media.lyrics,
     taskType: media.taskType, trackType: media.trackType, billableDurationMs: media.billableDurationMs }));
   await saveArtifact(scope, { kind: 'asset', body: { ...artifact.body, origin }, summary: media.name,

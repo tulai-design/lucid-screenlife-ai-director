@@ -30,8 +30,9 @@ export const galgameContracts = {
       });
     });
   },
-  checkAudio(value: { cues: { source: { kind: 'builtin'; soundId: string } | { kind: 'asset' }; action: string }[] }, issue: Issue) {
-    value.cues.forEach(({ source, action }, i) => {
+  checkAudio(value: { cues: { trackId: string; source: { kind: 'builtin'; soundId: string } | { kind: 'asset' }; action: string }[] }, issue: Issue) {
+    value.cues.forEach(({ source, action, trackId }, i) => {
+      if (source.kind === 'builtin' && /^(?:voice|配音|人声|对白)(?:$|[_.:-])/i.test(trackId)) issue('CAPABILITY_MISSING', ['cues', i, 'source'], '配音轨只能使用已入库的人声录音，不能用内置音效代替');
       if (source.kind === 'builtin' && !Object.prototype.hasOwnProperty.call(SOUND_URLS, source.soundId)) issue('CAPABILITY_MISSING', ['cues', i, 'source'], '未登记的内置音源');
       if (action === 'fade') issue('CAPABILITY_MISSING', ['cues', i, 'action'], '当前粗剪不支持自定义淡变');
     });

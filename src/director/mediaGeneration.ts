@@ -137,6 +137,7 @@ export const mediaOperationSchema = z.strictObject({
 });
 export type MediaOperation = z.infer<typeof mediaOperationSchema>;
 export interface GeneratedMedia {
+  voiceTake?: import('./speech').VoiceTake;
   id: string; name: string; type: string; base64: string; providerTaskId: string; model: string;
   resultIndex: number; durationSeconds?: number; credits?: number; cost?: number; lyrics?: string;
   taskType?: 'generate' | 'separate' | 'dubbing'; trackType?: string; billableDurationMs?: number;
@@ -147,7 +148,7 @@ export const SEED_AUDIO_EXAMPLE = { generation: {
   request: { model: 'seed-audio-1.5', task_type: 'generate', prompt: '安静室内的三秒轻雨声，无对白、无音乐。', output_format: 'wav' },
 } } as const;
 export const MEDIA_INSPECTION_TOOL = { type: 'function', function: {
-  name: 'inspect_media_generation', description: '读取本角色的媒体生成连接、有效权限和模型调用说明。此工具只读取配置，不调用付费供应商。',
+  name: 'inspect_media_generation', description: '分别读取生图 image、语音 speech 和媒体 media 的有效权限和阻断原因，不能用 media 的状态推断其他工具。此工具只读取配置，不调用付费供应商。',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
 } };
 export const MEDIA_GENERATION_TOOLS = [{

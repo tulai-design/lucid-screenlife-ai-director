@@ -14,14 +14,14 @@ const sections = { history: 'BACKLOG', routes: 'STORY MAP', save: 'SAVE', load: 
 const stamp = (ms: number) => new Date(ms).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 function Settings({ prefs, change }: { prefs: Preferences; change: (p: Preferences) => void }) {
-  const toggles = [ ['large', '对话字号', '标准', '大字'], ['motion', '动态演出', '减少', '完整'], ['skipAll', '快进范围', '仅已读', '全部'],
+  const toggles = [ ['typingSound', '打字音', '关闭', '开启'], ['large', '对话字号', '标准', '大字'], ['motion', '动态演出', '减少', '完整'], ['skipAll', '快进范围', '仅已读', '全部'],
     ['narrate', '本机朗读', '关闭', '普通话'], ['mute', '全局静音', '关闭', '开启'] ] as const;
   const tracks = [['bgm', '背景音乐'], ['bgs', '环境音'], ['se', '音效'], ['voice', '语音']] as const;
   return <div className="vn-settings vn-scroll">
     <div><h3>阅读与演出</h3>
       <div>文字速度<span>{(['slow', 'normal', 'fast', 'instant'] as const).map((speed, i) => <Button key={speed}
         aria-pressed={prefs.speed === speed} onClick={() => change({ ...prefs, speed })}>{['慢', '中', '快', '瞬显'][i]}</Button>)}</span></div>
-      {toggles.map(([key, label, off, on]) => <div key={key}>{label}<span>{[false, true].map(value => <Button key={String(value)}
+      {toggles.map(([key, label, off, on]) => <div key={key} role="group" aria-label={label}>{label}<span>{[false, true].map(value => <Button key={String(value)}
         aria-pressed={prefs[key] === value} onClick={() => change({ ...prefs, [key]: value })}>{value ? on : off}</Button>)}</span></div>)}
     </div>
     <div><h3>音量</h3>{tracks.map(([key, label]) => <div key={key}>{label}<span>
@@ -29,7 +29,7 @@ function Settings({ prefs, change }: { prefs: Preferences; change: (p: Preferenc
       <output>{Math.round(prefs[key] * 100)}%</output>
       <Button disabled={prefs[key] === 1} aria-label={`提高${label}`} onClick={() => change({ ...prefs, [key]: Math.min(1, Math.round(prefs[key] * 100 + 5) / 100) })}><Plus /></Button>
     </span></div>)}
-      <p>本机朗读使用设备上的普通话语音。系统开启减少动态效果时，画面动画和逐字显示会自动关闭。</p>
+      <p>打字音跟随音效音量。本机朗读使用设备上的普通话语音。系统开启减少动态效果时，画面动画和逐字显示会自动关闭。</p>
       <p>空格 / → 推进　← 历史　H 隐藏界面　Esc 返回</p>
     </div>
   </div>;

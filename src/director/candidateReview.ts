@@ -1,4 +1,4 @@
-import { quantitativeQc } from './quantitativeQc.ts';
+import { manualPlaybackReview, quantitativeQc } from './quantitativeQc.ts';
 import { qcIssueSchema, QC_RULES } from './qcProtocol.ts';
 import { beatRefSchema, canonicalJson, contentHashSchema, hashContract, textSchema } from './productionContract.ts';
 import { z } from 'zod';
@@ -32,6 +32,7 @@ export const candidateReviewSchema = z.strictObject({
 export type CandidateReview = z.infer<typeof candidateReviewSchema>;
 
 export function needsPlaybackEvidence(review: CandidateReview, evidence?: StageEvidence) {
+  if (manualPlaybackReview(evidence)) return false;
   const sampling = evidence?.observation;
   return Object.values(review.rules).includes('unavailable') && (!review.findings.length
     || Boolean(evidence && (evidence.mode !== 'playback' || !sampling?.complete || sampling.maxSampleGapMs > QC_RULES.maxSampleGapMs)));

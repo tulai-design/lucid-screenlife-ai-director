@@ -1,3 +1,4 @@
+import type { DubbingAdapter, VoiceLine } from '../../director/speech.ts';
 import { z } from 'zod';
 import type { ProductionArtifact } from '../../director/artifactProtocol.ts';
 import type { ContractIssue } from '../../director/productionContract.ts';
@@ -6,13 +7,14 @@ import { candidateBeat, evidenceLayout, stageStepLocation, type StageStepEvidenc
 import { builtins, SOUND_URLS } from './catalog.ts';
 import { parseStory } from './engine/compile.ts';
 import { id, instruction, manifestSchema, StoryError, type Manifest } from './engine/protocol.ts';
+import { revealTimes, typeset, typingCues } from './engine/typeset.ts';
 import { timingFields } from './engine/timeline.ts';
 import { galgame } from './manifest.ts';
 
 const projectSource = z.string().regex(new RegExp('^asset:' + ASSET_ID.source.slice(1)), '请使用项目素材 asset:UUID');
 const header = (src: z.ZodString) => z.strictObject({
   op: z.literal('work'), title: manifestSchema.shape.title, actors: manifestSchema.shape.actors.default({}), theme: manifestSchema.shape.theme,
-  weather: manifestSchema.shape.weather,
+  weather: manifestSchema.shape.weather, typingSound: manifestSchema.shape.typingSound,
   assets: z.record(id, z.strictObject({ type: z.enum(['image', 'audio']), src })).default({}),
 });
 const work = header(projectSource);
@@ -50,6 +52,7 @@ export function readProduction(script: string, resolved = false, partial = false
     if (steps.at(-1)?.step.op === 'end') return fail(line, '片尾之后不能再有指令');
     steps.push({ line, raw, step: value });
     if (value.op !== 'say') return raw;
+    if (typeof value.voice === 'string' && Object.prototype.hasOwnProperty.call(SOUND_URLS, value.voice)) return fail(line, `内置音效 ${value.voice} 不能用作对白配音，请用项目录音或省略 voice`);
     const { durationMs, actionMs, holdMs, ...vm } = value;
     const edit = timing.safeParse({ durationMs, actionMs, holdMs });
     if (!edit.success) return fail(line, `无效的台词时序 ${edit.error.issues[0].path.join('.')}`);
@@ -74,7 +77,7 @@ export function readProduction(script: string, resolved = false, partial = false
     });
     try {
       const parsed = parseStory({ format: 'galgame-package/1', id: 'production', title: info.title, chapter: info.title, script: 'cut.jsonl',
-        entry: entry.id, variables: {}, ...(info.weather && { weather: info.weather }), ...(info.theme && { theme: info.theme }), actors: info.actors, assets }, lines.join('\n'));
+        entry: entry.id, variables: {}, ...(info.typingSound !== undefined && { typingSound: info.typingSound }), ...(info.weather && { weather: info.weather }), ...(info.theme && { theme: info.theme }), actors: info.actors, assets }, lines.join('\n'));
       manifest = parsed.manifest;
       for (const warning of parsed.warnings) fail(warning.line, warning.message);
       // Use exactly the same normalized strings for the editor, evidence and renderer.
@@ -95,10 +98,110 @@ export function readProduction(script: string, resolved = false, partial = false
   return { steps, errors, manifest, info, edits, script: lines.join('\n') };
 }
 
+function mediaUsage(info: Header, steps: Row[]) {
+  const usage = new Map<string, { id: string; assetId?: string; type: 'image' | 'audio'; lines: number[] }>();
+  for (const [id, asset] of Object.entries(info.assets)) usage.set(id, { id, assetId: asset.src.slice(6), type: asset.type, lines: [] });
+  for (const { step, line } of steps) {
+    function use(id?: string) {
+      if (!id) return;
+      if (!usage.has(id)) usage.set(id, { id, type: builtins[id as keyof typeof builtins].type, lines: [] });
+      const lines = usage.get(id)!.lines;
+      if (lines.at(-1) !== line) lines.push(line);
+    }
+    if ('asset' in step) use(step.asset);
+    if (step.op === 'actor.show') {
+      const actor = info.actors[step.actor];
+      use(actor.expressions[step.expression ?? actor.default]);
+    }
+    if (step.op !== 'say') continue;
+    use(step.voice);
+    use(step.direction?.mask);
+    const actor = step.direction?.target ?? step.actor;
+    for (const cue of step.direction?.cues ?? []) {
+      use(cue.sound);
+      if (actor && cue.expression) use(info.actors[actor].expressions[cue.expression]);
+    }
+  }
+  return [...usage.values()];
+}
+
+// Count rendered portraits, including aliases for the same project image. Shared art can be intentional.
+function portraitNote(info: Header, steps: Row[]) {
+  const used = new Map<string, Set<string>>();
+  function show(actor: string, expression?: string) {
+    const profile = info.actors[actor];
+    const image = profile.expressions[expression ?? profile.default];
+    const key = info.assets[image]?.src ?? image;
+    const actors = used.get(key) ?? new Set<string>();
+    actors.add(actor);
+    used.set(key, actors);
+  }
+  for (const { step } of steps) {
+    if (step.op === 'actor.show') show(step.actor, step.expression);
+    if (step.op !== 'say') continue;
+    const actor = step.direction?.target ?? step.actor;
+    if (actor) for (const cue of step.direction?.cues ?? []) if (cue.expression) show(actor, cue.expression);
+  }
+  const shared = [...used.values()].find(group => group.size > 1);
+  if (shared) return `${[...shared].map(actor => info.actors[actor].name).join('、')}使用了同一张立绘，请核对`;
+}
+
+function assetNote(info: Header, steps: Row[]) {
+  const pending = mediaUsage(info, steps).filter(item => !item.lines.length).map(item => item.id);
+  const unused = pending.length && `${pending.length} 项素材已登记但未调用（${pending.slice(0, 6).join('、')}${pending.length > 6 ? '等' : ''}）`;
+  return [unused, portraitNote(info, steps)].filter(Boolean).join(' · ') || undefined;
+}
+
+const dubbing: DubbingAdapter = {
+  read(script) {
+    const { info, errors, steps } = readProduction(script);
+    if (!info || errors.length) return { lines: [], usage: [], error: errors.length && script.trim() ? `第 ${errors[0].line} 行 · ${errors[0].message}` : '本集还没有剧本，可先自由合成。' };
+    const lines: VoiceLine[] = [];
+    for (const { step, line } of steps) if (step.op === 'say') {
+      const { id: node, text, voice } = step;
+      lines.push({ node, line, text, actor: step.actor ?? '@narrator', speaker: step.actor ? info.actors[step.actor].name : '旁白', voice,
+        assetId: voice && info.assets[voice]?.src.slice(6) });
+    }
+    return { lines, usage: mediaUsage(info, steps), visualNote: portraitNote(info, steps) };
+  },
+  bind(script, node, take) {
+    const { steps, info, errors } = readProduction(script);
+    const row = steps.find(({ step }) => step.op === 'say' && step.id === node);
+    if (!row || !info || errors.length) throw new Error('台词已变动，请重新检查本集');
+    const lines = script.split('\n');
+    const work = JSON.parse(steps[0].raw);
+    const say = JSON.parse(row.raw);
+    const old = say.voice;
+    if (take) {
+      if (!ASSET_ID.test(take.assetId) || !Number.isSafeInteger(take.durationMs) || take.durationMs <= 0) throw new Error('录音或时长无效');
+      const src = 'asset:' + take.assetId;
+      const existing = Object.keys(info.assets).find(id => info.assets[id].type === 'audio' && info.assets[id].src === src);
+      const key = existing ?? `dub.${take.assetId}`;
+      if (!existing && info.assets[key]) throw new Error('配音素材标识已被占用');
+      (work.assets ??= {})[key] = { type: 'audio', src };
+      say.voice = key;
+      if (say.durationMs !== undefined && say.durationMs < take.durationMs) say.durationMs = take.durationMs;
+    } else delete say.voice;
+    if (old && old !== say.voice && old === 'dub.' + info.assets[old]?.src.slice(6) &&
+        !mediaUsage(info, steps).find(item => item.id === old)?.lines.some(line => line !== row.line) &&
+        !say.direction?.cues?.some((cue: { sound?: string }) => cue.sound === old)) delete work.assets[old];
+    function replace(line: number, value: unknown) {
+      lines[line - 1] = lines[line - 1].replace(lines[line - 1].trim(), () => JSON.stringify(value));
+    }
+    if (JSON.stringify(work.assets) !== JSON.stringify(JSON.parse(steps[0].raw).assets)) replace(steps[0].line, work);
+    if (old !== say.voice || say.durationMs !== JSON.parse(row.raw).durationMs) replace(row.line, say);
+    const next = lines.join('\n');
+    const error = readProduction(next).errors[0];
+    if (error) throw new Error(error.message);
+    return next;
+  },
+};
+
 function parseDirectorScript(script: string) {
   if (!script.trim()) return { steps: [], errors: [] };
-  const { steps, errors } = readProduction(script);
-  return { steps, errors };
+  const { steps, errors, info } = readProduction(script);
+  const note = info && !errors.length && assetNote(info, steps);
+  return { steps, errors, ...(note && { productionNote: note }) };
 }
 function visitMedia(step: unknown, _reject: (issue: { target: string; message: string }) => void,
   visit: (record: Record<string, unknown>, key: string, ref: string, kind: 'image' | 'audio' | 'video') => void) {
@@ -125,12 +228,32 @@ function candidateIssues(script: string, manuscript: Extract<ProductionArtifact,
     code: 'INVALID_CONTRACT', path: ['candidate'], lines: { start: line, end: line }, message: message.slice(0, 500),
   }));
   const layout = evidenceLayout(script, steps);
+  // Walk physical script order, not manuscript order. Beat markers never reset the VM.
   const groups = new Map<string, Row[]>();
+  const visible = new Map<string, Set<string>>();
+  const cast = new Map<string, string>();
+  const loops = new Set<string>();
+  let background = false;
   for (const row of steps) {
     const { sceneId, beatId } = candidateBeat(stageStepLocation(layout, row.line));
     const key = `${sceneId}/${beatId}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);
+    const { step } = row;
+    if (step.op === 'bg.show') background = true;
+    if (step.op === 'actor.show' || step.op === 'actor.hide') {
+      for (const [slot, actor] of cast) if (actor === step.actor) cast.delete(slot);
+      if (step.op === 'actor.show') cast.set(step.slot, step.actor);
+    }
+    if (step.op === 'audio.play' && step.track !== 'se') loops.add(step.track);
+    if (step.op === 'audio.stop') loops.delete(step.track);
+    // Only blocking frames expose the resulting state, after any hides/stops in the batch.
+    if (step.op === 'say' || step.op === 'wait') {
+      const actions = visible.get(key) ?? new Set<string>();
+      if (background || cast.size) actions.add('image');
+      if (loops.size) actions.add('audio');
+      visible.set(key, actions);
+    }
   }
   const issues: ContractIssue[] = [];
   for (const scene of manuscript.body.scenes) for (const beat of scene.beats) {
@@ -141,12 +264,13 @@ function candidateIssues(script: string, manuscript: Extract<ProductionArtifact,
       issues.push({ code: 'INVALID_CONTRACT', path: ['candidate', key], scene: { sceneId: scene.id, beatId: beat.id },
         ...(line && { lines: { start: line, end: line } }), message: `${key} ${message}`.slice(0, 500) });
     }
-    const actions = new Set<string>();
+    const actions = visible.get(key) ?? new Set<string>();
     const displays: { delivery: string; text: string; actor?: string }[] = [];
     for (const { step } of rows) {
-      if (step.op === 'actor.show' || step.op === 'bg.show') actions.add('image');
-      if (step.op === 'audio.play') actions.add(step.track === 'se' ? 'sound_effect' : 'audio');
+      if (step.op === 'audio.play' && step.track === 'se') actions.add('sound_effect');
       if (step.op !== 'say') continue;
+      if (!step.actor && /^(?:制作(?:说明|备注)|素材(?:缺失|占位)|待补(?:背景|立绘|配音)|(?:日景|夜景)?(?:背景图?|立绘|配音|素材)缺失)(?:[。！!：:].*)?$/.test(step.text.trim()) &&
+          !beat.dialogue.some(item => item.text.trim() === step.text)) report('请把缺失素材和制作说明写入交付备注，不能作为旁白播放');
       if (step.voice) actions.add('audio');
       if (step.direction?.cues?.some(c => c.sound)) actions.add('sound_effect');
       displays.push({ delivery: step.actor ? 'spoken' : 'narration', text: step.text, actor: step.actor });
@@ -165,8 +289,8 @@ function candidateIssues(script: string, manuscript: Extract<ProductionArtifact,
 }
 /** Only authored sounds count here. Device read-aloud belongs to rehearsal. */
 function audioSummary(script: string) {
-  const { steps, errors } = readProduction(script);
-  if (errors.length) return;
+  const { steps, errors, info } = readProduction(script);
+  if (errors.length || !info) return;
   let lines = 0, voiced = 0;
   const tracks = new Set<string>();
   const cues: string[] = [], unvoiced: string[] = [];
@@ -178,6 +302,10 @@ function audioSummary(script: string) {
     if (step.voice) voiced++;
     else unvoiced.push(`${location} · ${step.actor ?? '旁白'}「${step.text}」`);
     const { prop, draft, audio, framing, cues: inline = [] } = step.direction ?? {};
+    if (info.typingSound && !step.direction?.muteTyping && !tracks.has('打字音')) {
+      const line = typeset(step.text, step.direction);
+      if (typingCues(line, revealTimes(line)).length) tracks.add('打字音');
+    }
     if (inline.some(c => c.sound) || audio === 'heartbeat' || audio === 'ringing') tracks.add('音效');
     const screen = [
       prop && `屏幕「${prop.title}」${prop.body}`, draft && `删去「${draft}」后显示「${step.text}」`,
@@ -187,11 +315,24 @@ function audioSummary(script: string) {
     if (screen.length) cues.push(`${location} · ${screen.join(' · ')}`);
   }
   const coverage = voiced ? `${lines} 句中 ${voiced} 句有配音` : tracks.size ? `无配音，仅含${[...tracks].join('、')}` : '未编排声音';
-  return { lines, voiced, hasSound: tracks.size > 0 || voiced > 0, coverage, cues, unvoiced };
+  return { lines, voiced, typingSound: !!info.typingSound, hasSound: tracks.size > 0 || voiced > 0, coverage, cues, unvoiced };
 }
 
 export const galgameProduction = {
+  dubbing,
   audioSummary,
+  setTypingSound(script: string, enabled: boolean) {
+    const { steps, errors } = readProduction(script);
+    if (errors.length || !steps.length) return script;
+    const lines = script.split('\n');
+    const i = steps[0].line - 1;
+    const header = JSON.parse(lines[i]);
+    if (!!header.typingSound === enabled) return script;
+    if (enabled) header.typingSound = true;
+    else delete header.typingSound;
+    lines[i] = lines[i].replace(lines[i].trim(), () => JSON.stringify(header));
+    return lines.join('\n');
+  },
   ...galgame, parseDirectorScript, visitMedia, resolveProjectAssets, candidateIssues, SOUND_URLS,
   dialoguePause: { op: 'say', field: 'holdMs' } as const,
   describeCue(script: string, line: number) {

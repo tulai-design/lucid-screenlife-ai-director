@@ -1,3 +1,4 @@
+import { FISH_MODEL } from '../director/speech.ts';
 import { providerOperationSchema, type ProviderOperation } from '../director/recoveryProtocol';
 import { mediaOperationSchema, type MediaOperation } from '../director/mediaGeneration';
 import { readMediaReference } from './mediaReferenceRead';
@@ -16,7 +17,7 @@ import { inspectArtifact, listArtifacts, readArtifact, saveArtifact } from './ar
 import { validateCandidateReview } from '../director/candidateReview';
 import { artifactFailure, manuscriptMarkdown } from '../director/artifactValidation';
 import { SPECIALIST_ROLES, STUDIO_ROLES, isSpecialistRole, type RoleSettings, type StudioRole } from '../director/agentProtocol';
-import { DIRECTOR_TOOLS, PROJECT_READ_TOOLS, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
+import { DIRECTOR_TOOLS, PROJECT_READ_TOOLS, type DirectorToolId, selectedRoleSkills, selectedRoleTools, toolsForRole } from '../director/capabilities';
 import { isLocalProject, type MediaCharge, type WorkspaceCommand, type WorkspaceDeletion, type WorkspaceResult } from '../director/workspaceTools';
 import { episodeLabel } from './EpisodeLibrary';
 import { publicationImages } from './publicationImages';
@@ -56,6 +57,18 @@ function changeIds<T>(current: readonly T[], added: readonly T[] = [], removed: 
   return [...new Set([...current, ...added])].filter(id => !removed.includes(id));
 }
 
+function requiredTool(command: WorkspaceCommand): DirectorToolId {
+  switch (command.name) {
+    case 'confirm_media_charge': return command.model === FISH_MODEL ? 'generate_speech' : command.kind === 'image' ? 'generate_image' : 'generate_media';
+    case 'persist_generated_media': return command.media.model === FISH_MODEL ? 'generate_speech' : 'generate_media';
+    case 'media_operation': return 'generate_media';
+    case 'persist_generated_image': case 'provider_operation': return 'generate_image';
+    case 'read_media_reference': return command.purpose;
+    case 'begin_handoff': case 'checkpoint_handoff': return 'read_artifact';
+    default: return command.name;
+  }
+}
+
 export function createWorkspaceAction(projects: ReturnType<typeof useStudioProjects>, capabilities: ReturnType<typeof useCapabilities>,
   readRoles: () => RoleSettings, framing: StageFraming,
   authorize?: (charge: MediaCharge, signal: AbortSignal, target: ChargeTarget) => Promise<boolean>): WorkspaceAction {
@@ -67,7 +80,7 @@ export function createWorkspaceAction(projects: ReturnType<typeof useStudioProje
     if (isSpecialistRole(actor) && chat.removedMembers?.includes(actor)) artifactFailure('PERMISSION_DENIED', '该成员已被移出群聊');
     const { skills, disabled } = capabilities.getSkillLibrary();
     const roles = readRoles();
-    const permission: import('../director/capabilities').DirectorToolId = (command.name === 'confirm_media_charge' ? command.kind === 'image' ? 'generate_image' : 'generate_media' : command.name === 'read_media_reference' ? command.purpose : command.name === 'media_operation' || command.name === 'persist_generated_media' ? 'generate_media' : command.name === 'persist_generated_image' || command.name === 'provider_operation' ? 'generate_image' : ['begin_handoff', 'checkpoint_handoff'].includes(command.name) ? 'read_artifact' : command.name) as import('../director/capabilities').DirectorToolId;
+    const permission = requiredTool(command);
     const internal = command.name === 'begin_handoff' || command.name === 'checkpoint_handoff';
     if (!internal && (!selectedRoleTools(actor, chatRoles(roles, chat)[actor]?.toolIds).includes(permission) || capabilities.settings?.disabled.includes(permission))) {
       artifactFailure('PERMISSION_DENIED', '该成员未获授权执行此工作区操作');

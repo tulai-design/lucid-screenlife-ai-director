@@ -81,6 +81,12 @@ try {
   await page.setViewport({ width: 1440, height: 900 });
   await page.evaluateOnNewDocument(() => {
     window.playingTracks = [];
+    window.keysPlayed = 0;
+    const startBuffer = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.context instanceof AudioContext && this.context.state === 'running') window.keysPlayed++;
+      return startBuffer.apply(this, args);
+    };
     const start = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () {
       const task = start.call(this);
@@ -131,7 +137,10 @@ try {
     const context = { ...framing, library: new Map([[media.id, media]]), baseUrl: null, manuscript: draft };
     const run = (script, extras = {}, ctx = context) => checkStagePlayback({ stageBinding: binding, checkId: id(), script, ...extras }, ctx, AbortSignal.timeout(18000));
     const missing = await run(script, {}, { ...context, library: new Map() });
-    const tooShort = await run(script.replace('"id":"intro"', '"id":"intro","voice":"piano","durationMs":2000'));
+    const [recording] = await addProjectFiles(projectId, [new File([await (await fetch('/galgame/last-train/piano.mp3')).blob()], 'fixture.mp3', { type: 'audio/mpeg' })]);
+    const voiced = script.replace('"assets":{', `"assets":{"recording":{"type":"audio","src":"asset:${recording.id}"},`)
+      .replace('"id":"intro"', '"id":"intro","voice":"recording","durationMs":2000');
+    const tooShort = await run(voiced, {}, { ...context, library: new Map([...context.library, [recording.id, recording]]) });
     assert(tooShort.status === 'failed' && tooShort.failedAtLine === 6 && tooShort.issues[0].message.includes('至少需要'), JSON.stringify(tooShort).slice(0, 400));
     const overflow = await run(script.replace('寄存柜里，只剩一张明天的票。', '太长'.repeat(299)));
     assert(overflow.status === 'failed' && overflow.failedAtLine === 6, JSON.stringify(overflow).slice(0, 400));
@@ -184,11 +193,16 @@ try {
   await option.asElement().click();
   await page.waitForFunction(() => document.querySelector('.studio-cut-actions button')?.textContent.includes('V1') && document.querySelector('.studio-step-counter')?.textContent.includes('00:03.00'));
   await page.setViewport({ width: 390, height: 844 });
-  await page.waitForFunction(() => document.querySelector('.studio-cut-actions')?.getBoundingClientRect().width < 400);
+  await page.waitForFunction(() => {
+    const width = document.querySelector('.studio-cut-actions')?.getBoundingClientRect().width;
+    return width > 0 && width < 400 && document.querySelector('.studio-cut-actions button')?.getBoundingClientRect().width > 0;
+  });
   if (process.env.CREW_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.CREW_SCREENSHOT_DIR, 'studio-vertical.png') });
-  assert.ok(await page.evaluate(() => [...document.querySelectorAll('.studio-cut-actions button,.studio-transport button')].every(el => {
-    const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 0;
-  })), 'Mobile controls outside viewport');
+  const clipped = await page.evaluate(() => [...document.querySelectorAll('.studio-cut-actions button,.studio-transport button')].flatMap(el => {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 0 ? [] : [[el.getAttribute('aria-label') || el.innerText, r.toJSON()]];
+  }));
+  assert.deepEqual(clipped, [], 'Mobile controls outside viewport ' + JSON.stringify(clipped));
   await click('让导演改这里');
   await page.waitForFunction(() => [...document.querySelectorAll('textarea,[contenteditable=true]')].some(e => (e.value ?? e.innerText).includes('节点 promise')));
   await page.evaluate(async ({ projectId, chatId }) => {
@@ -199,7 +213,7 @@ try {
   await page.setViewport({ width: 1440, height: 900 });
   const apply = async () => {
     const button = await page.waitForFunction(() => [...document.querySelectorAll('.studio-proposal button')].filter(b => !b.disabled && b.textContent.includes('应用到本集剧本')).at(-1));
-    // Chat scrolls as the final reply settles. Hit the actual enabled action after layout stabilizes.
+    // Verify the button is exposed, then activate by keyboard so a late chat scroll cannot redirect the click.
     await page.waitForFunction(async el => {
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
       const before = el.getBoundingClientRect();
@@ -207,7 +221,7 @@ try {
       const r = el.getBoundingClientRect();
       return r.top === before.top && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }, {}, button);
-    await button.asElement().click();
+    await button.asElement().press('Enter');
     await page.waitForFunction(() => document.body.innerText.includes('已应用到本集剧本'));
   };
   await apply();
@@ -217,7 +231,7 @@ try {
   assert.equal(restored.script, result.script);
   assert.equal(restored.stageId, 'galgame');
   assert.equal(restored.revision, 1);
-  if (video) await video.manualExport(page, temp, result);
+  if (video) await video.manualExport(page, temp, { ...result, manuscriptId: restored.scriptManuscriptId });
   scriptSource = await page.evaluate(async () => (await import('/src/stages/galgame/agent.ts')).example);
   for (const solo of [true, false]) {
     const project = await page.evaluate(async solo => {

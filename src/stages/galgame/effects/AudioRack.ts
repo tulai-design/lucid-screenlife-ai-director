@@ -1,3 +1,4 @@
+import { strikeKey } from './typing';
 import type { Direction } from '../engine/protocol';
 
 /** A shared Web Audio bus, allocated only when a scene requests sound design. */
@@ -6,6 +7,7 @@ export class AudioRack {
   private input?: GainNode;
   private output?: GainNode;
   private synth?: GainNode;
+  private key?: AudioBufferSourceNode;
   private graph: AudioNode[] = [];
   private sources = new Map<HTMLAudioElement, MediaElementAudioSourceNode>();
   private tones: OscillatorNode[] = [];
@@ -15,6 +17,22 @@ export class AudioRack {
   private paused = false;
   private effect?: Direction['audio'];
 
+  prepare() {
+    if (this.context || !window.AudioContext) return;
+    const ctx = this.context = new AudioContext();
+    this.input = ctx.createGain(); this.output = ctx.createGain(); this.synth = ctx.createGain();
+    this.input.connect(this.output);
+    this.synth.connect(this.output); this.output.connect(ctx.destination);
+    this.pause(this.paused);
+  }
+  type(index: number) {
+    if (this.context?.state !== 'running' || !this.synth || this.paused) return;
+    this.key = strikeKey(this.context, this.synth, index, this.context.currentTime);
+  }
+  private stopTyping() {
+    this.key?.disconnect();
+    this.key = undefined;
+  }
   connect(audio: HTMLAudioElement) {
     if (!this.input || !this.context || this.sources.has(audio)) return;
     const node = this.context.createMediaElementSource(audio);
@@ -30,6 +48,7 @@ export class AudioRack {
   }
   pause(value: boolean) {
     if (this.paused === value && this.context?.state === (value ? 'suspended' : 'running')) return;
+    if (value) this.stopTyping();
     this.paused = value;
     if (this.context && this.context.state !== 'closed') {
       const task = value ? this.context.suspend() : this.context.resume();
@@ -37,6 +56,7 @@ export class AudioRack {
     }
   }
   reset() {
+    this.stopTyping();
     clearInterval(this.tape);
     if (this.music && this.effect) {
       this.music.playbackRate = 1; this.music.preservesPitch = true;
@@ -74,12 +94,8 @@ export class AudioRack {
       }
       return;
     }
-    if (!window.AudioContext) return;
-    if (!this.context) {
-      const ctx = this.context = new AudioContext();
-      this.input = ctx.createGain(); this.output = ctx.createGain(); this.synth = ctx.createGain();
-      this.synth.connect(this.output); this.output.connect(ctx.destination);
-    }
+    this.prepare();
+    if (!this.context) return;
     const ctx = this.context, input = this.input!, output = this.output!, now = ctx.currentTime;
     this.pause(false);
     for (const source of sources) this.connect(source);

@@ -1,6 +1,7 @@
 import { MIX_RATE } from '../../../director/stageApi';
 import { voiceDucking } from '../audio';
 import { connectEffect } from '../effects/AudioRack';
+import { strikeKey } from '../effects/typing';
 import { defaults } from '../progress';
 import type { ProductionCut } from './productionCut';
 
@@ -34,7 +35,7 @@ export function mixCut({ work, cut }: ProductionCut, signal: AbortSignal) {
       const audio = await buffer(cue.asset);
       if (cue.atMs + audio.duration * 1000 > from) sounds.push({ ...cue, audio });
     }
-    for (const { frame, endMs: out, voiceMs } of cut.beats) {
+    for (const { frame, endMs: out, voiceMs, keys } of cut.beats) {
       if (frame.time >= endMs) break;
       if (out <= from) continue;
       const { time, prompt } = frame;
@@ -46,6 +47,10 @@ export function mixCut({ work, cut }: ProductionCut, signal: AbortSignal) {
       output.gain.setValueAtTime(0, stop);
       output.connect(ctx.destination);
       connectEffect(ctx, effect, input, output, synth, begin, at - time);
+      for (const key of keys) {
+        const when = time + key.atMs;
+        if (when >= from && when < endMs) strikeKey(ctx, synth, key.index, seconds(when));
+      }
       function play(audio: AudioBuffer, track: 'bgm' | 'bgs' | 'voice' | 'se', since: number) {
         const t = Math.max(at, since);
         const loop = track === 'bgm' || track === 'bgs';

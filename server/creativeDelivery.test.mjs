@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveArtifactRead } from './artifactAccess.ts';
 import { inspectStage } from './stageCatalog.ts';
-import { TrialProgress } from './trialProgress.ts';
+import { SubmissionProgress, TrialProgress } from './trialProgress.ts';
 import { creativeMode, wantsProse } from '../src/director/creationIntent.ts';
 import { capabilitiesFor, cutReviewMessages } from '../src/director/agentPrompts.ts';
 import { memberContext } from '../src/director/productionContext.ts';
@@ -127,11 +127,29 @@ test('only unchanged failure sets stall, moving to the next beat and successful 
 
 test('director receives a bounded cut and its real evidence, not the unfiltered tool history', () => {
   const messages = cutReviewMessages(input, { cut: { script: '开头' + '中'.repeat(25000) + '片尾', checkReport: { checkedSteps: 130,
-    evidence: { mode: 'validation', limitations: ['audio_not_observed'] }, audit: { verdict: 'REVISE', issues: [{ severity: 'P1', message: '停留过短', evidenceIds: ['internal'] }] } } } });
+    evidence: { mode: 'validation', limitations: ['audio_not_observed'], steps: [{ endMs: 30200 }] }, audit: { verdict: 'REVISE', issues: [{ severity: 'P1', message: '停留过短', evidenceIds: ['internal'] }] } } } });
   const result = JSON.parse(messages.at(-1).content);
   assert.ok(result.script.length < 17000 && result.script.startsWith('开头') && result.script.endsWith('片尾'));
   assert.deepEqual(result.limitations, ['audio_not_observed']);
+  assert.equal(result.durationMs, 30200);
   assert.equal(result.verdict, 'REVISE');
   assert.deepEqual(result.findings, [{ severity: 'P1', message: '停留过短' }]);
   assert.match(messages[0].content, /不能声称亲眼看过/);
+});
+
+
+test('repeated invalid submissions stop only after three equivalent failures in one assignment', () => {
+  for (const name of ['save_storyboard', 'save_audio_cue', 'generate_speech']) {
+    const monitor = new SubmissionProgress();
+    const observe = (params, error = '字段位置错误') => monitor.observe(
+      [{ function: { name, arguments: JSON.stringify(name === 'generate_speech' ? params : { ...params, idempotencyKey: crypto.randomUUID() }) } }], [{ error }]);
+    assert.equal(observe({ a: 1 }), undefined);
+    assert.equal(observe({ a: 1 }), undefined);
+    assert.equal(observe({ a: 2 }), undefined);
+    assert.equal(observe({ a: 2 }), undefined);
+    assert.equal(observe({ a: 2 }, null), undefined);
+    assert.equal(observe({ a: 2, b: 3 }), undefined);
+    assert.equal(observe({ b: 3, a: 2 }), undefined);
+    assert.match(observe({ a: 2, b: 3 }), /三次.*字段位置错误/);
+  }
 });

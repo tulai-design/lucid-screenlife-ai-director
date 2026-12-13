@@ -1,9 +1,42 @@
-import { useMemo, useRef, useState } from 'react';
+import { Slider } from '@base-ui/react/slider';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Music2, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 
-export default function StudioMediaPlayer({ src, video = false, name }: { src: string; video?: boolean; name: string }) {
+// Decode only short takes. Longer material still gets a seek bar without a second full audio buffer.
+function TakeWaveform({ file, time, duration, onSeek }: { file: Blob; time: number; duration: number; onSeek(time: number): void }) {
+  const [peaks, setPeaks] = useState<number[]>([]);
+  useEffect(() => {
+    if (!duration || duration > 120 || typeof OfflineAudioContext === 'undefined') return;
+    let live = true;
+    void file.arrayBuffer().then(async bytes => {
+      if (!live) return;
+      const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes);
+      if (!live) return;
+      const values = Array<number>(112).fill(0);
+      for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+        const data = audio.getChannelData(channel);
+        for (let i = 0; i < data.length; i++) {
+          const index = Math.floor(i * values.length / data.length);
+          values[index] = Math.max(values[index], Math.abs(data[i]));
+        }
+      }
+      const max = Math.max(0.01, ...values);
+      setPeaks(values.map(peak => Math.sqrt(peak / max)));
+    }).catch(() => { /* The media player remains usable without waveform decoding. */ });
+    return () => { live = false; };
+  }, [file, duration]);
+  if (!duration) return null;
+  return <Slider.Root className="dub-wave" value={time} step={0.01} largeStep={0.5} max={duration} onValueChange={onSeek}>
+    <Slider.Control><Slider.Track className="dub-wave-track">
+      {peaks.map((level, i) => <i key={i} aria-hidden data-played={i < time / duration * peaks.length} style={{ height: `${Math.max(4, level * 92)}%` }} />)}
+      <Slider.Thumb aria-label="录音试听进度" getAriaValueText={() => `${time.toFixed(2)} 秒`} />
+    </Slider.Track></Slider.Control>
+  </Slider.Root>;
+}
+
+export default function StudioMediaPlayer({ src, video = false, name, take }: { src: string; video?: boolean; name: string; take?: Blob }) {
   const media = useRef<HTMLMediaElement>(null);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -22,13 +55,17 @@ export default function StudioMediaPlayer({ src, video = false, name }: { src: s
   }
   return <div className="studio-media-player" aria-label={name}>
     {video ? <video ref={element => { media.current = element; }} {...props} playsInline /> : <audio ref={element => { media.current = element; }} {...props} />}
+    {take && <TakeWaveform file={take} time={time} duration={duration} onSeek={value => {
+      if (media.current) media.current.currentTime = value;
+      setTime(value);
+    }} />}
     <div className="studio-media-player-controls">
       <Button variant="ghost" size="icon-sm" aria-label={playing ? '暂停媒体' : '播放媒体'} onClick={() => {
         if (playing) media.current?.pause(); else void media.current?.play().catch(() => setError('播放未能开始，请重试'));
       }}>{playing ? <Pause size={16} /> : <Play size={16} />}</Button>
-      <Button variant="ghost" size="icon-sm" aria-label="后退 10 秒" disabled={!duration} onClick={() => seek(-10)}><RotateCcw size={15} /></Button>
-      <Button variant="ghost" size="icon-sm" aria-label="前进 10 秒" disabled={!duration} onClick={() => seek(10)}><RotateCw size={15} /></Button>
-      <span>{format(time)} / {format(duration)}</span>
+      {!take && <><Button variant="ghost" size="icon-sm" aria-label="后退 10 秒" disabled={!duration} onClick={() => seek(-10)}><RotateCcw size={15} /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label="前进 10 秒" disabled={!duration} onClick={() => seek(10)}><RotateCw size={15} /></Button></>}
+      <span>{take ? `${time.toFixed(2)} / ${duration.toFixed(2)} 秒` : `${format(time)} / ${format(duration)}`}</span>
       <Button variant="ghost" size="icon-sm" aria-label={muted ? '取消静音' : '静音'} onClick={() => { if (media.current) media.current.muted = !muted; setMuted(!muted); }}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</Button>
     </div>
     {error && <p role="alert">{error}</p>}

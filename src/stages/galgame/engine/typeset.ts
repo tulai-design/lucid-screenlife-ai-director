@@ -1,6 +1,7 @@
 import type { Direction } from './protocol.ts';
 
 export const normalGlyphMs = 47;
+export const keyIntervalMs = 65;
 
 type Cue = NonNullable<Direction['cues']>[number];
 export function typeset(text: string, direction?: Direction) {
@@ -26,6 +27,31 @@ export function typeset(text: string, direction?: Direction) {
   }
   append(text.slice(offset));
   return { spans, pauses, rates, draft, lettering: direction?.lettering };
+}
+
+type Line = ReturnType<typeof typeset>;
+
+export function revealTimes(line: Line, speed = normalGlyphMs) {
+  let elapsed = 0;
+  return line.rates.map((rate, i) => {
+    elapsed += rate * speed + line.pauses[i];
+    return Math.round(elapsed);
+  });
+}
+
+/** Use the actual reveal clock, including inline pauses. Erasures and instant spans are silent. */
+export function typingCues(line: Line, times: number[]) {
+  const keys: { index: number; atMs: number }[] = [];
+  let last = -Infinity;
+  function add(char: string, index: number) {
+    const atMs = times[index];
+    if (!line.rates[index] || atMs - last < keyIntervalMs || !/[\p{L}\p{N}]/u.test(char)) return;
+    keys.push({ index, atMs });
+    last = atMs;
+  }
+  line.draft.forEach(add);
+  for (const span of line.spans) span.chars.forEach((char, i) => add(char, span.start + i));
+  return keys;
 }
 
 export function cueState(line: ReturnType<typeof typeset> | undefined, shown: number) {

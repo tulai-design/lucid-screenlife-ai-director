@@ -46,6 +46,7 @@ export const DIRECTOR_TOOLS = {
   create_skill: { name: '保存自定义技能', description: '将技能名称、描述和 Markdown 正文保存到浏览器技能库。', group: 'team' },
   web_search: { name: '网页搜索', description: '查找公开网页，返回标题、摘要和来源。', group: 'service' },
   generate_image: { name: '生成图片', description: '生成一张图片并保存到当前项目的素材库。', group: 'service' },
+  generate_speech: { name: 'Fish Audio 语音合成', description: '按角色音色配音，或单独制作旁白、广播和短语音。', group: 'service' },
   generate_media: { name: '生成音频与视频', description: 'APIMart · Suno、Seed Audio、HappyWan、MiniMax-H3、Seedance 2.5。', group: 'service' },
   manage_custom_voice: { name: '管理自定义声音', description: '注册和查询 Seed Audio 声音，复用 APIMart 配置。', group: 'project' },
 } as const satisfies Record<string, { name: string; description: string; group: string }>;
@@ -98,6 +99,7 @@ export function isAgentTiming(value: unknown): value is AgentTiming {
 }
 
 export interface ToolSettings {
+  fish?: { configured: boolean; hasKey: boolean; environment: boolean };
   disabled: DirectorToolId[];
   searchService: SearchService;
   search: Record<SearchService, { configured: boolean; hasKey: boolean; baseUrl: string }>;
@@ -106,6 +108,7 @@ export interface ToolSettings {
 }
 
 export type ToolSettingChange =
+  | { type: 'fish-config'; apiKey: string; clearKey?: boolean }
   | { type: 'toggle'; tool: DirectorToolId; enabled: boolean }
   | { type: 'search-service'; service: SearchService }
   | { type: 'search-config'; service: SearchService; apiKey: string; clearKey?: boolean; baseUrl?: string }
@@ -142,6 +145,7 @@ export function selectedRoleSkills(role: StudioRole, selected?: string[]) {
 
 export function connectionReady(settings: ToolSettings | undefined, tool: DirectorToolId) {
   if (tool === 'web_search') return Boolean(settings?.search[settings.searchService].configured);
+  if (tool === 'generate_speech') return Boolean(settings?.fish?.configured);
   if (tool === 'generate_image' || tool === 'generate_media' || tool === 'manage_custom_voice') return Boolean(settings?.image.configured);
   return true;
 }

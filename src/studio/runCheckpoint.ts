@@ -1,6 +1,5 @@
 import type { ProductionArtifact } from '../director/artifactProtocol.ts';
 import { artifactRef } from '../director/artifactProtocol.ts';
-import { CREW_TEMPLATES } from '../director/crewProtocol.ts';
 import { type RecoveryRun } from '../director/recoveryProtocol.ts';
 import { result } from './workspaceDatabase.ts';
 
@@ -15,16 +14,13 @@ export async function checkpointArtifact(tx:IDBTransaction,artifact:ProductionAr
     await result(store.put({ ...run, outputs, revision: run.revision + 1, updatedAt: Date.now() }));
     return;
   }
-  const kinds=new Set(outputs.map(ref=>ref.kind)),template=CREW_TEMPLATES[run.template];
   let stage=run.lastCompletedStage;
   if(artifact.kind==='manuscript')stage='MANUSCRIPT_SAVED';
-  const soundReady=!template.preparation.includes('sound_designer' as never)||kinds.has('audio_cue');
-  const imagesReady=!template.preparation.includes('art_director' as never)||kinds.has('asset');
-  if(soundReady&&imagesReady&&(artifact.kind==='audio_cue'||artifact.kind==='asset'))stage='ASSETS_READY';
+  if((artifact.kind==='audio_cue'||artifact.kind==='asset') && ['INIT','MANUSCRIPT_SAVED'].includes(stage))stage='PREPARATION_SAVED';
   if(artifact.kind==='storyboard')stage='STORYBOARD_READY';
   if(artifact.kind==='script_check'&&artifact.body.status==='passed'&&artifact.body.coverage==='full')stage='SCRIPT_CHECKED';
   if(artifact.kind==='qc_report')stage=artifact.body.review.verdict==='PASS'?'QC_PASSED':'SCRIPT_CHECKED';
-  if(artifact.kind==='script_candidate')stage=template.needsStoryboard?'STORYBOARD_READY':'ASSETS_READY';
+  if(artifact.kind==='script_candidate')stage='CANDIDATE_SAVED';
   const failed=artifact.kind==='qc_report'&&artifact.body.review.verdict==='REVISE'||artifact.kind==='script_check'&&artifact.body.status!=='passed';
   await result(store.put({...run,outputs,stage,lastCompletedStage:failed?run.lastCompletedStage:stage,revision:run.revision+1,updatedAt:Date.now()}));
 }

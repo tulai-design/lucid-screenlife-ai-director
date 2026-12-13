@@ -1,3 +1,4 @@
+import { fishKey } from './fishAudio.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,6 +19,7 @@ const SEARCH_URLS: Record<SearchService, string> = {
 
 export interface SearchConnection { baseUrl: string; apiKey: string }
 export interface ToolConfig {
+  fishKey?: string;
   disabled: DirectorToolId[];
   searchService: SearchService;
   search: Record<SearchService, SearchConnection>;
@@ -55,6 +57,7 @@ export function publicTools(settings: ToolConfig): ToolSettings {
   })) as ToolSettings['search'];
   const { apiKey, ...options } = settings.image;
   return {
+    fish: { configured: !!fishKey(settings), hasKey: !!settings.fishKey, environment: !!process.env.FISH_API_KEY?.trim() },
     disabled: settings.disabled, searchService: settings.searchService, search,
     image: { ...options, hasKey: Boolean(apiKey), configured: Boolean(apiKey) }, agentTiming: settings.agentTiming,
   };
@@ -75,7 +78,7 @@ export function openToolStore() {
   async function load(): Promise<ToolConfig> {
     try {
       const data = JSON.parse(await readFile(path, 'utf8')) as Omit<ToolConfig, 'agentTiming'> & { agentTiming?: unknown };
-      if (!data || !Array.isArray(data.disabled) || !data.disabled.every(isDirectorTool) || !isSearchService(data.searchService) ||
+      if (!data || (data.fishKey !== undefined && typeof data.fishKey !== 'string') || !Array.isArray(data.disabled) || !data.disabled.every(isDirectorTool) || !isSearchService(data.searchService) ||
           !isImageOptions(data.image) || typeof data.image.apiKey !== 'string' || !MODEL_PROVIDERS.apimart.urls.some(url => url === data.image.baseUrl) ||
           !SEARCH_SERVICES.every(id => typeof data.search?.[id]?.baseUrl === 'string' && typeof data.search[id].apiKey === 'string')) {
         throw new Error('Invalid tool settings');
@@ -121,6 +124,8 @@ export function openToolStore() {
           MODEL_PROVIDERS.apimart.urls.some(url => url === change.baseUrl)) {
         const { model, version, resolution } = change.options;
         settings.image = { model, version, resolution, baseUrl: change.baseUrl, apiKey: changeKey(change.apiKey, change.clearKey, settings.image.apiKey) };
+      } else if (change?.type === 'fish-config') {
+        settings.fishKey = changeKey(change.apiKey, change.clearKey, settings.fishKey ?? '');
       } else if (change?.type === 'agent-timing') {
         if (!isAgentTiming(change.timing)) throw new BodyError('请按允许范围填写运行时限，时长须为整数');
         const { modelIdleSeconds, memberMaxMinutes, roundMaxMinutes } = change.timing;

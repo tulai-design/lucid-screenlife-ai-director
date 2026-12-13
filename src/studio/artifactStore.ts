@@ -1,3 +1,4 @@
+import { FISH_MODEL } from '../director/speech.ts';
 import { isCurrentAppliedCut } from './messageQueue.ts';
 import type { StudioChat } from './projectStore';
 import { productionManifest } from '../stages/registry.ts';
@@ -248,11 +249,11 @@ export async function requireManuscriptApproval(tx: IDBTransaction, episode: { i
   if (episode.selectedManuscriptId !== ref.id || approval?.status !== 'approved' || !sameArtifact(approval.target, ref)) artifactFailure('APPROVAL_REQUIRED', '请群主确认当前版本原稿');
 }
 
-export async function mediaArtifact(asset: { id: string; projectId: string; name: string; type: string; file: Blob; addedAt: number }): Promise<ProductionArtifact | undefined> {
+export async function mediaArtifact(asset: { voiceTake?: import('../director/speech').VoiceTake; id: string; projectId: string; name: string; type: string; file: Blob; addedAt: number }): Promise<ProductionArtifact | undefined> {
   if (!/^(image|audio|video)\//.test(asset.type)) return;
   const fileHash = await hashMedia(asset.file);
   const body = { name: asset.name, mediaType: asset.type.split('/')[0], mime: asset.type, byteLength: asset.file.size,
-    fileHash, purpose: asset.name, origin: { kind: 'upload' } };
+    fileHash, purpose: asset.name, origin: asset.voiceTake ? { kind: 'generated', provider: 'Fish Audio', model: FISH_MODEL, taskId: 'fish-' + asset.id } : { kind: 'upload' } };
   return artifactSchema.parse({ schemaVersion: ARTIFACT_SCHEMA_VERSION, stageId: await projectStageId(asset.projectId), projectId: asset.projectId, episodeId: null, runId: null, taskId: null,
     id: `asset:${asset.id}`, kind: 'asset', revision: 1, contentHash: await hashContract(body), authorRole: 'owner', createdAt: asset.addedAt, sceneIds: [], upstreamRefs: [], summary: asset.name, body });
 }

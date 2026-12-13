@@ -1,3 +1,4 @@
+import { SubmissionProgress } from './trialProgress.ts';
 import { fetchArtifact } from './artifactAccess.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
 import { creativeMode, writingMode } from '../src/director/creationIntent.ts';
@@ -13,6 +14,7 @@ import { attachEpisodeScript, delegationSceneScope, handoffRecordSchema, memberO
 import { memberContext, roleReferences } from '../src/director/productionContext.ts';
 import type { StageAgentProfile } from '../src/stages/agentProfile.ts';
 import type { StageEvidence } from '../src/director/stageEvidence.ts';
+import { manualPlaybackReview } from '../src/director/quantitativeQc.ts';
 import { needsPlaybackEvidence, type CandidateReview } from '../src/director/candidateReview.ts';
 import { supportsImageInput } from './modelContextWindows.ts';
 import { streamReply } from './agentModelLoop.ts';
@@ -84,7 +86,12 @@ export class MemberTasks {
     this.reviewSummaries.set(id, `${verdict} · ${explanation}`);
     this.reviewIssues.delete(id);
     if (verdict === 'PASS') return;
-    if (needsPlaybackEvidence(review, evidence)) {
+    if (manualPlaybackReview(evidence) && Object.values(review.rules).includes('unavailable')) {
+      const message = '回放已完成。连续画面与实际声音输出需要人工复核，重复静音回放不能补齐证据。';
+      this.reviewSummaries.set(id, `REVISE · ${message}${explanation}`);
+      this.reviewIssues.set(id, [{ code: 'EVIDENCE_MISSING', path: ['qc_report', 'manual'], message },
+        ...findings.slice(0, 29).map(finding => ({ code: 'INVALID_CONTRACT' as const, path: ['qc_report', 'findings'], message: finding.message, lines: finding.lines, scene: finding.beat }))]);
+    } else if (needsPlaybackEvidence(review, evidence)) {
       this.reviewIssues.set(id, [{ code: 'EVIDENCE_MISSING', path: ['playback', 'sampling'], message: '请审片在前台复验同一候选，补齐真实播放证据。' }]);
     } else if (exhausted) {
       this.reviewSummaries.set(id, `两轮返工后仍未通过，请导演列出分歧并等待群主决定。${explanation}`);
@@ -240,6 +247,7 @@ export class MemberTasks {
       }
       if(resumed)conversation.push({role:'user',content:`本次从中断检查点继续，已保存输出：${JSON.stringify(record.outputArtifacts)}。先读取和复用这些交付，不重复保存或提交收费任务。`});
       if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
+      const submissions = new SubmissionProgress();
       for (let step = 0; ; step++) {
         taskSignal.throwIfAborted();
         const reply = await streamReply(model, conversation, taskSignal, { id, member, emit, step, idleSeconds: config.agentTiming.modelIdleSeconds, prefixKey: context.prefixKey, l1Tokens: context.l1Tokens }, text, access.tools);
@@ -247,9 +255,13 @@ export class MemberTasks {
         if (!reply.toolCalls.length) {
           const declared = memberReply(reply.content);
           const verdict = this.savedReviews.get(id);
+          if (member === 'writer' && draft.purpose === 'produce' && delivery() && declared.status === 'BLOCKED_MISSING_CAPABILITY' &&
+              /绘图|生图|画图|图像|插画|配音|语音合成|音效|视频/.test(declared.summary) && !declared.issues.length && !lastIssues.length) {
+            return await finish(makeOutcome('DONE', `原稿已保存，等待群主确认。编剧补充说明：${declared.summary}`));
+          }
           if (!verdict && declared.status && declared.status !== 'DONE') {
             const issues = declared.issues.length ? declared.issues : lastIssues;
-            return await finish(makeOutcome(declared.status, declared.summary || '成员报告阻塞', issues.length ? issues : [{ code: 'EVIDENCE_MISSING', path: [], message: '成员报告阻塞' }]));
+            return await finish(makeOutcome(declared.status, declared.summary || '成员报告阻塞', issues.length ? issues : [{ code: declared.status === 'BLOCKED_MISSING_CAPABILITY' ? 'CAPABILITY_MISSING' : 'EVIDENCE_MISSING', path: ['handoff', member], message: declared.summary.slice(0, 500) || '未说明阻塞原因' }]));
           }
           if (!delivery()) return await finish(makeOutcome(lastIssues.some(issue => issue.code === 'CAPABILITY_MISSING') ? 'BLOCKED_MISSING_CAPABILITY' : 'NEED_UPSTREAM_FIX', lastIssues[0]?.message ?? '本次任务未形成要求的持久化交付', lastIssues.length ? lastIssues : [{ code: 'EVIDENCE_MISSING', path: ['outputArtifacts'], message: '缺少已保存的交付工件' }]));
           const revise = verdict === 'REVISE';
@@ -262,6 +274,9 @@ export class MemberTasks {
         if (reply.toolCalls.some((call, i) => call.function.name === 'propose_design' && !outputs[i].error)) return await finish(makeOutcome('DONE', '已提交本职设计分区', []));
         if (outputs.some(output => output.error?.includes('生成未获授权'))) return await finish(makeOutcome(draft.purpose === 'consult' ? 'DONE' : 'NEED_UPSTREAM_FIX', '已跳过生成，没有提交该请求。', draft.purpose === 'consult' ? [] : [{ code: 'PERMISSION_DENIED', path: ['generation'], message: '群主没有授权，停止生成。' }]));
         if (member === 'script_engineer' && draft.purpose === 'produce' && delivery() && outputs.every(output => !output.error)) return await finish(makeOutcome('DONE', '候选已保存，全稿试跑通过。'));
+        const repeated = submissions.observe(reply.toolCalls, outputs);
+        if (repeated) return await finish(makeOutcome('NEED_UPSTREAM_FIX', repeated,
+          outputs[0].issues?.length ? outputs[0].issues : artifactIssues(new Error(outputs[0].error))));
         const stalled = outputs.find(output => output.stalled);
         if (stalled?.stalled && !delivery()) return await finish(makeOutcome('NEED_UPSTREAM_FIX', stalled.stalled, stalled.issues));
         for (const output of outputs) {

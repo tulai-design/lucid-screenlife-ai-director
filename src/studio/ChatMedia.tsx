@@ -45,7 +45,7 @@ export default function ChatMedia({ message, assets, streaming, projectId }: {
 }) {
   const files = chatMediaFiles(message, assets);
   const deliveries = message.artifactDeliveries?.filter(item => item.ref.kind === 'asset') ?? [];
-  const tasks = message.tools?.filter(tool => tool.name === 'generate_media' && tool.state !== 'done') ?? [];
+  const tasks = message.tools?.filter(tool => (tool.name === 'generate_media' || tool.name === 'generate_speech') && tool.state !== 'done') ?? [];
   if (!files.length && !tasks.length) return null;
   const isMusic = message.tools?.some(tool => tool.name === 'generate_media' && tool.media?.kind === 'music') ?? false;
   const total = new Map<string, number>();

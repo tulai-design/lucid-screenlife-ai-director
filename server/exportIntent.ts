@@ -1,4 +1,4 @@
-import { audioDelivery } from '../src/director/audioDelivery.ts';
+import { audioDelivery, deniesVideo } from '../src/director/audioDelivery.ts';
 import { FRAME_RATIOS, type VideoExportOptions } from '../src/director/stageApi.ts';
 export { requestsScriptRevision } from '../src/director/creationIntent.ts';
 
@@ -23,7 +23,7 @@ export function requiresPassedStageCheck(text: string) {
 
 export function requestedExport(text: string, defaults: VideoExportOptions): VideoExportOptions | undefined {
   const request = text.trim();
-  if (DENIED_EXPORT.test(request) || !COMMAND.test(request) || DISCUSSION.test(request) || OTHER_EXPORT_FORMAT.test(request) || audioDelivery(request)) return;
+  if (deniesVideo(request) || DENIED_EXPORT.test(request) || !COMMAND.test(request) || DISCUSSION.test(request) || OTHER_EXPORT_FORMAT.test(request) || audioDelivery(request)) return;
   const ratios = new Set([...request.matchAll(/(?<!\d)(16|9|4|1)\s*[:：]\s*(10|16|9|3|1)(?!\d)/g)].map(([, width, height]) => `${width}:${height}`));
   if (/方形|正方形|\bsquare\b/i.test(request)) ratios.add('1:1');
   const presets = FRAME_RATIOS.filter(ratio => ratios.has(ratio));

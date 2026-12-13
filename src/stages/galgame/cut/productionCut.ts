@@ -3,7 +3,7 @@ import { compileTimeline } from '../engine/timeline.ts';
 import { StoryError } from '../engine/protocol.ts';
 import { readProduction } from '../production.ts';
 import { bundledUrl } from '../catalog.ts';
-import { measure } from './measure.ts';
+import { measure } from '../../../utils/measureAudio.ts';
 
 export async function loadProductionCut(source: string, signal: AbortSignal, partial = false) {
   const { manifest, info, edits, script, steps, errors } = readProduction(source, true, partial);

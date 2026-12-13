@@ -21,6 +21,12 @@ try {
   await page.evaluateOnNewDocument(() => {
     const play = HTMLMediaElement.prototype.play;
     window.buses = [];
+    window.strikes = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.context instanceof AudioContext && Math.abs(this.buffer?.duration - .036) < .001) window.strikes++;
+      return start.apply(this, args);
+    };
     const AudioBus = window.AudioContext;
     window.AudioContext = class extends AudioBus {
       constructor(...args) { super(...args); window.buses.push(this); }
@@ -196,12 +202,21 @@ try {
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.includes('galgame'))), false);
   assert.ok(await page.evaluate(() => window.played.every(source => source.paused)));
   await page.evaluate(() => { window.played = []; });
+  assert.equal(await page.evaluate(() => window.strikes), 0);
+  const keySetting = enabled => page.click(`.vn-settings [aria-label="打字音"] button:${enabled ? 'last' : 'first'}-child`);
+  await click('设置'); await keySetting(true); await click('关闭面板');
+  await page.reload(); await at('title');
   await page.click('.vn-primary');
   await at('ticket');
+  await page.waitForFunction(() => window.strikes >= 1);
   await click('显示完整台词');
   assert.equal(await page.$eval('.vn-dialogue p', el => el.textContent), '你还留着那张票吗？');
   await page.waitForFunction(() => new Set(window.played.filter(audio => audio.loop && !audio.paused && audio.currentTime > 0)).size === 2);
+  const filled = await page.evaluate(() => window.strikes);
+  assert.ok(filled < 5, 'Completing the line fired every remaining key');
+  await click('设置'); await keySetting(false); await click('关闭面板');
   await shot('dialogue');
+  assert.equal(await page.evaluate(() => window.strikes), filled);
   await click('快进'); await at('ticket');
   await page.waitForFunction(() => document.querySelector('.vn-notice')?.textContent.includes('尚未读过'));
   await click('快速存档');

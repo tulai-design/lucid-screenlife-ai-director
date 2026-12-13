@@ -42,6 +42,7 @@ const instructions: Record<CrewSkillId, string> = {
 未提供保存分镜工具时交付结构化分镜正文，不编造 sb: 引用。`,
   'sound-design-beats': `# 听觉叙事与声画节拍
 先调用 inspect_stage 和 list_assets，区分内置声音 ID、现有项目音频与尚待制作的音源。禁止把 ambience_rain_low 等示意名称当成真实音源。
+群主指定 Fish Audio 或项目声音档案时，使用已授权的 generate_speech。已编排的台词按节点生成候选并交给群主试听确认，独立短语音用 text。若缺少权限或档案，说明缺项，不擅自换供应商。
 群主要求原创音源时，有 inspect_media_generation 就先核对当前角色与 APIMart 连接。已启用 generate_media 时选择 sound，request.model 用 seed-audio-1.5，task_type 用 generate，prompt 写明音源、事件与对白，可选 output_format，例如 wav。计划时长 plannedSeconds 只用于估价。以实际入库后的 asset:UUID 引用已保存的音源。
 按 Scene/Beat 输出音源、轨道 ID、触发事件、毫秒偏移、音量、循环、淡入淡出和停止/静默意图。
 关键音效与实际触发事件关联，不能早于事件，延迟上限 300ms。按舞台能力核对可用的轨道控制方式。

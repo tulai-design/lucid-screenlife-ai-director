@@ -21,7 +21,7 @@ test('an explicit export uses the owner’s requested format and asks about ambi
   assert.deepEqual(requestedExport('试跑通过后把这一集导出成 1440p 竖屏 MP4。', defaults), { preset: '9:16', resolution: '1440p' });
   assert.deepEqual(requestedExport('请导出这一集。', defaults), defaults);
   assert.deepEqual(requestedExport('请导出带 AAC 音频的 MP4。', defaults), defaults);
-  for (const text of ['怎么导出？', '先讨论 MP4 导出方案', '导出 MP4 的流程有些复杂', '我对 MP4 导出还有点担心', '不要导出 MP4', '先试跑，暂不导出', '导出 4K', '请导出音频', '请导出本集的声音', '只导出一份 WAV', '横屏和竖屏怎么选再导出']) {
+  for (const text of ['怎么导出？', '先讨论 MP4 导出方案', '导出 MP4 的流程有些复杂', '我对 MP4 导出还有点担心', '不要导出 MP4', '请导出本集，不做视频', '不要生成任何视频，直接导出', '先试跑，暂不导出', '导出 4K', '请导出音频', '请导出本集的声音', '只导出一份 WAV', '横屏和竖屏怎么选再导出']) {
     assert.equal(requestedExport(text, defaults), undefined, text);
   }
   assert.equal(requiresPassedStageCheck('请让脚本成员试跑，通过后把这一集导出成 1440p 横屏 MP4。'), true);
@@ -120,9 +120,9 @@ test('an approval card does not keep the round waiting and a cancelled upload re
 test('audio delivery keeps original mix, standalone adaptation, questions and other formats separate', async () => {
   const { audioDelivery } = await import('../src/director/audioDelivery.ts');
   for (const [intent, examples] of [
-    ['mix', ['请导出本集粗剪 V2 的 WAV 原声混音。', '只导出声音', '不要视频，只导出音频', '把这集视频的原声导出来', 'export audio']],
+    ['mix', ['请导出本集粗剪 V2 的 WAV 原声混音。', '只导出声音', '不要视频，只导出音频', '把这集视频的原声导出来', 'export audio', '确认导出本集原声 WAV', '请直接导出 WAV，不做视频。', '不要导出 MP4，只导出 WAV', '不要补录，请导出 WAV，不要生成视频。', '我已在群里应用了这版，想听一下效果。请按刚保存的本集内容直接导出 WAV 原声混音给我试听，告诉我实际有几句配音。不要补录，不要生成视频。']],
     ['adapt', ['把本集改成广播剧', '让观众闭眼也能听懂剧情', '加上旁白再导出音频']],
-    ['discuss', ['暂不导出原声', '怎么导出音频？', '先讨论导出音轨的方案', '请先修改剧本，再导出 WAV', '这句话多停半秒后导出音频']],
+    ['discuss', ['导出 WAV 和 MP4', '暂不导出原声', '怎么导出音频？', '先讨论导出音轨的方案', '请先修改剧本，再导出 WAV', '这句话多停半秒后导出音频']],
     ['unsupported', ['请导出本集 MP3', '请分轨导出音频', '只导出配音', '导出 24 位 WAV']],
   ]) for (const text of examples) {
     assert.equal(audioDelivery(text), intent, text);

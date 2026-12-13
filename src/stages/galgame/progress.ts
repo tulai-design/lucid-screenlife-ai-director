@@ -5,7 +5,7 @@ import { advance, restore, startRun, type Frame, type Input, type Run } from './
 const volume = z.number().min(0).max(1);
 const preferenceSchema = z.strictObject({
   speed: z.enum(['slow', 'normal', 'fast', 'instant']), large: z.boolean(), motion: z.boolean(),
-  mute: z.boolean(), narrate: z.boolean(), skipAll: z.boolean(), bgm: volume, bgs: volume, voice: volume, se: volume,
+  typingSound: z.boolean().optional(), mute: z.boolean(), narrate: z.boolean(), skipAll: z.boolean(), bgm: volume, bgs: volume, voice: volume, se: volume,
 });
 export type Preferences = z.infer<typeof preferenceSchema>;
 export const defaults: Preferences = { speed: 'normal', large: false, motion: true, mute: false, narrate: false, skipAll: false,

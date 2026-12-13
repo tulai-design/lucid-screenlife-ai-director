@@ -328,6 +328,8 @@
   color: var(--studio-quiet);
   font: 11px var(--studio-mono);
 }
+.studio-production-note { display: flex; align-items: center; gap: 5px; width: 100%; font-size: 12px; overflow-wrap: anywhere; color: var(--studio-muted); }
+.studio-production-note svg { flex: none; }
 .studio-export-blocker { display: inline-flex; align-items: center; gap: 5px; flex-basis: 100%; margin: 0; color: var(--studio-muted); font-size: 12px; }
 .studio-export-blocker svg { flex: none; color: var(--studio-quiet); }
 .studio-render-actions .studio-render-button { height: 32px; min-width: 112px; border: 0; border-radius: var(--studio-radius-button); }
@@ -4986,9 +4988,120 @@
   .studio-cut-actions > button:last-child { margin-left: auto; }
 }
 .studio-mix-export, .studio-mix-result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; width: 100%; gap: 6px 10px; }
-.studio-mix-export { padding-top: 8px; border-top: 1px solid var(--studio-divider); font-size: 12px; }
+.studio-mix-export { container: studio-mix / inline-size; padding-top: 8px; border-top: 1px solid var(--studio-divider); font-size: 12px; }
 .studio-mix-export > div:first-child { flex: 1 1 180px; }
 .studio-mix-export span, .studio-mix-export p { color: var(--studio-muted); }
+.studio-typing-sound { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; font-size: 12px; cursor: pointer; }
 .studio-mix-export strong { margin-right: 8px; }
+@container studio-mix (max-width: 415px) {
+  .studio-mix-export > div:first-child { flex-basis: 100%; }
+  .studio-typing-sound { min-height: 38px; }
+}
 .studio-mix-result .studio-media-player { flex: 1 1 248px; min-width: 0; }
 .studio-mix-result .studio-media-player-controls, .studio-chat-export .studio-media-player-controls { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+
+/* Dubbing desk */
+.dub-open span { margin-left: -4px; }
+.studio-dialog.dub-desk {
+  width: min(980px, calc(100vw - 32px)); max-width: none; height: min(708px, calc(100dvh - 32px));
+  grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  overflow: hidden; gap: 0; padding: 0; font-size: 13px; line-height: 1.55;
+}
+.studio-dialog.dub-desk[data-quick='true'] { width: min(720px, calc(100vw - 12px)); height: min(644px, calc(100dvh - 16px)); }
+.dub-desk [data-slot='dialog-header'] { padding: 22px 25px 12px; gap: 5px; text-align: left; }
+.dub-desk [data-slot='dialog-title'] { display: flex; align-items: center; gap: 9px; }
+.dub-desk [data-slot='dialog-title'] svg { color: var(--studio-blue); }
+.dub-desk [data-slot='dialog-description'] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.dub-desk [data-slot='tabs'] { padding: 0 22px; border-bottom: 1px solid var(--studio-divider); }
+.dub-desk [data-slot='tabs-list'] { height: 42px; gap: 18px; }
+.dub-desk [data-slot='tabs-trigger'] { font-size: 13px; padding-inline: 3px; }
+.dub-desk [data-slot='tabs-trigger'][data-state='active'] { color: var(--studio-blue); }
+.dub-split { display: grid; grid-template-columns: minmax(252px, 34%) minmax(0, 1fr); min-height: 0; }
+.dub-main, .dub-rail { min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.dub-rail { border-right: 1px solid var(--studio-divider); background: var(--studio-surface); padding: 0 10px 12px; }
+.dub-rail-head, .dub-meta, .dub-actions, .dub-desk footer, .dub-recording { display: flex; gap: 10px; align-items: center; }
+.dub-rail-head { justify-content: space-between; padding: 16px 8px 12px; background: var(--studio-surface); position: sticky; top: 0; z-index: 1; }
+.dub-desk small { color: var(--studio-quiet); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dub-desk .dub-line { display: grid; width: 100%; height: auto; padding: 12px; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 6px; margin-bottom: 3px; text-align: left; font-size: 13px; }
+.dub-line strong, .dub-line p, .dub-audit strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.dub-line small { margin-right: 10px; }
+.dub-line p { grid-column: 1 / -1; font-weight: 400; color: var(--studio-muted); }
+.dub-line[aria-pressed='true'] { border-color: var(--studio-blue-border); color: var(--studio-blue); background: var(--studio-blue-wash); }
+.dub-line span, .dub-meta span { font-size: 12px; color: var(--studio-quiet); }
+.dub-desk [data-status='已确认'] { color: #14745c; }
+.dub-desk [data-status='待试听'] { color: var(--studio-blue); }
+.dub-desk [data-status$='已改'], .dub-desk [data-status='文件缺失'], .dub-desk [data-status='录音不符'], .dub-desk .dub-warning { color: var(--studio-danger); }
+.dub-main { padding: 28px 32px; overflow-wrap: anywhere; }
+.dub-main > * + * { margin-top: 16px; }
+.dub-main h3 { font-size: 17px; font-weight: 600; }
+.dub-main p, .dub-meta, .dub-actions { color: var(--studio-muted); }
+.dub-meta strong { color: var(--studio-ink); font-size: 15px; }
+.dub-meta span { margin-left: auto; flex-shrink: 0; }
+.dub-main blockquote { margin-block: 14px 22px; font-size: 22px; line-height: 1.55; font-weight: 500; }
+.dub-actions { flex-wrap: wrap; gap: 8px; }
+.dub-actions label { margin-right: auto; }
+.dub-takes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border-top: 1px solid var(--studio-divider); margin-top: 24px; padding-top: 18px; }
+.dub-desk [data-slot='select-trigger'] { width: 100%; min-width: 0; background: var(--studio-paper); }
+.dub-desk [data-slot='select-value'] { overflow: hidden; display: block; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
+.dub-options { max-width: min(620px, calc(100vw - 24px)); }
+.dub-options [data-slot='select-item'] { overflow-wrap: anywhere; }
+.dub-recording { align-items: flex-end; }
+.dub-recording > a { margin-bottom: 6px; }
+.dub-recording .studio-media-player { min-width: 0; }
+.dub-wave { padding-inline: 8px; background: var(--studio-surface); border-radius: 8px 8px 0 0; }
+.dub-wave + .studio-media-player-controls { border-radius: 0 0 8px 8px; }
+.dub-wave > div { padding: 10px 2px 0; cursor: pointer; touch-action: none; }
+.dub-wave-track { display: flex; align-items: center; gap: clamp(1px, .13vw, 2px); height: 50px; position: relative; background: linear-gradient(var(--studio-blue-border), var(--studio-blue-border)) center / 100% 1px no-repeat; }
+.dub-wave-track i { flex: 1; min-width: 0; border-radius: 2px; background: #97aecc; }
+.dub-wave-track i[data-played='true'] { background: var(--studio-blue); }
+.dub-wave-track > div { width: 2px; height: 100%; background: var(--studio-blue); }
+.dub-wave:focus-within { outline: 2px solid var(--studio-blue); }
+.dub-recording .studio-media-player-controls { background: var(--studio-surface); flex-wrap: wrap; }
+.dub-single { padding-inline: max(28px, calc(50% - 330px)); }
+.dub-fields { display: grid; gap: 18px 12px; grid-template-columns: minmax(0, 1fr) 96px; }
+.dub-cast { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dub-cast > div, .dub-fields > div { display: grid; gap: 8px; align-content: start; }
+.dub-fields > div:last-child { grid-column: 1 / -1; }
+.dub-main textarea { min-height: 80px; margin-top: 8px; max-height: 180px; }
+.dub-main .dub-audit, .dub-use { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; height: auto; margin-top: 4px; padding: 9px 0; text-align: left; font-size: 13px; gap: 12px; border-bottom: 1px solid var(--studio-divider); }
+.dub-use { grid-template-columns: minmax(80px, 1fr) minmax(80px, 2fr) minmax(64px, 1fr); }
+.dub-use strong, .dub-use span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-overflow: ellipsis; }
+.dub-use span, .dub-audit span { color: var(--studio-muted); }
+.dub-use small { text-align: right; }
+.dub-desk footer { padding: 11px 24px; border-top: 1px solid var(--studio-divider); color: var(--studio-muted); font-size: 12px; justify-content: space-between; min-height: 48px; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .dub-open span { display: none; }
+  .studio-dialog.dub-desk { width: calc(100vw - 12px); height: calc(100dvh - 16px); }
+  .dub-desk [data-slot='dialog-header'] { padding: 15px 34px 4px 14px; }
+  .dub-desk [data-slot='tabs'] { padding-inline: 10px; }
+  .dub-desk [data-slot='tabs-list'] { justify-content: space-between; width: 100%; gap: 2px; }
+  .dub-desk [data-slot='tabs-trigger'] { font-size: 12px; }
+  .dub-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(88px, 26%) minmax(0, 1fr); }
+  .dub-rail { border: 0; border-bottom: 1px solid var(--studio-divider); padding-inline: 6px; }
+  .dub-rail-head { padding-block: 7px; }
+  .dub-desk .dub-line { padding: 6px 9px; }
+  .dub-main { padding: 16px; }
+  .dub-main blockquote { font-size: 19px; margin-block: 8px 12px; }
+  .dub-takes { gap: 9px; margin-top: 16px; padding-top: 12px; }
+  .dub-recording, .dub-recording .studio-media-player-controls { gap: 2px; }
+  .dub-use { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .dub-use small { grid-area: 1 / 2; }
+  .dub-use span { grid-column: 1 / -1; }
+  .dub-desk footer { padding: 9px 14px; }
+}
+
+/* A compact review strip stays beside the chat composer even after the original reply scrolls away. */
+.dub-chat { min-width: 0; color: var(--studio-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dub-chat-bar, .dub-chat .dub-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.dub-chat-bar [aria-expanded='true'] svg:last-child { transform: rotate(90deg); }
+.dub-chat-bar button:last-child, .dub-chat article button { margin-left: auto; }
+.dub-chat-body { margin-top: 4px; padding: 10px 12px; border: 1px solid var(--studio-divider); border-radius: 12px; max-height: min(36dvh, 330px); overflow: auto; overscroll-behavior: contain; background: var(--studio-surface); }
+.dub-chat article { border-top: 1px solid var(--studio-divider); padding: 8px 0; margin-top: 8px; }
+.dub-chat article strong, .dub-chat article p { color: var(--studio-text); }
+.dub-chat p { margin: 4px 0; overflow-wrap: anywhere; line-height: 1.5; }
+.dub-chat .dub-recording { margin-bottom: 8px; }
+@media (max-width: 520px) {
+  .dub-chat-bar { gap: 2px; font-size: 11px; }
+  .dub-chat-bar button { padding-inline: 5px; }
+  .dub-chat-body { max-height: 30dvh; padding: 8px; }
+}

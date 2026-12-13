@@ -158,6 +158,8 @@ export interface ManuscriptProposal {
 }
 
 export interface ManuscriptDecision {
+  image?: boolean;
+  speech?: boolean;
   action: 'plan' | 'cut';
   approvalId: string;
   artifact: ArtifactRef;
@@ -233,6 +235,8 @@ export interface AgentInput {
   parentCandidate?: ArtifactRef;
   scriptCandidates?: ScriptCandidate[];
   assets: AgentAsset[];
+  voiceProfiles?: import('./speech').VoiceProfile[];
+  voiceReview?: import('./speech').VoiceReviewSummary;
   assetCatalog?: Omit<AgentAsset, 'image'>[];
   stageCheck?: boolean;
   stageFraming?: StageFraming;

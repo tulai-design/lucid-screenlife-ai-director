@@ -10,7 +10,7 @@ import { isSupportedAsset, MAX_PROJECT_ASSET_BYTES } from '../director/projectAs
 import type { StageFraming, VideoExportOptions } from '../director/stageApi';
 import { bundledAgentAssets, runDirectorConversation } from './directorRun';
 import {
-  MAX_CHAT_MESSAGE_LENGTH, interruptedRoundId, nextQueuedMessage, prioritizeQueuedMessage, putQueuedMessage,
+  MAX_CHAT_MESSAGE_LENGTH, canPassCheckpoint, interruptedRoundId, nextQueuedMessage, prioritizeQueuedMessage, putQueuedMessage,
   removeQueuedMessage, reorderQueuedMessages,
   type ChatScope, type QueuePause, type QueuedChatMessage, type QueuedReasoning,
 } from './messageQueue';
@@ -86,8 +86,9 @@ export function useMessageQueues(input: Inputs) {
       const snapshot = await projects.readQueuedConversation(scope);
       if (signal.aborted) return;
       const { chat, episode, project, assets, resources, episodes } = snapshot;
-      const checkpoint=(await listRecoveryRuns(scope.projectId)).find(record=>record.episodeId===scope.episodeId&&['running','paused','failed'].includes(record.status));
-      if(checkpoint&&['running','paused','failed'].includes(checkpoint.status)&&!chat.messageQueue?.immediateId) {
+      const blocked = (await listRecoveryRuns(scope.projectId)).some(record => record.episodeId === scope.episodeId &&
+        ['running', 'paused', 'failed'].includes(record.status) && !canPassCheckpoint(chat, record));
+      if (blocked) {
         if(chat.messageQueue?.items.length&&!chat.messageQueue.paused)await projects.updateMessageQueue(scope,queue=>({...queue,paused:'interrupted'}));
         return;
       }

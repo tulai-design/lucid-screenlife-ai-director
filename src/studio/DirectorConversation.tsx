@@ -1,3 +1,4 @@
+import { productionStageFor } from '../stages/production';
 import { supportsPublication } from '../stages/registry';
 import { reviewVersions } from './manuscriptReview';
 import DesignPlanCard from './DesignPlanCard';
@@ -152,6 +153,7 @@ interface Props {
   previewBusy: boolean;
   projectPicker: ReactNode;
   authoring: ReactNode;
+  dubbingCard?: ReactNode;
 }
 
 function manuscriptDiff(before: string, after: string): DiffHunk[] {
@@ -291,11 +293,27 @@ function ReasoningPanel({ thoughts, streaming }: { thoughts: MessageThought[]; s
     renderThought={(step, live) => <MessageMarkdown text={step.text} streaming={live} />} />;
 }
 
+function ProposalMedia({ stageId, script }: { stageId: StudioProject['stageId']; script: string }) {
+  const summary = useMemo(() => {
+    const stage = productionStageFor(stageId);
+    if (!('dubbing' in stage)) return;
+    const sheet = stage.dubbing.read(script);
+    if (sheet.error) return;
+    const pictures = sheet.usage.filter(resource => resource.type === 'image' && resource.lines.length);
+    const images = new Set(pictures.flatMap(resource => resource.assetId ? [resource.assetId] : [])).size;
+    const builtins = pictures.filter(resource => !resource.assetId).length;
+    const voiced = sheet.lines.filter(line => line.assetId).length;
+    return [`项目图片 ${images} 张`, builtins && `内置画面 ${builtins} 张`, sheet.visualNote,
+      `配音绑定 ${voiced}/${sheet.lines.length} 句`, `缺配 ${sheet.lines.length - voiced} 句`].filter(Boolean).join(' · ');
+  }, [script, stageId]);
+  return summary ? <p className="studio-episode-kicker">{summary}</p> : null;
+}
+
 export default function DirectorConversation({
   runs, messageQueues, project, episode, chat, charges, recentChats, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onBibleDecision, onSaveResearch, onChatList, onRename, onDeleteChat,
-  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring,
+  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring, dubbingCard,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
   const liveMessages = runs.current?.liveMessages;
@@ -759,7 +777,12 @@ export default function DirectorConversation({
     const proposal = item.proposal;
     const comparison = proposal?.comparison;
     const previous = comparison && conversation.find(row => row.proposal?.artifacts && sameArtifact(row.proposal.artifacts.candidate, comparison.parent));
-    const cutMs = proposal?.roughCut && proposal.checkReport?.evidence?.steps.at(-1)?.endMs;
+    const cutMs = proposal?.checkReport?.evidence?.steps.at(-1)?.endMs;
+    const qc = proposal && (storedCandidates.find(candidate => candidate.qcReview && candidate.script === proposal.script &&
+      (candidate.checkId === proposal.checkId || candidate.artifacts && proposal.artifacts &&
+        sameArtifact(candidate.artifacts.candidate, proposal.artifacts.candidate)))?.qcReview ?? proposal.qcReview);
+    const reviewLabel = !qc ? '尚无审片结论' : qc.verdict === 'PASS' ? '审片通过' : [qc.findings.length ? `${qc.findings.length} 项待修` : '',
+      Object.values(qc.rules).includes('unavailable') ? '有未测项，需人工复核' : ''].filter(Boolean).join(' · ') || '审片待修';
     const stale = proposal?.status === 'pending' && isProposalStale(episode, proposal);
     const interrupted = item.replyStatus === 'interrupted' || item.replyStatus === 'streaming' && !isStreaming(item);
     const tools = interrupted ? item.tools?.map(tool => tool.state === 'running'
@@ -837,7 +860,8 @@ export default function DirectorConversation({
           <span className="studio-proposal-icon"><CodeXml size={16} /></span>
           <div>
             <strong>{proposal.status === 'applied' ? '本集剧本' : proposal.roughCut ? `粗剪 v${cutVersions.get(item.id)}` : '剧本候选'} · {episode.scriptFile}</strong>
-            <p className="studio-episode-kicker">{cutMs ? `${(cutMs / 1000).toFixed(2)} 秒 · ` : ''}{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'}</p>
+            <p className="studio-episode-kicker">{cutMs ? `${(cutMs / 1000).toFixed(2)} 秒 · ` : ''}{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'} · {reviewLabel}</p>
+            <ProposalMedia stageId={project.stageId} script={proposal.script} />
           </div>
           <span className="studio-profile-state" data-connected={proposal.status === 'applied'}>
             {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : proposal.kept ? '已保留' : '待审阅'}
@@ -934,6 +958,7 @@ export default function DirectorConversation({
         </>;
       }}
       composer={<div className="studio-conversation-footer">
+        {dubbingCard}
         <RunRecovery record={recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status))} active={active} messages={conversation} onResume={resumeRun} />
         {!model?.configured && <div className="studio-connect-banner" role="status">
           <Settings2 size={15} aria-hidden="true" />

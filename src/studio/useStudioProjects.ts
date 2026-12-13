@@ -4,7 +4,7 @@ import { saveDesignPlan, type DesignChange } from './designPlanStore';
 import { useEffect, useRef, useState } from 'react';
 import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '../director/storyLoader';
 import {
-  addProjectFiles, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, deleteChat, deleteEpisode, deleteLocalProject,
+  addProjectFiles, approveVoice, saveVoiceProfile, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, deleteChat, deleteEpisode, deleteLocalProject,
   deleteProjectAsset, deleteProjectResource, getProject, listAssets, listChatSummaries, listChats,
   listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, saveProjectNote, selectEpisodeManuscript, decideProjectBible,
   getChat, getEpisodeForExport, sendQueuedMessage, settleQueuedMessage, summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
@@ -308,9 +308,9 @@ export function useStudioProjects(report: (message: string) => void) {
     });
   }
 
-  function addFiles(id: string, files: File[], source?: ProjectAsset['source']) {
+  function addFiles(id: string, files: File[], source?: ProjectAsset['source'], take?: ProjectAsset['voiceTake']) {
     if (!files.length) return Promise.resolve([]);
-    return save(id, () => addProjectFiles(id, files, source), saved => {
+    return save(id, () => addProjectFiles(id, files, source, take), saved => {
       if (current.current === id) setAssets(items => [...items, ...saved]);
     });
   }
@@ -371,6 +371,10 @@ export function useStudioProjects(report: (message: string) => void) {
       if (current.current === id) setAssets(items => items.some(asset => asset.id === saved.id) ? items : [...items, saved]);
     }),
     project, episodes, resources, assets, chats, chatSummaries, builtIns, library, loading, saving, saveError, open, create, removeProject, removeEpisode, removeChat, removeResource, removeAsset,
+    saveVoiceProfile: (...args: Parameters<typeof saveVoiceProfile>) => save(args[0], () => saveVoiceProfile(...args), next => {
+      if (current.current === next.id) setProject(next);
+    }),
+    approveVoice: (...args: Parameters<typeof approveVoice>) => save(args[0].projectId, () => approveVoice(...args), showEpisode),
     newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
     selectManuscript, saveManuscript, saveResearch, saveNote, decideManuscript, saveDesign,
     updateEpisodeFraming: (projectId: string, episodeId: string, framing: StageFraming) => save(projectId,

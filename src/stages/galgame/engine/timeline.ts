@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { hashContract } from '../../../utils/contractHash.ts';
 import { ENGINE, id, StoryError, type Source, type Story } from './protocol.ts';
 import { advance, startRun, type Frame } from './run.ts';
-import { cueState, normalGlyphMs, typeset } from './typeset.ts';
+import { cueState, revealTimes, typeset, typingCues } from './typeset.ts';
 
 const maxMs = 86_400_000;
 export const timingFields = {
@@ -19,6 +19,7 @@ interface Beat {
   voiceMs: number;
   line?: Line;
   revealMs: number[];
+  keys: ReturnType<typeof typingCues>;
 }
 
 function fail(at: Source, code: string, message: string): never {
@@ -51,7 +52,7 @@ export async function compileTimeline(story: Story, timing: unknown = {}, voiceB
     if (reached.has(node)) fail(at, 'REPEATED_BEAT', '同一节拍重复出现，请先明确每次演出的剪辑位置');
     reached.add(node);
     for (const asset of frame.sounds) sounds.push({ node, atMs: time, asset });
-    const beat: Beat = { frame: { ...frame, sounds: [] }, endMs: time, voiceMs: 0, revealMs: [] };
+    const beat: Beat = { frame: { ...frame, sounds: [] }, endMs: time, voiceMs: 0, revealMs: [], keys: [] };
     if (prompt.kind === 'wait') {
       beat.endMs += prompt.ms;
     } else if (prompt.kind === 'say') {
@@ -63,16 +64,13 @@ export async function compileTimeline(story: Story, timing: unknown = {}, voiceB
       }
       const line = typeset(prompt.text, prompt.direction);
       beat.line = line;
-      let elapsed = 0;
-      beat.revealMs = line.rates.map((rate, i) => {
-        elapsed += rate * normalGlyphMs + line.pauses[i];
-        return Math.round(elapsed);
-      });
+      beat.revealMs = revealTimes(line);
+      if (story.manifest.typingSound && !prompt.direction?.muteTyping) beat.keys = typingCues(line, beat.revealMs);
       for (const { start, cue } of line.spans) {
         if (cue?.sound) sounds.push({ node, atMs: time + beat.revealMs[start], asset: cue.sound });
       }
       // The last visible character needs at least one instant inside this half-open beat.
-      const reveal = Math.round(elapsed);
+      const reveal = beat.revealMs.at(-1) ?? 0;
       const minimum = Math.max(reveal + 1, beat.voiceMs, edit?.actionMs ?? 0);
       const reading = reveal + 1250 + Array.from(prompt.text).length * 42;
       const duration = edit?.durationMs ?? Math.max(reading, minimum);
@@ -104,11 +102,11 @@ export function sampleTimeline(cut: Timeline, timeMs: number) {
     if (cut.beats[mid].endMs <= timeMs) low = mid + 1;
     else high = mid;
   }
-  const { frame, revealMs, voiceMs, line } = cut.beats[low];
+  const { frame, revealMs, voiceMs, line, keys } = cut.beats[low];
   const offsetMs = timeMs - frame.time;
   const pending = revealMs.findIndex(at => at > offsetMs);
   const shown = pending < 0 ? revealMs.length : pending;
-  return { index: low, frame, offsetMs, line, shown, ...cueState(line, shown), voiceOffsetMs: offsetMs < voiceMs ? offsetMs : undefined };
+  return { index: low, frame, offsetMs, line, shown, typingSound: keys.length > 0, ...cueState(line, shown), voiceOffsetMs: offsetMs < voiceMs ? offsetMs : undefined };
 }
 
 export type CutSample = NonNullable<ReturnType<typeof sampleTimeline>>;

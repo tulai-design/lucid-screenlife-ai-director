@@ -1,3 +1,5 @@
+import { synthesizeSpeech } from './fishAudio.ts';
+import { FISH_MODEL, FISH_ORIGIN, voiceReviewSchema, voiceReceipt, lineSpeech, profileFor, profileSchema, speechFilename, speechSchema, type VoiceTake } from '../src/director/speech.ts';
 import { agentStageForBinding } from '../src/stages/agents.ts';
 import { matchesStage } from '../src/stages/registry.ts';
 import { stageBindingSchema } from '../src/director/productionContract.ts';
@@ -5,14 +7,14 @@ import { diagnosticSnapshot, diagnosticError, sanitizeDiagnostic } from './diagn
 import { mediaTasks } from './mediaGeneration.ts';
 import { customVoices, manageVoiceAccount } from './customVoices.ts';
 import { customVoiceSchema } from '../src/director/customVoices.ts';
-import { generationRequest, mediaGenerationSchema, SEED_AUDIO_EXAMPLE } from '../src/director/mediaGeneration.ts';
+import { generationRequest, mediaGenerationSchema, SEED_AUDIO_EXAMPLE, type GeneratedMedia } from '../src/director/mediaGeneration.ts';
 import { productionStageFor } from '../src/stages/production.ts';
 import { estimateTokens } from '../src/director/contextProtocol.ts';
 import { providerTasks } from './providerTasks.ts';
 import { ReceiptBindings } from './receiptBindings.ts';
 import { runFenceSchema } from '../src/director/recoveryProtocol.ts';
 import { handoffRecordSchema } from '../src/director/handoffProtocol.ts';
-import { quantitativeQc } from '../src/director/quantitativeQc.ts';
+import { manualPlaybackReview, quantitativeQc } from '../src/director/quantitativeQc.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
 import { checkBeatEdits, checkBeatResult, locateBeat, targetsBeat } from '../src/director/beatRevision.ts';
 import { fetchArtifact, resolveArtifactRead } from './artifactAccess.ts';
@@ -64,7 +66,7 @@ import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../s
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
 import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
-import { audioDelivery } from '../src/director/audioDelivery.ts';
+import { audioDelivery, deniesVideo } from '../src/director/audioDelivery.ts';
 import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, directReplayPublication, requestedExport, requiresPassedStageCheck } from './exportIntent';
 import {
   capabilitiesFor, cutReviewMessages, declinesManuscriptSave, directorMessages,
@@ -74,7 +76,7 @@ import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CH
   compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
 import { isReasoningEffort, supportedEffort } from '../src/director/modelReasoning';
 import { editManuscript } from '../src/director/manuscriptEditing.ts';
-import { creativeMode, writingMode, wantsProse, keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
+import { creativeMode, existingMediaOnly, turnMedia, writingMode, wantsProse, keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
@@ -182,6 +184,10 @@ function parseInput(value: unknown): AgentInput {
         asset.image.length > 2 * 1024 * 1024 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(asset.image))))) {
     throw new BodyError('引用的素材无效');
   }
+  const voiceReview = voiceReviewSchema.optional().safeParse(input.voiceReview);
+  if (!voiceReview.success) throw new BodyError('本集配音统计无效');
+  const profiles = profileSchema.array().max(300).optional().safeParse(input.voiceProfiles);
+  if (!profiles.success) throw new BodyError('项目声音档案无效');
   const catalog = input.assetCatalog;
   if (catalog !== undefined && (!Array.isArray(catalog) || catalog.length > AGENT_ASSET_CATALOG_LIMIT || !catalog.every(validAssetMetadata))) {
     throw new BodyError('项目素材目录无效');
@@ -260,14 +266,15 @@ function parseInput(value: unknown): AgentInput {
     reviewDraft: reviewDraft?.success ? reviewDraft.data : undefined,
     visualDecision: visual.success ? visual.data : undefined,
     designDecision: design?.success ? design.data : undefined,
-    manuscriptDecision: decision && { action: decision.action, approvalId: decision.approvalId, artifact: decision.artifact },
+    manuscriptDecision: decision && { action: decision.action, approvalId: decision.approvalId, artifact: decision.artifact,
+      ...(decision.image === true && { image: true }), ...(decision.speech === true && { speech: true }) },
     episode: episode && {
       baseRevision: episode.baseRevision, number: episode.number, title: episode.title, summary: episode.summary, sceneIds: episode.sceneIds,
       directScript: episode.directScript, source: episode.source,
       manuscript: episode.manuscript && { title: episode.manuscript.title, text: episode.manuscript.text, artifact: episode.manuscript.artifact },
     },
     research: research?.map(({ title, url, snippet }) => ({ title, url, snippet })),
-    assetCatalog: catalog?.map(({ ref, name, type }) => ({ ref, name, type })),
+    voiceReview: voiceReview.data, voiceProfiles: profiles.data, assetCatalog: catalog?.map(({ ref, name, type }) => ({ ref, name, type })),
     workspaceTools: input.workspaceTools === true, stageCheck: input.stageCheck === true, manuscriptStorage: input.manuscriptStorage === true,
     stageFraming: framing && { preset: framing.preset, stageScale: framing.stageScale },
     scriptCandidates, parentCandidate: parent?.success ? parent.data : undefined,
@@ -505,6 +512,18 @@ async function runAgent(
     emit({ type: 'done' });
   }
 
+  // Never allow a model to substitute a project note or bible proposal for an approval receipt.
+  if (!cardAction && !delivery && !input.recovery && input.voiceReview && /配音|录音|缺配/.test(ownerRequest) &&
+      /登记为已确认|审核状态|已确认.{0,8}(?:句数|几句|多少)|(?:查询|核对|查看|汇报|回读|告诉我).{0,12}(?:配音进度|配音状态|配音统计|缺配)/.test(ownerRequest) &&
+      !/(?:导出|生成|合成|帮我补录|请补录|重新录制|重新配音|修改剧本|改写剧本)/.test(ownerRequest)) {
+    const review = input.voiceReview;
+    const rows = review.needsReview.map(row => `第 ${row.line} 行${row.status}`).join('、');
+    const text = [voiceReceipt(review), rows && `待处理的台词有${rows}。`,
+      review.pending || review.candidates ? '请在聊天框上方展开「本集配音」，逐句试听并确认使用。' : '',
+      '本次只读取正式剧本和审批记录，未改动录音或角色声音档案。'].filter(Boolean).join('');
+    emit({ type: 'message-end', id: startDirectorMessage(), text });
+    emit({ type: 'done' }); return;
+  }
   if (mixRequested && (!audioIntent || !audio?.hasSound)) {
     finishWithReason(!profile.audioExport ? '当前舞台尚未开放独立音频导出。' : !input.videoExport ? '当前舞台导出服务尚不可用。'
       : !audioIntent ? '导演未获授权使用「导出本集 WAV」。请检查角色配置和工具开关。'
@@ -579,15 +598,18 @@ async function runAgent(
     return { handoff: outcome, ...(draft.member === 'writer' && deliveredManuscript && { manuscriptText: deliveredManuscript }), route: route?.action === 'retest_playback' && candidate ? { ...route, inputIds: [candidate.id] } : route };
   }
 
+  const requested = turnMedia(input);
   const deniedCharges = new Set<string>();
   const skippedGeneration = '已跳过本次生成，没有提交该请求。可以复用现有素材或内置声音。';
   async function authorizeGeneration(messageId: string, member: StudioRole, kind: 'image' | 'sound' | 'music' | 'video', model: string, params: unknown, quote: string, signal: AbortSignal) {
     if (input.recovery) return; // Both provider stores allow polling existing operations only on recovery.
-    if (roughCut || /(?:不要|不用|禁止|别|不许|暂不|仅用现有|只用已有).{0,10}(?:收费|付费|花钱|生成|新素材|素材)/.test(ownerRequest)) {
+    const allowedInCut = kind === 'image' && requested.image || kind === 'sound' && model === FISH_MODEL && requested.speech;
+    if (roughCut && !allowedInCut || existingMediaOnly(ownerRequest)) {
       throw Error('本轮仅使用已有素材或内置声音，请跳过新生成。');
     }
-    const details = { kind, model, params: JSON.stringify(params), quote, provider: new URL(config.image.baseUrl).origin };
-    const hash = await hashContract({ ...input.artifactScope, ...details, member, endpoint: config.image.baseUrl });
+    const endpoint = model === FISH_MODEL ? FISH_ORIGIN : config.image.baseUrl;
+    const details = { kind, model, params: JSON.stringify(params), quote, provider: new URL(endpoint).origin };
+    const hash = await hashContract({ ...input.artifactScope, ...details, member, endpoint });
     if (deniedCharges.has(hash)) throw Error('本轮已跳过该生成请求，请使用现有素材');
     const receipt = await requestWorkspace(messageId, { name: 'confirm_media_charge', ...details, hash }, signal);
     if ('error' in receipt || receipt.output.approved !== true || receipt.output.hash !== hash) {
@@ -600,13 +622,38 @@ async function runAgent(
   async function executeTool(call: ToolCall, messageId: string, step: number, access: ReturnType<typeof capability>, toolSignal: AbortSignal, waitingOnTools = false) {
     toolSignal.throwIfAborted();
     const { name } = call.function;
+    const capabilityStatus = (tool: 'generate_image' | 'generate_speech' | 'generate_media') => {
+      const enabled = access.names.has(tool);
+      const providerConfigured = tool === 'generate_speech' ? !!settings.fish?.configured : settings.image.configured;
+      const blockedBy = enabled ? [] : [
+        !selectedRoleTools(access.member, roles[access.member]?.toolIds).includes(tool) ? `角色未启用 ${tool}` : '',
+        settings.disabled.includes(tool) ? `全局停用了 ${tool}` : '',
+        !providerConfigured ? tool === 'generate_speech' ? '未配置 Fish Audio' : '未配置 APIMart 地址和密钥' : '',
+        !input.workspaceTools ? '本会话未提供素材入库通道' : '',
+      ].filter(Boolean);
+      if (!enabled && !blockedBy.length) blockedBy.push('当前制作阶段或本轮要求限制了此工具');
+      return { tool, enabled, providerConfigured, blockedBy };
+    };
     let args = call.function.arguments;
     const inputDiagnostic=diagnosticSnapshot(args);
     const tool = { id: `${step}:${call.id}`, name, trace: { input: inputDiagnostic.text,inputTokens:estimateTokens(args),truncated:inputDiagnostic.truncated } };
     let imageResult: AgentToolCall['image'];
     let mediaResult: AgentToolCall['media'];
     const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult, media: mediaResult } });
-    if (name !== 'generate_image' && name !== 'generate_media') running();
+    async function saveMedia(media: GeneratedMedia, result: NonNullable<AgentToolCall['media']>) {
+      const receipt = await requestWorkspace(messageId, { name: 'persist_generated_media', media, toolId: tool.id }, toolSignal);
+      if ('error' in receipt) throw new Error(receipt.error);
+      const ref = artifactRefSchema.parse(receipt.output.artifact);
+      if (ref.id !== 'asset:' + media.id || ref.projectId !== input.artifactScope.projectId) throw new Error('媒体入库回执不一致');
+      tasks.register(messageId, ref);
+      input.artifacts.push({ ref, summary: media.name, authorRole: access.member });
+      const asset = { ref: ref.id, name: media.name, type: media.type };
+      (result.assetRefs ??= []).push(asset.ref);
+      assets.push(asset); catalog.set(asset.ref, asset);
+      emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: media.name });
+      return { ...asset, providerTaskId: media.providerTaskId, resultIndex: media.resultIndex, durationSeconds: media.durationSeconds };
+    }
+    if (name !== 'generate_image' && name !== 'generate_media' && name !== 'generate_speech') running();
     let detail: string;
     let sources: SearchSource[] | undefined;
     let stageCheck: StageCheckReport | undefined;
@@ -620,7 +667,11 @@ async function runAgent(
     let upstream: ReturnType<typeof toolUpstreamDiagnostic>;
     try {
       if (input.recovery && ['export_mp4','export_wav','delete_workspace_item','update_workspace_info','set_publication_artwork','configure_member','create_skill','create_episode','propose_project_bible','save_project_resource'].includes(name)) throw new Error('恢复仅续接制作任务；该副作用需要群主新消息明确发起，不能重放');
-      if (!access.names.has(name)) artifactFailure('PERMISSION_DENIED', '该工具未对这个角色启用');
+      if (!access.names.has(name)) {
+        const reason = name === 'generate_image' || name === 'generate_media' || name === 'generate_speech'
+          ? capabilityStatus(name).blockedBy.join('、') : '该工具未对这个角色启用';
+        artifactFailure('PERMISSION_DENIED', reason, [name]);
+      }
       const assignedTask = tasks.records.get(messageId);
       const editRef = !assignedTask?.envelope.episodeScriptHash && assignedTask?.envelope.inputArtifacts.find(ref => ref.kind === 'script_candidate');
       const baseline = editRef ? [...candidates.values()].find(item => item.artifacts && sameArtifact(item.artifacts.candidate, editRef)) : undefined;
@@ -635,6 +686,11 @@ async function runAgent(
         if (!assigned?.artifacts || !tasks.allowed(messageId, assigned.artifacts.candidate) || !tasks.allowed(messageId, assigned.artifacts.check)) throw new Error('该候选与试跑凭证未分配给审片');
         if (name === 'test_scene' && value.mode !== undefined && value.mode !== 'playback') throw new Error('审片复验请选择 playback 模式');
         if (name === 'test_scene') {
+          const previousTrial = qcTrials.get(messageId);
+          const previous = previousTrial ? candidates.get(previousTrial) : undefined;
+          if (manualPlaybackReview(assigned.report.evidence) || previous?.script === assigned.script && manualPlaybackReview(previous.report.evidence)) {
+            artifactFailure('EVIDENCE_MISSING', '已完成同一候选的静音回放。请用已有凭证提交审片报告，将连续画面和实际听感列为人工复核项。', ['qc_report', 'manual']);
+          }
           const scenes = tasks.records.get(messageId)?.envelope.sceneScope ?? [];
           if (assigned.report.evidence?.sceneStates.some(scene => !scenes.includes(scene.sceneId))) {
             artifactFailure('EVIDENCE_MISSING', '全稿播放复验需要覆盖候选的全部场次，请补齐派工范围', ['sceneScope']);
@@ -700,6 +756,10 @@ async function runAgent(
           const hash = (await hashContract(body)).slice(7);
           const idempotencyKey = `${hash.slice(0,8)}-${hash.slice(8,12)}-8${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`;
           value = { idempotencyKey, summary: `${review.verdict} · ${review.explanation.slice(0, 490)}`, body };
+        }
+        if ((name === 'save_storyboard' || name === 'save_audio_cue') && value && typeof value === 'object' &&
+            'body' in value && value.body && typeof value.body === 'object' && 'summary' in value.body) {
+          artifactFailure('INVALID_CONTRACT', '将 body.summary 移至顶层，与 body、idempotencyKey 同级。其余字段保持不变。', ['body', 'summary']);
         }
         const command = parseWorkspaceCommand(name, value, settings.disabled);
         if (command.name === 'save_asset') {
@@ -803,7 +863,7 @@ async function runAgent(
           detail = '已读取锁定场次原始行号';
         } else {
           const script = numberedScript(readSource, args, input.stageBinding.stageId);
-          output = script;
+          output = readSource === input.script && input.voiceReview ? { ...script, voiceReview: input.voiceReview } : script;
           detail = `${script.returnedLines} 行`;
         }
       } else if (name === 'list_assets') {
@@ -848,7 +908,8 @@ async function runAgent(
         const script = candidate ?? (edits === undefined || Array.isArray(edits) && edits.length === 0 ? readSource : applyScriptEdits(readSource, edits).script);
         if (local) checkBeatResult(readSource, script, local);
         if (!script.trim()) throw new Error('原剧本为 0 行，请把完整 JSONL 放入 candidate，再试跑候选稿');
-        const { steps, errors } = parseDirectorScript(script);
+        const parsedScript = parseDirectorScript(script);
+        const { steps, errors } = parsedScript;
         const selectedScene = scene ? resolveSceneTitle(scene, sceneMarkers(script, steps).map(item => ({ ...item, label: item.label.slice(0, 160) }))) : undefined;
         const sceneMatch = selectedScene?.match;
         const end = sceneMatch?.throughLine ?? throughLine;
@@ -898,11 +959,13 @@ async function runAgent(
             if (candidate.script === script && (!candidate.framing || sameStageFraming(candidate.framing, checkFraming))) candidates.delete(id);
           }
         }
+        const notes = complete && 'productionNote' in parsedScript && parsedScript.productionNote
+          ? { productionNote: parsedScript.productionNote } : {};
         output = access.member === 'qc_reviewer' ? {
-          checkId: stageCheckId, status: stageCheck.status, checkedSteps: stageCheck.checkedSteps, issues: stageCheck.issues,
+          ...notes, checkId: stageCheckId, status: stageCheck.status, checkedSteps: stageCheck.checkedSteps, issues: stageCheck.issues,
           complete, artifacts: stageCheck.artifacts, audit: stageCheck.audit,
           sampling: stageCheck.evidence?.observation && { complete: stageCheck.evidence.observation.complete, maxSampleGapMs: stageCheck.evidence.observation.maxSampleGapMs },
-        } : { ...stageCheck, checkId: stageCheckId, complete, framing: checkFraming, ...(probe && { purpose, note: '临时片段执行结果，仅用于诊断' }) };
+        } : { ...stageCheck, ...notes, checkId: stageCheckId, complete, framing: checkFraming, ...(probe && { purpose, note: '临时片段执行结果，仅用于诊断' }) };
         detail = stageCheck.status === 'passed' && stageCheck.audit?.verdict === 'REVISE'
           ? `执行通过 · ${stageCheck.checkedSteps} 步 · 量化检查待处理` : stageCheckSummary(stageCheck);
         if (probe) detail = `临时试跑 · ${detail}`;
@@ -937,14 +1000,14 @@ async function runAgent(
       } else if (name === 'export_mp4' || name === 'export_wav') {
         const wav = name === 'export_wav';
         if (wav && !audioIntent) throw new Error('需要群主明确要求导出本集原声混音。');
-        if (!wav && delivery) throw new Error('本轮仅要求声音，不能提交 MP4。');
+        if (!wav && (delivery || deniesVideo(ownerRequest))) throw new Error('本轮仅要求声音，不能提交 MP4。');
         if (replayRequest) throw new Error('公开 JSONL 回放请调用 prepare_episode_publication。导出 MP4 需要群主明确要求。');
         if (!videoDefaults && !audioIntent) throw new Error('本轮没有可用的导出服务');
         if (waitingOnTools) throw new Error('请等本步的成员、素材和试跑交付后再提交导出');
         if (reviseBeforeExport || proposal || finalizationProposed) throw new Error('请先提交改稿提案，应用到本集后再导出新版');
         if (exportRequested) throw new Error('本轮已有一项导出请求，请在聊天里查看');
-        if (DENIED_EXPORT.test(ownerRequest)) throw new Error('群主本轮要求暂缓导出');
-        if (OTHER_EXPORT_FORMAT.test(ownerRequest)) throw new Error('舞台 MP4 支持 1080p 或 1440p，请先和群主确认规格');
+        if (!wav && DENIED_EXPORT.test(ownerRequest)) throw new Error('群主本轮要求暂缓导出');
+        if (!wav && OTHER_EXPORT_FORMAT.test(ownerRequest)) throw new Error('舞台 MP4 支持 1080p 或 1440p，请先和群主确认规格');
         const script = parseDirectorScript(input.script);
         if (!script.steps.length || script.errors.length) throw new Error('本集需要先保存一份可以播放的 JSONL');
         const options = exportIntent ?? exportOptions(args, videoDefaults!);
@@ -1065,22 +1128,45 @@ async function runAgent(
       } else if (name === 'inspect_media_generation') {
         const options = JSON.parse(args || '{}');
         if (!options || Array.isArray(options) || typeof options !== 'object' || Object.keys(options).length) artifactFailure('INVALID_CONTRACT', '查询媒体生成能力不传参数');
-        const enabled = access.names.has('generate_media');
-        const blockedBy = enabled ? [] : [
-          !selectedRoleTools(access.member, roles[access.member]?.toolIds).includes('generate_media') ? '角色未启用 generate_media' : '',
-          settings.disabled.includes('generate_media') ? '全局停用了 generate_media' : '',
-          !settings.image.configured ? '未配置 APIMart 地址和密钥' : '',
-          !input.workspaceTools ? '本会话未提供素材入库通道' : '',
-        ].filter(Boolean);
-        output = { tool: 'generate_media', enabled, providerConfigured: settings.image.configured, blockedBy,
+        const media = capabilityStatus('generate_media');
+        const image = capabilityStatus('generate_image');
+        const speech = { ...capabilityStatus('generate_speech'), model: FISH_MODEL };
+        output = { ...media, media, image, speech,
           ...(access.member !== 'art_director' && { sound: { model: 'seed-audio-1.5', example: SEED_AUDIO_EXAMPLE,
             modes: { generate: 'prompt 必填，可使用文字或参考文件', separate: 'prompt 与一个音频文件必填', dubbing: '一个视频与 dubbing_config.target_language 必填，省略 prompt' },
             formats: ['mp3', 'wav', 'ogg_opus'], references: '可用已授权 asset:UUID 或公开 HTTPS 文件。plannedSeconds 仅用于估价。' }, music: ['suno'] }),
           ...(access.member !== 'sound_designer' && { video: ['happywan', 'MiniMax-H3', 'seedance-2.5'] }),
         };
-        detail = enabled ? '已读取媒体生成参数' : '已核对媒体生成不可用原因';
+        detail = [image, speech, media].map(item => `${item.tool} ${item.enabled ? '可用' : item.blockedBy.join('、')}`).join(' · ');
+      } else if (name === 'generate_speech') {
+        if (input.recovery) throw new Error('恢复任务不会重复提交语音合成，请核对素材库');
+        const request = JSON.parse(args);
+        let take: VoiceTake;
+        if (request?.node !== undefined) {
+          if (Object.keys(request).length !== 1) throw new Error('按正式台词合成只传 node，去掉其他字段。表演指示在角色声音档案中设置。');
+          if (!('dubbing' in stage)) throw new Error('当前舞台不支持按台词合成');
+          if (!access.names.has('read_script')) throw new Error('当前角色未获读取正式剧本的权限');
+          if (editRef) throw new Error('请先应用候选稿，再为本集正式台词配音');
+          const line = stage.dubbing.read(input.script).lines.find(item => item.node === request.node);
+          if (!line) throw new Error('请核对本集台词节点');
+          const profile = profileFor(input.voiceProfiles, line);
+          if (!profile) throw new Error('该说话人还没有声音档案。可请群主在群聊配音卡指定 Fish 音色，或仅传原句 text 及可选 direction 自由试音，不能保证跨句音色一致');
+          take = { ...lineSpeech(line, profile), episodeId: input.artifactScope.episodeId, node: line.node, actor: line.actor, speaker: line.speaker };
+        } else take = { ...speechSchema.parse(request), episodeId: input.artifactScope.episodeId };
+        mediaResult = { kind: 'audio' };
+        await authorizeGeneration(messageId, access.member, 'sound', FISH_MODEL, take, '免费开发档，受公平使用限额约束', toolSignal);
+        running('Fish Audio 正在合成语音');
+        const { text, referenceId, direction, speed } = take;
+        const audio = await synthesizeSpeech(config, { text, referenceId, direction, speed }, toolSignal);
+        const id = randomUUID();
+        const media = { id, model: FISH_MODEL, type: 'audio/mpeg', name: speechFilename(take, id), base64: audio.toString('base64'),
+          providerTaskId: `fish-${id}`, resultIndex: 1, voiceTake: take };
+        const asset = await saveMedia(media, mediaResult);
+        output = { assets: [asset], node: take.node, status: '已入库，尚未写入台词' };
+        detail = '已保存 Fish Audio 录音';
       } else if (name === 'generate_media') {
         const generation = mediaGenerationSchema.parse(JSON.parse(args).generation);
+        if (deniesVideo(ownerRequest) && (generation.kind === 'video' || generation.kind === 'sound' && generation.request.include?.length)) throw new Error('群主本轮明确不生成视频');
         mediaResult = generation.kind === 'video' ? { kind: 'video', aspectRatio: generation.request.aspect_ratio }
           : { kind: generation.kind === 'music' ? 'music' : 'audio' };
         if (!['director', 'art_director', 'sound_designer'].includes(access.member)) throw new Error('该角色不能生成媒体');
@@ -1101,18 +1187,7 @@ async function runAgent(
         } });
         running('正在保存到素材库');
         const savedAssets = [];
-        for (const media of files) {
-          const receipt = await requestWorkspace(messageId, { name: 'persist_generated_media', media, toolId: tool.id }, toolSignal);
-          if ('error' in receipt) throw new Error(receipt.error);
-          const ref = artifactRefSchema.parse(receipt.output.artifact);
-          tasks.register(messageId, ref);
-          input.artifacts.push({ ref, summary: media.name, authorRole: access.member });
-          const asset = { ref: 'asset:' + media.id, name: media.name, type: media.type };
-          (mediaResult.assetRefs ??= []).push(asset.ref);
-          assets.push(asset); catalog.set(asset.ref, asset);
-          emit({ type: 'artifact-saved', id: messageId, artifact: ref, summary: media.name });
-          savedAssets.push({ ...asset, providerTaskId: media.providerTaskId, resultIndex: media.resultIndex, durationSeconds: media.durationSeconds });
-        }
+        for (const media of files) savedAssets.push(await saveMedia(media, mediaResult));
         output = { assets: savedAssets, estimate: quote, actualCost: files[0]?.cost, actualCredits: files[0]?.credits };
         detail = `已保存 ${savedAssets.length} 项媒体素材${files[0]?.credits !== undefined ? ` · ${files[0].credits} Credits` : ''}`;
       } else if (name === 'generate_image') {
@@ -1194,11 +1269,12 @@ async function runAgent(
     const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor==='director');
     if(operations.length){const id=startDirectorMessage();for(const operation of operations){const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,director,signal);if(output.error)throw Error(output.error);}emit({type:'message-end',id,text:'已核对原供应商任务，保存结果以工具回执为准。'});}
   }
-  const soundGenerationAvailable = !removedMembers.has('sound_designer') && capability('sound_designer').names.has('generate_media') && memberModelReady('sound_designer');
+  const soundTool = (requested.speech && roughCut || /fish\s*audio|s3-pro|声音档案|项目音色/i.test(ownerRequest)) ? 'generate_speech' : 'generate_media';
+  const soundGenerationAvailable = !removedMembers.has('sound_designer') && capability('sound_designer').names.has(soundTool) && memberModelReady('sound_designer');
   const requestsSoundMember = /^(?:(?:请|帮我|给我|现在|直接)\s*)*让\s*音效/.test(ownerRequest.trim());
-  if (!input.recovery && !input.team?.mentions.length && (!director.names.has('generate_media') || requestsSoundMember) && director.names.has('delegate_to_member') &&
+  if (!input.recovery && !input.team?.mentions.length && (!director.names.has(soundTool) || requestsSoundMember) && director.names.has('delegate_to_member') &&
       soundGenerationAvailable && wantsStandaloneAudio(ownerRequest)) {
-    const instruction = '\n按群主的明确要求调用 generate_media，成功后交付实际入库的音频引用。';
+    const instruction = `\n按群主的明确要求调用 ${soundTool}，成功后交付实际入库的音频引用。`;
     try {
       const { handoff } = await delegate({ member: 'sound_designer', purpose: 'consult', constraints: [],
         objective: ownerRequest.slice(0, 2000 - instruction.length) + instruction }, 'director');
@@ -1241,7 +1317,7 @@ async function runAgent(
     members, assets, catalogSize: catalog.size, manuscripts: manuscriptCatalog.values(), deliveries: directMentions,
     audioNotes: audio ? JSON.stringify({ lines: audio.lines, voiced: audio.voiced, coverage: audio.coverage,
       ...(delivery === 'adapt' && { screenCues: audio.cues.slice(0, 30), unvoiced: audio.unvoiced.slice(0, 30) }) }).slice(0, 6000) : undefined,
-    citationSources: [...citations.values()], citationRules: citationRules(director), soundGenerationAvailable,
+    citationSources: [...citations.values()], citationRules: citationRules(director), soundGenerationAvailable, soundTool,
   });
   let lastProblem = '';
   let toolCompleted = false;
@@ -1381,6 +1457,14 @@ export function createDirectorAgentHandler() {
         return;
       }
       if (path === '/tools' && request.method === 'GET') { json(response, 200, publicTools(await tools.load())); return; }
+      if (path === '/speech' && request.method === 'POST') {
+        const controller = new AbortController();
+        response.once('close', () => controller.abort());
+        const audio = await synthesizeSpeech(await tools.load(), await readJson(request, 16_000), controller.signal);
+        response.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'no-store' });
+        response.end(audio);
+        return;
+      }
       if (path === '/voices' && request.method === 'POST') {
         const controller = new AbortController();
         response.once('close', () => controller.abort());
