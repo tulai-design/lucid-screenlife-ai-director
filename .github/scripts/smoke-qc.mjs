@@ -48,6 +48,53 @@ try {
   assert.equal(results.delayed.audit.rules.audio_sync.status,'fail',JSON.stringify(results.delayed.audit));
   assert.equal(results.overlap.audit.rules.occlusion.status,'fail',JSON.stringify(results.overlap.evidence.observation));
   console.log('Runtime observations:',JSON.stringify({reading:results.good.audit.rules.reading.status,motion:results.motion.audit.rules.motion.status,audio:results.audio.audit.rules.audio_sync.status,overlap:results.overlap.audit.rules.occlusion.status}));
+  // Deliver both cuts first. A late advisory review belongs only to the exact older check.
+  const applied = await page.evaluate(async ({ badScript, bad, goodScript, good }) => {
+    const store = await import('/src/studio/projectStore.ts');
+    const { saveArtifact } = await import('/src/studio/artifactStore.ts');
+    const { persistCandidate, persistTrial, persistReview, artifactCandidates } = await import('/src/studio/productionArtifacts.ts');
+    const { buildCandidateReview } = await import('/src/director/candidateReview.ts');
+    const { artifactRef } = await import('/src/director/artifactProtocol.ts');
+    const { checkStagePlayback } = await import('/src/studio/checkStagePlayback.ts');
+    const silent = await checkStagePlayback({ checkId: crypto.randomUUID(), script: badScript, mode: 'validation' },
+      { ...bad.evidence.framing, baseUrl: null, library: new Map() }, AbortSignal.timeout(15000));
+    const outcomes = [];
+    for (const report of [silent, bad]) {
+      const projectId = 'local-' + crypto.randomUUID();
+      await store.createProject({ id: projectId, title: '迟到的审片', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+      const [episode] = await store.listEpisodes(projectId), [chat] = await store.listChats(projectId);
+      const scope = { projectId, episodeId: episode.id, chatId: chat.id, runId: crypto.randomUUID(), taskId: crypto.randomUUID(), actor: 'owner' };
+      const manuscript = { title: '字幕片段', text: '你是谁' };
+      const source = await saveArtifact(scope, { kind: 'manuscript', shootingSource: true, summary: manuscript.title,
+        body: { title: manuscript.title, markdown: manuscript.text, scenes: [] }, idempotencyKey: crypto.randomUUID() });
+      const saveCut = async (id, script, trial, inputs = []) => {
+        const task = { ...scope, actor: 'script_engineer', taskId: crypto.randomUUID() };
+        const ref = await persistCandidate(task, script, id, trial.evidence.framing, artifactRef(source), inputs, episode.revision);
+        return persistTrial(task, script, id, trial, artifactRef(source), inputs, ref);
+      };
+      const checkId = crypto.randomUUID(), secondId = crypto.randomUUID();
+      const first = await saveCut(checkId, badScript, report);
+      await saveCut(secondId, goodScript, good, [first.candidate]);
+      const review = await buildCandidateReview({ explanation: '第一版阅读时间需要复核' },
+        { evidence: report.evidence, checkId, manuscript, scenes: ['Scene 01'] });
+      await persistReview({ ...scope, actor: 'qc_reviewer', taskId: crypto.randomUUID() }, review, first);
+      const candidates = await artifactCandidates(projectId, episode.id);
+      const messages = [checkId, secondId].map(id => {
+        const candidate = candidates.find(c => c.checkId === id);
+        return { id: crypto.randomUUID(), role: 'assistant', member: 'director', text: '',
+          proposal: { ...store.reviewedCandidate(episode, candidate), roughCut: true } };
+      });
+      await store.updateChat(projectId, chat.id, current => ({ ...current, messages }));
+      const [v1, v2] = messages.map(m => m.proposal);
+      if (v1.qcReview?.checkId !== checkId || v2.qcReview || v2.artifacts.qc) throw Error('迟到的报告与候选版本不一致');
+      const saved = await store.applyChatProposal(projectId, chat.id, messages[0].id, 'applied');
+      if (saved.episode.script !== badScript) throw Error('未按作者选择应用第一版');
+      outcomes.push(v1.qcReview.rules.reading);
+    }
+    return outcomes;
+  }, results);
+  assert.deepEqual(applied, ['unavailable', 'fail']);
+  console.log('PASS: missing samples and short reading time remain advisory, limited to the reviewed cut.');
   const storage = await page.evaluate(async ({bad,good,badScript,goodScript}) => {
     const store = await import('/src/studio/projectStore.ts');
     const artifacts = await import('/src/studio/artifactStore.ts');

@@ -213,6 +213,11 @@ const provider = createServer(async (req, res) => {
     } else if (role === 'cinematographer' || role === 'qc_reviewer') {
       waitingCrew.add(role);
       await delayedCrew;
+      if (role === 'qc_reviewer') {
+        waitingCrew.add('review-failed');
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ error: { message: '审片服务不可用' } }));
+      }
     }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: calls.length ? { tool_calls: calls } : { content: '保留日落前的停顿。' }, finish_reason: calls.length ? 'tool_calls' : 'stop' }] }));
@@ -946,6 +951,7 @@ try {
     const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
     return (await listRecoveryRuns(data.id, data.chat)).every(row => row.status === 'completed');
   }, {}, rough);
+  assert.ok(waitingCrew.has('review-failed'), 'The late review failure was not exercised');
   waitingCrew.clear();
   await page.reload();
   await page.waitForSelector('.studio-proposal');
@@ -1027,7 +1033,7 @@ try {
   }, rough);
   page.off('request', recordWrite);
   assert.deepEqual(writes, []);
-  console.log('PASS: keep v2, reopen it and apply with local publication preview without API writes.');
+  console.log('PASS: after QC service failure, keep v2, reopen it and apply with local publication preview without API writes.');
   console.log('PASS: v2 changes only Scene 02 / Beat 01 while camera and QC are blocked. Both previews play the same track at 0.35 and 0.55, with a 500ms longer wait. Refresh, apply v2 and reject stale v1.');
   await page.goto(url); await page.waitForSelector('.studio-composer textarea');
   await page.type('.studio-composer textarea','@编剧 WRITER_PROBE SAVE_INTERRUPT 请保存原稿。');await page.click('button[aria-label="发送消息"]');
