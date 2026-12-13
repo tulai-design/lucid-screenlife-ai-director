@@ -122,6 +122,34 @@ async function verifySmokeExport() {
   return jobUrl;
 }
 
+async function verifyGalgameExport() {
+  const form = new FormData();
+  const steps = [
+    { op: 'work', title: '雾港', assets: { sky: { type: 'image', src: `asset:${assetId}` } } },
+    { op: 'bg.show', id: 'sky', asset: 'sky' },
+    { op: 'audio.play', id: 'bell', track: 'se', asset: 'bell' },
+    { op: 'say', id: 'arrive', text: '到站了。', durationMs: 600, holdMs: 500 },
+    { op: 'end', id: 'end', text: '完' },
+  ];
+  form.set('request', JSON.stringify({
+    stageBinding: { stageId: 'galgame', engineVersion: 'galgame-stage/1', capabilityVersion: 'galgame-capabilities/1' },
+    title: '雾港', preset: '16:9', baseUrl: null, script: steps.map(step => JSON.stringify(step)).join('\n'),
+  }));
+  form.set(`asset:${assetId}`, new Blob([fixture], { type: 'image/png' }), 'sky.png');
+  const submitted = await fetch(exportPath, { method: 'POST', headers: auth, body: form });
+  const initial = await submitted.json();
+  assert.equal(submitted.status, 202, JSON.stringify(initial));
+  const url = `${exportPath}/${initial.id}`;
+  const job = await waitForExport(url);
+  assert.deepEqual(job.frames, { completed: 33, total: 33, durationMs: 1100 });
+  const file = join(smokeDir, 'lucid-galgame-ci.mp4');
+  await downloadFile(url, file, job, 1920, 1080);
+  const pcm = execFileSync('ffmpeg', ['-v','error','-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-']);
+  assert.ok(new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2).some(value => Math.abs(value) > 200));
+  await removeExport(url);
+  console.log('Galgame production export verified with project artwork and built-in sound.');
+}
+
 async function verifyLongExport() {
   const longWait = 185_000;
   const response = await fetch(exportPath, {
@@ -287,6 +315,7 @@ async function verifyExportRegression(jobUrl) {
 if (mode === '--long') {
   await verifyLongExport();
 } else {
+  await verifyGalgameExport();
   const jobUrl = await verifySmokeExport();
   if (mode === '--smoke') {
     await removeExport(jobUrl);

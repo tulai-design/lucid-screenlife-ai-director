@@ -6,6 +6,7 @@ export interface StageAgentProfile {
   readonly name: string;
   readonly exports?: readonly ('server' | 'browser')[];
   readonly publication?: boolean;
+  readonly fixedFraming?: import('../director/stageApi.ts').StageFraming;
   readonly engineVersion: string;
   readonly capabilityVersion: string;
   readonly roles: Readonly<Partial<Record<AgentRoleId, string>>>;

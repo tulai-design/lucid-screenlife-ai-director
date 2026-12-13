@@ -1,3 +1,4 @@
+import { encodeStageFrames, videoEncoder } from './frameExport';
 import { stageBindingSchema } from '../src/director/productionContract.ts';
 import { studioStagePath, supportsExport } from '../src/stages/registry.ts';
 import { execFile } from 'node:child_process';
@@ -107,7 +108,14 @@ function parseExport(body: unknown): ExportRequest {
   const binding = stageBindingSchema.safeParse(value.stageBinding);
   if (!binding.success) throw new BodyError('导出舞台缺失、不支持或版本不一致', 409);
   if (!supportsExport(binding.data.stageId, 'server')) throw new BodyError('当前舞台不支持服务端导出');
-  const parsed = productionStageFor(binding.data.stageId).parseDirectorScript(value.script);
+  const stage = productionStageFor(binding.data.stageId);
+  let stageScale = value.stageScale;
+  if ('fixedFraming' in stage) {
+    const fixed = stage.fixedFraming;
+    if (value.preset !== fixed.preset || stageScale && stageScale !== fixed.stageScale) throw new BodyError(`当前舞台仅支持 ${fixed.preset} 固定构图`);
+    stageScale = fixed.stageScale;
+  }
+  const parsed = stage.parseDirectorScript(value.script);
   if (parsed.errors.length || !parsed.steps.length) throw new BodyError('有错误或没有可播放的 JSONL 步骤');
   const episode = value.episode;
   if (episode !== undefined && (!episode || typeof episode.projectId !== 'string' || !PUBLICATION_ID.test(episode.projectId) ||
@@ -115,7 +123,7 @@ function parseExport(body: unknown): ExportRequest {
     throw new BodyError('导出成片的剧集信息无效');
   }
   return {
-    stageBinding: binding.data, script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale: value.stageScale, quality: value.quality,
+    stageBinding: binding.data, script: value.script, baseUrl: value.baseUrl, preset: value.preset, resolution: value.resolution, stageScale, quality: value.quality,
     title: typeof value.title === 'string' ? value.title.slice(0, 100) : APP_NAME,
     episode: episode && { projectId: episode.projectId, episodeId: episode.episodeId, revision: episode.revision },
   };
@@ -211,7 +219,7 @@ class CaptureSessionClosed extends Error {
   }
 }
 
-async function recordVideo(job: Job, origin: string, executablePath: string, script: string, capturePath: string, browserDirectory: string,
+async function recordVideo(job: Job, origin: string, executablePath: string, ffmpeg: string, ffprobe: string, directory: string, browserDirectory: string,
   { viewport, capture, captureFrameRate }: ExportGeometry,
   { restricted, inContainer, signal }: { restricted: boolean; inContainer: boolean; signal: AbortSignal },
 ) {
@@ -262,6 +270,13 @@ async function recordVideo(job: Job, origin: string, executablePath: string, scr
       return api?.stageId === expected.stageId && api.engineVersion === expected.engineVersion && api.capabilityVersion === expected.capabilityVersion;
     }, binding);
     if (!compatible) throw new Error('导出舞台或版本与请求不一致');
+    const adapter = productionStageFor(binding.stageId);
+    if ('serverRender' in adapter && adapter.serverRender === 'frames') {
+      stage = '逐帧采样';
+      await encodeStageFrames(page, job.request, job.state, directory, ffmpeg, ffprobe, signal, message => reportExport(job, message));
+      return;
+    }
+    const script = adapter.resolveProjectAssets(job.request.script, id => `${EXPORT_PATH}/${job.state.id}/asset/${id}`);
     stage = '加载舞台字体';
     await page.evaluate(async () => {
       // Fonts in a later QQ or desktop scene may not be requested by the opening layout.
@@ -284,7 +299,7 @@ async function recordVideo(job: Job, origin: string, executablePath: string, scr
     stage = '启动录制';
     const recorder = await page.record({ audio: true, frameRate: captureFrameRate, maxWidth: capture.width, maxHeight: capture.height });
     // Puppeteer uses the DOM typings for the same Web Streams used by Node.
-    const captureStream = Writable.toWeb(createWriteStream(capturePath)) as unknown as WritableStream<Uint8Array>;
+    const captureStream = Writable.toWeb(createWriteStream(join(directory, 'capture.mp4'))) as unknown as WritableStream<Uint8Array>;
     captured = recorder.pipeTo(captureStream, { signal: captureSignal });
     void captured.catch(error => captureLifetime.abort(error));
     job.state.status = 'rendering';
@@ -358,23 +373,22 @@ async function renderVideo(
   const { signal } = options;
   const geometry = exportGeometry(job.request);
   const { capture, output } = geometry;
-  const highQuality = job.request.quality === 'high';
   const directory = await mkdtemp(join(WORKSPACE, 'job-'));
   job.directory = directory;
   const capturePath = join(directory, 'capture.mp4');
   const browserDirectory = join(directory, 'chrome');
   const outputPath = join(directory, 'video.mp4');
-  const script = productionStageFor(job.request.stageBinding.stageId).resolveProjectAssets(job.request.script, id => `${EXPORT_PATH}/${job.state.id}/asset/${id}`);
   for (const [id, file] of files) {
     signal.throwIfAborted();
     await writeFile(join(directory, id), new Uint8Array(await file.arrayBuffer()), { signal });
     job.assets.set(id, { type: file.type, size: file.size });
   }
   files.clear();
-  reportExport(job, '素材准备完成，正在加载舞台字体');
+  reportExport(job, '素材准备完成，正在加载舞台');
 
+  const render = (settings: ExportGeometry) => recordVideo(job, origin, executablePath, ffmpeg, ffprobe, directory, browserDirectory, settings, options);
   try {
-    await recordVideo(job, origin, executablePath, script, capturePath, browserDirectory, geometry, options);
+    await render(geometry);
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof CaptureSessionClosed)) throw error;
@@ -384,20 +398,23 @@ async function renderVideo(
     await rm(browserDirectory, { recursive: true, force: true, maxRetries: 3 });
     signal.throwIfAborted();
     const retry = { ...geometry, captureFrameRate: Math.min(geometry.captureFrameRate, EXPORT_FRAME_RATE) };
-    Object.assign(job.state, { status: 'preparing', stepIndex: -1, line: 0 });
+    Object.assign(job.state, { status: 'preparing', stepIndex: -1, line: 0, frames: undefined });
     reportExport(job, `${error.message}正在从头重新录制一次 · 最高 ${retry.captureFrameRate} 帧/秒`);
     console.warn('MP4 capture session closed, retrying once:', error.cause ?? error);
-    await recordVideo(job, origin, executablePath, script, capturePath, browserDirectory, retry, options);
+    await render(retry);
   }
 
   signal.throwIfAborted();
-  job.state.status = 'encoding';
-  reportExport(job, `录制完成，正在编码 MP4 · ${output.width}×${output.height} · ${EXPORT_QUALITY_LABELS[job.request.quality ?? 'standard']}`);
   await rm(browserDirectory, { recursive: true, force: true, maxRetries: 3 });
   for (const id of job.assets.keys()) await rm(join(directory, id), { force: true });
   job.assets.clear();
-  const highResolution = job.request.resolution === '1440p';
-  const bitrateLimit = highQuality ? (highResolution ? 28 : 18) : (highResolution ? 16 : 10);
+  const adapter = productionStageFor(job.request.stageBinding.stageId);
+  if ('serverRender' in adapter && adapter.serverRender === 'frames') {
+    job.state.sizeBytes = (await stat(outputPath)).size;
+    return;
+  }
+  job.state.status = 'encoding';
+  reportExport(job, `录制完成，正在编码 MP4 · ${output.width}×${output.height} · ${EXPORT_QUALITY_LABELS[job.request.quality ?? 'standard']}`);
   const { stdout } = await runFile(ffprobe, [
     '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', capturePath,
   ], { signal }).catch((error: unknown) => {
@@ -416,8 +433,7 @@ async function renderVideo(
   await runFile(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2', '-i', capturePath,
     '-filter_threads', '2', '-vf', filters.join(','),
-    '-c:v', 'libx264', '-preset', highQuality ? 'faster' : 'veryfast', '-crf', highQuality ? '13' : '16', '-pix_fmt', 'yuv420p',
-    '-threads:v', highResolution ? '3' : '2', '-maxrate', `${bitrateLimit}M`, '-bufsize', `${bitrateLimit * 2}M`,
+    ...videoEncoder(job.request),
     '-af', 'aresample=first_pts=0,apad', '-c:a', 'aac', '-b:a', '192k', '-t', String(duration),
     '-movflags', '+faststart', '-y', outputPath,
   ], { signal }).catch((error: unknown) => {

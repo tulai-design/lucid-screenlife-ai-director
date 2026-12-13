@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { launch } from 'puppeteer-core';
 import { createServer } from 'vite';
 
+const video = process.argv.includes('--export') && await import('./verify-galgame-export.mjs');
 const temp = await mkdtemp(join(tmpdir(), 'lucid-galgame-production-'));
 process.env.DIRECTOR_AI_CONFIG_DIR = temp;
 // Drive the regular chat, tool and delegation endpoints without calling a paid model.
@@ -33,7 +34,10 @@ const provider = createProvider(async (req, res) => {
     message = { content: '当前没有真实音频采样，听感待核对。' };
   } else if (last.role === 'user') {
     const specialist = system.includes('的脚本子 Agent');
-    if (names.includes('delegate_to_member') && !specialist) {
+    if (last.content.includes('请导出本集') && names.includes('export_mp4')) {
+      calls.push('export_mp4');
+      message = { tool_calls: [call('export_mp4', {})] };
+    } else if (names.includes('delegate_to_member') && !specialist) {
       calls.push('delegate');
       message = { tool_calls: [call('delegate_to_member', { member: 'script_engineer', objective: appliedRevision ? '第二拍台词句尾再多停半秒' : revision ? '第二拍台词句尾多停半秒' : '按故事编排粗剪', purpose: 'produce', ...(revision && { sceneScope: ['Scene 01'] }) })] };
       if (!revision) message.tool_calls.push(call('delegate_to_member', { member: 'qc_reviewer', objective: '审片并核对声音', purpose: 'produce' }));
@@ -198,6 +202,7 @@ try {
   assert.equal(restored.script, result.script);
   assert.equal(restored.stageId, 'galgame');
   assert.equal(restored.revision, 1);
+  if (video) await video.manualExport(page, temp, result);
   scriptSource = await page.evaluate(async () => (await import('/src/stages/galgame/agent.ts')).example);
   for (const solo of [true, false]) {
     const project = await page.evaluate(async solo => {
@@ -242,10 +247,20 @@ try {
       await apply();
       await page.reload();
       await page.waitForFunction(() => document.body.innerText.includes('已应用到本集剧本'));
+      if (video) await video.chatExport(page, temp, send, project.id, result.durations[1]);
       await send('请修改粗剪 V2 的 Scene 01 / Beat 02 · 节点 promise，这句说完再多停半秒。');
       await page.waitForFunction(() => document.body.innerText.includes('播放粗剪 v3'));
+      if (video) {
+        await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+        await send('请导出本集粗剪 V3 的 MP4。');
+        await page.waitForFunction(() => document.body.innerText.includes('请先应用目标版本'));
+      }
     }
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  }
+  if (video) {
+    assert.equal(calls.filter(name => name === 'export_mp4').length, 2);
+    await video.checkSignals(page, temp);
   }
   console.log('Local model tool calls', calls);
   assert.deepEqual(errors, []);

@@ -76,7 +76,7 @@ test('production stages have consistent authoring, renderer and Agent versions a
       assert.equal(stageBindingSchema.safeParse(bad).success, false);
       assert.throws(() => agentStageForBinding(bad));
     }
-    for (const mode of ['browser', 'server']) assert.equal(supportsExport(stage.id, mode), stage.id === 'win7');
+    for (const mode of ['browser', 'server']) assert.equal(supportsExport(stage.id, mode), stage.id === 'win7' || stage.id === 'galgame' && mode === 'server');
   }
   for (const id of [undefined, '', 'test-text', '__proto__']) {
     for (const lookup of [stageBinding, productionStageFor, contractsFor, agentStageFor]) assert.throws(() => lookup(id));

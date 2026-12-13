@@ -37,7 +37,7 @@ export function stageBinding(id: unknown): StageBinding {
 }
 
 export function supportsExport(id: ProductionStageId, mode: 'browser' | 'server') {
-  return productionManifest(id).exports.includes(mode);
+  return productionManifest(id).exports.some(method => method === mode);
 }
 
 export function supportsPublication(id: ProductionStageId) {

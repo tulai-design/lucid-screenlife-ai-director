@@ -162,7 +162,7 @@ export default function StudioPage() {
   const [signingOut, setSigningOut] = useState(false);
   const [mobileActivityAnchor, setMobileActivityAnchor] = useState<HTMLDivElement | null>(null);
   const [canExportLocally] = useState(browserMp4Supported);
-  const [exportMethod, setExportMethod] = useState<'browser' | 'server'>('browser');
+  const [preferredExportMethod, setExportMethod] = useState<'browser' | 'server'>('browser');
   const [localExport, setLocalExport] = useState<{ frames: number; controller: AbortController }>();
   const localExportRef = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => localExportRef.current?.abort(), []);
@@ -229,6 +229,7 @@ export default function StudioPage() {
   const [previewingProposal, setPreviewingProposal] = useState<ProposalPreview>();
   const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
   const productionStage = productionStageFor(project.stageId);
+  const exportMethod = supportsExport(project.stageId, preferredExportMethod) ? preferredExportMethod : productionStage.exports[0];
   const fixedFraming = 'fixedFraming' in productionStage ? productionStage.fixedFraming : undefined;
   const canPublish = supportsPublication(project.stageId);
   const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing, ...fixedFraming }), [videoDefaults, episode?.framing, fixedFraming]);
@@ -607,6 +608,7 @@ export default function StudioPage() {
 
   function play(throughLine?: number, proposal?: ProposalPreview, compareMs?: number) {
     if ((!valid && proposal === undefined) || (previewBusy && compareMs === undefined) || loadingProject) return;
+    if (fixedFraming && !proposal?.throughLine && proposal?.script === scriptDoc.script) proposal = undefined;
     const source = proposal?.script ?? scriptDoc.script;
     const nextUrls = new Map<string, string>();
     try {
@@ -787,9 +789,11 @@ export default function StudioPage() {
   const zoom = stepFields?.zoom as number | undefined;
   const exportTitle = `${project.title.split('（')[0]} · ${episodeLabel(scriptDoc)}`;
   const exportBusy = video.busy || Boolean(localExport);
+  const episodeJob = video.job?.episode?.projectId === project.id && video.job.episode.episodeId === episode?.id &&
+    video.job.episode.revision === episode?.revision ? video.job : undefined;
   const exportFeedback = exportBusy ? 'pending'
-    : video.error || video.job?.status === 'failed' ? 'error'
-      : video.job?.status === 'completed' ? 'success' : 'idle';
+    : video.error || episodeJob?.status === 'failed' ? 'error'
+      : episodeJob?.status === 'completed' ? 'success' : 'idle';
   const exportBlocker = loadingProject ? '正在读取本集剧本' :
     parsed.errors.length ? '修正 JSONL 错误后才能导出' :
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
@@ -1027,12 +1031,12 @@ export default function StudioPage() {
                 }}>重播本句</Button>}
                 <Button size="sm" variant="outline" disabled={!cue || !chat} onClick={requestChange}>让导演改这里</Button>
               </div>}
-              {!fixedFraming && previewingProposal && <div className="studio-render-actions">
-                <p className="studio-export-blocker"><Info size={13} aria-hidden="true" />预览不会改动本集。发布和导出使用本集已保存的剧本。</p>
+              {previewingProposal && <div className="studio-render-actions">
+                <p className="studio-export-blocker"><Info size={13} aria-hidden="true" />{canPublish ? '预览不会改动本集。发布和导出使用本集已保存的剧本。' : '正在预览粗剪。如需导出此版，请先将它应用到本集剧本。'}</p>
               </div>}
               {view === 'stage' && !previewingProposal && productionStage.exports.length > 0 && <div className="studio-render-actions">
                 <div className="studio-render-resolution">
-                  <Select value={exportMethod} disabled={exportBusy} onValueChange={value => {
+                  {productionStage.exports.length === 1 ? <span className="studio-profile-state">{exportMethod === 'server' ? '服务器逐帧渲染' : '本机逐帧渲染'}</span> : <Select value={exportMethod} disabled={exportBusy} onValueChange={value => {
                     if (value === 'browser' || value === 'server') setExportMethod(value);
                   }}>
                     <SelectTrigger className="studio-render-select" aria-label="MP4 导出方式"><SelectValue /></SelectTrigger>
@@ -1040,7 +1044,7 @@ export default function StudioPage() {
                       <SelectItem value="browser">本机逐帧渲染</SelectItem>
                       <SelectItem value="server">服务器录制</SelectItem>
                     </SelectContent>
-                  </Select>
+                  </Select>}
                   <Select value={resolution} onValueChange={value => {
                     if (isExportResolution(value)) setVideoSettings(settings => ({ ...settings, resolution: value }));
                   }} disabled={exportBusy}>
@@ -1060,6 +1064,7 @@ export default function StudioPage() {
                   <span className="studio-frame-label">{frame.width} × {frame.height}</span>
                 </div>
                 <div className="studio-detail-actions">
+                  {fixedFraming && valid && <span className="studio-export-edition">{cutIndex >= 0 ? `本集使用粗剪 V${cutIndex + 1}` : `本集剧本第 ${scriptDoc.revision} 版`}{episodeJob?.frames && ` · ${episodeJob.frames.durationMs / 1000} 秒`}</span>}
                   {canPublish && episode && <Button variant="outline" size="sm" disabled={loadingProject} onClick={() => setPublication(episode.id)}><Globe size={14} /> 发布本集</Button>}
                   <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
                     pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"

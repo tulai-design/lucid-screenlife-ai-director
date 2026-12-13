@@ -9,7 +9,7 @@ import { StatusIsland, type IslandTask } from '@/components/kokonutui/status-isl
 import type { ExportJobState } from '../director/stageApi';
 import { EXPORT_PATH } from '../director/stageApi';
 import type { ProjectVideoExport, StudioChatSummary } from './projectStore';
-import { EXPORT_LABELS, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
+import { exportLabel, renderProgress, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
 
 function download(url: string) {
   const anchor = document.createElement('a');
@@ -23,9 +23,10 @@ function jobTask(id: string, job: ExportJobState, actions: { cancel(): void; rel
   const ready = job.status === 'completed';
   return {
     id, status: running ? 'running' : job.status === 'failed' ? 'error' : 'done',
-    label: EXPORT_LABELS[job.status],
-    detail: job.status === 'failed' ? job.message : ready && job.sizeBytes !== undefined ? exportSize(job.sizeBytes) : job.title,
-    progress: job.status === 'rendering' && job.totalSteps ? Math.max(0, job.stepIndex + 1) / job.totalSteps : undefined,
+    label: exportLabel(job),
+    detail: job.status === 'failed' ? job.message : [job.title, job.frames && `${job.frames.durationMs / 1000} 秒`,
+      ready && job.sizeBytes !== undefined && exportSize(job.sizeBytes)].filter(Boolean).join(' · '),
+    progress: renderProgress(job)?.fraction,
     persistent: ready,
     action: running ? { label: '取消', onClick: actions.cancel }
       : ready ? { label: '下载 MP4', onClick: () => download(`${EXPORT_PATH}/${job.id}/file`) } : undefined,

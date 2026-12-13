@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { EXPORT_PATH, EXPORT_QUALITY_LABELS, STAGE_SCALE_LABELS, exportFrame, type ExportJobState } from '../director/stageApi';
 import type { ProjectVideoExport } from './projectStore';
-import { EXPORT_LABELS, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
+import { exportLabel, renderProgress, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
 
 export default function ChatExportCard({ record, submissionActive, onDecision, onUpdate }: {
   record: ProjectVideoExport;
@@ -76,10 +76,11 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
   const { preset, resolution, stageScale = 'normal', quality = 'standard' } = record.options;
   const frame = exportFrame(preset, resolution);
   const dimensions = `${frame.width}×${frame.height}`;
+  const progress = job && renderProgress(job);
   const format = `${preset} · ${dimensions} · ${EXPORT_QUALITY_LABELS[quality]}`;
   const status = record.status === 'released' ? '已清理服务器成片' : expired ? '成片已过期'
     : record.status === 'declined' ? '已跳过导出' : record.status === 'failed' ? '导出失败'
-      : record.status === 'submitting' ? '正在提交导出' : job ? EXPORT_LABELS[job.status] : '等待导出';
+      : record.status === 'submitting' ? '正在提交导出' : job ? exportLabel(job) : '等待导出';
 
   if (needsApproval) return <div className="studio-chat-export">
     <AIToolApproval className="studio-export-approval" allowAlways={false} labels={{ allow: '确认导出', deny: '暂不导出' }}
@@ -94,11 +95,11 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
     <div className="studio-chat-export-heading">
       <Film size={16} aria-hidden="true" /><strong>导出 MP4</strong><span>{format}</span>
     </div>
+    {job?.frames && <p className="studio-chat-export-status">本集剧本第 {record.revision} 版 · {(job.frames.durationMs / 1000).toFixed(2)} 秒</p>}
     {!ready && <p className="studio-chat-export-status" role="status">
-      {status}{active && job.status === 'rendering' && job.totalSteps > 0 && ` · ${Math.max(0, job.stepIndex + 1)} / ${job.totalSteps} 步`}
+      {status}{active && progress && ` · ${progress.text}`}
     </p>}
-    {active && job.status === 'rendering' && job.totalSteps > 0 && <Progress aria-label="回放进度"
-      value={100 * Math.max(0, job.stepIndex + 1) / job.totalSteps} />}
+    {active && progress && <Progress aria-label="导出进度" value={100 * progress.fraction} />}
     {(record.error || (!ready && job?.message) || error) && <p role="alert" className="studio-member-error">{error || record.error || job?.message}</p>}
     {ready && <video className="studio-chat-video" aria-label="本集成片预览" controls playsInline preload="none"
       src={`${EXPORT_PATH}/${jobId}/preview`} onError={() => setPlaybackError(true)} onLoadedData={() => setPlaybackError(false)}

@@ -2,6 +2,8 @@ import { AudioRack } from './effects/AudioRack';
 import type { Frame, Loop } from './engine/run.ts';
 import { defaults, type Preferences } from './progress.ts';
 
+export const voiceDucking = .42;
+
 /** Each active player owns its media. Sampling a still frame never starts audio. */
 export class PlayerAudio {
   private rack = new AudioRack();
@@ -25,7 +27,7 @@ export class PlayerAudio {
   }
   private mix(audio: HTMLAudioElement, track: Loop | 'voice' | 'se') {
     audio.muted = this.settings.mute;
-    audio.volume = this.settings[track] * (track === 'bgm' && this.speaking ? .42 : 1);
+    audio.volume = this.settings[track] * (track === 'bgm' && this.speaking ? voiceDucking : 1);
   }
   private play(audio: HTMLAudioElement) {
     audio.play().catch(error => {

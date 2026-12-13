@@ -4,6 +4,9 @@ export { requestsScriptRevision } from '../src/director/creationIntent.ts';
 const COMMAND = /(?:^|[，。；,;\n]|请|帮我|直接|继续|再|就|开始|后)\s*(?:导出|渲染|出片)|(?:把|将)[^，。；？\n]{1,36}(?:导出|渲染|出片)|(?:导出|渲染)(?:成|为|吧|这一集|本集|一下|一份|当前)|^(?:please\s+)?(?:export|render)\b/i;
 export const DENIED_EXPORT = /(?:不要|不用|无需|别|暂不|不必|先不|do not|don.t)\s*[^，。；,;\n]{0,16}(?:导出|渲染|出片|export|render)/i;
 export const OTHER_EXPORT_FORMAT = /\b(?:720p|2160p|4k|8k|webm|gif|mov)\b/i;
+export function audioOnlyExport(text: string) {
+  return !/MP4|视频|画面/i.test(text) && /(?:导出|渲染|export).{0,18}(?:音频|声音|混音|音轨|配音|\b(?:wav|mp3|flac|m4a|aac|audio)\b)|(?:音频|混音|音轨|配音).{0,8}导出/i.test(text);
+}
 const DISCUSSION = /^(?:如何|怎么|请问|能否|能不能|什么是|how\b|what\b)|[?？]$|(?:如何|怎么|说明|介绍|解释|评估|讨论).{0,16}(?:导出|渲染)|(?:导出|渲染).{0,16}(?:的方案|的流程|有什么区别|的原理)/i;
 
 export function directReplayPublication(text: string): { episodeNumber?: number } | undefined {
@@ -22,7 +25,7 @@ export function requiresPassedStageCheck(text: string) {
 
 export function requestedExport(text: string, defaults: VideoExportOptions): VideoExportOptions | undefined {
   const request = text.trim();
-  if (DENIED_EXPORT.test(request) || !COMMAND.test(request) || DISCUSSION.test(request) || OTHER_EXPORT_FORMAT.test(request)) return;
+  if (DENIED_EXPORT.test(request) || !COMMAND.test(request) || DISCUSSION.test(request) || OTHER_EXPORT_FORMAT.test(request) || audioOnlyExport(request)) return;
   const ratios = new Set([...request.matchAll(/(?<!\d)(16|9|4|1)\s*[:：]\s*(10|16|9|3|1)(?!\d)/g)].map(([, width, height]) => `${width}:${height}`));
   if (/方形|正方形|\bsquare\b/i.test(request)) ratios.add('1:1');
   const presets = FRAME_RATIOS.filter(ratio => ratios.has(ratio));

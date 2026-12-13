@@ -137,7 +137,17 @@ export interface StageRunOptions {
   evidence?: EvidenceRunInput;
 }
 
+// Stage-owned sampling runs inside the isolated render page. The server owns encoding and job lifetime.
+export const MIX_RATE = 48000;
+export interface StageFrames {
+  durationMs: number;
+  draw(ms: number): Promise<Pick<StageProgress, 'stepIndex' | 'line' | 'totalSteps'>>;
+  /** Base64 interleaved signed 16-bit stereo, [startMs, endMs). */
+  audio(startMs: number, endMs: number): Promise<string>;
+}
+
 export interface DirectorStageApi {
+  prepareFrames?(script: string): Promise<StageFrames>;
   readonly stageId: ProductionStageId;
   readonly engineVersion: string;
   readonly capabilityVersion: string;
@@ -174,6 +184,7 @@ export interface ExportJobState {
   line: number;
   message?: string;
   sizeBytes?: number;
+  frames?: { completed: number; total: number; durationMs: number };
   episode?: ExportEpisode;
   expiresAt?: number;
   logs?: { message: string; line?: number }[];

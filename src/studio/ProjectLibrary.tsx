@@ -1,4 +1,4 @@
-import { PRODUCTION_MANIFESTS, DEFAULT_STAGE, productionManifest, type ProductionStageId } from '../stages/registry';
+import { PRODUCTION_MANIFESTS, DEFAULT_STAGE, productionManifest, supportsPublication, type ProductionStageId } from '../stages/registry';
 import { isLocalProject } from '../director/workspaceTools';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useState } from 'react';
@@ -171,6 +171,9 @@ export default function ProjectLibrary({
 
 export function NewProjectDialog({ onCreate, onClose }: { onCreate(title: string, description: string, stageId: ProductionStageId): Promise<void>; onClose(): void }) {
   const [stageId, select] = useState<ProductionStageId>(DEFAULT_STAGE.id);
+  const stage = productionManifest(stageId);
+  const format = 'fixedFraming' in stage ? `${stage.fixedFraming.preset} MP4` : 'MP4';
+  const features = [stage.exports.length ? `可导出 ${format}` : '暂不支持导出', supportsPublication(stageId) ? '可公开发布' : '暂不支持公开发布'];
   return <DetailsDialog title="新建项目" description="项目会包含默认第 1 集和一个创作群聊，保存在当前浏览器。"
     nameLabel="项目名称" initialName="" summaryLabel="项目简介" initialSummary="" submitLabel="创建项目" onSave={(title, summary) => onCreate(title, summary, stageId)} onClose={onClose}>
     <fieldset className="studio-stage-choice"><legend>制作舞台</legend>
@@ -178,7 +181,7 @@ export function NewProjectDialog({ onCreate, onClose }: { onCreate(title: string
         <img alt="" src={stage.cover} /><span><strong>{stage.name}</strong><small>{'productionCategory' in stage ? stage.productionCategory : stage.category}</small></span>
         {stageId === stage.id && <Check size={16} />}
       </Button>)}</div>
-      <small>{productionManifest(stageId).exports.length ? '支持回放、导出和发布' : '支持有声粗剪，暂不支持导出和发布'} · 创建后全剧共用</small>
+      <small>{features.join(' · ')} · 创建后全剧共用</small>
     </fieldset>
   </DetailsDialog>;
 }

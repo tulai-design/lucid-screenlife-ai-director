@@ -28,7 +28,13 @@ test('Galgame crew gets only the selected stage tools, script, skills and schema
     const prompt = role === 'director' ? directorMessages(input, access)[0] : memberSystemPrompt(role, input, access);
     assert.match(prompt.content, /Galgame/);
     assert.doesNotMatch(JSON.stringify([access.tools, access.skills, prompt]), /Win7|Windows 7|qq\.login|os\.open|deleted_draft|wallpaperRef|"windows"|"cursor"/i);
-    for (const name of ['export_mp4', 'prepare_episode_publication', 'set_publication_artwork']) assert.equal(access.names.has(name), false);
+    assert.equal(access.names.has('export_mp4'), role === 'director');
+    if (role === 'director') {
+      const tool = access.tools.find(t => t.function.name === 'export_mp4');
+      assert.deepEqual(Object.keys(tool.function.parameters.properties).sort(), ['quality', 'resolution']);
+      assert.equal(capabilitiesFor(role, { ...input, videoExport: undefined }).names.has('export_mp4'), false);
+    }
+    for (const name of ['prepare_episode_publication', 'set_publication_artwork']) assert.equal(access.names.has(name), false);
     assert.ok(galgameAgent.roles[role]);
   }
   const detail = inspectStage({ ops: galgameAgent.operations }, new Set(), false, galgameAgent).output.operations;

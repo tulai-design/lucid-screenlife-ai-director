@@ -84,54 +84,64 @@ export class AudioRack {
     this.pause(false);
     for (const source of sources) this.connect(source);
     input.disconnect();
-    if (effect === 'lowpass' || effect === 'radio') {
-      const filter = ctx.createBiquadFilter();
-      filter.type = effect === 'radio' ? 'bandpass' : 'lowpass'; filter.frequency.value = effect === 'radio' ? 1450 : 380;
-      filter.Q.value = effect === 'radio' ? 1.35 : .65;
-      input.connect(filter); this.graph.push(filter);
-      if (effect === 'radio') {
-        const shape = ctx.createWaveShaper();
-        shape.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i-128)/40)*.68);
-        filter.connect(shape).connect(output); this.graph.push(shape);
-      } else filter.connect(output);
-    } else if (effect === 'pan') {
-      const pan = ctx.createStereoPanner();
-      const t = elapsedMs / 1000;
-      pan.pan.setValueAtTime(t < 1.8 ? -.95 + 1.9*t/1.8 : Math.max(0, .95*(3.3-t)/1.5), now);
-      if (t < 1.8) pan.pan.linearRampToValueAtTime(.95, now+1.8-t);
-      if (t < 3.3) pan.pan.linearRampToValueAtTime(0, now+3.3-t);
-      input.connect(pan).connect(output); this.graph.push(pan);
-    } else {
-      input.connect(output);
-      if (effect === 'echo') {
-        for (let i=1;i<=3;i++) {
-          const delay = ctx.createDelay(2), gain = ctx.createGain();
-          delay.delayTime.value = .32 * i; gain.gain.value = .52 ** i;
-          input.connect(delay).connect(gain).connect(output); this.graph.push(delay,gain);
+    connectEffect(ctx, effect, input, output, this.synth!, now, elapsedMs, instant, this.graph, this.tones);
+  }
+}
+
+/** Playback and the offline mix use the same nodes, envelopes and impulse response. */
+export function connectEffect(ctx: BaseAudioContext, effect: Direction['audio'], input: GainNode, output: GainNode,
+  synth: GainNode, now: number, elapsedMs: number, instant = false, graph: AudioNode[] = [], tones: OscillatorNode[] = []) {
+  if (effect === 'lowpass' || effect === 'radio') {
+    const filter = ctx.createBiquadFilter();
+    filter.type = effect === 'radio' ? 'bandpass' : 'lowpass'; filter.frequency.value = effect === 'radio' ? 1450 : 380;
+    filter.Q.value = effect === 'radio' ? 1.35 : .65;
+    input.connect(filter); graph.push(filter);
+    if (effect === 'radio') {
+      const shape = ctx.createWaveShaper();
+      shape.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i-128)/40)*.68);
+      filter.connect(shape).connect(output); graph.push(shape);
+    } else filter.connect(output);
+  } else if (effect === 'pan') {
+    const pan = ctx.createStereoPanner();
+    const t = elapsedMs / 1000;
+    pan.pan.setValueAtTime(t < 1.8 ? -.95 + 1.9*t/1.8 : Math.max(0, .95*(3.3-t)/1.5), now);
+    if (t < 1.8) pan.pan.linearRampToValueAtTime(.95, now+1.8-t);
+    if (t < 3.3) pan.pan.linearRampToValueAtTime(0, now+3.3-t);
+    input.connect(pan).connect(output); graph.push(pan);
+  } else {
+    input.connect(output);
+    if (effect === 'echo') {
+      for (let i=1;i<=3;i++) {
+        const delay = ctx.createDelay(2), gain = ctx.createGain();
+        delay.delayTime.value = .32 * i; gain.gain.value = .52 ** i;
+        input.connect(delay).connect(gain).connect(output); graph.push(delay,gain);
+      }
+    } else if (effect === 'hall') {
+      const reverb = ctx.createConvolver(), gain = ctx.createGain(); gain.gain.value = .48;
+      const tail = ctx.createBuffer(2, Math.floor(ctx.sampleRate*1.7),ctx.sampleRate);
+      let seed = 281;
+      for (let n=0;n<2;n++) {
+        const data = tail.getChannelData(n);
+        for (let i=0;i<data.length;i++) {
+          seed = (Math.imul(1664525,seed)+1013904223) >>> 0;
+          data[i] = (seed/2147483648-1)*(1-i/data.length)**3;
         }
-      } else if (effect === 'hall') {
-        const reverb = ctx.createConvolver(), gain = ctx.createGain(); gain.gain.value = .48;
-        const tail = ctx.createBuffer(2, Math.floor(ctx.sampleRate*1.7),ctx.sampleRate);
-        for (let n=0;n<2;n++) {
-          const data = tail.getChannelData(n);
-          for (let i=0;i<data.length;i++) data[i] = (Math.random()*2-1)*(1-i/data.length)**3;
-        }
-        reverb.buffer = tail; input.connect(reverb).connect(gain).connect(output); this.graph.push(reverb,gain);
-      } else if (!instant && (effect === 'heartbeat' || effect === 'ringing')) {
-        const pulse = (offset: number, hz: number, volume: number, duration: number) => {
-          offset -= elapsedMs / 1000;
-          if (offset < 0) return;
-          const tone = ctx.createOscillator(), gain = ctx.createGain(), start = now+offset;
-          tone.frequency.value = hz; gain.gain.setValueAtTime(0,start).linearRampToValueAtTime(volume,start+.025)
-            .exponentialRampToValueAtTime(.0001,start+duration);
-          tone.connect(gain).connect(this.synth!); tone.start(start); tone.stop(start+duration);
-          this.tones.push(tone); this.graph.push(gain);
-        };
-        if (effect === 'ringing') pulse(0,2100,.038,2.1);
-        else for (let i=0;i<5;i++) {
-          const beat = .83*i-.042*i*i;
-          pulse(beat,73,.19+.045*i,.28); pulse(beat+.19,56,.15+.035*i,.24);
-        }
+      }
+      reverb.buffer = tail; input.connect(reverb).connect(gain).connect(output); graph.push(reverb,gain);
+    } else if (!instant && (effect === 'heartbeat' || effect === 'ringing')) {
+      const pulse = (offset: number, hz: number, volume: number, duration: number) => {
+        offset -= elapsedMs / 1000;
+        if (offset < 0) return;
+        const tone = ctx.createOscillator(), gain = ctx.createGain(), start = now+offset;
+        tone.frequency.value = hz; gain.gain.setValueAtTime(0,start).linearRampToValueAtTime(volume,start+.025)
+          .exponentialRampToValueAtTime(.0001,start+duration);
+        tone.connect(gain).connect(synth); tone.start(start); tone.stop(start+duration);
+        tones.push(tone); graph.push(gain);
+      };
+      if (effect === 'ringing') pulse(0,2100,.038,2.1);
+      else for (let i=0;i<5;i++) {
+        const beat = .83*i-.042*i*i;
+        pulse(beat,73,.19+.045*i,.28); pulse(beat+.19,56,.15+.035*i,.24);
       }
     }
   }

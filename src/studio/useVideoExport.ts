@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
-import type { ProjectAsset } from './projectStore';
+import { getEpisodeForExport, type ProjectAsset } from './projectStore';
 import { PRODUCTION_STORAGE_PREFIX } from '../director/productionContract';
 import { exportActive, exportApiRequest as apiRequest, exportErrorStatus, submitVideoExport, type ExportAvailability } from './videoExportClient';
 
@@ -73,6 +73,13 @@ export function useVideoExport() {
     setJob(null);
     rememberJob();
     try {
+      if (payload.episode) {
+        const { projectId, episodeId, revision } = payload.episode;
+        const saved = await getEpisodeForExport(projectId, episodeId);
+        if (saved.revision !== revision || saved.script !== payload.script || saved.stageId !== payload.stageBinding.stageId) {
+          throw Error('当前画面和本集已保存的剧本不一致，请确认版本后再导出');
+        }
+      }
       const next = await submitVideoExport(payload, assets);
       rememberJob(next.id);
       setJob(next);

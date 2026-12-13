@@ -64,11 +64,13 @@ const toolsForStage = (stage: StageAgentProfile): AgentTool[] => [
     } },
   } },
   { type: 'function', function: {
-    name: 'export_mp4', description: '为群主导出当前已保存的本集 JSONL。可指定画幅、分辨率、舞台内容大小和画质，省略则沿用舞台设置。工具返回已提交时，成片仍在渲染，群聊会显示进度和下载入口。若本轮有需要审阅的改稿，先提交剧本提案，群主应用后才能导出新版。',
+    name: 'export_mp4', description: `为群主导出当前已保存的本集 JSONL。${stage.fixedFraming ? `固定 ${stage.fixedFraming.preset} 构图，可指定分辨率和画质` : '可指定画幅、分辨率、舞台内容大小和画质'}，省略则沿用舞台设置。工具返回已提交时，成片仍在渲染，群聊会显示进度和下载入口。若本轮有需要审阅的改稿，先提交剧本提案，群主应用后才能导出新版。`,
     parameters: { type: 'object', additionalProperties: false, properties: {
-      preset: { type: 'string', enum: FRAME_RATIOS },
+      ...(stage.fixedFraming ? {} : {
+        preset: { type: 'string', enum: FRAME_RATIOS },
+        stageScale: { type: 'string', enum: Object.keys(STAGE_SCALES), description: 'normal 为原比例，large 为舞台内容放大 1.5 倍。' },
+      }),
       resolution: { type: 'string', enum: Object.keys(EXPORT_RESOLUTIONS) },
-      stageScale: { type: 'string', enum: Object.keys(STAGE_SCALES), description: 'normal 为原比例，large 为舞台内容放大 1.5 倍。' },
       quality: { type: 'string', enum: Object.keys(EXPORT_QUALITY_LABELS), description: 'standard 为标准画质，high 为保留更多文字细节。' },
     } },
   } },

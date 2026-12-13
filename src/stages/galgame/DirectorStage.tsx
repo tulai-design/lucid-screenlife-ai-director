@@ -8,6 +8,7 @@ import { defaults } from './progress';
 import { galgame } from './manifest';
 import { StoryError } from './engine/protocol';
 import { sampleTimeline } from './engine/timeline';
+import { prepareCutFrames } from './cut/frames';
 import { CutPicture } from './cut/CutPicture';
 import { Playback, type Position } from './cut/playback';
 import { loadProductionCut, type ProductionCut } from './cut/productionCut';
@@ -33,6 +34,11 @@ function createApi(display: (p?: Picture) => void): DirectorStageApi {
     seek(ms) { if (Number.isFinite(ms)) player?.seek(ms); },
     openStudio() {}, async playStory() { return false; },
     async playJsonl(script) { return (await api.run(script)).status === 'completed'; },
+    prepareFrames(source) {
+      stop();
+      request = new AbortController();
+      return prepareCutFrames(source, request.signal, display);
+    },
     async run(source, options = {}) {
       stop();
       request = new AbortController();

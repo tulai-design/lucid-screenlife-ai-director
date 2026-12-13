@@ -20,7 +20,8 @@ test('direct publication uses the saved episode and does not request a video exp
 test('an explicit export uses the owner’s requested format and asks about ambiguous choices', () => {
   assert.deepEqual(requestedExport('试跑通过后把这一集导出成 1440p 竖屏 MP4。', defaults), { preset: '9:16', resolution: '1440p' });
   assert.deepEqual(requestedExport('请导出这一集。', defaults), defaults);
-  for (const text of ['怎么导出？', '先讨论 MP4 导出方案', '导出 MP4 的流程有些复杂', '我对 MP4 导出还有点担心', '不要导出 MP4', '先试跑，暂不导出', '导出 4K', '横屏和竖屏怎么选再导出']) {
+  assert.deepEqual(requestedExport('请导出带 AAC 音频的 MP4。', defaults), defaults);
+  for (const text of ['怎么导出？', '先讨论 MP4 导出方案', '导出 MP4 的流程有些复杂', '我对 MP4 导出还有点担心', '不要导出 MP4', '先试跑，暂不导出', '导出 4K', '请导出音频', '请导出本集的声音', '只导出一份 WAV', '横屏和竖屏怎么选再导出']) {
     assert.equal(requestedExport(text, defaults), undefined, text);
   }
   assert.equal(requiresPassedStageCheck('请让脚本成员试跑，通过后把这一集导出成 1440p 横屏 MP4。'), true);

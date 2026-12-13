@@ -25,6 +25,18 @@ export const EXPORT_LABELS: Record<ExportJobState['status'], string> = {
   completed: 'MP4 已就绪', failed: '导出失败', cancelled: '已取消导出',
 };
 
+export function renderProgress(job: ExportJobState) {
+  if (job.status !== 'rendering') return;
+  const done = job.frames?.completed ?? Math.max(0, job.stepIndex + 1);
+  const total = job.frames?.total ?? job.totalSteps;
+  if (!total) return;
+  return { fraction: done / total, text: `${done} / ${total} ${job.frames ? '帧' : '步'}` };
+}
+
+export function exportLabel(job: ExportJobState) {
+  return job.frames && job.status === 'rendering' ? '正在逐帧渲染' : EXPORT_LABELS[job.status];
+}
+
 export function exportSize(bytes: number) {
   return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 }

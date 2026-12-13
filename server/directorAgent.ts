@@ -64,7 +64,7 @@ import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../s
 import { manuscriptSaves, type RequestManuscriptSave } from './manuscriptSaves';
 import { stageChecks, type RequestStageCheck } from './stageChecks';
 import { agentVideoExports, type RequestVideoExport } from './agentVideoExports';
-import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, directReplayPublication, requestedExport, requiresPassedStageCheck } from './exportIntent';
+import { DENIED_EXPORT, OTHER_EXPORT_FORMAT, audioOnlyExport, directReplayPublication, requestedExport, requiresPassedStageCheck } from './exportIntent';
 import {
   capabilitiesFor, cutReviewMessages, declinesManuscriptSave, directorMessages,
   type AgentTool,
@@ -390,7 +390,7 @@ async function runAgent(
   const members = new Set(input.team?.members);
   const removedMembers = new Set(input.team?.removedMembers);
   const recentDeliveries = new Map<SpecialistRole, string>();
-  const videoDefaults = director.names.has('export_mp4') ? input.videoExport : undefined;
+  const videoDefaults = director.names.has('export_mp4') && input.videoExport ? { ...input.videoExport, ...profile.fixedFraming } : undefined;
   const cardAction = input.manuscriptDecision || input.visualDecision || input.designDecision;
   const exportIntent = cardAction ? undefined : videoDefaults && requestedExport(ownerRequest, videoDefaults);
   const requestedVideo = cardAction ? undefined : requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
@@ -498,6 +498,10 @@ async function runAgent(
     emit({ type: 'done' });
   }
 
+  if (exportIntent && profile.fixedFraming && !sameStageFraming(exportIntent, profile.fixedFraming)) {
+    finishWithReason(`当前舞台使用 ${profile.fixedFraming.preset} 固定构图，暂不支持指定的画幅或内容大小。`);
+    return;
+  }
   if (requestedVideo && !videoDefaults && !scriptRequested && input.script.trim()) {
     finishWithReason(input.videoExport ? '导演未获授权使用「导出本集 MP4」。请检查角色配置和工具开关。' : '当前舞台导出服务尚不可用。');
     return;
@@ -920,10 +924,12 @@ async function runAgent(
         if (reviseBeforeExport || proposal || finalizationProposed) throw new Error('请先提交改稿提案，应用到本集后再导出新版');
         if (exportRequested) throw new Error('本轮已有一项导出请求，请在聊天里查看');
         if (DENIED_EXPORT.test(ownerRequest)) throw new Error('群主本轮要求暂缓导出');
+        if (audioOnlyExport(ownerRequest)) throw new Error('本轮仅要求声音，不能提交 MP4。当前舞台尚未开放独立音频导出。');
         if (OTHER_EXPORT_FORMAT.test(ownerRequest)) throw new Error('舞台 MP4 支持 1080p 或 1440p，请先和群主确认规格');
         const script = parseDirectorScript(input.script);
         if (!script.steps.length || script.errors.length) throw new Error('本集需要先保存一份可以播放的 JSONL');
         const options = exportIntent ?? exportOptions(args, videoDefaults);
+        if (profile.fixedFraming && !sameStageFraming(options, profile.fixedFraming)) throw Error(`当前舞台仅支持 ${profile.fixedFraming.preset} 固定构图`);
         if (checkBeforeExport && (!passedScripts.has(input.script) || !sameStageFraming(options, checkFraming))) {
           throw new Error('请按导出的画幅和内容大小完整试跑当前剧本，再提交导出');
         }

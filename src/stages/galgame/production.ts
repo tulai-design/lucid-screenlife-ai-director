@@ -12,6 +12,7 @@ import { galgame } from './manifest.ts';
 const projectSource = z.string().regex(new RegExp('^asset:' + ASSET_ID.source.slice(1)), '请使用项目素材 asset:UUID');
 const header = (src: z.ZodString) => z.strictObject({
   op: z.literal('work'), title: manifestSchema.shape.title, actors: manifestSchema.shape.actors.default({}), theme: manifestSchema.shape.theme,
+  weather: manifestSchema.shape.weather,
   assets: z.record(id, z.strictObject({ type: z.enum(['image', 'audio']), src })).default({}),
 });
 const work = header(projectSource);
@@ -73,7 +74,7 @@ export function readProduction(script: string, resolved = false, partial = false
     });
     try {
       const parsed = parseStory({ format: 'galgame-package/1', id: 'production', title: info.title, chapter: info.title, script: 'cut.jsonl',
-        entry: entry.id, variables: {}, ...(info.theme && { theme: info.theme }), actors: info.actors, assets }, lines.join('\n'));
+        entry: entry.id, variables: {}, ...(info.weather && { weather: info.weather }), ...(info.theme && { theme: info.theme }), actors: info.actors, assets }, lines.join('\n'));
       manifest = parsed.manifest;
       for (const warning of parsed.warnings) fail(warning.line, warning.message);
       // Use exactly the same normalized strings for the editor, evidence and renderer.
@@ -165,7 +166,6 @@ function candidateIssues(script: string, manuscript: Extract<ProductionArtifact,
 export const galgameProduction = {
   ...galgame, parseDirectorScript, visitMedia, resolveProjectAssets, candidateIssues, SOUND_URLS,
   dialoguePause: { op: 'say', field: 'holdMs' } as const,
-  fixedFraming: { preset: '16:9', stageScale: 'large' } as const,
   describeCue(script: string, line: number) {
     const { info, steps } = readProduction(script);
     const step = steps.find(row => row.line === line)?.step;
