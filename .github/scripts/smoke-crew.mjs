@@ -587,7 +587,14 @@ try {
   await page.waitForSelector('.studio-welcome-stack .studio-member-icon[data-motion="active"]');
   await page.click('button[aria-label="邀请剧组成员"]'); await page.waitForSelector('.studio-members-dialog');
   assert.equal(await page.$('.studio-members-dialog .studio-member-icon[data-motion]'), null);
+  assert.equal(await page.$$eval('.studio-members-dialog [data-invite-member]', items => items.length), roles.length);
+  assert.equal(await page.$('#studio-chat-name'), null);
+  await page.click('button[aria-label="重命名对话"]');
+  await page.waitForFunction(() => document.activeElement.id === 'studio-chat-name');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === '重命名对话');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.studio-members-dialog'));
+  await page.waitForFunction(() => document.activeElement.matches('.studio-welcome-invite'));
   if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar-welcome.png') });
 
   await page.click('.studio-start-resource[aria-label^="引用到对话"]');
@@ -682,9 +689,29 @@ try {
   assert.ok(!await page.evaluate(() => document.body.innerText.includes('fake-old-model')));
   if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-role-models.png') });
   await page.click('button[aria-label="配置美术角色"]'); await page.waitForSelector('.studio-role-dialog');
+  await page.waitForSelector('.studio-role-dialog [aria-label="分配技能 视觉连续性"]');
+  const rolePanel = () => page.$eval('.studio-role-dialog', dialog => {
+    const content = dialog.querySelector('[role=tabpanel]:not([hidden])');
+    return [dialog.clientHeight, dialog.scrollHeight - dialog.clientHeight, content.scrollHeight > content.clientHeight];
+  });
+  const [roleHeight, outerOverflow, scrollsInside] = await rolePanel();
+  assert.equal(outerOverflow, 0);
+  assert.ok(scrollsInside);
+  await page.type('[aria-label="筛选技能"]', '视觉连续性');
+  assert.equal(await page.$$eval('.studio-role-permissions [role=switch]', list => list.length), 1);
   await page.click('.studio-role-dialog [role=tab]:nth-child(2)');
   await page.waitForSelector('[aria-label="授权工具 设置发布封面和图片标题"]');
   assert.equal(await page.$('[aria-label="授权工具 提交剧本提案"]'), null);
+  assert.equal(await page.$eval('[aria-label="筛选工具"]', filter => filter.value), '');
+  await page.click('.studio-role-dialog [role=tab]:nth-child(3)');
+  assert.equal((await rolePanel())[0], roleHeight);
+  await page.type('#studio-role-skills', 'discarded draft');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.studio-role-dialog', { hidden: true });
+  await page.click('button[aria-label="配置美术角色"]');
+  await page.waitForSelector('.studio-role-dialog');
+  await page.click('.studio-role-dialog [role=tab]:nth-child(3)');
+  assert.equal(await page.$eval('#studio-role-skills', input => input.value), '');
   await page.keyboard.press('Escape');
   await page.goto(`${origin}/studio/skills?story=${created.id}`); await page.waitForSelector('.studio-skill-list');
   assert.equal(await page.$$eval('.studio-skill-list li', els => els.length), 10);

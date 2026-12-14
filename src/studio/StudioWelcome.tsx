@@ -1,23 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ROLE_PRESETS } from '../director/crewProtocol';
-import { AudioLines, Camera, ScanEye, ArrowUpRight, Clapperboard, CodeXml, FileText, FolderOpen, Image as ImageIcon, MessageCircle, Film, Palette, PenLine, Plus } from 'lucide-react';
+import { AudioLines, ArrowUpRight, FileText, FolderOpen, Image as ImageIcon, MessageCircle, Film, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { SPECIALIST_ROLES, STUDIO_ROLES, type SpecialistRole, type StudioRole } from '../director/agentProtocol';
 import type { ProjectAsset, ProjectResource, StudioChat, StudioEpisode } from './projectStore';
-import { MemberIcon } from './StudioTeam';
+import { CrewPortrait, MemberIcon } from './StudioTeam';
 import { useObjectUrl } from './MediaPreviewDialog';
 import StarterIcon from './StarterIcon';
 import './StudioWelcome.css';
-
-const ROLE_ICONS = { clapperboard: Clapperboard, pen: PenLine, palette: Palette, camera: Camera, audio: AudioLines, code: CodeXml, check: ScanEye };
-
-function CrewPortrait({ role }: { role: StudioRole }) {
-  const Icon = ROLE_ICONS[ROLE_PRESETS[role].portrait.icon];
-  return <span className="studio-crew-portrait" data-role={role}>
-    <MemberIcon member={role} animated /><span className="studio-crew-role" aria-hidden="true"><Icon size={11} /></span>
-  </span>;
-}
 
 export function WelcomeCrew({ members, onManage }: { members: SpecialistRole[]; onManage(): void }) {
   const roster: StudioRole[] = ['director', ...members];

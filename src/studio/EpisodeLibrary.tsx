@@ -1,8 +1,9 @@
+import StudioModal from './StudioModal';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronRight, Clapperboard, CodeXml, FileText, Globe, List, MessageCircle, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -47,24 +48,26 @@ export function DetailsDialog({ children, title, description, nameLabel, initial
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-    <DialogContent className="studio-dialog studio-capability-dialog">
+    <StudioModal className="studio-details-dialog" focusInput showCloseButton={!saving}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      <form className="studio-dialog-form" onSubmit={event => void save(event)}>
-        <Label htmlFor="studio-details-name">{nameLabel}</Label>
-        <Input id="studio-details-name" value={name} onChange={event => setName(event.target.value)} maxLength={EPISODE_TITLE_LIMIT} disabled={saving} autoFocus required />
-        {children}
-        <Label htmlFor="studio-details-summary">{summaryLabel}</Label>
-        <Textarea id="studio-details-summary" value={summary} onChange={event => setSummary(event.target.value)} rows={4} maxLength={EPISODE_SUMMARY_LIMIT} disabled={saving} />
+      <form className="studio-details-form" onSubmit={event => void save(event)}>
+        <div className="studio-modal-body">
+          <Label htmlFor="studio-details-name">{nameLabel}</Label>
+          <Input id="studio-details-name" value={name} onChange={event => setName(event.target.value)} maxLength={EPISODE_TITLE_LIMIT} disabled={saving} required />
+          {children}
+          <Label htmlFor="studio-details-summary">{summaryLabel}<span>选填</span></Label>
+          <Textarea id="studio-details-summary" value={summary} onChange={event => setSummary(event.target.value)} rows={3} maxLength={EPISODE_SUMMARY_LIMIT} disabled={saving} />
+        </div>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button variant="ghost" type="button" disabled={saving} onClick={onClose}>取消</Button>
           <Button type="submit" disabled={saving || !name.trim()}>{saving ? '正在保存…' : submitLabel}</Button>
         </DialogFooter>
       </form>
-    </DialogContent>
+    </StudioModal>
   </Dialog>;
 }
 

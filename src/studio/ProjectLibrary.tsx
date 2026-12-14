@@ -174,14 +174,14 @@ export function NewProjectDialog({ onCreate, onClose }: { onCreate(title: string
   const stage = productionManifest(stageId);
   const format = 'fixedFraming' in stage ? `${stage.fixedFraming.preset} MP4` : 'MP4';
   const features = [stage.exports.length ? `可导出 ${format}${'audioExport' in stage ? ' 和 WAV 原声' : ''}` : '暂不支持导出', supportsPublication(stageId) ? '可公开发布' : '暂不支持公开发布'];
-  return <DetailsDialog title="新建项目" description="项目会包含默认第 1 集和一个创作群聊，保存在当前浏览器。"
+  return <DetailsDialog title="新建项目" description="含第 1 集和创作群聊，保存在当前浏览器。"
     nameLabel="项目名称" initialName="" summaryLabel="项目简介" initialSummary="" submitLabel="创建项目" onSave={(title, summary) => onCreate(title, summary, stageId)} onClose={onClose}>
-    <fieldset className="studio-stage-choice"><legend>制作舞台</legend>
-      <div>{PRODUCTION_MANIFESTS.map(stage => <Button type="button" variant="outline" key={stage.id} aria-pressed={stageId === stage.id} onClick={() => select(stage.id)}>
+    <fieldset className="studio-stage-choice"><legend>制作舞台<span>全剧共用</span></legend>
+      <div>{PRODUCTION_MANIFESTS.map(stage => <Button type="button" variant="ghost" key={stage.id} aria-pressed={stageId === stage.id} onClick={() => select(stage.id)}>
         <img alt="" src={stage.cover} /><span><strong>{stage.name}</strong><small>{'productionCategory' in stage ? stage.productionCategory : stage.category}</small></span>
         {stageId === stage.id && <Check size={16} />}
       </Button>)}</div>
-      <small>{features.join(' · ')} · 创建后全剧共用</small>
+      <small aria-live="polite">{features.join(' · ')}</small>
     </fieldset>
   </DetailsDialog>;
 }

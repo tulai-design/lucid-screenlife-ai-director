@@ -1,7 +1,8 @@
+import StudioModal from './StudioModal';
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export type DeleteTargetKind = 'project' | 'episode' | 'chat' | 'asset' | 'manuscript' | 'research' | 'note';
 
@@ -10,6 +11,10 @@ export function deletionImpact(episode: boolean) {
     ? '本集剧本、群聊和待发消息将永久删除。项目资源库和已发布成片会保留。'
     : '浏览器中的全部剧集、群聊和项目资源将永久删除。已发布成片会保留。';
 }
+
+const KIND_NAME: Record<DeleteTargetKind, string> = {
+  project: '项目', episode: '剧集', chat: '对话', asset: '素材', manuscript: '原稿', research: '参考资料', note: '创作笔记',
+};
 
 const KIND_IMPACT: Record<DeleteTargetKind, string> = {
   project: deletionImpact(false),
@@ -31,7 +36,8 @@ export default function WorkspaceDeleteDialog({ label, episode = false, kind, de
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const impact = description ?? KIND_IMPACT[kind ?? (episode ? 'episode' : 'project')];
+  const target = kind ?? (episode ? 'episode' : 'project');
+  const impact = description ?? KIND_IMPACT[target];
 
   async function confirm() {
     setBusy(true);
@@ -42,16 +48,19 @@ export default function WorkspaceDeleteDialog({ label, episode = false, kind, de
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="studio-dialog studio-capability-dialog" showCloseButton={!busy}>
+    <StudioModal className="studio-delete-dialog" showCloseButton={!busy}>
       <DialogHeader>
-        <DialogTitle>删除「{label}」</DialogTitle>
-        <DialogDescription>{impact}</DialogDescription>
+        <DialogTitle>删除{KIND_NAME[target]}？</DialogTitle>
       </DialogHeader>
+      <DialogDescription className="studio-modal-body">
+        <strong>{label}</strong>
+        {impact}
+      </DialogDescription>
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
       <DialogFooter>
-        <Button variant="outline" disabled={busy} onClick={onClose}>取消</Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>取消</Button>
         <Button variant="destructive" disabled={busy} onClick={() => void confirm()}><Trash2 size={14} /> {busy ? '正在删除…' : '确认删除'}</Button>
       </DialogFooter>
-    </DialogContent>
+    </StudioModal>
   </Dialog>;
 }

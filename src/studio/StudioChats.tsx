@@ -1,7 +1,8 @@
-import { BookOpen, Clapperboard, Folder, FolderOpen, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react';
+import StudioModal from './StudioModal';
+import { BookOpen, Clapperboard, Folder, FolderOpen, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger } from '@/components/ui/select';
 import { isLocalProject } from '../director/workspaceTools';
 import type { ProjectSummary, StudioChat, StudioEpisode } from './projectStore';
@@ -80,7 +81,7 @@ interface ChatListProps {
 }
 
 export function ChatList({ chats, chatId, activeChats, onSelect, onDelete }: ChatListProps) {
-  return <div className="studio-chat-links">
+  return <div className="studio-modal-body studio-chat-links">
     {chats.map(chat => {
       const working = activeChats.has(chat.id);
       return <div key={chat.id} className="studio-chat-row">
@@ -89,7 +90,7 @@ export function ChatList({ chats, chatId, activeChats, onSelect, onDelete }: Cha
           onClick={() => onSelect(chat.id)}><MessageCircle size={15} aria-hidden="true" /><span>{chat.title}</span>
           {working && <i className="studio-chat-running-dot" aria-hidden="true" />}
         </Button>
-        {onDelete && <Button variant="ghost" size="icon-xs" className="studio-chat-delete studio-danger-ghost" disabled={working}
+        {onDelete && <Button variant="ghost" size="icon" className="studio-chat-delete studio-danger-ghost" disabled={working}
           title={`删除对话 ${chat.title}`} aria-label={`删除对话 ${chat.title}`}
           onClick={() => onDelete(chat)}><Trash2 size={14} /></Button>}
       </div>;
@@ -106,16 +107,13 @@ export function ChatPicker({ open, onClose, onCreate, loading, chats, chatId, ac
   opener: RefObject<HTMLButtonElement | null>;
 }) {
   return <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-    <DialogContent className="studio-dialog studio-chat-dialog" onCloseAutoFocus={event => {
-      event.preventDefault();
-      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
-    }}>
+    <StudioModal className="studio-chat-dialog" fallbackFocus={opener}>
       <DialogHeader>
         <DialogTitle>本集对话</DialogTitle>
-        <DialogDescription>{projectTitle}</DialogDescription>
+        <DialogDescription title={projectTitle}>{projectTitle}</DialogDescription>
       </DialogHeader>
-      <Button disabled={loading} variant="outline" onClick={onCreate}><MessageSquarePlus size={16} /> 新建对话</Button>
+      <Button className="studio-chat-create" disabled={loading} variant="ghost" onClick={onCreate}><Plus /> 新建对话</Button>
       <ChatList chats={chats} chatId={chatId} activeChats={activeChats} onSelect={onSelect} onDelete={onDelete} />
-    </DialogContent>
+    </StudioModal>
   </Dialog>;
 }

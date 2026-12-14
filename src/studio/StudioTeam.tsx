@@ -1,13 +1,22 @@
+import StudioModal from './StudioModal';
 import { useAvatarMotion } from './useAvatarMotion';
 import { ROLE_PRESETS } from '../director/crewProtocol';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Activity, ChevronDown, Settings2, Trash2, UserRoundMinus, UserRoundPlus, UsersRound } from 'lucide-react';
+import { AudioLines, Camera, Clapperboard, CodeXml, Palette, PenLine, ScanEye, Activity, Check, ChevronDown, Pencil, Plus, Settings2, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { SPECIALIST_ROLES, STUDIO_ROLES, type ModelProfile, type RoleSettings, type SpecialistRole, type StudioRole } from '../director/agentProtocol';
 import { MAX_CHAT_TITLE_LENGTH } from './projectStore';
+
+const ROLE_ICONS = { clapperboard: Clapperboard, pen: PenLine, palette: Palette, camera: Camera, audio: AudioLines, code: CodeXml, check: ScanEye };
+
+export function CrewPortrait({ role }: { role: StudioRole }) {
+  const Icon = ROLE_ICONS[ROLE_PRESETS[role].portrait.icon];
+  return <span className="studio-crew-portrait" data-role={role}>
+    <MemberIcon member={role} animated /><span className="studio-crew-role" aria-hidden="true"><Icon size={11} /></span>
+  </span>;
+}
 
 type Member = StudioRole | 'owner';
 
@@ -87,8 +96,11 @@ export default function StudioTeam({ title, showActions, members, profiles, role
   const [error, setError] = useState('');
   const [name, setName] = useState(title);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (open) { setName(title); setError(''); } }, [open, title]);
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!open) { setEditing(false); setError(''); } }, [open]);
   const roster: Member[] = ['owner', 'director', ...members];
   const waiting = SPECIALIST_ROLES.filter(member => !members.includes(member));
 
@@ -105,10 +117,16 @@ export default function StudioTeam({ title, showActions, members, profiles, role
       await change(member);
       requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLButtonElement>(
         change === onRemoveMember ? `[data-invite-member="${member}"]` : `[data-remove-member="${member}"]`,
-      )?.focus({ preventScroll: true }));
+      )?.focus());
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法保存群成员'); }
     finally { setMembershipChange(undefined); }
+  }
+
+  function finishRename() {
+    setEditing(false);
+    setError('');
+    requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
   }
 
   async function rename(event: FormEvent<HTMLFormElement>) {
@@ -117,7 +135,7 @@ export default function StudioTeam({ title, showActions, members, profiles, role
     if (!next || next === title || saving) return;
     setSaving(true);
     setError('');
-    try { await onRename(next); }
+    try { await onRename(next); finishRename(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法重命名对话'); }
     finally { setSaving(false); }
   }
@@ -125,13 +143,13 @@ export default function StudioTeam({ title, showActions, members, profiles, role
   return <header className="studio-team-bar">
     <div className="studio-team-bar-inner">
       <h1 className="studio-team-title">
-        <Button variant="ghost" size="sm" className="studio-team-title-trigger" title={`${title} · 查看本集对话`} aria-label={`${title}，查看本集对话`}
+        <Button ref={titleButton} variant="ghost" size="sm" className="studio-team-title-trigger" title={`${title} · 查看本集对话`} aria-label={`${title}，查看本集对话`}
           onClick={event => onChatList(event.currentTarget)}>
           <span className="studio-team-title-text">{title}</span>
           <ChevronDown size={15} className="studio-chat-switch" aria-hidden="true" />
         </Button>
       </h1>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={next => { if (!saving) setOpen(next); }}>
         {showActions && <div className="studio-team-actions" aria-label="对话成员与动态">
           <DialogTrigger asChild>
             <Button variant="ghost" size="sm" className="studio-roster-trigger" data-can-invite={waiting.length > 0 || undefined}
@@ -158,44 +176,61 @@ export default function StudioTeam({ title, showActions, members, profiles, role
             {working.size > 0 && <span className="studio-live-dot" aria-hidden="true" />}
           </Button>
         </div>}
-      <DialogContent ref={dialogRef} className="studio-dialog studio-members-dialog">
+      <StudioModal ref={dialogRef} fallbackFocus={titleButton} className="studio-members-dialog" showCloseButton={!saving}
+        onEscapeKeyDown={event => {
+          if (!editing) return;
+          event.preventDefault();
+          if (!saving && !event.isComposing) finishRename();
+        }}>
         <DialogHeader>
           <DialogTitle>群聊详情</DialogTitle>
+          <DialogDescription className="sr-only">管理「{title}」的成员和对话名称</DialogDescription>
+          {editing ? <form className="studio-chat-name-form" onSubmit={event => void rename(event)}>
+            <Input id="studio-chat-name" aria-label="对话名称" maxLength={MAX_CHAT_TITLE_LENGTH} value={name} required autoFocus
+              disabled={saving} onChange={event => setName(event.target.value)} />
+            <Button variant="ghost" type="button" size="icon" aria-label="取消重命名" disabled={saving} onClick={finishRename}><X /></Button>
+            <Button type="submit" size="icon" aria-label="保存对话名称" disabled={!name.trim() || name.trim() === title || saving}><Check /></Button>
+          </form> : <Button ref={renameButton} className="studio-chat-rename" variant="ghost" aria-label="重命名对话" title={title}
+            onClick={() => { setName(title); setEditing(true); setError(''); }}>
+            <span>{title}</span><Pencil aria-hidden="true" />
+          </Button>}
         </DialogHeader>
-        <form className="studio-chat-name-form" onSubmit={event => void rename(event)}>
-          <Label htmlFor="studio-chat-name">对话名称</Label>
-          <div><Input id="studio-chat-name" maxLength={MAX_CHAT_TITLE_LENGTH} value={name} required onChange={event => setName(event.target.value)} />
-            <Button variant="outline" type="submit" size="sm" disabled={!name.trim() || name.trim() === title || saving}>保存</Button></div>
-        </form>
-        <ul className="studio-members-list" aria-label="已加入的成员">
-          {roster.map(member => {
-            const role = member === 'owner' ? undefined : STUDIO_ROLES[member];
-            const profile = member === 'owner' ? undefined : modelFor(member);
-            const active = member !== 'owner' && working.has(member);
-            return <li key={member}><MemberIcon member={member} working={active} /><div><strong>{role?.name ?? '你'}</strong>
-              <small>{member === 'owner' ? '群主' : member === 'director' ? '管理员' : role?.description}{profile && ` · ${profile.label}`}</small></div>
-              {active && <span className="studio-member-joined" role="status">处理中</span>}
-              {member !== 'owner' && member !== 'director' && <Button variant="ghost" size="sm" className="studio-member-remove"
-                data-remove-member={member} aria-label={`移出${role?.name}`} title={busy ? '本轮结束后可移出成员' : `移出${role?.name}`} disabled={busy || Boolean(membershipChange)}
-                onClick={() => void changeMembership(member, onRemoveMember)}>
-                <UserRoundMinus size={15} aria-hidden="true" /><span>{membershipChange === member ? '移出中' : '移出'}</span>
-              </Button>}
-            </li>;
-          })}
-        </ul>
-        {waiting.length > 0 && <section className="studio-invite-list" aria-label="可邀请的成员">
-          {waiting.map(member => <Button key={member} variant="outline" size="sm" aria-label={`邀请${STUDIO_ROLES[member].name}`}
-            data-invite-member={member}
-            disabled={busy || Boolean(membershipChange)} onClick={() => void changeMembership(member, onInvite)}>
-            <MemberIcon member={member} /> {membershipChange === member ? '邀请中' : `邀请${STUDIO_ROLES[member].name}`}
-          </Button>)}
-        </section>}
+        <div className="studio-modal-body">
+          {waiting.length > 0 && <section className="studio-invite-list" aria-label="可邀请的成员">
+            <h3>邀请成员</h3>
+            <div>{waiting.map(member => <Button key={member} variant="ghost" aria-label={`邀请${STUDIO_ROLES[member].name}`}
+              data-invite-member={member} aria-busy={membershipChange === member} title={busy ? '本轮结束后可邀请成员' : STUDIO_ROLES[member].description}
+              disabled={busy || Boolean(membershipChange)} onClick={() => void changeMembership(member, onInvite)}>
+              <span className="studio-crew-portrait" data-role={member}>
+                <MemberIcon member={member} /><span className="studio-crew-role" aria-hidden="true"><Plus /></span>
+              </span>
+              {membershipChange === member ? '邀请中' : STUDIO_ROLES[member].name}
+            </Button>)}</div>
+          </section>}
+          <h3>群成员 <span>{roster.length}</span></h3>
+          <ul className="studio-members-list" aria-label="已加入的成员">
+            {roster.map(member => {
+              const role = member === 'owner' ? undefined : STUDIO_ROLES[member];
+              const profile = member === 'owner' ? undefined : modelFor(member);
+              const active = member !== 'owner' && working.has(member);
+              return <li key={member}><MemberIcon member={member} working={active} /><div><strong>{role?.name ?? '你'}</strong>
+                <small>{member === 'owner' ? '群主' : member === 'director' ? '管理员' : role?.description}{profile && ` · ${profile.label}`}</small></div>
+                {active && <span className="studio-member-joined" role="status">处理中</span>}
+                {member !== 'owner' && member !== 'director' && <Button variant="ghost" size="icon" className="studio-member-remove"
+                  data-remove-member={member} aria-busy={membershipChange === member} aria-label={`移出${role?.name}`} title={busy ? '本轮结束后可移出成员' : `移出${role?.name}`} disabled={busy || Boolean(membershipChange)}
+                  onClick={() => void changeMembership(member, onRemoveMember)}>
+                  <UserRoundMinus size={15} aria-hidden="true" />
+                </Button>}
+              </li>;
+            })}
+          </ul>
+        </div>
         {error && <p role="alert" className="studio-dialog-error">{error}</p>}
         <DialogFooter>
-          <Button variant="ghost" className="studio-delete-skill studio-danger-ghost" disabled={busy} onClick={() => { setOpen(false); onDeleteChat(); }}><Trash2 size={14} /> 删除对话</Button>
-          <Button variant="ghost" onClick={() => { setOpen(false); onSettings(); }}><Settings2 size={15} /> 角色与模型</Button>
+          <Button variant="ghost" disabled={saving} onClick={() => { setOpen(false); onSettings(); }}><Settings2 /> 角色与模型</Button>
+          <Button variant="ghost" className="studio-danger-ghost" disabled={busy || saving || Boolean(membershipChange)} onClick={() => { setOpen(false); onDeleteChat(); }}><Trash2 /> 删除对话</Button>
         </DialogFooter>
-      </DialogContent>
+      </StudioModal>
     </Dialog>
     </div>
   </header>;

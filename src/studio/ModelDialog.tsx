@@ -1,8 +1,9 @@
+import StudioModal from './StudioModal';
 import { StudioModelIcon, StudioProviderIcon } from './StudioModelIcon';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, RefreshCw, Search, X } from 'lucide-react';
+import { Check, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfigInput } from './ConfigInput';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -54,6 +55,7 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
   const [query, setQuery] = useState('');
   const [catalogError, setCatalogError] = useState('');
   const catalogRequest = useRef<AbortController>(null);
+  const catalogPanel = useRef<HTMLElement>(null);
   const capacityInput = useRef<HTMLInputElement>(null);
   const keyProfiles = profiles.filter(profile => profile.hasKey && sameCredentialScope(profile.baseUrl, baseUrl.trim()));
   const [credential, setCredential] = useState<string>();
@@ -66,6 +68,8 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
   const effectiveProtocol = reasoningParameters(connection, selectedEffort, true).protocol;
   const presetUrls = provider === 'custom' ? [] : MODEL_PROVIDERS[provider].urls;
   useEffect(() => () => catalogRequest.current?.abort(), []);
+
+  useEffect(() => { catalogPanel.current?.scrollIntoView({ block: 'nearest' }); }, [catalog]);
 
   function selectModel(id: string) {
     if (model === id) return;
@@ -125,122 +129,124 @@ export default function ModelDialog({ initial, preset, profiles, available, focu
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-    <DialogContent className="studio-dialog studio-capability-dialog studio-model-dialog" showCloseButton={false}
-      onOpenAutoFocus={event => {
-        if (!focusContextWindow || !capacityInput.current) return;
-        event.preventDefault();
-        capacityInput.current.focus();
-        capacityInput.current.select();
-      }}>
+    <StudioModal className="studio-model-dialog" showCloseButton={!saving} initialFocus={focusContextWindow ? capacityInput : undefined}>
       <DialogHeader>
-        <DialogTitle>{initial ? '编辑模型' : '添加模型'}</DialogTitle>
-        <DialogDescription>配置模型的 API 地址和默认思考强度。密钥由当前导演服务保存。</DialogDescription>
+        <DialogTitle>{provider !== 'custom' && <StudioProviderIcon provider={provider} />}{initial ? '编辑模型' : '添加模型'}</DialogTitle>
+        <DialogDescription>密钥保存在当前导演服务中。</DialogDescription>
       </DialogHeader>
-      <form className="studio-dialog-form" autoComplete="off" onSubmit={event => void save(event)}>
-        <Label htmlFor="director-model-provider">供应商</Label>
-        <Select value={provider} disabled={saving} onValueChange={value => {
-          resetCatalog();
-          setError(''); setKey(''); setCredential(undefined);
-          setProtocol('auto'); setReasoningEffort('default');
-          if (value === 'custom') { setProvider(value); return; }
-          const next = value as ModelProviderId;
-          setProvider(next);
-          setBaseUrl(MODEL_PROVIDERS[next].urls[0]);
-          setModel('');
-          setContextWindow(undefined);
-          if (!initial) setLabel(suggestedLabel(next, profiles));
-        }}>
-          <SelectTrigger id="director-model-provider"><SelectValue /></SelectTrigger>
-          <SelectContent className="studio-model-options" position="popper">
-            {MODEL_PROVIDER_IDS.map(id => <SelectItem key={id} value={id} textValue={MODEL_PROVIDERS[id].name}><span className="studio-model-choice"><StudioProviderIcon provider={id} />{MODEL_PROVIDERS[id].name}</span></SelectItem>)}
-            <SelectItem value="custom">自定义服务</SelectItem>
-          </SelectContent>
-        </Select>
-        <Label htmlFor="director-model-label">配置名称</Label>
-        <ConfigInput id="director-model-label" value={label} maxLength={60} onValueChange={setLabel} placeholder="例如：对白模型" required disabled={saving} />
-        <Label htmlFor="director-model-url">API 地址</Label>
-        {presetUrls.length < 2 ? <ConfigInput id="director-model-url" type="url" value={baseUrl} onValueChange={value => {
-          resetCatalog();
-          if (!sameCredentialScope(value, baseUrl)) setKey('');
-          if (value !== baseUrl) setContextWindow(undefined);
-          setBaseUrl(value);
-        }} placeholder="https://api.example.com/v1" required disabled={saving} /> : <Select value={presetUrls.find(url => url === baseUrl) ?? presetUrls[0]} disabled={saving}
-        onValueChange={value => { resetCatalog(); setBaseUrl(value); }}>
-          <SelectTrigger id="director-model-url"><SelectValue /></SelectTrigger>
-          <SelectContent className="studio-model-options" position="popper" align="start">{presetUrls.map((url, index) => <SelectItem key={url} value={url}>
-            {index === 0 ? '主地址' : `备用 ${index}`} · {new URL(url).host}
-          </SelectItem>)}</SelectContent>
-        </Select>}
-        <Label htmlFor="director-model-key">API Key</Label>
-        <ConfigInput id="director-model-key" type="password" value={apiKey} maxLength={4096} onValueChange={value => { resetCatalog('credential'); setKey(value); }}
-          placeholder={savedKey ? '留空沿用已保存的密钥' : '填写所选服务的 API Key'} disabled={saving} />
-        {!apiKey && keyProfiles.length > 1 && savedKey && <Select value={savedKey.id} disabled={saving} onValueChange={value => { resetCatalog('credential'); setCredential(value); }}>
-          <SelectTrigger aria-label="选择已保存的密钥"><SelectValue /></SelectTrigger>
-          <SelectContent className="studio-model-options" position="popper">{keyProfiles.map(profile => <SelectItem key={profile.id} value={profile.id}>沿用 {profile.label} 的密钥</SelectItem>)}</SelectContent>
-        </Select>}
-        {!apiKey && keyProfiles.length === 1 && savedKey?.id !== initial?.id && <p className="studio-config-help">留空会使用「{savedKey?.label}」中已保存的密钥。</p>}
-        <Label htmlFor="director-model-id">模型 ID</Label>
-        <div className="studio-key-field">
-          <div className="studio-model-id-field">
-            {model.trim() && <StudioModelIcon model={model.trim()} size={16} />}
-            <ConfigInput id="director-model-id" value={model} onValueChange={selectModel} required maxLength={150} placeholder="选择或输入模型 ID" disabled={saving} />
+      <form className="studio-settings-form" autoComplete="off" onSubmit={event => void save(event)}>
+        <div className="studio-modal-body studio-model-fields">
+          <div className="studio-config-columns">
+            <div>
+              <Label htmlFor="director-model-provider">供应商</Label>
+              <Select value={provider} disabled={saving} onValueChange={value => {
+                resetCatalog();
+                setError(''); setKey(''); setCredential(undefined);
+                setProtocol('auto'); setReasoningEffort('default');
+                if (value === 'custom') { setProvider(value); return; }
+                const next = value as ModelProviderId;
+                setProvider(next);
+                setBaseUrl(MODEL_PROVIDERS[next].urls[0]);
+                setModel('');
+                setContextWindow(undefined);
+                if (!initial) setLabel(suggestedLabel(next, profiles));
+              }}>
+                <SelectTrigger id="director-model-provider"><SelectValue /></SelectTrigger>
+                <SelectContent className="studio-model-options studio-settings-options" position="popper">
+                  {MODEL_PROVIDER_IDS.map(id => <SelectItem key={id} value={id} textValue={MODEL_PROVIDERS[id].name}><span className="studio-model-choice"><StudioProviderIcon provider={id} />{MODEL_PROVIDERS[id].name}</span></SelectItem>)}
+                  <SelectItem value="custom">自定义服务</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="director-model-label">配置名称</Label>
+              <ConfigInput id="director-model-label" value={label} maxLength={60} onValueChange={setLabel} placeholder="例如：对白模型" required disabled={saving} />
+            </div>
           </div>
-          <Button type="button" variant="outline" disabled={saving || loadingCatalog || !baseUrl.trim() || !available} onClick={() => void loadCatalog()}>
-            <RefreshCw size={15} className={loadingCatalog ? 'animate-spin' : undefined} />{loadingCatalog ? '正在拉取' : '拉取列表'}
-          </Button>
-        </div>
-        <div className="studio-config-columns">
-          <div>
-            <Label htmlFor="director-model-protocol">接口协议</Label>
-            <Select value={protocol} disabled={saving} onValueChange={value => {
-              if (value !== 'auto' && !isModelProtocol(value)) return;
-              resetCatalog(); setProtocol(value); setReasoningEffort('default');
-            }}>
-              <SelectTrigger id="director-model-protocol"><SelectValue /></SelectTrigger>
-              <SelectContent className="studio-model-options" position="popper">
-                <SelectItem value="auto">自动 · {MODEL_PROTOCOL_LABELS[reasoningParameters({ model, baseUrl }, selectedEffort, true).protocol]}</SelectItem>
-                {MODEL_PROTOCOLS.map(id => <SelectItem key={id} value={id}>{MODEL_PROTOCOL_LABELS[id]}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="director-model-effort">默认思考强度</Label>
-            <Select value={selectedEffort ?? 'default'} disabled={saving || !efforts.length} onValueChange={value => {
-              if (value === 'default') { setReasoningEffort(value); return; }
-              const valid = supportedEffort(connection, value);
-              if (valid) setReasoningEffort(valid);
-            }}>
-              <SelectTrigger id="director-model-effort"><SelectValue /></SelectTrigger>
-              <SelectContent className="studio-model-options" position="popper">
-                <SelectItem value="default">{efforts.length ? '自动' : '由服务商决定'}</SelectItem>
-                {efforts.map(level => <SelectItem key={level} value={level}>{REASONING_LABELS[level]}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-        {protocol !== 'auto' && protocol !== effectiveProtocol ? <p className="studio-config-help">当前模型的群聊工具调用将使用 {MODEL_PROTOCOL_LABELS[effectiveProtocol]}。</p>
-          : protocol !== 'auto' && provider === 'custom' && <p className="studio-config-help">{MODEL_PROTOCOL_HINTS[protocol]}</p>}
-        <Label htmlFor="director-context-window">上下文容量（Token）</Label>
-        <ConfigInput ref={capacityInput} id="director-context-window" type="number" min={1024} max={10_000_000} step={1} value={contextWindow}
-          onValueChange={setContextWindow} placeholder={capacityPlaceholder} aria-describedby="director-context-window-help" disabled={saving} />
-        <p className="studio-config-help" id="director-context-window-help">手动填写的容量优先。留空时优先使用供应商提供的容量，缺失时按模型 ID 从 models.dev 查询。</p>
-        {catalogError && <p className="studio-dialog-error" role="alert">{catalogError}</p>}
-        {catalog && <section className="studio-model-catalog" aria-label="服务商模型列表">
-          <div className="studio-catalog-search"><Search size={15} aria-hidden="true" /><ConfigInput aria-label="筛选模型" placeholder="筛选模型 ID 或厂商" value={query} onValueChange={setQuery} /></div>
-          <div className="studio-catalog-info" role="status">{matching.length} / {catalog.length} 个模型{catalogStale && ' · 密钥已更改，请重新拉取列表'}</div>
-          {matching.length ? <ul className="studio-catalog-results">{matching.map(entry => <li key={entry.id}>
-            <Button type="button" variant="ghost" aria-pressed={model === entry.id} title={entry.id} onClick={() => selectModel(entry.id)}>
-              <StudioModelIcon model={entry.id} size={16} /><span>{entry.id}</span>{entry.contextWindow ? <small>{Math.round(entry.contextWindow / 1000)}k</small> : entry.owner && <small>{entry.owner}</small>}{model === entry.id && <Check size={15} />}
+          <Label htmlFor="director-model-url">API 地址</Label>
+          {presetUrls.length < 2 ? <ConfigInput id="director-model-url" type="url" value={baseUrl} onValueChange={value => {
+            resetCatalog();
+            if (!sameCredentialScope(value, baseUrl)) setKey('');
+            if (value !== baseUrl) setContextWindow(undefined);
+            setBaseUrl(value);
+          }} placeholder="https://api.example.com/v1" required disabled={saving} /> : <Select value={presetUrls.find(url => url === baseUrl) ?? presetUrls[0]} disabled={saving}
+          onValueChange={value => { resetCatalog(); setBaseUrl(value); }}>
+            <SelectTrigger id="director-model-url"><SelectValue /></SelectTrigger>
+            <SelectContent className="studio-model-options studio-settings-options" position="popper" align="start">{presetUrls.map((url, index) => <SelectItem key={url} value={url}>
+              {index === 0 ? '主地址' : `备用 ${index}`} · {new URL(url).host}
+            </SelectItem>)}</SelectContent>
+          </Select>}
+          <Label htmlFor="director-model-key">API Key</Label>
+          <ConfigInput id="director-model-key" type="password" value={apiKey} maxLength={4096} onValueChange={value => { resetCatalog('credential'); setKey(value); }}
+            placeholder={savedKey ? '留空沿用已保存的密钥' : '填写所选服务的 API Key'} disabled={saving} />
+          {!apiKey && keyProfiles.length > 1 && savedKey && <Select value={savedKey.id} disabled={saving} onValueChange={value => { resetCatalog('credential'); setCredential(value); }}>
+            <SelectTrigger aria-label="选择已保存的密钥"><SelectValue /></SelectTrigger>
+            <SelectContent className="studio-model-options studio-settings-options" position="popper">{keyProfiles.map(profile => <SelectItem key={profile.id} value={profile.id}>沿用 {profile.label} 的密钥</SelectItem>)}</SelectContent>
+          </Select>}
+          {!apiKey && keyProfiles.length === 1 && savedKey?.id !== initial?.id && <p className="studio-config-help">留空会使用「{savedKey?.label}」中已保存的密钥。</p>}
+          <Label htmlFor="director-model-id">模型 ID</Label>
+          <div className="studio-key-field">
+            <div className="studio-model-id-field">
+              {model.trim() && <StudioModelIcon model={model.trim()} size={16} />}
+              <ConfigInput id="director-model-id" value={model} onValueChange={selectModel} required maxLength={150} placeholder="选择或输入模型 ID" disabled={saving} />
+            </div>
+            <Button type="button" variant="ghost" disabled={saving || loadingCatalog || !baseUrl.trim() || !available} onClick={() => void loadCatalog()}>
+              <RefreshCw size={15} className={loadingCatalog ? 'animate-spin' : undefined} />{loadingCatalog ? '正在拉取' : '拉取列表'}
             </Button>
-          </li>)}</ul> : <p className="studio-config-help">{catalog.length ? '没有匹配的模型。' : '服务商未返回模型，可以手动填写 ID。'}</p>}
-        </section>}
+          </div>
+          {catalogError && <p className="studio-dialog-error" role="alert">{catalogError}</p>}
+          {catalog && <section ref={catalogPanel} className="studio-model-catalog" aria-label="服务商模型列表">
+            <div className="studio-catalog-search"><Search size={15} aria-hidden="true" /><ConfigInput aria-label="筛选模型" placeholder="筛选模型 ID 或厂商" value={query} onValueChange={setQuery} /></div>
+            <div className="studio-catalog-info" role="status">{matching.length} / {catalog.length} 个模型{catalogStale && ' · 密钥已更改，请重新拉取列表'}</div>
+            {matching.length ? <ul className="studio-catalog-results">{matching.map(entry => <li key={entry.id}>
+              <Button type="button" variant="ghost" aria-pressed={model === entry.id} title={entry.id} onClick={() => selectModel(entry.id)}>
+                <StudioModelIcon model={entry.id} size={16} /><span>{entry.id}</span>{entry.contextWindow ? <small>{Math.round(entry.contextWindow / 1000)}k</small> : entry.owner && <small>{entry.owner}</small>}{model === entry.id && <Check size={15} />}
+              </Button>
+            </li>)}</ul> : <p className="studio-config-help">{catalog.length ? '没有匹配的模型。' : '服务商未返回模型，可以手动填写 ID。'}</p>}
+          </section>}
+          <div className="studio-config-columns">
+            <div>
+              <Label htmlFor="director-model-protocol">接口协议</Label>
+              <Select value={protocol} disabled={saving} onValueChange={value => {
+                if (value !== 'auto' && !isModelProtocol(value)) return;
+                resetCatalog(); setProtocol(value); setReasoningEffort('default');
+              }}>
+                <SelectTrigger id="director-model-protocol"><SelectValue /></SelectTrigger>
+                <SelectContent className="studio-model-options studio-settings-options" position="popper">
+                  <SelectItem value="auto">自动 · {MODEL_PROTOCOL_LABELS[reasoningParameters({ model, baseUrl }, selectedEffort, true).protocol]}</SelectItem>
+                  {MODEL_PROTOCOLS.map(id => <SelectItem key={id} value={id}>{MODEL_PROTOCOL_LABELS[id]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="director-model-effort">默认思考强度</Label>
+              <Select value={selectedEffort ?? 'default'} disabled={saving || !efforts.length} onValueChange={value => {
+                if (value === 'default') { setReasoningEffort(value); return; }
+                const valid = supportedEffort(connection, value);
+                if (valid) setReasoningEffort(valid);
+              }}>
+                <SelectTrigger id="director-model-effort"><SelectValue /></SelectTrigger>
+                <SelectContent className="studio-model-options studio-settings-options" position="popper">
+                  <SelectItem value="default">{efforts.length ? '自动' : '由服务商决定'}</SelectItem>
+                  {efforts.map(level => <SelectItem key={level} value={level}>{REASONING_LABELS[level]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {protocol !== 'auto' && protocol !== effectiveProtocol ? <p className="studio-config-help">当前模型的群聊工具调用将使用 {MODEL_PROTOCOL_LABELS[effectiveProtocol]}。</p>
+            : protocol !== 'auto' && provider === 'custom' && <p className="studio-config-help">{MODEL_PROTOCOL_HINTS[protocol]}</p>}
+          <Label htmlFor="director-context-window">上下文容量（Token）</Label>
+          <ConfigInput ref={capacityInput} id="director-context-window" type="number" min={1024} max={10_000_000} step={1} value={contextWindow}
+            onValueChange={setContextWindow} placeholder={capacityPlaceholder} aria-describedby="director-context-window-help" disabled={saving} />
+          <p className="studio-config-help" id="director-context-window-help">手动填写的容量优先。留空时优先使用供应商提供的容量，缺失时按模型 ID 从 models.dev 查询。</p>
+        </div>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         {!available && <p className="studio-dialog-error">导演服务未连接，请检查模型设置页的连接状态。</p>}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>取消</Button>
           <Button type="submit" disabled={saving || !available}>{saving ? '正在保存' : '保存模型'}</Button>
         </DialogFooter>
       </form>
-    </DialogContent>
+    </StudioModal>
   </Dialog>;
 }

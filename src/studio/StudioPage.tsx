@@ -63,6 +63,8 @@ import { checkStagePlayback } from './checkStagePlayback';
 import { studioAuthenticationRequired } from './studioAuthClient';
 import './theme.css';
 import './studio.css';
+import './StudioModal.css';
+import './ModelsPage.css';
 
 const DirectorConversation = lazy(() => import('./DirectorConversation'));
 const SkillsPage = lazy(() => import('./SkillsPage'));
