@@ -123,10 +123,46 @@ try {
   page.setDefaultTimeout(15_000);
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.setViewport({ width: 1280, height: 950 });
+  async function measurePageFrames() {
+    const frames = [];
+    for (const width of [1920, 1080, 390]) {
+      await page.setViewport({ width, height: 560 });
+      await page.waitForSelector(width === 390 ? '.studio-mobile-title' : '.studio-sidebar', { visible: true });
+      const frame = await page.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const scroll = document.querySelector('.studio-page-scroll');
+        const title = box('.studio-page-heading h1');
+        const actionSelector = '.studio-page-heading .studio-page-action, .studio-page-heading .studio-page-search';
+        const action = box(actionSelector);
+        const content = box('.studio-project-hero, .studio-model-layout, .studio-episode-layout, .studio-skill-layout, .studio-tool-layout, .studio-library');
+        if (document.querySelector('.studio-page-frame[data-diffuse]') && !getComputedStyle(scroll).maskImage.includes('radial-gradient')) {
+          throw new Error('内容应在固定页头下方渐隐');
+        }
+        const mobile = document.querySelector('.studio-mobile-title');
+        if (mobile) {
+          if (title.width > 1 || mobile.textContent !== document.querySelector('.studio-page-heading h1').textContent) {
+            throw new Error('移动端应仅在导航栏显示页面标题');
+          }
+          if (document.querySelector('.studio-model-layout[data-empty="true"]') && box('.studio-model-services').top >= box('.studio-model-crew').top) {
+            throw new Error('未配置模型时应优先显示快捷添加');
+          }
+        } else if (Math.abs(title.left - content.left) > 1) throw new Error('标题与内容左边距不一致');
+        scroll.scrollTop = scroll.scrollHeight;
+        const fixed = box(actionSelector).top === action.top;
+        scroll.scrollTop = 0;
+        return { fixed, overflow: scroll.scrollWidth > scroll.clientWidth, aligned: Math.abs(action.right - content.right) <= 1,
+          position: [title.x, title.y, action.right, action.top, action.height, content.top] };
+      });
+      assert.ok(frame.fixed && !frame.overflow && frame.aligned, JSON.stringify({ width, frame }));
+      frames.push(frame.position);
+    }
+    await page.setViewport({ width: 1280, height: 950 });
+    return frames;
+  }
 
   await page.goto(origin + '/studio/settings');
   await page.waitForSelector('.studio-provider-presets button:not(:disabled)');
+  const modelFrames = await measurePageFrames();
   await page.evaluate(() => {
     const fetch = window.fetch.bind(window);
     window.fetch = async (url, options) => {
@@ -187,7 +223,19 @@ try {
   await page.$$eval('[role="option"]', options => options.find(item => item.textContent.includes('AIHubMix')).click());
   await page.waitForSelector('.studio-model-catalog', { hidden: true });
   assert.equal(await page.$eval(keyField, input => input.value), '');
+  await page.goto(origin + '/studio/skills');
+  await page.waitForSelector('.studio-skill-select');
+  assert.deepEqual(await measurePageFrames(), modelFrames, '技能页的标题、操作和内容起点应对齐');
+  await page.type('.studio-skill-list input', '人物对白');
+  await page.click('.studio-skill-select::-p-text(人物对白)');
+  await page.waitForSelector('.studio-skill-detail h2::-p-text(人物对白)');
   await page.goto(origin + '/studio/tools');
+  await page.waitForSelector('.studio-service-card');
+  assert.deepEqual(await measurePageFrames(), modelFrames, '工具页搜索框应与其他页的主操作对齐');
+  await page.type('.studio-page-search input', 'generate_speech');
+  await page.waitForFunction(() => document.querySelectorAll('.studio-service-card').length === 1);
+  assert.match(await page.$eval('.studio-service-card', el => el.innerText), /Fish Audio/);
+  await page.click('button[aria-label="清空搜索"]');
   const configureService = '.studio-service-card:first-child .studio-capability-footer button:not(:disabled)';
   await page.waitForSelector(configureService);
   await page.click(configureService);
@@ -291,9 +339,15 @@ try {
   await page.click('#publish-title-font');
   await page.waitForSelector('[role="option"]::-p-text(宋体)');
   await page.click('[role="option"]::-p-text(宋体)');
+  await page.waitForSelector('[role="listbox"]', { hidden: true });
   assert.equal(await page.$eval('.studio-publication-title-preview', element => element.dataset.titleFont), 'serif');
   await page.click('button[aria-label="从素材库选择封面"]');
   await page.waitForSelector('.studio-publication-picker button[title="夜景封面.jpg"]');
+  const desktop = page.viewport();
+  await page.setViewport({ width: 320, height: 690 });
+  await page.waitForFunction(() => document.querySelector('.studio-publish-form').clientWidth <= 320);
+  assert.ok(await page.$eval('.studio-publish-form', form => form.scrollWidth <= form.clientWidth + 1), 'Cover picker overflows on mobile');
+  await page.setViewport(desktop);
   await page.click('.studio-publication-picker button[title="夜景封面.jpg"]');
   await page.waitForSelector('.studio-publication-cover-crop');
   if (process.env.SERIES_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.SERIES_SCREENSHOT_DIR, 'jsonl-publication.png') });
@@ -319,6 +373,7 @@ try {
   await page.waitForSelector(update);
   await page.click('#publish-title-font');
   await page.click('[role="option"]::-p-text(等宽)');
+  await page.waitForSelector('[role="listbox"]', { hidden: true });
   assert.equal(await page.$eval('.studio-publication-title-preview', element => element.dataset.titleFont), 'mono');
   await page.click(update);
   await page.waitForSelector(`${dialog} a::-p-text(查看发布页面)`);
@@ -331,6 +386,95 @@ try {
   assert.equal(requests.some(path => path.startsWith('/api/director/export')), false);
   console.log('PASS: manually saved JSONL published and updated with a cover and title font, without an MP4 export.');
 
+  const latest = await page.evaluate(async (id, otherId) => {
+    const store = await import('/src/studio/projectStore.ts');
+    const [first] = await store.listEpisodes(id);
+    const second = (await store.listEpisodes(otherId)).find(row => row.number === 2);
+    const chat = (await store.listChats(otherId)).find(row => row.episodeId === second.id);
+    return { artwork: first.publicationArtwork, episode: second.id, chat: chat.id };
+  }, manual.id, project.id);
+  assert.match(latest.artwork.cover.ref, /^asset:/);
+  await page.goto(`${origin}/studio/episodes?story=${manual.id}&chat=${manual.chatId}`);
+  await page.waitForSelector('.studio-episode-still img[src^="blob:"]');
+  assert.deepEqual(await measurePageFrames(), modelFrames, '剧集页应与其他页对齐');
+  assert.equal(await page.$('.studio-episode-navigator'), null);
+  await page.goto(`${origin}/studio/resources?story=${manual.id}&chat=${manual.chatId}`);
+  await page.waitForSelector('.studio-library-open img');
+  assert.deepEqual(await measurePageFrames(), modelFrames, '资源库应与其他页对齐');
+  await page.click('.studio-library-open[title="夜景封面.jpg"]');
+  await page.waitForSelector('.studio-media-preview-dialog img[alt="夜景封面.jpg"]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.studio-media-preview-dialog', { hidden: true });
+  await page.goto(`${origin}/studio/episodes?story=${project.id}&episode=${encodeURIComponent(project.episodeId)}`);
+  await page.waitForSelector('.studio-episode-scene-row');
+  await page.click('.studio-episode-scene-row');
+  await page.click('.studio-episode-source-actions button:first-child');
+  assert.match(await page.$eval('.studio-episode-breakdown pre', el => el.innerText), /"wait"/);
+  const draftsTab = '.studio-episode-sectionbar [role="tab"]:last-child';
+  await page.click(draftsTab);
+  await page.waitForSelector('.studio-episode-prose');
+  assert.match(await page.$eval('.studio-episode-draft-tools', el => el.innerText), /取消定稿/);
+  await page.setViewport({ width: 390, height: 760 });
+  await page.type('[aria-label="搜索剧集"]', episode.title);
+  await page.click('.studio-episode-nav-item');
+  await page.waitForFunction(id => new URL(location.href).searchParams.get('episode') === id, {}, latest.episode);
+  await page.click(draftsTab);
+  await page.click('[aria-label="选择预览原稿"]');
+  await page.waitForSelector('.studio-project-options [role="option"]');
+  await page.click('.studio-project-options [role="option"]');
+  await page.waitForSelector('.studio-episode-prose');
+  assert.match(await page.$eval('.studio-episode-draft-tools', el => el.innerText), /只读/);
+  await page.goto(`${origin}/studio/resources?story=${project.id}`);
+  await page.waitForSelector('.studio-library-tile[data-kind="manuscript"]');
+  await page.type('.studio-library input', '在吗');
+  await page.click('.studio-library-tile[data-kind="manuscript"] .studio-library-open');
+  await page.waitForSelector('.studio-finder-look-dialog');
+  assert.match(await page.$eval('.studio-finder-look-dialog', el => el.innerText), /在吗/);
+  await page.setViewport({ width: 1280, height: 950 });
+  console.log('PASS: Studio page frames, voice tool search, episode scenes, manuscript scope and library previews.');
+  await page.goto(`${origin}/studio/projects?story=${manual.id}&chat=${manual.chatId}`);
+  const currentImage = '.studio-project-hero .studio-project-frame img';
+  await page.waitForSelector(`${currentImage}[src^="blob:"]`);
+  assert.deepEqual(await measurePageFrames(), modelFrames, '项目与模型页头应在不同窗口宽度下保持对齐');
+  await page.click('.studio-project-hero .studio-project-more');
+  const coverMenu = '.studio-project-menu [role="menuitem"]::-p-text(更换封面)';
+  await page.waitForSelector(coverMenu);
+  await page.click(coverMenu);
+  const landscape = '.studio-project-choices [aria-label="落日"]';
+  await page.waitForSelector(landscape);
+  await page.click(landscape);
+  await page.click('.studio-project-cover-dialog button::-p-text(保存封面)');
+  await page.waitForSelector(`${currentImage}[src$="/ember.webp"]`);
+  await page.waitForSelector('.studio-project-hero .studio-project-more:focus');
+  await page.reload();
+  await page.waitForSelector(`${currentImage}[src$="/ember.webp"]`);
+  assert.deepEqual(await page.evaluate(async id => {
+    const store = await import('/src/studio/projectStore.ts');
+    return (await store.listEpisodes(id))[0].publicationArtwork;
+  }, manual.id), latest.artwork);
+  await page.type('.studio-project-search input', '系列测试');
+  await page.click('[aria-label="切换到列表视图"]');
+  const resultCard = '.studio-project-cards[data-view="list"] .studio-project-tile';
+  await page.waitForSelector(resultCard);
+  assert.equal((await page.$$(resultCard)).length, 1);
+  assert.match(await page.$eval(resultCard, el => el.innerText), /第 2 集/);
+  await page.click(resultCard);
+  await page.waitForSelector('.studio-composer textarea');
+  await page.waitForFunction(last => {
+    const params = new URL(location.href).searchParams;
+    return params.get('episode') === last.episode && params.get('chat') === last.chat;
+  }, {}, latest);
+  await page.goto(`${origin}/studio/projects?story=${project.id}`);
+  await page.waitForSelector('.studio-project-cards[data-view="list"]');
+  assert.match(await page.$eval('.studio-project-kicker', el => el.innerText), /第 2 集/);
+  await page.goto(`${origin}/studio/projects?story=${project.id}&episode=${encodeURIComponent(project.episodeId)}`);
+  await page.waitForSelector('.studio-project-continue');
+  assert.match(await page.$eval('.studio-project-kicker', el => el.innerText), /第 1 集/);
+  await page.click('.studio-project-continue');
+  await page.waitForSelector('.studio-composer textarea');
+  assert.equal(new URL(page.url()).searchParams.get('episode'), project.episodeId);
+  console.log('PASS: library cover survives refresh without changing publication artwork, search resumes the last edited episode and chat.');
+
   await page.goto(`${origin}/studio/resources?story=${project.id}&resource=research`);
   await page.waitForFunction(() => document.body.innerText.includes('旧号上线') && document.body.innerText.includes('参考页'));
 
@@ -338,7 +482,17 @@ try {
   await phone(490, 658);
   await page.goto(`${origin}/studio?story=${manual.id}&chat=${manual.chatId}`);
   await page.waitForSelector('[title="上下文详情"]');
+  await page.click('.studio-episode-picker');
+  await page.waitForSelector('.studio-episode-options [data-state=checked]');
+  assert.equal(await page.$eval('.studio-episode-options [data-slot=select-label]', el => el.textContent), '手工剧本发布');
+  assert.match(await page.$eval('.studio-episode-options [data-state=checked]', el => el.textContent), /已有剧本/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.studio-episode-picker:focus');
   await page.click('[title="上下文详情"]');
+  await page.waitForSelector('[data-context-composition] li');
+  const percentages = await page.$$eval('[data-context-composition] li', rows =>
+    rows.map(row => parseFloat(row.lastElementChild.textContent.replace('<', ''))));
+  assert.ok(Math.abs(percentages.reduce((sum, pct) => sum + pct, 0) - 100) <= percentages.length * 0.1);
   for (const [width, height] of [[490, 658], [320, 568]]) {
     await phone(width, height);
     await page.waitForFunction(() => {

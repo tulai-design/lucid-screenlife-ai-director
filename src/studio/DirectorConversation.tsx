@@ -26,7 +26,7 @@ import VisualApprovalCard from './VisualApprovalCard';
 import { decideVisualApproval } from './visualApprovalStore';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpRight, Bookmark, BookOpen, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileDiff, FileText, Globe, Image as ImageIcon, Music2, Paperclip, PenLine, Play, Plug, Settings2, Sparkles, Users, X,
+  Activity, ArrowUpRight, Bookmark, BookOpen, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileDiff, FileText, Globe, Image as ImageIcon, Music2, Paperclip, PenLine, Play, Plug, Settings2, Users, X,
 } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
@@ -46,6 +46,7 @@ import {
 import type { DirectorSkill, ToolSettings } from '../director/capabilities';
 import { modelReasoning, REASONING_LABELS, supportedEffort, type ReasoningEffort } from '../director/modelReasoning';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
+import { formatBytes, formatMimeLabel } from './MediaPreviewDialog';
 import { recoverImage, requestCompaction } from './agentClient';
 import { compactChat, contextHistory, historyTooLarge } from './chatContext';
 import { validateDeliveredScript, type ScriptCandidate } from '../director/scriptDelivery';
@@ -68,6 +69,16 @@ import ChatExportCard from './ChatExportCard';
 import StudioLiveSession from './StudioLiveSession';
 import { memberWorkStatus, summarizeMemberWork } from './memberWork';
 import StudioContextMeter, { type ContextDraft } from './StudioContextMeter';
+
+const EFFORT_HINTS: Record<ReasoningEffort, string> = {
+  none: '关闭思考模式，直接生成回复。',
+  minimal: '尽快回复，适合改字和调整格式。',
+  low: '简短思考，适合润色几句台词。',
+  medium: '兼顾速度和推理，适合推敲一场戏。',
+  high: '深入梳理情节和人物动机，耗时较长。',
+  xhigh: '适合核对多条故事线，耗时和用量更高。',
+  max: '用最高强度推理，耗时和用量可能显著增加。',
+};
 
 const TOOL_LABELS: Record<string, [string, string]> = {
   read_script: ['正在读取剧本', '已读取剧本'],
@@ -361,7 +372,6 @@ export default function DirectorConversation({
   const imageRecovery = useRef<AbortController | null>(null);
   const directorProfile = roles.director?.profileId;
   const model = directorProfile ? models.find(profile => profile.id === directorProfile) : models.find(profile => profile.configured) ?? models[0];
-  const modelOptions = models.map(profile => ({ name: profile.id, label: profile.label, description: `${profile.model}${profile.configured ? '' : ' · 待连接'}` }));
   function effortFor(profile: ModelProfile | undefined): ReasoningEffort | 'default' | undefined {
     const picked = profile && effortByModel.get(profile.id);
     return picked === 'default' ? picked : supportedEffort(profile, picked);
@@ -369,11 +379,11 @@ export default function DirectorConversation({
   const selectorOptions = models.map(profile => {
     const levels = modelReasoning(profile)?.efforts ?? [];
     const defaultEffort = supportedEffort(profile, profile.reasoningEffort);
-    return { id: profile.id, name: profile.label, description: `${profile.model}${profile.configured ? '' : ' · 待连接'}`,
+    return { id: profile.id, name: profile.label, description: profile.model, status: profile.configured ? undefined : '待连接',
       icon: <StudioModelIcon model={profile.model} />,
       defaultEffort: effortFor(profile) ?? defaultEffort ?? 'default',
-      efforts: [{ id: 'default', label: '自动', hint: '按模型和接口默认运行。' }, ...levels.map(level => ({ id: level, label: REASONING_LABELS[level],
-        hint: level === 'none' ? '关闭当前模型的思考模式。' : level === 'high' || level === 'xhigh' || level === 'max' ? '增加思考深度，可能用时更久。' : undefined }))],
+      efforts: [{ id: 'default', label: '自动', hint: '使用模型和接口的默认思考强度。' },
+        ...levels.map(level => ({ id: level, label: REASONING_LABELS[level], hint: EFFORT_HINTS[level] }))],
     };
   });
   const bundled = useMemo(() => bundledAgentAssets(project), [project]);
@@ -389,6 +399,7 @@ export default function DirectorConversation({
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(liveMessages?.values() ?? [])])]
     .filter(member => !chat.removedMembers?.includes(member)), [chat.members, chat.removedMembers, liveMessages]);
 
+  const videoAssets = useMemo(() => new Set(assets.filter(asset => asset.type.startsWith('video/')).map(asset => asset.id)), [assets]);
   const sources = useMemo<ComposerSource[]>(() => {
     const crew: ComposerSource[] = members.map(member => ({ id: `member:${member}`, label: STUDIO_ROLES[member].name, detail: STUDIO_ROLES[member].description, kind: 'chat' }));
     const labels = new Set<string>(SPECIALIST_ROLES.map(member => STUDIO_ROLES[member].name));
@@ -401,9 +412,9 @@ export default function DirectorConversation({
     };
     const media = [...assets].sort((a, b) => a.addedAt - b.addedAt || a.id.localeCompare(b.id)).map(asset => {
       const image = asset.type.startsWith('image/');
-      return source({ id: asset.id, label: asset.name, kind: 'file', image: image ? asset.file : undefined });
+      return source({ id: asset.id, label: asset.name, kind: 'file', detail: `${formatMimeLabel(asset.type)} · ${formatBytes(asset.file.size)}`, image: image ? asset.file : undefined });
     });
-    const library = Array.from(bundled, ([id, asset]) => source({ id, label: asset.name, kind: 'file', detail: '内置' }));
+    const library = Array.from(bundled, ([id, asset]) => source({ id, label: asset.name, kind: 'file', detail: `内置 · ${formatMimeLabel(asset.type)}` }));
     const research = [...resources].reverse().flatMap(resource => resource.kind === 'research' ? [
       source({ id: resource.id, label: resource.title, kind: 'web', detail: tryResourceHost(resource.url), tokens: Math.ceil((resource.snippet?.length ?? 0) / 4) }),
     ] : []);
@@ -416,7 +427,8 @@ export default function DirectorConversation({
     if (source.image) return null;
     const builtin = bundled.get(source.id);
     if (builtin?.type.startsWith('image/')) return <img className="studio-mention-thumbnail" src={builtin.src} alt="" loading="lazy" />;
-    const Icon = source.kind === 'web' ? Globe : Music2;
+    const video = builtin?.type.startsWith('video/') || videoAssets.has(source.id);
+    const Icon = source.kind === 'web' ? Globe : video ? Clapperboard : Music2;
     return <span className="studio-mention-file-icon"><Icon size={15} aria-hidden="true" /></span>;
   }
   const context = useMemo(() => ({ chatId:chat.id, project, episode, assets, bundled, resources, manuscriptEpisodes, framing,
@@ -1013,21 +1025,23 @@ export default function DirectorConversation({
           suggestion={activeSuggestion} onSuggestionUsed={() => { if (suggestion) onSuggestionUsed(); setLocalSeed(undefined); }}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources}
           mentionGroup={source => source.kind === 'chat' ? '群聊成员' : '项目资源'} renderMentionIcon={renderMentionIcon} selectedModel={model?.id ?? '选择导演模型'}
-          contextHint="" modelIcon={<Sparkles className="studio-composer-model-icon" aria-hidden="true" />}
-          modelControl={model && <AIModelSelector className="studio-composer-model-selector" models={selectorOptions} disabled={active}
+          contextHint=""
+          modelControl={model ? <AIModelSelector onManage={onSettings} className="studio-composer-model-selector" models={selectorOptions} disabled={active}
             value={{ model: model.id, effort: effortFor(model) ?? supportedEffort(model, model.reasoningEffort) ?? 'default' }}
             onChange={({ model: id, effort }) => {
               if (id !== model.id) { onDirectorModelChange(id); return; }
               const selected = effort === 'default' ? effort : supportedEffort(model, effort);
               if (selected) setEffortByModel(previous => new Map(previous).set(id, selected));
-            }} />}
+            }} /> : <div className="studio-composer-model-selector">
+              <Button variant="ghost" data-model-selector-trigger="" aria-label="配置导演模型" onClick={onSettings}>
+                <span><Plug aria-hidden="true" /></span><span data-model-name="">配置模型</span>
+              </Button>
+            </div>}
           inlineFooter={phone}
           footer={<div className="studio-composer-footer-actions">
             {projectPicker(isEmpty ? 'bottom' : 'top')}<div className="studio-composer-utilities">{authoring}{contextMeter}</div>
           </div>}
-          models={modelOptions.length ? modelOptions : [{ name: '未配置模型' }]}
           placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
-          onModelChange={id => { if (models.some(profile => profile.id === id)) onDirectorModelChange(id); }}
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
           status={status} runStartedAt={runs.current?.startedAt}
           restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}

@@ -125,45 +125,10 @@
 .studio-context-meter [data-context-trigger-row] > button { font-size: 12px; }
 .studio-context-meter [data-context-trigger-row] > button[data-warning] { color: revert-layer; }
 .studio-context-meter [data-context-trigger-row] > button:not([data-warning]) svg { color: var(--studio-blue); }
-.studio-context-meter [data-context-trigger-row] svg circle:first-child { stroke: color-mix(in srgb, var(--studio-muted) 43%, transparent); }
+.studio-context-meter [data-context-trigger-row] > button svg circle:first-child { stroke: color-mix(in srgb, var(--studio-muted) 43%, transparent); }
 .studio-context-meter [data-context-trigger-row] [data-capacity-unknown] svg circle:first-child { stroke-dasharray: 4 2.28; }
 
-/* Solid surfaces let the menu cover text and the moving light cleanly. */
-.studio-composer :is([data-model-selector-panel], [data-context-panel]), .studio-send-options {
-  border: 0;
-  border-radius: 20px;
-  background: var(--studio-paper);
-  color: var(--studio-ink);
-  box-shadow: var(--studio-shadow-float);
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--studio-border-strong) transparent;
-}
 .studio-composer [data-composer-stage]:has([data-model-selector-panel], [data-context-panel]) { z-index: 2; }
-.studio-context-meter [data-context-panel] { z-index: 25; width: 316px; }
-.studio-context-meter [data-context-panel] > div { width: 100%; padding: 16px; }
-.studio-composer [data-model-selector-panel] { width: 336px; padding: 6px; }
-.studio-composer [data-model-selector-panel] [role='radio'] { gap: 11px; padding: 9px 12px; border-radius: 14px; cursor: pointer; }
-.studio-composer [data-model-selector-panel] [role='radio']:hover { background: var(--tool-hover); }
-.studio-composer [data-model-selector-panel] [role='radio'][aria-checked='true'] { background: var(--tool-active); }
-.studio-composer [data-model-selector-panel] :is([role='radio'], [role='slider']):focus-visible {
-  outline: 2px solid var(--studio-blue);
-  outline-offset: -2px;
-}
-.studio-composer [data-model-selector-panel] [role='radio'] > span:first-child { width: 22px; height: 22px; align-self: center; padding: 0; }
-.studio-composer [data-model-selector-panel] [role='radio'] > span:first-child svg { width: 19px; height: 19px; }
-.studio-composer [data-model-selector-panel] [role='radio'] > span:nth-child(2) > span:first-child { color: var(--studio-ink); font-size: 13.5px; font-weight: 550; }
-.studio-composer [data-model-selector-panel] [role='radio'] > span:nth-child(2) > span + span { font-size: 12px; color: var(--studio-muted); }
-.studio-composer [data-model-selector-panel] [role='radio'] > span:last-child svg { color: var(--studio-blue); }
-.studio-composer [data-model-effort] { margin: 6px; padding: 12px 0 0; border-top: 1px solid var(--studio-divider); }
-.studio-composer [data-model-effort] p { color: var(--studio-muted); }
-.studio-composer [data-model-effort] p[id] { color: var(--studio-ink); }
-.studio-composer [data-model-effort] [role='slider'] { background: var(--studio-inset); padding: 3px; height: 36px; }
-.studio-composer [data-model-effort] [role='slider'] > div > span { font-size: 12px; color: var(--studio-muted); white-space: nowrap; }
-.studio-composer [data-model-effort] [role='slider'] > div > span:first-child { background: color-mix(in srgb, var(--studio-blue) 19%, var(--studio-paper)); box-shadow: none; }
-.studio-composer [data-model-effort] [role='slider'] [data-selected] { color: var(--studio-ink); font-weight: 600; }
-.studio-composer [data-model-effort] > div:last-child { height: 18px; }
-.studio-composer [data-model-effort] > div:last-child p { font-size: 11.5px; }
 
 /* Keep all mobile actions on one row. Spend spare room on the model name first. */
 @media (max-width: 810px) {
@@ -190,10 +155,13 @@
   .studio-composer [data-model-selector-trigger] { width: auto; padding-inline: 8px; }
   .studio-composer [data-model-selector-trigger] [data-model-name] { max-width: 94px; }
   .studio-composer [data-composer-send] svg { width: 18px; }
+  @container studio-composer (350px <= width < 390px) {
+    .studio-composer [data-composer-toolbar] { --control-size: 37px; }
+  }
   @container studio-composer (width < 350px) {
     .studio-composer [data-model-selector-trigger] [data-model-name] { display: none; }
   }
-  @container studio-composer (width < 390px) {
+  @container studio-composer (width < 420px) {
     .studio-composer [data-composer-toolbar]:has([data-face='queue']) [data-model-name] { display: none; }
   }
   @container studio-composer (width >= 470px) {

@@ -6,7 +6,7 @@ import { loadStoryProject, loadStoryRegistry, type StoryProjectManifest } from '
 import {
   addProjectFiles, approveVoice, saveVoiceProfile, applyChatProposal, createChat, createEpisode, createProject, decideManuscriptProposal, deleteChat, deleteEpisode, deleteLocalProject,
   deleteProjectAsset, deleteProjectResource, getProject, listAssets, listChatSummaries, listChats,
-  listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, saveProjectNote, selectEpisodeManuscript, decideProjectBible,
+  listEpisodes, listProjects, listResources, saveAgentManuscript, saveGeneratedImage, saveProjectResearch, saveProjectNote, saveProjectCover, selectEpisodeManuscript, decideProjectBible,
   getChat, getEpisodeForExport, sendQueuedMessage, settleQueuedMessage, summarizeChat, updateChat, updateEpisode, updateEpisodeInfo, updateProjectInfo,
   type CutAction, type DraftAction, type ProjectMessage, type CreateEpisodeOptions, type ProjectAsset, type ProjectResource, type ProjectSummary, type StudioChat, type StudioChatSummary, type StudioEpisode, type StudioProject,
 } from './projectStore';
@@ -134,11 +134,20 @@ export function useStudioProjects(report: (message: string) => void) {
     });
   }
 
+  function showProjectDetails(next: StudioProject) {
+    const { id, title, description, stageId, updatedAt, libraryCover } = next;
+    setLibrary(items => [{ id, title, description, stageId, updatedAt, libraryCover }, ...items.filter(item => item.id !== id)]);
+    if (current.current === id) setProject(next);
+  }
+
   function updateProjectDetails(id: string, title?: string, description?: string) {
-    return save(id, () => updateProjectInfo(id, title, description), next => {
-      const { id, title, description, updatedAt } = next;
-      setLibrary(items => [{ id, title, description, updatedAt }, ...items.filter(item => item.id !== id)]);
-      if (current.current === id) setProject(next);
+    return save(id, () => updateProjectInfo(id, title, description), showProjectDetails);
+  }
+
+  function updateProjectCover(id: string, choice: string | null, upload?: File) {
+    return save(id, () => saveProjectCover(id, choice, upload), ({ project, image }) => {
+      showProjectDetails(project);
+      if (image && current.current === id) setAssets(items => [...items, image]);
     });
   }
 
@@ -312,7 +321,11 @@ export function useStudioProjects(report: (message: string) => void) {
 
   function removeAsset(projectId: string, assetId: string) {
     return save(projectId, () => deleteProjectAsset(projectId, assetId), () => {
+      const clearCover = <T extends ProjectSummary>(item: T) => item.id === projectId && item.libraryCover === `asset:${assetId}`
+        ? { ...item, libraryCover: undefined } : item;
+      setLibrary(items => items.map(clearCover));
       if (current.current !== projectId) return;
+      setProject(clearCover);
       setAssets(items => items.filter(item => item.id !== assetId));
     });
   }
@@ -384,7 +397,7 @@ export function useStudioProjects(report: (message: string) => void) {
       if (current.current === next.id) setProject(next);
     }),
     approveVoice: (...args: Parameters<typeof approveVoice>) => save(args[0].projectId, () => approveVoice(...args), showEpisode),
-    newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, saveTimeline, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
+    newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, saveTimeline, newEpisode, updateProjectDetails, updateProjectCover, updateEpisodeDetails, updatePublicationArtwork,
     selectManuscript, saveManuscript, saveResearch, saveNote, decideManuscript, saveDesign,
     updateEpisodeFraming: (projectId: string, episodeId: string, framing: StageFraming) => save(projectId,
       () => updateEpisode(projectId, episodeId, episode => ({ ...episode, framing })), showEpisode),

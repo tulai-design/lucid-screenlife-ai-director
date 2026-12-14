@@ -1,3 +1,4 @@
+import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
 import { CREW_ROLES, MODEL_TIER_LABELS, ROLE_PRESETS } from '../director/crewProtocol';
 import { StudioModelIcon, StudioProviderIcon } from './StudioModelIcon';
@@ -22,6 +23,8 @@ import ModelDialog from './ModelDialog';
 import { CrewPortrait } from './StudioTeam';
 import type { useDirectorModels } from './useDirectorModels';
 import type { useCapabilities } from './useCapabilities';
+
+export const MODELS_PAGE_TITLE = '角色与模型';
 
 const TIMING_FIELDS = [
   { key: 'modelIdleSeconds', label: '模型无进展时限（秒）', help: '收到正文、思考或工具参数时重新计时。实际执行工具期间，使用工具自身的时限。' },
@@ -178,6 +181,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
   const byId = (id: string) => models.profiles.find(profile => profile.id === id);
   const director = models.roles.director?.profileId ? byId(models.roles.director.profileId) : fallback;
   const following = SPECIALIST_ROLES.filter(role => !models.roles[role]?.profileId);
+  const followHint = following.length ? `${following.length} 位成员跟随导演` : '所有成员独立选择模型';
   const timing = capabilities.settings?.agentTiming;
 
   async function remove(profile: ModelProfile) {
@@ -188,15 +192,13 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
     finally { setBusy(false); }
   }
 
-  return <section className="studio-index studio-models-page">
-    <div className="studio-index-body">
+  return <>
+    <StudioPageFrame className="studio-models-page" title={MODELS_PAGE_TITLE}
+      tools={<small className="studio-model-overview" aria-live="polite">{followHint}</small>}
+      action={<Button className="studio-page-action" variant="secondary" onClick={() => setEditing({})} disabled={!models.available}><Plus />添加模型</Button>}>
       <div className="studio-model-layout" data-empty={!models.profiles.length}>
-        <header>
-          <h1>角色与模型</h1>
-          <Button className="studio-model-add" onClick={() => setEditing({})} disabled={!models.available}><Plus size={18} />添加模型</Button>
-        </header>
-        <section className="studio-model-crew" aria-label="角色与模型">
-          <h2>制作团队 <small aria-live="polite">{following.length ? `${following.length} 位成员跟随导演` : '所有成员独立选择模型'}</small></h2>
+        <section className="studio-model-crew" aria-label="制作团队">
+          <h2 className="studio-page-subheading">制作团队 <small aria-live="polite">{followHint}</small></h2>
           {CREW_ROLES.map((role, index) => {
             const entry = STUDIO_ROLES[role];
             const assigned = models.roles[role]?.profileId;
@@ -243,7 +245,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
         </section>
         <div className="studio-model-services">
           <section aria-label="模型配置">
-            <h2>我的模型 <small>{models.profiles.length}</small></h2>
+            <h2 className="studio-page-subheading">我的模型 <small>{models.profiles.length}</small></h2>
             {!models.available && <p className="studio-model-note" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
             {!models.profiles.length && models.available && <p className="studio-model-note">先为导演添加模型，其他成员会自动跟随。请选择支持工具调用的模型，美术还需要图像输入能力。</p>}
             {models.profiles.map(profile => {
@@ -261,7 +263,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
             })}
           </section>
           <section aria-label="快捷配置供应商">
-            <h2>快捷添加</h2>
+            <h2 className="studio-page-subheading">快捷添加</h2>
             <div className="studio-provider-presets">
               {MODEL_PROVIDER_IDS.map(provider => <Button key={provider} variant="ghost" disabled={!models.available}
                 onClick={() => setEditing({ provider })}><StudioProviderIcon provider={provider} />{MODEL_PROVIDERS[provider].name}</Button>)}
@@ -281,7 +283,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
           </section>
         </div>
       </div>
-    </div>
+    </StudioPageFrame>
     {removing && <Dialog open onOpenChange={open => { if (!open && !busy) setRemoving(undefined); }}>
       <StudioModal className="studio-delete-dialog" showCloseButton={false}>
         <DialogHeader>
@@ -308,5 +310,5 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
       models.configureRole(editingRole, instructions);
       setEditingRole(undefined);
     }} />}
-  </section>;
+  </>;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Check, ChevronDown, ChevronRight, Download, ListMusic, Mic2, SlidersHorizontal, Square, Upload } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Download, ListMusic, Mic2, SlidersHorizontal, Square, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -14,6 +14,7 @@ import { takeMatches, type DubbingReview } from './dubbingReview';
 import type { ProjectAsset, StudioEpisode } from './projectStore';
 import type { useStudioProjects } from './useStudioProjects';
 import type { useCapabilities } from './useCapabilities';
+import StudioModal from './StudioModal';
 import StarterIcon from './StarterIcon';
 import StudioMediaPlayer from './StudioMediaPlayer';
 
@@ -53,7 +54,7 @@ function VoiceFields({ value, change, optional }: { value: typeof defaults; chan
       <Input id="dub-ref" autoComplete="off" value={value.referenceId} maxLength={128} placeholder={optional ? '留空使用默认声音' : '粘贴音色的 reference_id'} onChange={e => change({ ...value, referenceId: e.target.value })} /></div>
     <div><Label htmlFor="dub-speed">语速</Label>
       <Select value={String(value.speed)} onValueChange={speed => change({ ...value, speed: Number(speed) })}>
-        <SelectTrigger id="dub-speed"><SelectValue /></SelectTrigger><SelectContent className="studio-model-options" position="popper">
+        <SelectTrigger id="dub-speed"><SelectValue /></SelectTrigger><SelectContent className="studio-project-options" position="popper">
           {[0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2].map(speed => <SelectItem key={speed} value={String(speed)}>{speed} ×</SelectItem>)}
         </SelectContent>
       </Select></div>
@@ -69,14 +70,18 @@ function ProfileForm({ role, profile, save, busy, tryVoice }: {
   const parsed = profileSchema.safeParse(value);
   const edited = !profile || value.referenceId !== profile.referenceId || value.direction !== profile.direction || value.speed !== profile.speed;
   return <>
-    <h3>{role.speaker || '新建角色档案'}</h3>
+    <div className="dub-profile-title">
+      <span aria-hidden="true">{Array.from(role.speaker)[0] || <Mic2 />}</span>
+      <div><h3>{role.speaker || '新建角色档案'}</h3>
+        <p>{role.actor && role.actor !== '@narrator' ? `${role.actor} · ` : ''}{profile ? `语速 ${profile.speed}×` : '待设置音色'}</p></div>
+    </div>
     {!role.actor && <div className="dub-cast">
       <div><Label htmlFor="dub-name">角色名</Label>
         <Input id="dub-name" maxLength={80} value={value.speaker} onChange={e => change({ ...value, speaker: e.target.value })} placeholder="例如 陆遥" /></div>
       <div><Label htmlFor="dub-actor">剧本角色 ID</Label>
         <Input id="dub-actor" maxLength={80} value={value.actor} onChange={e => change({ ...value, actor: e.target.value })} placeholder="例如 lu，以字母开头" /></div>
     </div>}
-    <p>同一项目内按角色 ID 和姓名复用音色。更改后，已确认的台词会提醒复核。</p>
+    <p>同一项目中，角色 ID 和姓名相同的角色共用音色。修改后，已确认的台词会提示复核。</p>
     <VoiceFields value={value} change={v => change({ ...value, ...v })} />
     <div className="dub-actions">
       <Button disabled={!parsed.success || busy} onClick={() => save(parsed.data)}>保存档案</Button>
@@ -263,14 +268,12 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
   }
   const inUse = new Set(review.usage.filter(item => item.lines.length).map(item => item.assetId));
   const unbound = audio.filter(item => !inUse.has(item.id) && (!item.voiceTake?.episodeId || item.voiceTake.episodeId === episode.id));
-  const unused = review.usage.filter(item => !item.lines.length);
-  const builtins = review.usage.filter(item => !item.assetId && item.type === 'image');
   return <Dialog open onOpenChange={open => { if (!open) { controller.current?.abort(); onClose(); } }}>
-    <DialogContent className="studio-dialog dub-desk" data-quick={quick}>
-      <DialogHeader><DialogTitle><span className="dub-title-icon"><AudioLines size={16} /></span>{quick ? 'Fish Audio · 自由合成' : '配音工作台'}</DialogTitle>
+    <StudioModal className="dub-desk" data-quick={quick}>
+      <DialogHeader><DialogTitle><StarterIcon role="sound_designer" />{quick ? 'Fish Audio · 自由合成' : '配音工作台'}</DialogTitle>
         <DialogDescription>{quick ? project.title : `${episode.title} · 已确认 ${confirmed} / ${rows.length} · ${missing} 句未配音`}</DialogDescription>
       </DialogHeader>
-      {quick ? <div /> : <Tabs value={tab} onValueChange={navigate}><TabsList variant="line">
+      {!quick && <Tabs value={tab} onValueChange={navigate}><TabsList aria-label="配音功能">
         {Object.entries({ lines: '逐句配音', profiles: '声音档案', free: '自由合成', check: '成片检查' }).map(([id, title]) =>
           <TabsTrigger key={id} value={id} disabled={busy}>{title}</TabsTrigger>)}
       </TabsList></Tabs>}
@@ -282,7 +285,7 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
             <strong><small>{String(item.line).padStart(2, '0')}</small>{item.speaker}</strong><span data-status={item.status}>{item.status}</span><p>{item.text}</p>
           </Button>)}
         </div>
-        <div className="dub-main">
+        <div className="dub-main" key={row.node}>
           {batchReady ? <><h3>确认补录 {batch.length} 句</h3>
             <p>仅合成已指定音色、缺录或需要更新的台词。已有可用候选的句子会跳过。逐条保存，随时可停止。</p>
             <div className="dub-actions"><Button onClick={() => generate(batch)}>开始合成</Button><Button variant="outline" onClick={() => setBatchReady(false)}>取消</Button></div>
@@ -309,7 +312,7 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
                 <Button variant="ghost" size="xs" disabled={busy} onClick={() => upload.current?.click()}><Upload size={13} /> 导入录音</Button></div>
               <Select value={picked?.id ?? ''} onValueChange={select} disabled={busy || !audio.length}>
                 <SelectTrigger id="dub-take"><SelectValue placeholder={audio.length ? '从项目音频中选择' : '暂无录音，可导入或生成'} /></SelectTrigger>
-                <SelectContent className="studio-model-options dub-options" position="popper">
+                <SelectContent className="studio-project-options dub-options" position="popper">
                   {[...row.versions, ...audio.filter(asset => !row.versions.includes(asset))].map(item => <SelectItem key={item.id} value={item.id}>
                     {item.id === row.assetId ? '使用中 · ' : ''}{row.versions.includes(item) ? `第 ${row.versions.length - row.versions.indexOf(item)} 版 · ` : ''}{item.name}{!item.voiceTake && ` · ${item.id.slice(0, 6)}`}
                   </SelectItem>)}
@@ -332,15 +335,16 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
             <strong>{item.speaker}</strong><span>{profileFor(project.voiceProfiles, item) ? '已配置' : '待设置'}</span><p>{item.actor === '@narrator' ? '未指定角色' : item.actor} · 本集 {rows.filter(row => roleKey(row) === roleKey(item)).length} 句</p>
           </Button>)}
         </div>
-        <div className="dub-main"><ProfileForm key={roleKey(role) + JSON.stringify(profile)} role={role} profile={profile} busy={busy} save={saveProfile} tryVoice={tryVoice} /></div>
+        <div className="dub-main" key={roleKey(role)}><ProfileForm key={roleKey(role) + JSON.stringify(profile)} role={role} profile={profile} busy={busy} save={saveProfile} tryVoice={tryVoice} /></div>
       </div>}
       {tab === 'free' && <div className="dub-main dub-single">
         {!!project.voiceProfiles?.length && <div className="dub-actions"><span>套用档案</span>{project.voiceProfiles.map(item => <Button variant="outline" size="xs" key={roleKey(item)} disabled={busy} onClick={() => setFree(item)}>{item.speaker}</Button>)}</div>}
-        <Label htmlFor="dub-text">朗读文本</Label><Textarea id="dub-text" maxLength={2000} rows={4} value={text} placeholder="输入旁白、广播或试音台词，合成后保存到项目素材库…" onChange={event => setText(event.target.value)} />
+        <div className="dub-read-head"><Label htmlFor="dub-text">朗读文本</Label><small>{text.length} / 2000</small></div>
+        <Textarea id="dub-text" maxLength={2000} rows={4} value={text} placeholder="输入旁白、广播或试音台词，合成后保存到项目素材库…" onChange={event => setText(event.target.value)} />
         <VoiceFields value={free} change={setFree} optional />
         <div className="dub-actions"><Button size="sm" disabled={!freeRequest.success || !available || busy} onClick={() => run(async signal => {
           setLast(await record(freeRequest.data!, signal)); return '已保存到项目素材库。';
-        })}><Mic2 size={14} />合成并保存</Button><small>{text.length} / 2000</small></div>
+        })}><Mic2 size={14} />合成并保存</Button></div>
         {last && files.has(last) && <><p className="dub-take-meta">{files.get(last)?.name}</p><Recording key={last} asset={files.get(last)} /></>}
       </div>}
       {tab === 'check' && <div className="dub-main dub-single">
@@ -367,9 +371,9 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
           {unbound.map(item => <div className="dub-use" key={item.id}><strong>{item.voiceTake?.speaker ?? '项目音频'}</strong><span>{item.name}</span><small>{item.id.slice(0, 6)}</small></div>)}
         </>}
       </div>}
-      <footer><span className={error ? 'dub-warning' : ''} role={error ? 'alert' : 'status'}>{error || notice || (available ? 'Fish Audio 已就绪' : disabled ? 'Fish Audio 已停用 · 前往工具页开启' : '未配置 Fish Audio · 前往工具页配置，或直接导入本地录音')}</span>
+      <footer data-ready={!!available} data-busy={busy}><span className={error ? 'dub-warning' : ''} role={error ? 'alert' : 'status'}>{error || notice || (available ? 'Fish Audio 已就绪' : disabled ? 'Fish Audio 已停用 · 前往工具页开启' : '未配置 Fish Audio · 前往工具页配置，或直接导入本地录音')}</span>
         {busy && <Button variant="outline" size="xs" onClick={() => controller.current?.abort()}><Square size={12} />停止</Button>}
       </footer>
-    </DialogContent>
+    </StudioModal>
   </Dialog>;
 }

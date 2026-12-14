@@ -87,13 +87,16 @@ try {
     await page.screenshot({ path: process.env.VISUAL_APPROVAL_SCREENSHOT });
   }
   await page.click('[aria-label="预览送审图片"]');
-  await page.waitForSelector('[role="dialog"]');
+  await page.waitForSelector('.studio-media-preview-dialog .studio-preview-canvas img');
+  await page.click('button[aria-label="放大图片"]');
+  await page.waitForSelector('.studio-preview-canvas[data-zoomed="true"]');
   await page.keyboard.press('Escape');
+  await page.waitForSelector('button[aria-label="预览送审图片"]:focus');
   await page.type('textarea[aria-label="图片修改意见"]', '保留留白，降低背景亮度');
   await page.type('.studio-composer textarea', '请采用此图并更新粗剪');
   await page.click('button[aria-label="发送消息"]');
   await page.waitForFunction(() => document.body.innerText.includes('等待确认关键图片'));
-  assert.ok(await page.evaluate(() => document.querySelector('.studio-visual-approval').textContent.includes('选定后继续原待发消息')));
+  assert.ok(await page.evaluate(() => document.querySelector('.studio-visual-approval').textContent.includes('选定后继续待发消息')));
   assert.equal(updates, 0);
   await page.click('button[aria-label="移除待发消息"]');
   await page.waitForFunction(() => !document.querySelector('button[aria-label="移除待发消息"]'));

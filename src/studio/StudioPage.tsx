@@ -1,7 +1,7 @@
 import { reviewDubbing } from './dubbingReview';
 import StudioMediaPlayer from './StudioMediaPlayer';
 import { Slider } from '@base-ui/react/slider';
-import { DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
+import { BUNDLED_STORY_STAGE, DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
 import StudioActivity from './StudioActivity';
 import { useStudioNotices } from './useStudioNotices';
 import type { IslandTask } from '@/components/kokonutui/status-island';
@@ -41,9 +41,10 @@ import StageMonitor from './StageMonitor';
 import { useMediaExports } from './useMediaExports';
 import { browserMp4Supported, chooseBrowserMp4, renderBrowserMp4 } from './browserMp4';
 import { useStudioProjects } from './useStudioProjects';
-import ModelsPage from './ModelsPage';
+import ModelsPage, { MODELS_PAGE_TITLE } from './ModelsPage';
 import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
+import { byLastEdit, latestProjectChats } from './projectGallery';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
 import PublishEpisodeDialog from './PublishEpisodeDialog';
 import ResourceLibrary, { type ResourceLocation } from './ResourceLibrary';
@@ -63,8 +64,17 @@ import { checkStagePlayback } from './checkStagePlayback';
 import { studioAuthenticationRequired } from './studioAuthClient';
 import './theme.css';
 import './studio.css';
+import './StudioPageFrame.css';
 import './StudioModal.css';
 import './ModelsPage.css';
+import './StudioMenus.css';
+import './StudioActivity.css';
+import './ProjectLibrary.css';
+import './EpisodeLibrary.css';
+import './ResourceLibrary.css';
+import './StudioCapabilities.css';
+import './StudioPreviews.css';
+import './StudioSound.css';
 
 const DirectorConversation = lazy(() => import('./DirectorConversation'));
 const SkillsPage = lazy(() => import('./SkillsPage'));
@@ -184,6 +194,7 @@ export default function StudioPage() {
   const projects = useStudioProjects(message => notify(message, 'error'));
   const { project, loading: loadingProject } = projects;
   const [route, setRoute] = useState(readLocation);
+  const [section, setSection] = useState(readSection);
   const [chatListOpen, setChatListOpen] = useState(false);
   const chatListOpener = useRef<HTMLButtonElement | null>(null);
   const [creatingChat, setCreatingChat] = useState(false);
@@ -192,7 +203,8 @@ export default function StudioPage() {
   const [imageLink, setImageLink] = useState<string>();
   const requestedChat = projects.chats.find(item => item.id === route.chatId);
   const episode = projects.episodes.find(item => item.id === route.episodeId)
-    ?? projects.episodes.find(item => item.id === requestedChat?.episodeId) ?? projects.episodes[0];
+    ?? projects.episodes.find(item => item.id === requestedChat?.episodeId)
+    ?? (section === 'projects' ? byLastEdit(projects.episodes, latestProjectChats(projects.chats))[0] : projects.episodes[0]);
   const scriptDoc = episode ?? EMPTY_EPISODE;
   const episodeChats = projects.chats.filter(item => item.episodeId === episode?.id);
   const chat = episodeChats.find(item => item.id === route.chatId) ?? episodeChats[0];
@@ -201,7 +213,9 @@ export default function StudioPage() {
     .slice(0, 2), [projects.chats, chat?.id]);
   const runs = useDirectorRuns(chat?.id);
   const manuscripts = projects.resources.filter(item => item.kind === 'manuscript');
-  const projectOptions = [...projects.library, ...projects.builtIns.filter(item => !projects.library.some(project => project.id === item.id))];
+  const projectOptions = [...projects.library, ...projects.builtIns
+    .filter(item => !projects.library.some(project => project.id === item.id))
+    .map(item => ({ ...item, stageId: BUNDLED_STORY_STAGE.id }))];
   const { view } = route;
   const [stageOpen, setStageOpen] = useState(() => readSection() === 'create' && readLocation().view === 'stage');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -237,7 +251,6 @@ export default function StudioPage() {
       setSigningOut(false);
     }
   }
-  const [section, setSection] = useState(readSection);
   const [workspaceOpened, setWorkspaceOpened] = useState(() => readSection() === 'create');
   const [previewingProposal, setPreviewingProposal] = useState<ProposalPreview>();
   const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
@@ -840,7 +853,7 @@ export default function StudioPage() {
   const activityTasks: IslandTask[] = [...pendingTasks];
   if (localExport) activityTasks.push({ id: 'browser-export', status: 'running', label: '正在本机逐帧导出',
     detail: localExport.frames ? `已编码 ${localExport.frames} 帧` : '正在准备舞台和音轨',
-    action: { label: '取消', onClick: () => localExport.controller.abort() },
+    secondaryAction: { label: '取消', onClick: () => localExport.controller.abort() },
   });
   const currentChatId = section === 'create' && view === 'conversation' ? chat?.id : undefined;
   const currentChatRunning = currentChatId !== undefined && runs.activeChats.has(currentChatId);
@@ -851,20 +864,21 @@ export default function StudioPage() {
       action: { label: '定位', onClick: () => { changeView('script'); selectLine(parsed.errors[0].line); } } });
   }
   if (checkingScene !== undefined) activityTasks.push({ id: 'stage-check', status: 'running', label: '正在试跑场次' });
-  if (previewBusy) activityTasks.push({ id: 'stage-playback', status: 'running',
+  if (previewBusy) activityTasks.push({ id: 'stage-playback', status: progress.status === 'paused' ? 'paused' : 'running', dismissible: false,
     label: startingPreview && progress.status === 'idle' ? '正在准备舞台' : progress.status === 'paused' ? '舞台已暂停' : '正在回放舞台',
     progress: progress.totalSteps > 0 ? Math.max(0, progress.stepIndex + 1) / progress.totalSteps : undefined,
-    action: { label: '停止', onClick: stopPreview } });
+    secondaryAction: { label: '停止', onClick: stopPreview } });
   for (const [id, run] of runs.records) {
     if (currentChatId === id) continue;
     const { compacting, error, startedAt, liveMessages } = run.progress;
     const conversation = projects.chatSummaries.find(item => item.id === id);
     const name = conversation?.title;
+    const openConversation = conversation && { label: '打开对话', onClick: () => void chooseProject(conversation.projectId, 'create', id) };
     const runId = `conversation:${id}:${startedAt ?? ''}`;
     if (run.active) {
       const waiting = charges.find(item => item.chatId === id);
       if (waiting) {
-        activityTasks.push({ id: runId, status: 'running', label: '媒体生成待确认', detail: name,
+        activityTasks.push({ id: runId, status: 'waiting', dismissible: false, label: '媒体生成待确认', detail: name,
           action: { label: '查看', onClick: () => void chooseProject(waiting.projectId, 'create', id) } });
         continue;
       }
@@ -876,16 +890,19 @@ export default function StudioPage() {
           : generating === 'video' ? '正在生成视频' : generating === 'music' ? '正在生成音乐'
           : generating === 'audio' ? '正在生成音频' : '创作群聊进行中',
         detail: name, progress: compacting?.total ? compacting.completed / compacting.total : undefined,
-        action: { label: '停止', onClick: () => { if (!conversation) { runs.stop(id); return; } void messageQueues.stop(conversation).catch(failure => notify(failure instanceof Error ? failure.message : '无法停止群聊', 'error')); } },
+        action: openConversation,
+        secondaryAction: { label: '停止', onClick: () => { if (!conversation) { runs.stop(id); return; } void messageQueues.stop(conversation).catch(failure => notify(failure instanceof Error ? failure.message : '无法停止群聊', 'error')); } },
       });
-    } else if (error) activityTasks.push({ id: `${runId}:${error}`, status: 'error', label: error, detail: name });
+    } else if (error) activityTasks.push({ id: `${runId}:${error}`, status: 'error', label: error, detail: name, action: openConversation });
   }
 
+  const pageTitle = section === 'settings' ? MODELS_PAGE_TITLE
+    : section === 'create' && view !== 'conversation' ? (view === 'script' ? '剧本' : '舞台') : undefined;
   const trialPreview = scenePreview ?? (view === 'conversation' ? runs.current?.stageCheck : undefined);
   return (
     <main className="studio">
       {section === 'create' && trialPreview && <StageCheckPreview key={trialPreview.id} check={trialPreview} />}
-      <StudioNavigation section={section} pageTitle={section === 'create' && view !== 'conversation' ? (view === 'script' ? '剧本' : '舞台') : undefined}
+      <StudioNavigation section={section} pageTitle={pageTitle}
         projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
         activeChats={runs.activeChats} activityAnchor={setMobileActivityAnchor}
         loading={loadingProject} canCreateChat={!loadingProject && Boolean(episode) && !creatingChat} signingOut={signingOut}
@@ -937,21 +954,26 @@ export default function StudioPage() {
         </header>}
 
         {section === 'projects' && <ProjectLibrary key={project.id} project={project} library={projects.library} builtIns={projects.builtIns}
-          episodeCount={projects.episodes.length} manuscriptCount={manuscripts.length} assetCount={projects.assets.length + project.bundledAssets.length}
-          loading={loadingProject}
-          onOpen={id => void chooseProject(id)} onCreate={() => setNewProjectOpen(true)}
+          episode={episode} episodes={projects.episodes} assets={projects.assets} chats={projects.chatSummaries}
+          manuscriptCount={manuscripts.length} loading={loadingProject}
+          onOpen={(id, threadId) => void chooseProject(id, 'create', threadId)} onCreate={() => setNewProjectOpen(true)}
           onOpenChat={() => navigate('create')} onOpenEpisodes={() => navigate('episodes')} onOpenResources={() => navigate('resources')}
-          onUpdate={(title, description) => projects.updateProjectDetails(project.id, title, description)}
+          onUpdate={projects.updateProjectDetails} onCover={projects.updateProjectCover}
           onDelete={id => deleteWorkspace({ projectId: id })} />}
         {section === 'episodes' && <EpisodeLibrary key={project.id} project={project} episode={episode} episodes={projects.episodes}
-          manuscripts={manuscripts} projectPicker={projectPicker('episodes')} loading={loadingProject} onSelect={id => chooseEpisode(id, 'episodes')}
-          onOpenChat={() => navigate('create')} onWriteScript={writeEpisodeScript} onOpenScript={() => navigate('create', { view: 'script' })}
+          assets={projects.assets} parsed={parsed} manuscripts={manuscripts} projectPicker={projectPicker('episodes')} loading={loadingProject} onSelect={id => chooseEpisode(id, 'episodes')}
+          onOpenChat={() => navigate('create')} onWriteScript={writeEpisodeScript} onOpenStage={() => navigate('create', { view: 'stage' })}
+          onOpenScript={line => {
+            if (line) setSelectedLine(line);
+            navigate('create', { view: 'script' });
+            if (line) requestAnimationFrame(() => { if (editorRef.current) focusScriptLine(editorRef.current, line); });
+          }}
           onPublish={canPublish ? setPublication : undefined}
           onDelete={id => deleteWorkspace({ projectId: project.id, episodeId: id })}
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={notify} />}
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} episodes={projects.episodes} resources={projects.resources}
-          assets={projects.assets} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab} initialManuscriptId={route.initialManuscriptId}
+          assets={projects.assets} projectPicker={projectPicker('resources')} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab} initialManuscriptId={route.initialManuscriptId}
           imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onFolderChange={resourceTab => navigate('resources', { resourceTab })}
           onOpenEpisode={(episodeId, targetView = 'script') => {
             if (episodeId !== episode?.id) resetEpisodeControls();
@@ -1005,7 +1027,7 @@ export default function StudioPage() {
               onDeleteChat={() => setDeletingChat(chat)}
               projectPicker={side => <div className="studio-composer-scope" role="group" aria-label="当前项目和剧集">
                 {projectPicker('create', side)}<ChevronRight size={13} aria-hidden="true" />
-                <EpisodePicker side={side} episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
+                <EpisodePicker side={side} projectTitle={project.title} episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
               onSettings={() => navigate('settings')} onAddFiles={uploadProjectFiles}
               onConfigureCapacity={profileId => {
                 if (models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);

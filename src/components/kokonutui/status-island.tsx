@@ -10,27 +10,13 @@
  * @github: https://github.com/kokonut-labs/kokonutui
  */
 
-import {
-  AnimatePresence,
-  MotionConfig,
-  motion,
-  type Transition,
-} from "motion/react";
-import {
-  type FocusEvent,
-  type KeyboardEvent,
-  type PointerEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, CircleAlert, Clock3, Pause, Sparkle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Bell, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
-export type IslandTaskStatus = "running" | "done" | "error";
+export type IslandTaskStatus = "running" | "waiting" | "paused" | "done" | "cancelled" | "error";
 
 export interface IslandTask {
   id: string;
@@ -44,26 +30,26 @@ export interface IslandTask {
   /** A follow-up, like Undo, Open or Retry. */
   action?: { label: string; onClick: () => void };
   secondaryAction?: IslandTask["action"];
-  /** Keep a completed result available until the user dismisses it. */
+  /** Keep a finished result available until the user dismisses it. */
   persistent?: boolean;
+  /** Active prompts and playback controls must remain reachable. */
+  dismissible?: boolean;
 }
 
 export interface StatusIslandProps {
-  /** Oldest first; the newest task is the one the island shows. */
+  /** The last task is featured in the summary and shown first in the list. */
   tasks: IslandTask[];
   /** Called when a finished task has been on screen for `dismissAfter`. */
   onDismiss?: (id: string) => void;
   /** Milliseconds a done task stays. Errors stay twice as long. Paused while open. */
   dismissAfter?: number;
   compact?: boolean;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
   className?: string;
 }
 
-const MORPH: Transition = { type: "spring", duration: 0.45, bounce: 0.18 };
-const SWAP: Transition = { duration: 0.22, ease: [0.23, 1, 0.32, 1] };
 const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
-// Tasks that peek out behind the island when it is closed.
-const MAX_PEEK = 2;
 
 /** A number whose digits roll to their new value. */
 function RollingNumber({ value }: { value: number }) {
@@ -96,149 +82,83 @@ function RollingNumber({ value }: { value: number }) {
   );
 }
 
-function TaskIcon({ task }: { task: IslandTask }) {
-  if (task.status === "done") {
-    return (
-      <svg
-        aria-hidden="true"
-        className="size-4 shrink-0 text-emerald-400"
-        fill="none"
-        viewBox="0 0 16 16"
-      >
-        <circle cx="8" cy="8" fill="currentColor" opacity="0.18" r="8" />
-        <motion.path
-          animate={{ pathLength: 1 }}
-          d="M4.75 8.25 7 10.5l4.25-4.75"
-          initial={{ pathLength: 0 }}
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.75"
-          transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1], delay: 0.08 }}
-        />
-      </svg>
-    );
-  }
-  if (task.status === "error") {
-    return (
-      <svg
-        aria-hidden="true"
-        className="size-4 shrink-0 text-red-400"
-        fill="none"
-        viewBox="0 0 16 16"
-      >
-        <circle cx="8" cy="8" fill="currentColor" opacity="0.18" r="8" />
-        <path
-          d="M8 4.5v4"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.75"
-        />
-        <circle cx="8" cy="11.25" fill="currentColor" r="1" />
-      </svg>
-    );
-  }
-  const known = typeof task.progress === "number";
-  const circumference = 2 * Math.PI * 6;
-  const progress = known ? Math.min(1, Math.max(0, task.progress ?? 0)) : 0.25;
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn(
-        "size-4 shrink-0 -rotate-90",
-        !known && "animate-spin motion-reduce:animate-none"
-      )}
-      fill="none"
-      viewBox="0 0 16 16"
-    >
-      <circle
-        cx="8"
-        cy="8"
-        r="6"
-        stroke="currentColor"
-        strokeOpacity="0.18"
-        strokeWidth="2"
-      />
-      <circle
-        cx="8"
-        cy="8"
-        r="6"
-        stroke="currentColor"
-        strokeDasharray={circumference}
-        strokeDashoffset={circumference * (1 - progress)}
-        strokeLinecap="round"
-        strokeWidth="2"
-        style={{ transition: `stroke-dashoffset 250ms ${EASE_OUT}` }}
-      />
-    </svg>
-  );
-}
+const icons = { running: Sparkle, waiting: Clock3, paused: Pause, done: Check, cancelled: X, error: CircleAlert };
 
-function TaskTrailing({ task, secondary, onAction }: { task: IslandTask; secondary?: boolean; onAction?: () => void }) {
-  const action = secondary ? task.secondaryAction : task.action;
-  if (action) {
-    const { label, onClick } = action;
-    return (
-      <button
-        className="-my-1 shrink-0 rounded-full bg-white/12 px-2.5 py-1 font-medium text-white text-xs transition-colors duration-150 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white/60"
-        onClick={(event) => {
-          event.stopPropagation();
-          onAction?.();
-          onClick();
-        }}
-        type="button"
-      >
-        {label}
-      </button>
-    );
+function percent(task: IslandTask) {
+  if ((task.status === "running" || task.status === "paused") && task.progress !== undefined && Number.isFinite(task.progress)) {
+    return Math.round(100 * Math.min(1, Math.max(0, task.progress)));
   }
-  if (!secondary && task.status === "running" && typeof task.progress === "number") {
-    const percent = Math.round(Math.min(1, Math.max(0, task.progress)) * 100);
-    return (
-      <span className="flex shrink-0 items-center text-white/55 text-xs">
-        <RollingNumber value={percent} />%
-      </span>
-    );
-  }
-  return null;
-}
-
-function TaskRow({ task, onDismiss, onAction }: { task: IslandTask; onDismiss?: (id: string) => void; onAction?: () => void }) {
-  return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <TaskIcon task={task} />
-      <div className="grid min-w-0 flex-1 gap-2">
-        <span className="break-words text-[13px] leading-4">
-          {task.label}
-          {task.detail ? <span className="text-white/50"> · {task.detail}</span> : null}
-        </span>
-        <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          <TaskTrailing task={task} onAction={onAction} />
-          {task.secondaryAction && <TaskTrailing task={task} secondary onAction={onAction} />}
-        </div>
-      </div>
-      {onDismiss && task.status !== "running" && <button type="button" className="shrink-0 px-1 text-sm text-white/60 hover:text-white"
-        aria-label={`关闭通知 ${task.label}`} onClick={() => onDismiss(task.id)}>×</button>}
-    </div>
-  );
 }
 
 function describe(task: IslandTask) {
-  const progress = task.status === "running" && typeof task.progress === "number"
-    ? `${Math.round(100 * Math.min(1, Math.max(0, task.progress)))}%`
-    : undefined;
-  return [task.label, task.detail, progress].filter(Boolean).join("，");
+  const value = percent(task);
+  return [task.label, task.detail, value !== undefined && `${value}%`].filter(Boolean).join("，");
 }
 
-/**
- * A pill that reports background work. It reshapes itself as tasks change
- * and opens into a list of everything in flight on hover, focus or tap.
- */
+function TaskIcon({ task }: { task: IslandTask }) {
+  const Icon = icons[task.status];
+  const value = percent(task);
+  return (
+    <span className="studio-activity-icon" data-status={task.status} aria-hidden="true">
+      {value !== undefined && (
+        <svg className="studio-activity-ring" viewBox="0 0 32 32" fill="none">
+          <circle cx="16" cy="16" r="14.75" pathLength="100" stroke="currentColor" strokeWidth="2.5"
+            strokeDasharray="100" strokeDashoffset={100 - value} />
+        </svg>
+      )}
+      <Icon className="studio-activity-glyph" strokeWidth={2.3} key={task.status} />
+    </span>
+  );
+}
+
+function TaskProgress({ task }: { task: IslandTask }) {
+  const value = percent(task);
+  if (value === undefined) return null;
+  return <span className="studio-activity-progress" role="progressbar" aria-label={task.label} aria-valuenow={value}>
+    <RollingNumber value={value} />%
+  </span>;
+}
+
+function TaskRow({ task, onDismiss, onAction }: {
+  task: IslandTask;
+  onDismiss?: StatusIslandProps["onDismiss"];
+  onAction: () => void;
+}) {
+  const actionButton = (action: IslandTask["action"], kind: "primary" | "secondary") => action && (
+    <Button type="button" variant="ghost" size="sm" data-action={kind}
+      onClick={() => { onAction(); action.onClick(); }}>
+      {action.label}
+    </Button>
+  );
+  return (
+    <li className="studio-activity-row" data-status={task.status}>
+      <TaskIcon task={task} />
+      <div className="studio-activity-content">
+        <div className="studio-activity-title"><strong>{task.label}</strong><TaskProgress task={task} /></div>
+        {task.detail && <p>{task.detail}</p>}
+        {(task.action || task.secondaryAction) && (
+          <div className="studio-activity-actions">
+            {actionButton(task.action, "primary")}
+            {actionButton(task.secondaryAction, "secondary")}
+          </div>
+        )}
+      </div>
+      {onDismiss && task.status !== "running" && task.dismissible !== false && (
+        <Button type="button" variant="ghost" size="icon-sm" className="studio-activity-dismiss"
+          aria-label={`关闭通知 ${task.label}`} onClick={() => onDismiss(task.id)}><X /></Button>
+      )}
+    </li>
+  );
+}
+
+/** Keep the summary stable until activated. Opening the list pauses dismissal. */
 export function StatusIsland({
   tasks,
   onDismiss,
   dismissAfter = 4000,
   compact = false,
+  collapsed = false,
+  onCollapsedChange,
   className,
 }: StatusIslandProps) {
   const [open, setOpen] = useState(false);
@@ -246,48 +166,30 @@ export function StatusIsland({
   const doneAt = useRef(new Map<string, number>());
   const lastStatus = useRef(new Map<string, IslandTaskStatus>());
   const current = tasks.at(-1);
-  const behind = Math.min(tasks.length - 1, MAX_PEEK);
-  const expanded = open && tasks.length > 0;
+  const expanded = open && !!current && !collapsed;
   const islandRef = useRef<HTMLDivElement>(null);
-  const pillRef = useRef<HTMLButtonElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  // The pill and the list swap places, so whichever held keyboard focus
-  // hands it to the other instead of dropping it on the page.
-  const focusList = useRef(false);
-  const focusPill = useRef(false);
-  const skipOpen = useRef(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
 
   useEffect(() => {
-    if (!current) setOpen(false);
-  }, [current]);
-
-  useEffect(() => {
-    if (expanded && focusList.current) {
-      focusList.current = false;
-      listRef.current?.focus({ preventScroll: true });
-    } else if (!expanded && focusPill.current) {
-      focusPill.current = false;
-      skipOpen.current = true;
-      pillRef.current?.focus({ preventScroll: true });
-    }
-  }, [expanded]);
-
-  // A tap anywhere else closes the list on touch screens.
-  useEffect(() => {
-    if (!expanded || compact) {
-      return;
-    }
-    const close = (event: globalThis.PointerEvent) => {
-      if (!islandRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
+    if (!expanded || compact) return;
+    const closeOutside = (event: Event) => {
+      if (!islandRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
   }, [compact, expanded]);
 
-  // Announce new tasks and status changes, not every progress tick.
+  // Announce new tasks and status changes once, even if progress updates rapidly.
   useEffect(() => {
+    if (!tasks.length) {
+      setOpen(false);
+      setAnnouncement("");
+    }
     for (const task of tasks) {
       if (lastStatus.current.get(task.id) !== task.status) {
         lastStatus.current.set(task.id, task.status);
@@ -312,7 +214,7 @@ export function StatusIsland({
     const now = Date.now();
     const timers: number[] = [];
     for (const task of tasks) {
-      if (task.status === "running" || task.persistent) {
+      if (task.status === "running" || task.status === "waiting" || task.status === "paused" || task.persistent || task.dismissible === false) {
         continue;
       }
       const since = doneAt.current.get(task.id) ?? now;
@@ -335,191 +237,80 @@ export function StatusIsland({
     }
   }, [expanded]);
 
-  const handlePointerEnter = useCallback((event: PointerEvent) => {
-    if (event.pointerType === "mouse") {
-      setOpen(true);
-    }
-  }, []);
+  const live = <output aria-live="polite" className="sr-only">{announcement}</output>;
+  if (!current) return live;
 
-  const handlePointerLeave = useCallback((event: PointerEvent) => {
-    if (event.pointerType === "mouse") {
-      setOpen(false);
-    }
-  }, []);
-
-  const handleBlur = useCallback((event: FocusEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      setOpen(false);
-    }
-  }, []);
-
-  const handleFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
-    if (skipOpen.current) {
-      skipOpen.current = false;
-      return;
-    }
-    if ((event.target as Node) === pillRef.current) {
-      focusList.current = true;
-    }
-    setOpen(true);
-  }, []);
-
-  const handleKeyDown = useCallback((event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      focusPill.current = Boolean(
-        islandRef.current?.contains(document.activeElement)
-      );
-      setOpen(false);
-    }
-  }, []);
-
-  const announcementOutput = <output aria-live="polite" className="sr-only">{announcement}</output>;
-  if (compact) {
-    const hasError = tasks.some(task => task.status === "error");
-    return <MotionConfig reducedMotion="user">
-      {announcementOutput}
-      {current && <Dialog open={expanded} onOpenChange={setOpen}>
-        <DialogTrigger asChild>
-          <Button variant="ghost" className="studio-activity-mobile-trigger" data-error={hasError}
-            aria-label={`通知与任务，${tasks.length} 项${hasError ? "，有失败任务" : ""}`}>
-            <Bell size={17} aria-hidden="true" />
-            <span aria-hidden="true">{tasks.length}</span>
-          </Button>
-        </DialogTrigger>
-        <DialogContent className="studio-activity-dialog" aria-describedby={undefined} showCloseButton={false}>
-          <header>
-            <DialogTitle>通知与任务</DialogTitle>
-            <DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="关闭通知与任务"><X size={16} /></Button></DialogClose>
-          </header>
-          <ul aria-label="通知与任务" className="studio-activity-task-list">
-            {tasks.map(task => <li key={task.id}><TaskRow task={task} onDismiss={onDismiss} onAction={() => setOpen(false)} /></li>)}
-          </ul>
-        </DialogContent>
-      </Dialog>}
-    </MotionConfig>;
-  }
-
-  return (
-    <MotionConfig reducedMotion="user">
-      <div className={cn("relative flex flex-col items-center", className)}>
-        {announcementOutput}
-        <AnimatePresence>
-          {current ? (
-            <motion.div
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              className="relative"
-              exit={{ opacity: 0, y: 8, filter: "blur(4px)" }}
-              initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
-              key="island"
-              transition={SWAP}
-            >
-              {/* Tasks waiting behind the current one peek out above it. */}
-              {Array.from({ length: behind }, (_, i) => (
-                <motion.div
-                  animate={{
-                    opacity: expanded ? 0 : 1 - (i + 1) * 0.3,
-                    y: expanded ? 0 : -(i + 1) * 5,
-                    scale: 1 - (i + 1) * 0.06,
-                  }}
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-[20px] bg-zinc-800 ring-1 ring-white/5 dark:bg-zinc-800"
-                  initial={false}
-                  // biome-ignore lint/suspicious/noArrayIndexKey: layers are positional
-                  key={i}
-                  style={{ zIndex: -1 - i }}
-                  transition={MORPH}
-                />
-              ))}
-              <motion.div
-                className="relative overflow-hidden bg-zinc-950 text-white shadow-black/20 shadow-lg ring-1 ring-black/5 dark:bg-zinc-900 dark:ring-white/10"
-                layout
-                onBlur={handleBlur}
-                onFocus={handleFocus}
-                onKeyDown={handleKeyDown}
-                onPointerEnter={handlePointerEnter}
-                onPointerLeave={handlePointerLeave}
-                ref={islandRef}
-                style={{ borderRadius: 20 }}
-                transition={MORPH}
-              >
-                {expanded ? (
-                  <motion.ul
-                    animate={{ opacity: 1, filter: "blur(0px)" }}
-                    aria-label="通知与任务"
-                    className="flex max-h-[min(56dvh,360px)] w-80 max-w-[calc(100vw-2rem)] flex-col gap-3.5 overflow-y-auto px-4 py-3.5 outline-none"
-                    initial={{ opacity: 0, filter: "blur(4px)" }}
-                    key="list"
-                    layout="position"
-                    ref={listRef}
-                    tabIndex={-1}
-                    transition={{ ...SWAP, delay: 0.05 }}
-                  >
-                    {tasks.map((task) => (
-                      <li key={task.id}>
-                        <TaskRow task={task} onDismiss={onDismiss} />
-                      </li>
-                    ))}
-                  </motion.ul>
-                ) : (
-                  <button
-                    aria-expanded={false}
-                    aria-label={`${describe(current)}。查看全部 ${tasks.length} 项通知与任务`}
-                    className="flex h-10 max-w-[calc(100vw-2rem)] items-center px-4 text-left focus-visible:outline-none"
-                    onClick={() => setOpen(true)}
-                    ref={pillRef}
-                    type="button"
-                  >
-                    <AnimatePresence initial={false} mode="popLayout">
-                      <motion.div
-                        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                        className="min-w-0"
-                        exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
-                        initial={{ opacity: 0, y: 6, filter: "blur(4px)" }}
-                        key={`${current.id}-${current.status}`}
-                        layout="position"
-                        transition={SWAP}
-                      >
-                        <div className="flex min-w-48 items-center gap-2.5">
-                          <TaskIcon task={current} />
-                          <span className="min-w-0 flex-1 truncate text-[13px] leading-4">
-                            {current.label}
-                            {current.detail ? (
-                              <span className="text-white/50">
-                                {" "}
-                                · {current.detail}
-                              </span>
-                            ) : null}
-                          </span>
-                          <span className="pl-3">
-                            <TaskTrailingInert task={current} />
-                          </span>
-                        </div>
-                      </motion.div>
-                    </AnimatePresence>
-                  </button>
-                )}
-              </motion.div>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-      </div>
-    </MotionConfig>
+  const count = <span className="studio-activity-count" aria-hidden="true">{tasks.length}</span>;
+  const title = `通知与任务，${tasks.length} 项`;
+  const list = (compact || expanded) && (
+    <ul className="studio-activity-task-list" id={listId} aria-label="通知与任务">
+      {tasks.slice().reverse().map(task => (
+        <TaskRow key={task.id} task={task} onDismiss={onDismiss} onAction={() => setOpen(false)} />
+      ))}
+    </ul>
   );
-}
 
-/**
- * The trailing slot inside the closed pill. The pill itself is a button, so
- * the action shows as a label here and becomes a real button in the list.
- */
-function TaskTrailingInert({ task }: { task: IslandTask }) {
-  if (task.action) {
-    return (
-      <span className="-my-1 inline-block rounded-full bg-white/12 px-2.5 py-1 font-medium text-xs">
-        {task.action.label}
-      </span>
-    );
-  }
-  return <TaskTrailing task={task} />;
+  if (compact) return <>
+    {live}
+    <Dialog open={expanded} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" className="studio-activity-mobile-trigger" data-status={current.status}
+          aria-label={`${title}，${describe(current)}`}>
+          <TaskIcon task={current} />{count}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="studio-dialog studio-modal studio-activity-dialog" overlayClassName="studio-modal-overlay"
+        aria-describedby={undefined} showCloseButton={false}
+        onOpenAutoFocus={event => { event.preventDefault(); (event.target as HTMLElement).focus({ preventScroll: true }); }}>
+        <DialogHeader><DialogTitle>通知与任务{count}</DialogTitle></DialogHeader>
+        {list}
+        <DialogClose asChild>
+          <Button variant="ghost" size="icon" className="studio-modal-close" aria-label="关闭通知与任务"><X /></Button>
+        </DialogClose>
+      </DialogContent>
+    </Dialog>
+  </>;
+
+  return <>
+    {live}
+    <div ref={islandRef} className={cn("studio-activity-island", className)} data-status={current.status}
+      data-expanded={expanded} data-collapsed={collapsed}
+      onKeyDown={event => {
+        if (expanded && event.key === "Escape") {
+          event.stopPropagation();
+          setOpen(false);
+          toggleRef.current?.focus({ preventScroll: true });
+        }
+      }}>
+      <div className="studio-activity-bar">
+        <Button ref={toggleRef} type="button" variant="ghost"
+          className={collapsed ? "studio-activity-compact" : "studio-activity-summary"}
+          aria-label={expanded ? "收起任务列表" : `${collapsed ? "展开" : "查看"}${title}，${describe(current)}`}
+          aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
+          onClick={() => collapsed ? onCollapsedChange?.(false) : setOpen(!expanded)}>
+          {expanded ? <><strong>通知与任务</strong>{count}<ChevronDown /></> : <>
+            <TaskIcon task={current} />
+            {!collapsed && <>
+              <span className="studio-activity-copy" key={current.id}>
+                <strong>{current.label}</strong>
+                {current.detail && <span>{current.detail}</span>}
+              </span>
+              <TaskProgress task={current} />
+            </>}
+            {(collapsed || tasks.length > 1) && count}
+          </>}
+        </Button>
+        {!expanded && !collapsed && onCollapsedChange && (
+          <Button type="button" variant="ghost" size="icon" className="studio-activity-collapse"
+            aria-label="收起通知与任务" title="收起通知与任务"
+            onClick={() => { toggleRef.current?.focus({ preventScroll: true }); onCollapsedChange(true); }}>
+            <ChevronDown />
+          </Button>
+        )}
+      </div>
+      {list}
+    </div>
+  </>;
 }
 
 type DemoKind = "upload" | "export" | "archive" | "sync";
@@ -707,19 +498,20 @@ export default function StatusIslandDemo({
     >
       <div className="flex flex-wrap justify-center gap-2 px-4">
         {DEMO_ACTIONS.map((action) => (
-          <button
+          <Button
+            variant="outline"
             className="h-8 rounded-full border border-zinc-200 bg-white px-3.5 font-medium text-[13px] text-zinc-700 transition-colors duration-150 hover:bg-zinc-50 hover:text-zinc-950 active:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:active:bg-zinc-800 dark:hover:bg-zinc-900 dark:hover:text-white"
             key={action.kind}
             onClick={() => start(action.kind)}
             type="button"
           >
             {action.label}
-          </button>
+          </Button>
         ))}
       </div>
       {tasks.length === 0 ? (
         <p className="text-sm text-zinc-400 dark:text-zinc-500">
-          Start a task, then hover the island
+          Start a task, then open the island
         </p>
       ) : null}
       <StatusIsland onDismiss={remove} tasks={tasks} />

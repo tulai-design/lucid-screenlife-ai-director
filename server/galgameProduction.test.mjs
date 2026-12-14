@@ -22,6 +22,18 @@ const input = { stageBinding: stageBinding(stage.id), title: '寄存的明天', 
   messages: [{ role: 'user', text: '直接开拍' }], assets: [], script: '', workspaceTools: true, stageCheck: true, manuscriptStorage: true,
   artifactScope: { projectId: 'test', episodeId: 'e', runId: randomUUID() }, stageFraming: stage.fixedFraming, videoExport: { preset: '16:9' } };
 
+test('episode artwork follows the first background used, including bundled scenes', () => {
+  const src = `asset:${randomUUID()}`;
+  const make = asset => stage.serializeJsonl([
+    { op: 'work', title: '放学后', assets: { portrait: { type: 'image', src: `asset:${randomUUID()}` }, yard: { type: 'image', src } } },
+    { op: 'bg.show', id: 'scene', asset }, { op: 'say', id: 'hello', text: '你好' }, { op: 'end', id: 'done', text: '完' },
+  ]);
+  assert.deepEqual(stage.episodeStill(make('yard')), { ref: src });
+  assert.match(stage.episodeStill(make('station.night')).url, /station\.webp$/);
+  assert.equal(stage.episodeStill(make('unknown')), undefined);
+  assert.equal(stage.episodeStill('unfinished'), undefined);
+});
+
 test('Galgame crew gets only the selected stage tools, script, skills and schemas', () => {
   assert.equal(supportsPublication('galgame'), false);
   for (const role of CREW_ROLES) {

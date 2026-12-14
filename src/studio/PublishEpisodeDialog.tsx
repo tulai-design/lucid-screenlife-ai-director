@@ -1,8 +1,9 @@
+import StudioModal from './StudioModal';
 import { productionManifest, stageBinding } from '../stages/registry.ts';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, Check, Globe, Info, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -147,17 +148,17 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending && !imageUploading) onClose(); }}>
-    <DialogContent className={`studio-dialog studio-publish-dialog${confirmRemoval || saved ? '' : ' studio-publish-details'}`} showCloseButton={!pending && !imageUploading}>
+    <StudioModal className={`studio-publish-dialog${confirmRemoval || saved ? '' : ' studio-publish-details'}`} showCloseButton={!pending && !imageUploading}>
       <DialogHeader>
         <DialogTitle>{saved ? '本集已发布' : published ? '更新已发布的剧集' : '发布本集'}</DialogTitle>
         <DialogDescription>{episodeLabel(episode)}</DialogDescription>
       </DialogHeader>
       {confirmRemoval ? <>
-        <p>下架后，观众将无法在作品集中播放本集。</p>
+        <p className="studio-modal-body">下架后，观众将无法在作品集中播放本集。</p>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter><Button variant="ghost" disabled={pending} onClick={() => setConfirmRemoval(false)}><ArrowLeft size={14} /> 返回</Button>
           <Button variant="destructive" disabled={pending} onClick={() => void remove()}><Trash2 size={14} /> {pending ? '正在下架…' : '确认下架本集'}</Button></DialogFooter>
-      </> : saved ? <><p role="status">《{saved.title}》的观众现在可以在浏览器里回放本集。</p>
+      </> : saved ? <><p className="studio-modal-body" role="status">《{saved.title}》的观众现在可以在浏览器里回放本集。</p>
         <DialogFooter><Button variant="ghost" onClick={onClose}>完成</Button><Button asChild><a href={workHref(saved.id, episode.id)} target="_blank" rel="noreferrer">查看发布页面 <ArrowUpRight size={15} /></a></Button></DialogFooter></> :
         <form className="studio-publish-form" onSubmit={event => void publish(event)}>
           <div className="studio-publish-columns">
@@ -173,7 +174,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
                 if (isPublicationTitleFont(value)) { setArtworkPatch(previous => ({ ...previous, titleFont: value })); setDraftSaved(false); }
               }}>
                 <SelectTrigger id="publish-title-font"><SelectValue /></SelectTrigger>
-                <SelectContent>{Object.entries(PUBLICATION_TITLE_FONTS).map(([key, label]) =>
+                <SelectContent className="studio-project-options" position="popper">{Object.entries(PUBLICATION_TITLE_FONTS).map(([key, label]) =>
                   <SelectItem key={key} value={key}><span className="publication-title-text" data-title-font={key}>{label}</span></SelectItem>)}
                 </SelectContent>
               </Select>
@@ -210,6 +211,6 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
             </div>
           </DialogFooter>
         </form>}
-    </DialogContent>
+    </StudioModal>
   </Dialog>;
 }

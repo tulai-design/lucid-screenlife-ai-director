@@ -1,9 +1,10 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Layers2 } from 'lucide-react';
 import AIContextMeter, { contextPercent, type ContextSegment } from '@/components/kokonutui/ai-context-meter';
 import type { ComposerSource } from '@/components/kokonutui/ai-composer';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import StudioModal from './StudioModal';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { STUDIO_ROLES, isSpecialistRole, type AgentAsset, type AgentMessage, type ModelProfile } from '../director/agentProtocol';
 import { REASONING_LABELS } from '../director/modelReasoning';
@@ -98,6 +99,7 @@ export default function StudioContextMeter({ context, chat, draft, model, models
   onRestore(): Promise<unknown>;
   onConfigureCapacity(profileId?: string): void;
 }) {
+  const meterTrigger = useRef<HTMLButtonElement>(null);
   const active = runs.activeChats.has(chat.id);
   const compacting = runs.current?.compacting;
   const [dialog, setDialog] = useState<'compact' | 'summary'>();
@@ -120,6 +122,8 @@ export default function StudioContextMeter({ context, chat, draft, model, models
   const countTooLarge = next?.tooLarge;
   const compactSuggested = countTooLarge || Boolean(directorWindow && sumContext(directorCounts) >= directorWindow * 0.8);
   const canCompact = Boolean(plan && selected) && !active;
+  const compactHint = compacting ? '正在整理较早的消息' : active ? '本轮结束后可压缩' : !plan ? '暂无可压缩的历史消息'
+    : !selected ? '请先连接模型' : `可整理 ${plan.entries.length} 条消息`;
   const directorUsage = Object.values(usage).filter(Boolean);
 
   function configureCapacity(profileId?: string) {
@@ -180,23 +184,24 @@ export default function StudioContextMeter({ context, chat, draft, model, models
   }
 
   return <>
-    <AIContextMeter className="studio-context-meter" segments={meterSegments(directorCounts)} limit={directorWindow}
+    <AIContextMeter triggerRef={meterTrigger} className="studio-context-meter" usageLabel={running ? '本轮用量' : '下轮预估'} compactHint={compactHint}
+      segments={meterSegments(directorCounts)} limit={directorWindow}
       capacityUnknown={!directorWindow} model="" detail={detail()} compactDisabled={!canCompact} expanded={expanded} onExpandedChange={setExpanded}
       compactLabel={compacting ? '压缩中…' : compactSuggested ? '立即压缩' : '压缩上下文'}
       onCompact={() => { setExpanded(false); setError(''); setDialog('compact'); }} />
     {dialog === 'compact' && <Dialog open onOpenChange={open => { if (!open) setDialog(undefined); }}>
-      <DialogContent className="studio-dialog studio-context-dialog">
+      <StudioModal className="studio-context-dialog" fallbackFocus={meterTrigger}>
         <DialogHeader>
           <DialogTitle>压缩当前群聊</DialogTitle>
           <DialogDescription>用模型摘要较早的聊天记录，原始消息与剧本完整保留。</DialogDescription>
         </DialogHeader>
-        <div className="studio-context-confirm-info">
+        <div className="studio-modal-body studio-context-confirm-info">
           <div><span>本次整理</span><strong>{plan ? plan.entries.length : 0} 条消息</strong></div>
           <div><span>较新消息照常发送</span><strong>{plan?.remaining ?? 0} 条</strong></div>
           <div><span>压缩模型</span>
             {selected ? <Select value={selected.id} onValueChange={setSummaryModel}>
               <SelectTrigger aria-label="选择压缩模型"><SelectValue /></SelectTrigger>
-              <SelectContent className="studio-model-options">
+              <SelectContent className="studio-model-options studio-settings-options" position="popper" sideOffset={6}>
                 {models.filter(profile => profile.configured).map(profile => <SelectItem value={profile.id} key={profile.id}>{profile.label}</SelectItem>)}
               </SelectContent>
             </Select> : <span>请连接模型</span>}
@@ -206,21 +211,21 @@ export default function StudioContextMeter({ context, chat, draft, model, models
           <Button variant="ghost" onClick={() => setDialog(undefined)}>取消</Button>
           <Button disabled={!canCompact || !selected} onClick={() => { if (selected) onCompact(selected); setDialog(undefined); }}><Layers2 size={15} />确认压缩</Button>
         </DialogFooter>
-      </DialogContent>
+      </StudioModal>
     </Dialog>}
     {dialog === 'summary' && summary && <Dialog open onOpenChange={open => { if (!open && !restoring) setDialog(undefined); }}>
-      <DialogContent className="studio-dialog studio-context-dialog">
+      <StudioModal className="studio-context-dialog" fallbackFocus={meterTrigger}>
         <DialogHeader>
           <DialogTitle>当前上下文摘要</DialogTitle>
           <DialogDescription>{summary.modelLabel} · 已整理 {summary.coveredMessages} 条消息 · {new Date(summary.createdAt).toLocaleString('zh-CN')}</DialogDescription>
         </DialogHeader>
-        <div className="studio-context-summary-body"><MessageMarkdown text={summary.text} /></div>
+        <div className="studio-modal-body studio-context-summary-body"><MessageMarkdown text={summary.text} /></div>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
           <Button variant="ghost" disabled={active || restoring} onClick={() => void restore()}>{restoring ? '正在恢复' : '恢复完整上下文'}</Button>
           <Button onClick={() => setDialog(undefined)}>完成</Button>
         </DialogFooter>
-      </DialogContent>
+      </StudioModal>
     </Dialog>}
   </>;
 }

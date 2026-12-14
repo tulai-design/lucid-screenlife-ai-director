@@ -6,11 +6,12 @@ import { DialogClose, DialogContent } from '@/components/ui/dialog';
 type Props = Omit<ComponentProps<typeof DialogContent>, 'overlayClassName' | 'onOpenAutoFocus' | 'onCloseAutoFocus'> & {
   focusInput?: boolean;
   initialFocus?: RefObject<HTMLInputElement | null>;
+  restoreFocus?: () => void;
   fallbackFocus?: RefObject<HTMLElement | null>;
 };
 
-// Short Studio dialogs share the frame. Editors and previews keep their own canvas.
-export default function StudioModal({ className, children, showCloseButton = true, focusInput, initialFocus, fallbackFocus, ...props }: Props) {
+// Shared portal, focus handling and surface. Editors provide their own scroll regions.
+export default function StudioModal({ className, children, showCloseButton = true, focusInput, initialFocus, fallbackFocus, restoreFocus, ...props }: Props) {
   const opener = useRef<Element | null>(null);
   return <DialogContent className={`studio-dialog studio-modal ${className ?? ''}`}
     overlayClassName="studio-modal-overlay" showCloseButton={false}
@@ -28,6 +29,11 @@ export default function StudioModal({ className, children, showCloseButton = tru
       if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });
     }}
     onCloseAutoFocus={event => {
+      if (restoreFocus) {
+        event.preventDefault();
+        if (!document.activeElement?.closest('[role="dialog"]')) restoreFocus();
+        return;
+      }
       // A dialog can be opened from several places, including outside its DialogTrigger.
       const target = opener.current instanceof HTMLElement && opener.current.isConnected && opener.current !== document.body
         ? opener.current : fallbackFocus?.current;

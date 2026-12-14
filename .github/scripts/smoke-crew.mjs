@@ -610,8 +610,16 @@ try {
   assert.equal(await page.$eval('.studio-welcome-overflow', el => el.textContent), '+2');
   const sendKey = '[data-composer-send]';
   assert.ok(await page.$(`${sendKey}[data-face=send]:disabled`));
+  const projectPicker = '.studio-composer-scope [aria-label="选择项目"]';
+  await page.click(projectPicker);
+  const currentProject = '.studio-project-options [role=option][data-state=checked]';
+  await page.waitForSelector(currentProject);
+  assert.match(await page.$eval(currentProject, el => el.textContent), /七人制作组.*Windows 7/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector(`${projectPicker}:focus`);
   await page.click('[data-model-selector-trigger]');
-  await page.waitForSelector('[data-model-selector-panel] [role=radio][aria-checked=true]');
+  await page.waitForSelector('[data-model-selector-panel] [role=radio][aria-checked=true] [data-model-selection]');
+  assert.ok(await page.$('[data-model-selector-panel] [aria-label="管理角色与模型"]'));
   for (const width of [320, 390]) {
     await page.setViewport({ width, height: width === 320 ? 568 : 844 });
     await page.waitForFunction(() => {

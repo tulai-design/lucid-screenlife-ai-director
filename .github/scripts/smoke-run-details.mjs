@@ -101,16 +101,48 @@ try {
     height: document.querySelector('.studio-main').clientHeight,
   }));
   assert.deepEqual([layout.parent, layout.position, layout.right, layout.bottom], ['BODY', 'fixed', 16, 16]);
+  async function captureActivity(name) {
+    if (!process.env.RUN_DETAIL_SCREENSHOTS) return;
+    await delay(300);
+    await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, `status-island${name}.png`) });
+  }
   await page.click('[aria-label="收起通知与任务"]');
   await page.waitForSelector('.studio-activity-compact');
   assert.equal(await page.$eval('.studio-main', element => element.clientHeight), layout.height);
-  if (process.env.RUN_DETAIL_SCREENSHOTS) await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, 'status-island-collapsed.png') });
+  await captureActivity('-collapsed');
   await page.click('.studio-activity-compact');
   await page.waitForSelector('.studio-activity-collapse', { visible: true });
-  if (process.env.RUN_DETAIL_SCREENSHOTS) await page.screenshot({ path: join(process.env.RUN_DETAIL_SCREENSHOTS, 'status-island.png') });
-  await page.click('.studio-main-nav a[href^="/studio?"]');
+  await captureActivity('');
+  await page.click('.studio-activity-summary');
+  const list = await page.waitForSelector('.studio-activity-task-list');
+  assert.deepEqual(await list.$$eval('[data-action]', buttons => buttons.map(button => button.textContent)), ['打开对话', '停止']);
+  await captureActivity('-open');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.studio-activity-task-list', { hidden: true });
+  assert.ok(await page.$('.studio-activity-summary:focus'));
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.studio-activity-task-list');
+  await page.click('.studio-main');
+  await page.waitForSelector('.studio-activity-task-list', { hidden: true });
+
+  await page.setViewport({ width: 320, height: 568 });
+  await page.waitForSelector('.studio-activity-mobile-trigger', { visible: true });
+  assert.equal(await page.$('.studio-activity-island'), null);
+  await page.click('.studio-activity-mobile-trigger');
+  const mobileList = await page.waitForSelector('.studio-activity-dialog .studio-activity-task-list');
+  assert.ok(await mobileList.evaluate(element => element.clientWidth === element.scrollWidth && element.textContent.includes('创作群聊进行中')));
+  await captureActivity('-mobile');
+  await page.click('[aria-label="关闭通知与任务"]');
+  await page.waitForSelector('.studio-activity-dialog', { hidden: true });
+
+  await page.setViewport({ width: 1440, height: 900 });
+  await page.waitForSelector('.studio-activity-summary', { visible: true });
+  await page.click('.studio-activity-summary');
+  await page.waitForSelector('.studio-activity-task-list [data-action="primary"]');
+  await page.click('.studio-activity-task-list [data-action="primary"]');
   await page.waitForSelector('.studio-composer');
   assert.equal(new URL(page.url()).searchParams.get('chat'), chatId);
+  console.log('Verified desktop and mobile task lists, keyboard dismissal, and returning to the active chat');
   finishRequest();
 
   async function inspect() {

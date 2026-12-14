@@ -1,7 +1,13 @@
 import StudioModal from './StudioModal';
+import StudioPageFrame from './StudioPageFrame';
+import StudioLibraryMenu from './StudioLibraryMenu';
+import { GalleryImage } from './ProjectArtwork';
+import { defaultLandscape, formatUpdated, projectEpisode, type GalleryPicture } from './projectGallery';
+import { publicationImages, type ArtworkSource } from './publicationImages';
+import { FEATURED_EXAMPLES } from '../portfolio/works';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronRight, Clapperboard, CodeXml, FileText, Globe, List, MessageCircle, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Clapperboard, CodeXml, FileText, Globe, MessageCircle, Pencil, Play, Plus, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -13,7 +19,7 @@ import { EPISODE_SUMMARY_LIMIT, EPISODE_TITLE_LIMIT } from '../director/agentPro
 import { productionStageFor } from '../stages/production.ts';
 import { sceneMarkers } from '../director/scriptScenes';
 import MessageMarkdown from './MessageMarkdown';
-import type { ManuscriptResource, StudioEpisode, StudioProject } from './projectStore';
+import type { ManuscriptResource, ProjectAsset, StudioEpisode, StudioProject } from './projectStore';
 
 export function episodeLabel({ number, title }: StudioEpisode) {
   const sequence = `第 ${number} 集`;
@@ -76,12 +82,15 @@ interface EpisodeLibraryProps {
   episode?: StudioEpisode;
   episodes: StudioEpisode[];
   manuscripts: ManuscriptResource[];
+  assets: ProjectAsset[];
+  parsed: ReturnType<ReturnType<typeof productionStageFor>['parseDirectorScript']>;
   projectPicker: ReactNode;
   loading: boolean;
   onSelect(id: string): void;
   onOpenChat(): void;
   onWriteScript(): void;
-  onOpenScript(): void;
+  onOpenStage(): void;
+  onOpenScript(line?: number): void;
   onPublish?(id: string): void;
   onDelete(id: string): Promise<unknown>;
   onCreate(title: string, summary: string): Promise<unknown>;
@@ -90,191 +99,231 @@ interface EpisodeLibraryProps {
   onNotice(message: string, status?: 'done' | 'error'): void;
 }
 
-export default function EpisodeLibrary({
-  project, episode, episodes, manuscripts, projectPicker, loading, onSelect, onOpenChat, onWriteScript, onOpenScript,
-  onCreate, onUpdate, onChooseManuscript, onNotice, onPublish, onDelete,
-}: EpisodeLibraryProps) {
-  const [editor, setEditor] = useState<'new' | 'edit'>();
-  const [deleting, setDeleting] = useState<StudioEpisode>();
-  const [candidateId, setCandidateId] = useState('');
-  const [query, setQuery] = useState('');
-  const [previewTab, setPreviewTab] = useState<'manuscript' | 'scene'>('manuscript');
-  const [sceneLine, setSceneLine] = useState<number>();
-  const scenePreview = useRef<HTMLElement>(null);
-  const sceneScroll = useRef<HTMLDivElement>(null);
-  const [choosing, setChoosing] = useState(false);
-  const selected = manuscripts.find(item => item.id === episode?.selectedManuscriptId);
-  const candidate = manuscripts.find(item => item.id === candidateId);
-  const nextNumber = Math.max(project.lastEpisodeNumber ?? 0, episodes.at(-1)?.number ?? 0) + 1;
+type Images = Map<string, ArtworkSource>;
 
-  async function saveInfo(title: string, summary: string) {
-    if (editor === 'new') {
-      await onCreate(title, summary);
-      setCandidateId('');
-    } else if (episode) await onUpdate(episode.id, title, summary);
+function episodePicture(episode: StudioEpisode, images: Images): GalleryPicture | undefined {
+  const cover = episode.publicationArtwork?.cover;
+  if (cover && images.has(cover.ref)) return { ...images.get(cover.ref), crop: cover.crop };
+  const stage = productionStageFor(episode.stageId);
+  if ('episodeStill' in stage) {
+    const still = stage.episodeStill(episode.script);
+    if (still?.url) return still;
+    if (still?.ref && images.has(still.ref)) return images.get(still.ref);
+  } else {
+    const image = stage.referencedAssets(episode.script).map(id => images.get(`asset:${id}`))
+      .find(asset => asset && !/头像|表情|avatar|icon/i.test(asset.name));
+    if (image) return image;
   }
+  const example = FEATURED_EXAMPLES.find(work => work.id === episode.projectId)?.episodes.find(item => item.number === episode.number);
+  return example?.coverUrl ? { url: example.coverUrl } : undefined;
+}
 
-  async function select(id: string, resourceId?: string) {
+function EpisodeArt({ episode, images, thumbnail }: { episode: StudioEpisode; images: Images; thumbnail?: boolean }) {
+  const picture = useMemo(() => episodePicture(episode, images), [episode, images]);
+  const fallback = defaultLandscape(episode.projectId, episode.number - 1);
+  return <GalleryImage picture={picture ?? fallback} fallback={fallback.url} thumbnail={thumbnail} />;
+}
+
+function EpisodeList({ episodes, episode, images, onSelect }: Pick<EpisodeLibraryProps, 'episodes' | 'episode' | 'onSelect'> & { images: Images }) {
+  const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const term = query.trim().toLocaleLowerCase();
+  const results = episodes.filter(item => `${episodeLabel(item)} ${item.summary}`.toLocaleLowerCase().includes(term));
+
+  useEffect(() => {
+    const rail = list.current;
+    if (!rail) return;
+    const active = rail.querySelector<HTMLElement>('[aria-current]');
+    if (!active) { rail.scrollTo(0, 0); return; }
+    // Reveal the active episode inside the list without scrolling the whole Studio page.
+    const reveal = () => {
+      const box = active.getBoundingClientRect();
+      const pane = rail.getBoundingClientRect();
+      rail.scrollBy({ left: Math.min(0, box.left - pane.left) + Math.max(0, box.right - pane.right),
+        top: Math.min(0, box.top - pane.top) + Math.max(0, box.bottom - pane.bottom) });
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [episode?.id, term]);
+
+  return <nav className="studio-episode-navigator" aria-label="选集">
+    <div className="studio-episode-nav-tools">
+      <h2 className="studio-page-subheading">选集 <span>{term ? `${results.length} / ` : ''}{episodes.length}</span></h2>
+      <div className="studio-episode-search">
+        <Search size={15} aria-hidden="true" />
+        <Input ref={search} value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索剧集" aria-label="搜索剧集"
+          onKeyDown={event => { if (event.key === 'Escape') setQuery(''); }} />
+        {query && <Button variant="ghost" size="icon" aria-label="清空搜索" onClick={() => { setQuery(''); search.current?.focus(); }}><X /></Button>}
+      </div>
+    </div>
+    <ul className="studio-episode-nav-list" ref={list}>
+      {results.map(item => {
+        const status = projectEpisode(item).status;
+        const label = episodeLabel(item);
+        return <li key={item.id}>
+          <Button variant="ghost" className="studio-episode-nav-item" title={label} aria-current={item.id === episode?.id || undefined}
+            aria-label={`${label}，${status}`} onClick={() => onSelect(item.id)}>
+            <span className="studio-episode-thumb">
+              <EpisodeArt episode={item} images={images} thumbnail />
+              <span>{String(item.number).padStart(2, '0')}</span>
+            </span>
+            <span className="studio-episode-caption"><strong>{item.title}</strong>
+              <span>{status}<time title={new Date(item.updatedAt).toLocaleString('zh-CN')}>{formatUpdated(item.updatedAt)}</time></span>
+            </span>
+          </Button>
+        </li>;
+      })}
+    </ul>
+    {!results.length && <p className="studio-episode-nav-empty" role="status">没有匹配的剧集</p>}
+  </nav>;
+}
+
+function EpisodeScenes({ episode, parsed, scenes, onOpenScript, onWriteScript }: Pick<EpisodeLibraryProps, 'parsed' | 'onOpenScript' | 'onWriteScript'> & {
+  episode: StudioEpisode; scenes: ReturnType<typeof sceneMarkers>;
+}) {
+  const [expanded, setExpanded] = useState<number>();
+  const [source, setSource] = useState(false);
+  const active = scenes.find(scene => scene.line === expanded);
+  const steps = active ? parsed.steps.filter(row => row.line >= active.line && row.line <= active.throughLine) : [];
+  return <section className="studio-episode-script" aria-label="本集剧本">
+    {parsed.errors.length > 0 && <Button variant="ghost" className="studio-episode-errors" onClick={() => onOpenScript(parsed.errors[0].line)}>
+      <CodeXml />{parsed.errors.length} 处语法问题 · 查看剧本</Button>}
+    {scenes.length > 0 ? <ol className="studio-episode-scenes">{scenes.map((scene, index) => {
+      const open = active === scene;
+      return <li key={scene.line}>
+        <Button variant="ghost" className="studio-episode-scene-row" aria-expanded={open}
+          onClick={() => { setExpanded(open ? undefined : scene.line); setSource(false); }}>
+          <span className="studio-episode-index">{String(index + 1).padStart(2, '0')}</span>
+          <strong>{scene.label}</strong><span>{scene.count} 步</span><span>L{scene.line}–{scene.throughLine}</span><ChevronDown />
+        </Button>
+        {open && <div className="studio-episode-breakdown">
+          <ol className="studio-episode-step-list">{steps.map(({ line, step }) => <li key={line}>
+            <span>L{line}</span><code>{step.op}</code>{'text' in step && <p>{String(step.text)}</p>}
+          </li>)}</ol>
+          <div className="studio-episode-source-actions">
+            <Button variant="ghost" onClick={() => setSource(!source)} aria-expanded={source}><CodeXml />{source ? '收起 JSONL' : '查看 JSONL'}</Button>
+            <Button variant="ghost" onClick={() => onOpenScript(scene.line)}>在剧本中定位<ArrowRight /></Button>
+          </div>
+          {source && <pre>{episode.script.split('\n').slice(scene.line - 1, scene.throughLine).join('\n')}</pre>}
+        </div>}
+      </li>;
+    })}</ol> : !parsed.errors.length && <div className="studio-episode-empty">
+      <Clapperboard /><strong>还没有场次</strong>
+      <Button variant="ghost" onClick={onWriteScript}>编排第一场<ArrowRight /></Button>
+    </div>}
+    <footer className="studio-episode-script-file">
+      <span title={episode.scriptFile}>{episode.scriptFile}</span>
+      <Button variant="ghost" onClick={() => onOpenScript()}><CodeXml />打开剧本</Button>
+    </footer>
+  </section>;
+}
+
+function EpisodeDrafts({ manuscripts, episodes, episode, onChooseManuscript, onNotice, onOpenChat }: Pick<EpisodeLibraryProps,
+  'manuscripts' | 'episodes' | 'onChooseManuscript' | 'onNotice' | 'onOpenChat'> & { episode: StudioEpisode }) {
+  const [candidateId, setCandidateId] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  const selected = manuscripts.find(item => item.id === episode.selectedManuscriptId);
+  const belongs = (item: ManuscriptResource) => item.artifact.episodeId === episode.id;
+  const local = manuscripts.filter(belongs);
+  const others = manuscripts.filter(item => !belongs(item));
+  const preview = manuscripts.find(item => item.id === candidateId) ?? selected ?? local[0];
+  const origin = (item: ManuscriptResource) => episodes.find(row => row.id === item.artifact.episodeId)?.number;
+  async function select(resourceId?: string) {
     setChoosing(true);
     try {
-      await onChooseManuscript(id, resourceId);
-      setCandidateId('');
+      await onChooseManuscript(episode.id, resourceId);
+      if (resourceId) setCandidateId('');
       onNotice(resourceId ? '已设为本集定稿' : '已取消本集定稿');
     } catch (error) { onNotice(error instanceof Error ? error.message : '无法保存定稿', 'error'); }
     finally { setChoosing(false); }
   }
+  return <section className="studio-episode-drafts" aria-label="故事原稿">
+    {episode.selectedManuscriptId && !selected && <p role="alert">定稿无法读取，请重新选择。</p>}
+    {manuscripts.length > 0 && <div className="studio-episode-draft-tools">
+      <Select value={preview?.id ?? ''} onValueChange={setCandidateId} disabled={choosing}>
+        <SelectTrigger aria-label="选择预览原稿"><FileText /><SelectValue placeholder="查看其他集原稿">{preview?.title}</SelectValue></SelectTrigger>
+        <SelectContent className="studio-project-options" position="popper" align="start" sideOffset={4} collisionPadding={10}>
+          {[...local, ...others].map(item => <SelectItem key={item.id} value={item.id} textValue={item.title}>
+            <span className="studio-menu-copy"><span className="studio-menu-text">{item.title}</span>
+              <small>{belongs(item) ? item.id === selected?.id ? '本集定稿' : '本集原稿' : `第 ${origin(item) ?? '–'} 集 · 只读`}</small>
+            </span></SelectItem>)}
+        </SelectContent>
+      </Select>
+      {preview && (!belongs(preview) ? <span>其他集原稿 · 只读</span> : preview.id === selected?.id
+        ? <Button variant="ghost" disabled={choosing} onClick={() => void select()}>取消定稿</Button>
+        : <Button variant="ghost" disabled={choosing} onClick={() => void select(preview.id)}><Check />设为本集定稿</Button>)}
+    </div>}
+    {preview ? <article className="studio-episode-prose" aria-label={preview.title}><MessageMarkdown text={preview.text} /></article>
+      : <div className="studio-episode-empty"><FileText /><strong>本集还没有原稿</strong>
+        <Button variant="ghost" onClick={onOpenChat}><MessageCircle />在群聊中创作</Button>
+      </div>}
+  </section>;
+}
 
+export default function EpisodeLibrary({
+  project, episode, episodes, manuscripts, assets, parsed, projectPicker, loading, onSelect, onOpenChat, onWriteScript, onOpenScript,
+  onOpenStage, onCreate, onUpdate, onChooseManuscript, onNotice, onPublish, onDelete,
+}: EpisodeLibraryProps) {
+  const [editor, setEditor] = useState<'new' | 'edit'>();
+  const [deleting, setDeleting] = useState<StudioEpisode>();
+  const scroll = useRef<HTMLDivElement>(null);
+  const images = useMemo(() => new Map(publicationImages(project, assets).map(item => [item.ref, item])), [project, assets]);
   const script = episode?.script ?? '';
-  const { steps: scriptSteps, errors: scriptErrors } = useMemo(() => productionStageFor(project.stageId).parseDirectorScript(script), [script, project.stageId]);
-  const scenes = useMemo(() => sceneMarkers(script, scriptSteps), [script, scriptSteps]);
-  const preview = candidate ?? selected;
-  const visibleEpisodes = episodes.filter(item => `${item.number} ${item.title}`.toLowerCase().includes(query.trim().toLowerCase()));
-  const currentScene = scenes.find(scene => scene.line === sceneLine);
-  const currentSteps = currentScene ? scriptSteps.filter(step => step.line >= currentScene.line && step.line <= currentScene.throughLine) : [];
-  const sceneSource = currentScene ? script.split('\n').slice(currentScene.line - 1, currentScene.throughLine).join('\n') : '';
-  const draftState = episode?.selectedManuscriptId && !selected ? '定稿无法读取' : selected ? '已选定稿' : '未选定稿';
+  const scenes = useMemo(() => sceneMarkers(script, parsed.steps), [script, parsed.steps]);
+  const drafts = manuscripts.filter(item => item.artifact.episodeId === episode?.id);
+  const nextNumber = Math.max(project.lastEpisodeNumber ?? 0, episodes.at(-1)?.number ?? 0) + 1;
+  const canPreview = parsed.steps.length > 0 && !parsed.errors.length;
+  useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [episode?.id]);
 
-  useEffect(() => {
-    setCandidateId('');
-    setSceneLine(undefined);
-    setPreviewTab('manuscript');
-  }, [episode?.id]);
-
-  useEffect(() => { if (sceneScroll.current) sceneScroll.current.scrollTop = 0; }, [episode?.id]);
-
-  function inspectScene(line: number) {
-    setSceneLine(line);
-    setPreviewTab('scene');
-    if (matchMedia('(max-width: 900px)').matches) {
-      requestAnimationFrame(() => {
-        scenePreview.current?.focus({ preventScroll: true });
-        scenePreview.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-      });
-    }
+  async function saveInfo(title: string, summary: string) {
+    if (editor === 'new') await onCreate(title, summary);
+    else if (episode) await onUpdate(episode.id, title, summary);
   }
 
-  return <section className="studio-index studio-episode-page" aria-label="剧集管理">
-    <header className="studio-index-heading">
-      <div><Clapperboard size={22} /><h1>剧集</h1></div>
-      <Button size="sm" disabled={loading || !project.id} onClick={() => setEditor('new')}><Plus size={15} /> 新建剧集</Button>
-    </header>
-    <div className="studio-episode-window">
-      <nav className="studio-episode-navigator" aria-label="项目与剧集">
-        <div className="studio-episode-project">{projectPicker}</div>
-        <div className="studio-episode-nav-tools">
-          <label className="studio-episode-search"><Search size={14} aria-hidden="true" />
-            <input type="search" aria-label="搜索剧集" placeholder="搜索剧集" value={query} onChange={event => setQuery(event.target.value)} />
-          </label>
-          <h2>剧集 <span>{episodes.length}</span></h2>
-        </div>
-        <ul className="studio-episode-nav-list">{visibleEpisodes.map(item => {
-          const hasScript = Boolean(item.script.trim());
-          return <li key={item.id}>
-            <Button variant="ghost" className="studio-episode-nav-item" title={episodeLabel(item)}
-              aria-current={item.id === episode?.id ? 'true' : undefined}
-              aria-label={`${episodeLabel(item)}，${hasScript ? '已有剧本' : '待编排'}`}
-              onClick={() => onSelect(item.id)}>
-              <span className="studio-episode-index">{String(item.number).padStart(2, '0')}</span>
-              <span>{item.title}</span>
-              {hasScript && <CodeXml size={13} aria-hidden="true" />}
-            </Button>
-          </li>;
-        })}</ul>
-        {!visibleEpisodes.length && <p className="studio-episode-nav-empty">{loading ? '正在读取…' : query ? '没有匹配的剧集' : '暂无剧集'}</p>}
-      </nav>
-
-      <div className="studio-episode-main">
-        <header className="studio-episode-bar">
-          <div className="studio-episode-location"><Clapperboard size={15} /><span>{episode ? `第 ${episode.number} 集` : '剧集'}</span></div>
-          {episode && <div className="studio-episode-bar-actions">
-            <Button size="sm" variant="ghost" disabled={loading} onClick={onOpenChat}><MessageCircle size={14} /> 群聊</Button>
-            {onPublish && <Button size="sm" variant="outline" disabled={loading} onClick={() => onPublish(episode.id)}><Globe size={14} /> 发布</Button>}
-          </div>}
-        </header>
-        {loading ? <div className="studio-episode-empty" role="status">正在读取剧集…</div> : !episode ? <div className="studio-episode-empty">
-          <Clapperboard size={25} strokeWidth={1.4} /><h2>还没有剧集</h2>
-          <Button size="sm" variant="outline" disabled={!project.id} onClick={() => setEditor('new')}><Plus size={14} /> 新建第一集</Button>
-        </div> : <>
-          <div className="studio-episode-body">
-            <section className="studio-episode-canvas" aria-label="本集剧本" ref={sceneScroll}>
-              <header className="studio-episode-heading">
-                <div><h2>{episode.title}</h2>{episode.summary && <p>{episode.summary}</p>}</div>
-                <div className="studio-episode-edit-actions">
-                  <Button variant="ghost" size="icon-sm" title="编辑剧集信息" aria-label="编辑剧集信息" onClick={() => setEditor('edit')}><Pencil size={14} /></Button>
-                  <Button variant="ghost" size="icon-sm" className="studio-danger-ghost" title="删除剧集" aria-label="删除剧集" onClick={() => setDeleting(episode)}><Trash2 size={14} /></Button>
-                </div>
-              </header>
-              <section className="studio-episode-script" aria-labelledby="studio-episode-scenes-heading">
-                <div className="studio-episode-sectionbar">
-                  <h3 id="studio-episode-scenes-heading"><List size={15} /> 场次 <span>{scenes.length}</span></h3>
-                  <Button size="sm" variant="ghost" disabled={choosing} onClick={onWriteScript}><Pencil size={14} /> {script.trim() ? '继续编排' : '编排剧本'}</Button>
-                </div>
-                {scriptErrors.length > 0 && <Button variant="ghost" size="sm" className="studio-episode-errors" onClick={onOpenScript}><CodeXml size={14} /> {scriptErrors.length} 处语法问题 · 查看剧本</Button>}
-                {scenes.length ? <div className="studio-episode-scenes">
-                  <div className="studio-episode-scene-columns" aria-hidden="true"><span>名称</span><span>步骤</span><span>行号</span></div>
-                  <ol>{scenes.map((scene, index) => <li key={scene.line}>
-                    <Button variant="ghost" className="studio-episode-scene-row" aria-pressed={previewTab === 'scene' && currentScene?.line === scene.line}
-                      onClick={() => inspectScene(scene.line)}>
-                      <span className="studio-episode-scene-name"><span className="studio-episode-index">{String(index + 1).padStart(2, '0')}</span><Clapperboard size={14} /><span title={scene.label}>{scene.label}</span></span>
-                      <span>{scene.count}</span><span>{scene.line}–{scene.throughLine}</span>
-                    </Button>
-                  </li>)}</ol>
-                </div> : !script.trim() && <div className="studio-episode-empty studio-episode-empty-scene">
-                  <Clapperboard size={25} strokeWidth={1.4} /><h4>还没有场次</h4>
-                  <Button size="sm" variant="outline" disabled={choosing} onClick={onWriteScript}><ArrowRight size={14} /> 编排第一场</Button>
-                </div>}
-              </section>
-              <div className="studio-episode-script-file">
-                <CodeXml size={16} /><span title={episode.scriptFile}>{episode.scriptFile}</span>
-                <Button size="sm" variant="ghost" onClick={onOpenScript}><CodeXml size={14} /> 查看 JSONL</Button>
-              </div>
-            </section>
-
-            <aside className="studio-episode-preview" aria-label="剧集内容预览" tabIndex={-1} ref={scenePreview}>
-              <Tabs value={previewTab} onValueChange={value => setPreviewTab(value as 'manuscript' | 'scene')}>
-                <TabsList aria-label="预览内容">
-                  <TabsTrigger value="manuscript"><FileText size={14} /> 故事定稿</TabsTrigger>
-                  <TabsTrigger value="scene"><Clapperboard size={14} /> 场次详情</TabsTrigger>
-                </TabsList>
-                <TabsContent value="manuscript" className="studio-episode-preview-content">
-                  {manuscripts.length > 0 && <Select value={preview?.id ?? ''} onValueChange={setCandidateId}>
-                    <SelectTrigger aria-label="选择预览原稿"><SelectValue placeholder="选择项目原稿" /></SelectTrigger>
-                    <SelectContent className="studio-model-options">{manuscripts.map(item => <SelectItem key={item.id} value={item.id}>
-                      {item.title}{item.id === selected?.id ? ' · 定稿' : ''}
-                    </SelectItem>)}</SelectContent>
-                  </Select>}
-                  {preview ? <article className="studio-episode-document" aria-label={preview.title}>
-                    <div className="studio-episode-prose"><MessageMarkdown text={preview.text} /></div>
-                    <footer>{preview.id === selected?.id
-                      ? <Button size="sm" variant="ghost" disabled={choosing} onClick={() => void select(episode.id)}>取消定稿</Button>
-                      : <Button size="sm" variant="outline" disabled={choosing} onClick={() => void select(episode.id, preview.id)}>设为本集定稿</Button>}
-                    </footer>
-                  </article> : <div className="studio-episode-empty">
-                    <FileText size={25} strokeWidth={1.4} /><h4>{draftState}</h4>
-                    {!manuscripts.length && <Button size="sm" variant="outline" onClick={onOpenChat}><MessageCircle size={14} /> 在群聊中创作</Button>}
-                  </div>}
-                </TabsContent>
-                <TabsContent value="scene" className="studio-episode-preview-content">
-                  {currentScene ? <article className="studio-episode-document">
-                    <header><span className="studio-episode-document-status">{currentScene.count} 步 · L{currentScene.line}–L{currentScene.throughLine}</span>
-                      <h3>{currentScene.label}</h3></header>
-                    <ol className="studio-episode-step-list">{currentSteps.map(({ line, step }) => <li key={line}>
-                      <span>L{line}</span><code>{step.op}</code>{'text' in step && <p>{String(step.text)}</p>}
-                    </li>)}</ol>
-                    <details className="studio-episode-scene-source"><summary>JSONL</summary><pre>{sceneSource}</pre></details>
-                    <footer><Button size="sm" variant="outline" onClick={onOpenScript}><CodeXml size={14} /> 打开剧本</Button></footer>
-                  </article> : <div className="studio-episode-empty"><Clapperboard size={25} strokeWidth={1.4} /><h4>选择一个场次</h4></div>}
-                </TabsContent>
-              </Tabs>
-            </aside>
+  return <>
+    <StudioPageFrame diffuse className="studio-episode-page" title="剧集" label="剧集管理" scrollRef={scroll}
+      tools={<div className="studio-page-project">{projectPicker}</div>}
+      action={<Button className="studio-page-action" disabled={loading || !project.id} onClick={() => setEditor('new')}><Plus />新建剧集</Button>}>
+      {loading ? <p className="studio-index-empty" role="status">正在读取剧集…</p> : !episode ? <div className="studio-episode-empty">
+        <Clapperboard /><h2 className="studio-page-subheading">还没有剧集</h2>
+        <Button variant="ghost" disabled={!project.id} onClick={() => setEditor('new')}><Plus />新建第一集</Button>
+      </div> : <div className="studio-episode-layout" data-single={episodes.length === 1 || undefined}>
+        <section className="studio-episode-hero" aria-label="本集概览">
+          <div className="studio-episode-still" key={episode.id}><EpisodeArt episode={episode} images={images} /></div>
+          <StudioLibraryMenu kind="剧集" title={episodeLabel(episode)} onEdit={() => setEditor('edit')} onDelete={() => setDeleting(episode)} />
+          <div className="studio-episode-heading" aria-live="polite" aria-atomic="true">
+            <div className="studio-episode-facts">
+              {episode.title !== `第 ${episode.number} 集` && <span>第 {episode.number} 集</span>}
+              <span>{productionStageFor(episode.stageId).name}</span>
+              <span>{parsed.errors.length ? '剧本待修正' : scenes.length ? `${scenes.length} 场 · ${parsed.steps.length} 步` : projectEpisode(episode).status}</span>
+              {episodes.length === 1 && <span title={new Date(episode.updatedAt).toLocaleString('zh-CN')}>{formatUpdated(episode.updatedAt)}</span>}
+            </div>
+            <h2 title={episode.title}>{episode.title}</h2>
+            {episode.summary && <p title={episode.summary}>{episode.summary}</p>}
           </div>
-          <footer className="studio-episode-pathbar">
-            <span><Clapperboard size={13} /><span>{episodeLabel(episode)}</span><ChevronRight size={11} /><CodeXml size={13} /><span>{episode.scriptFile}</span></span>
-            <span>{scenes.length} 场 · {scriptSteps.length} 步</span>
-          </footer>
-        </>}
-      </div>
-    </div>
+          <div className="studio-episode-actions">
+            <Button variant="ghost" className="studio-episode-continue" onClick={onOpenChat}>继续创作<ArrowRight /></Button>
+            {canPreview && <Button variant="ghost" onClick={onOpenStage}><Play />舞台预览</Button>}
+            {onPublish && <Button variant="ghost" onClick={() => onPublish(episode.id)}><Globe />发布</Button>}
+          </div>
+        </section>
+        {episodes.length > 1 && <EpisodeList key={episodes.length} episodes={episodes} episode={episode} images={images} onSelect={onSelect} />}
+        <Tabs className="studio-episode-preview" key={episode.id} defaultValue={script.trim() || !drafts.length ? 'scenes' : 'drafts'}>
+          <div className="studio-episode-sectionbar">
+            <TabsList aria-label="本集内容">
+              <TabsTrigger value="scenes">场次<span>{scenes.length}</span></TabsTrigger>
+              <TabsTrigger value="drafts">原稿<span>{drafts.length}</span></TabsTrigger>
+            </TabsList>
+            {(script.trim() || drafts.length > 0) && <Button variant="ghost" onClick={onWriteScript}><Pencil />{script.trim() ? '继续编排' : '编排剧本'}</Button>}
+          </div>
+          <TabsContent value="scenes"><EpisodeScenes episode={episode} parsed={parsed} scenes={scenes} onOpenScript={onOpenScript} onWriteScript={onWriteScript} /></TabsContent>
+          <TabsContent value="drafts"><EpisodeDrafts episode={episode} episodes={episodes} manuscripts={manuscripts} onOpenChat={onOpenChat}
+            onChooseManuscript={onChooseManuscript} onNotice={onNotice} /></TabsContent>
+        </Tabs>
+      </div>}
+    </StudioPageFrame>
     {deleting && <WorkspaceDeleteDialog label={`${project.title} · ${episodeLabel(deleting)}`} episode
       onDelete={() => onDelete(deleting.id)} onClose={() => setDeleting(undefined)} />}
     {(editor === 'new' || editor === 'edit' && episode) && <DetailsDialog
@@ -284,5 +333,5 @@ export default function EpisodeLibrary({
       summaryLabel="本集简介" initialSummary={editor === 'new' ? '' : episode?.summary ?? ''}
       submitLabel={editor === 'new' ? '创建剧集' : '保存'}
       onSave={saveInfo} onClose={() => setEditor(undefined)} />}
-  </section>;
+  </>;
 }

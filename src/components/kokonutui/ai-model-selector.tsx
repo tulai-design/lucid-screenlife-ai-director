@@ -10,7 +10,8 @@
  * @github: https://github.com/kokonut-labs/kokonutui
  */
 
-import { ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ChevronDown, Settings2 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useChatPanelPlacement } from "./useChatPanelPlacement";
@@ -27,6 +28,7 @@ export interface ModelOption {
   id: string;
   name: string;
   description?: string;
+  status?: string;
   /** A mark shown before the name. Claude models get the Claude mark. */
   icon?: ReactNode;
   /** Effort levels the model supports, lowest first. */
@@ -46,6 +48,7 @@ interface AIModelSelectorProps {
   value?: ModelSelection;
   defaultValue?: ModelSelection;
   onChange?: (value: ModelSelection) => void;
+  onManage?: () => void;
   defaultOpen?: boolean;
   disabled?: boolean;
   className?: string;
@@ -271,6 +274,7 @@ export default function AIModelSelector({
   value: valueProp,
   defaultValue,
   onChange,
+  onManage,
   defaultOpen = false,
   disabled = false,
   className,
@@ -409,13 +413,18 @@ export default function AIModelSelector({
                 exit={{
                   opacity: 0,
                   scale: 0.97,
-                  y: 4,
+                  y: placement?.below ? -4 : 4,
                   transition: { duration: 0.12, ease: EASE_OUT },
                 }}
                 id={panelId}
-                initial={{ opacity: 0, scale: 0.97, y: 4 }}
+                initial={{ opacity: 0, scale: 0.97, y: placement?.below ? -4 : 4 }}
                 transition={{ duration: 0.16, ease: EASE_OUT }}
               >
+                {onManage && <div data-model-heading="">
+                  <span>导演模型</span>
+                  <Button type="button" size="icon" variant="ghost" aria-label="管理角色与模型" title="管理角色与模型"
+                    onClick={() => { setOpen(false); onManage(); }}><Settings2 aria-hidden="true" /></Button>
+                </div>}
                 <div aria-label="模型" role="radiogroup">
                   {models.map((option, index) => {
                     const selected = option.id === model.id;
@@ -434,10 +443,12 @@ export default function AIModelSelector({
                         tabIndex={selected ? 0 : -1}
                         type="button"
                       >
-                        <span className="flex size-4 shrink-0 items-center justify-center self-start pt-1 [&>*]:size-3.5">
+                        {selected && <motion.span aria-hidden="true" data-model-selection="" layoutId={panelId}
+                          transition={{ type: "spring", stiffness: 480, damping: 39 }} />}
+                        <span data-model-mark="" className="flex size-4 shrink-0 items-center justify-center self-start pt-1 [&>*]:size-3.5">
                           <ModelMark model={option} />
                         </span>
-                        <span className="min-w-0 flex-1">
+                        <span data-model-copy="" className="min-w-0 flex-1">
                           <span className="block truncate text-sm text-zinc-900 dark:text-zinc-100" title={option.name}>
                             {option.name}
                           </span>
@@ -447,7 +458,8 @@ export default function AIModelSelector({
                             </span>
                           )}
                         </span>
-                        <span className="flex size-4 shrink-0 items-center justify-center">
+                        {option.status && <span data-model-status="">{option.status}</span>}
+                        <span data-model-check="" className="flex size-4 shrink-0 items-center justify-center">
                           {selected && (
                             <svg
                               aria-hidden="true"

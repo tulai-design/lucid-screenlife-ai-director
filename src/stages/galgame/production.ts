@@ -4,7 +4,7 @@ import type { ProductionArtifact } from '../../director/artifactProtocol.ts';
 import type { ContractIssue } from '../../director/productionContract.ts';
 import { ASSET_ID } from '../../director/projectAssets.ts';
 import { candidateBeat, evidenceLayout, stageStepLocation, type StageStepEvidence } from '../../director/stageEvidence.ts';
-import { builtins, SOUND_URLS } from './catalog.ts';
+import { builtins, bundledUrl, SOUND_URLS } from './catalog.ts';
 import { parseStory } from './engine/compile.ts';
 import { id, instruction, manifestSchema, StoryError, type Manifest } from './engine/protocol.ts';
 import { revealTimes, typeset, typingCues } from './engine/typeset.ts';
@@ -345,6 +345,17 @@ export const galgameProduction = {
     return `${loc.sceneId} / ${loc.beatId} · 节点 ${step.id} · ${quote}`;
   },
   SCRIPT_MEDIA_FIELDS: ['src'], BUILTIN_SOUND_IDS: Object.keys(SOUND_URLS),
+  // A work can register many portraits before its first background. Use the actual opening shot.
+  episodeStill(script: string) {
+    const { info, steps } = readProduction(script);
+    for (const { step } of steps) {
+      if (step.op !== 'bg.show' || typeof step.asset !== 'string') continue;
+      const image = info?.assets[step.asset];
+      if (image?.type === 'image') return { ref: image.src };
+      const builtin = builtins[step.asset as keyof typeof builtins];
+      if (builtin?.type === 'image') return { url: bundledUrl(builtin.file) };
+    }
+  },
   referencedAssets(script: string) { return [...new Set(Object.values(readProduction(script).info?.assets ?? {}).map(a => a.src.slice(6)))]; },
   isBundledMedia(path: string) { return Object.values(SOUND_URLS).includes(path); },
   serializeJsonl(steps: readonly unknown[]) { return steps.map(step => JSON.stringify(step)).join('\n'); },

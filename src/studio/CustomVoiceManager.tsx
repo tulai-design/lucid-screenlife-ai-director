@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AudioLines, Copy, RefreshCw, Trash2 } from 'lucide-react';
+import StudioModal from './StudioModal';
+import StarterIcon from './StarterIcon';
+import { Copy, RefreshCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { manageCustomVoice } from './agentClient';
 
 type Voice = { id: string; reference?: string; status?: string; description?: string; expires_at?: number };
@@ -40,22 +42,43 @@ export default function CustomVoiceManager({ onClose }: { onClose(): void }) {
   }
   const status: Record<string, string> = { processing: '处理中', active: '可用', expired: '已过期', failed: '失败' };
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="studio-dialog studio-voice-manager">
-      <DialogHeader><DialogTitle>自定义声音</DialogTitle><DialogDescription>当前 APIMart 账户的声音。可让音效成员用项目中的 2–30 秒 WAV/MP3 样本注册。</DialogDescription></DialogHeader>
-      {selected ? <>
-        <p>删除「{selected.description || selected.id}」？后续生成将无法再使用此声音引用。</p>
-        <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setSelected(undefined)}>返回列表</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2 size={14} />确认删除</Button></DialogFooter>
-      </> : <>
-        <Button variant="ghost" size="sm" disabled={loading} onClick={() => { setNotice(''); setVersion(value => value + 1); }}><RefreshCw size={14} />刷新状态</Button>
-        {loading ? <p role="status">正在读取声音…</p> : items.length ? <ul className="studio-voice-list">{items.map(item => <li key={item.id}>
-          <AudioLines size={17} /><div><strong>{item.description || item.id}</strong><small>{status[item.status ?? ''] ?? '状态未知'}{item.expires_at ? ' · ' + new Date(item.expires_at * 1000).toLocaleString() + ' 到期' : ''}</small><small>{item.reference || item.id}</small></div>
-          <Button variant="ghost" size="icon-sm" disabled={item.status !== 'active' || !item.reference} aria-label="复制声音引用" onClick={() => { void navigator.clipboard.writeText(item.reference!).then(() => setNotice('已复制声音引用'), () => setError('复制失败')); }}><Copy size={14} /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label={'删除声音 ' + item.id} onClick={() => setSelected(item)}><Trash2 size={14} /></Button>
-        </li>)}</ul> : !error && <p>暂无自定义声音</p>}
-        <DialogFooter><Button variant="outline" size="sm" disabled={loading || page === 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span>第 {page} 页</span><Button variant="outline" size="sm" disabled={loading || items.length < 20} onClick={() => setPage(value => value + 1)}>下一页</Button></DialogFooter>
+    <StudioModal className="studio-voice-manager" showCloseButton={!busy}>
+      <DialogHeader>
+        <DialogTitle><StarterIcon role="sound_designer" />{selected ? '删除自定义声音？' : '自定义声音'}</DialogTitle>
+        <DialogDescription>{selected ? '删除后，后续生成将无法再使用此声音引用。' : 'APIMart 账户音色。可让音效成员用项目中 2–30 秒的 WAV 或 MP3 样本注册。'}</DialogDescription>
+      </DialogHeader>
+      {selected ? <p className="studio-modal-body">{selected.description || selected.id}</p> : <>
+        <div className="studio-voice-toolbar"><span>本页 {items.length} 个声音</span>
+          <Button variant="ghost" size="sm" disabled={loading} onClick={() => { setNotice(''); setVersion(value => value + 1); }}><RefreshCw />刷新状态</Button>
+        </div>
+        <div className="studio-modal-body">
+          {loading ? <p role="status">正在读取声音…</p> : items.length ? <ul className="studio-voice-list">
+            {items.map(item => <li key={item.id}>
+              <span aria-hidden="true">{Array.from(item.description || item.id)[0]}</span>
+              <div><strong>{item.description || item.id}</strong>
+                <small data-ready={item.status === 'active'}>{status[item.status ?? ''] ?? '状态未知'}{item.expires_at ? ' · ' + new Date(item.expires_at * 1000).toLocaleString() + ' 到期' : ''}</small>
+                <small>{item.reference || item.id}</small>
+              </div>
+              <Button variant="ghost" size="icon" disabled={item.status !== 'active' || !item.reference} aria-label="复制声音引用" onClick={async () => {
+                setNotice(''); setError('');
+                try { await navigator.clipboard.writeText(item.reference!); setNotice('已复制声音引用'); }
+                catch { setError('复制失败'); }
+              }}><Copy /></Button>
+              <Button variant="ghost" size="icon" className="studio-danger-ghost" aria-label={'删除声音 ' + item.id} onClick={() => { setError(''); setNotice(''); setSelected(item); }}><Trash2 /></Button>
+            </li>)}
+          </ul> : !error && <p>{page > 1 ? '没有更多声音' : '暂无自定义声音'}</p>}
+        </div>
       </>}
       {error && <p role="alert" className="studio-dialog-error">{error}</p>}
       {notice && <small role="status">{notice}</small>}
-    </DialogContent>
+      <DialogFooter>{selected ? <>
+        <Button variant="ghost" disabled={busy} onClick={() => { setSelected(undefined); setError(''); }}>返回列表</Button>
+        <Button variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2 />确认删除</Button>
+      </> : <>
+        <Button variant="ghost" disabled={loading || page === 1} onClick={() => setPage(value => value - 1)}>上一页</Button>
+        <span>第 {page} 页</span>
+        <Button variant="ghost" disabled={loading || items.length < 20} onClick={() => setPage(value => value + 1)}>下一页</Button>
+      </>}</DialogFooter>
+    </StudioModal>
   </Dialog>;
 }

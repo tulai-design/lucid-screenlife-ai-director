@@ -114,6 +114,8 @@ export interface StudioProject {
   description: string;
   baseUrl: string | null;
   bundledAssets: string[];
+  /** Library-only artwork. This never changes published episode covers. */
+  libraryCover?: string;
   voiceProfiles?: VoiceProfile[];
   lastEpisodeNumber?: number;
   continuity?: { revision: number; text: string; updatedAt: number };
@@ -229,11 +231,11 @@ export interface ProjectAsset {
   cover?: Blob;
 }
 
-export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'description' | 'updatedAt'>;
+export type ProjectSummary = Pick<StudioProject, 'id' | 'title' | 'description' | 'stageId' | 'updatedAt' | 'libraryCover'>;
 export async function listProjects(): Promise<ProjectSummary[]> {
   const db = await database();
   const records: StudioProject[] = await result(db.transaction('projects').objectStore('projects').getAll());
-  return records.map(({ id, title, description, updatedAt }) => ({ id, title, description: description ?? '', updatedAt })).sort((a, b) => b.updatedAt - a.updatedAt);
+  return records.map(({ id, title, description, stageId, updatedAt, libraryCover }) => ({ id, title, stageId, libraryCover, description: description ?? '', updatedAt })).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function getProject(id: string): Promise<StudioProject | undefined> {
@@ -715,6 +717,29 @@ export async function updateProjectInfo(id: string, title?: string, description?
   });
 }
 
+// Commit the uploaded image, its resource record and the cover choice together.
+export async function saveProjectCover(id: string, choice: string | null, upload?: File) {
+  const image = upload && projectFiles(id, [upload])[0];
+  if (image && !image.type.startsWith('image/')) throw new Error('请选择图片');
+  const artifact = image && await mediaArtifact(image);
+  return write(['projects', 'assets', ...(image ? ['artifacts', 'artifactHeads'] : [])], async tx => {
+    const projects = tx.objectStore('projects');
+    const project = await result<StudioProject | undefined>(projects.get(id));
+    if (!project) throw new Error('本地项目不存在');
+    const assets = tx.objectStore('assets');
+    if (image) {
+      await result(assets.add(image));
+      await putMediaArtifact(tx, artifact);
+    } else if (choice?.startsWith('asset:')) {
+      const asset = await result<ProjectAsset | undefined>(assets.get(choice.slice(6)));
+      if (asset?.projectId !== id || !asset.type.startsWith('image/')) throw new Error('请选择本项目的图片');
+    }
+    const next = { ...project, libraryCover: image ? `asset:${image.id}` : choice ?? undefined, updatedAt: Date.now() };
+    await result(projects.put(next));
+    return { project: next, image };
+  });
+}
+
 export async function deleteLocalProject(projectId: string) {
   if (!isLocalProject(projectId)) throw new Error('只能删除本地项目');
   const childStores = ARTIFACT_STORES.filter(name => name !== 'projects');
@@ -787,10 +812,13 @@ export async function deleteProjectResource(projectId: string, resourceId: strin
 }
 
 export async function deleteProjectAsset(projectId: string, assetId: string): Promise<void> {
-  await write('assets', async tx => {
+  await write(['assets', 'projects'], async tx => {
     const store = tx.objectStore('assets');
     const asset: ProjectAsset | undefined = await result(store.get(assetId));
     if (!asset || asset.projectId !== projectId) throw new Error('素材已删除或不存在');
+    const projects = tx.objectStore('projects');
+    const project = await result<StudioProject | undefined>(projects.get(projectId));
+    if (project?.libraryCover === `asset:${assetId}`) await result(projects.put({ ...project, libraryCover: undefined }));
     await result(store.delete(assetId));
   });
 }

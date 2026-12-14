@@ -12,14 +12,15 @@
 
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
-  type CSSProperties,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useChatPanelPlacement } from "./useChatPanelPlacement";
 
@@ -32,6 +33,7 @@ export interface ContextSegment {
 }
 
 interface AIContextMeterProps {
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   /**
    * What fills the context window, in the order to draw it. When omitted, a
    * demo conversation grows on its own.
@@ -43,6 +45,8 @@ interface AIContextMeterProps {
   capacityUnknown?: boolean;
   compactDisabled?: boolean;
   compactLabel?: string;
+  compactHint?: string;
+  usageLabel?: string;
   detail?: ReactNode;
   expanded?: boolean;
   onExpandedChange?(open: boolean): void;
@@ -55,41 +59,6 @@ interface AIContextMeterProps {
   defaultOpen?: boolean;
   className?: string;
 }
-
-/** A 4×4 Bayer matrix: the order in which pixels switch on as density rises. */
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
-/** An inline SVG of 1-bit pixels, used as a mask so any background color shows through. */
-function pixelMask(
-  columns: number,
-  rows: number,
-  densityAt: (row: number) => number,
-  cell: number
-): CSSProperties {
-  let rects = "";
-  for (let y = 0; y < rows; y++) {
-    const on = Math.round(densityAt(y) * 16);
-    for (let x = 0; x < columns; x++) {
-      if (BAYER[(y % 4) * 4 + (x % 4)] < on) {
-        rects += `<rect x='${x}' y='${y}' width='1' height='1'/>`;
-      }
-    }
-  }
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${columns}' height='${rows}' shape-rendering='crispEdges'>${rects}</svg>`;
-  const image = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-  const size = `${columns * cell}px ${rows * cell}px`;
-  return {
-    maskImage: image,
-    WebkitMaskImage: image,
-    maskSize: size,
-    WebkitMaskSize: size,
-    maskPosition: "left bottom",
-    WebkitMaskPosition: "left bottom",
-  };
-}
-
-const FREE_DITHER = pixelMask(4, 4, () => 0.25, 2);
-const FREE_SWATCH = pixelMask(4, 4, () => 0.5, 1);
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const FALLBACK_COLORS = [
@@ -226,6 +195,7 @@ const formatTokens = (tokens: number) =>
     ? `${(tokens / 1000).toFixed(tokens >= 10_000 ? 0 : 1)}k`
     : `${Math.round(tokens)}`;
 
+const exactTokens = (value: number) => Math.round(value).toLocaleString();
 const percent = (value: number) => value > 0 && value < 0.1 ? "<0.1%" : `${value.toFixed(1)}%`;
 export const contextPercent = (share: number) => share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
 
@@ -294,6 +264,8 @@ function Breakdown({
   knownLimit,
   compactDisabled,
   compactLabel,
+  compactHint,
+  usageLabel,
   detail,
 }: {
   segments: ContextSegment[];
@@ -304,131 +276,70 @@ function Breakdown({
   knownLimit: boolean;
   compactDisabled?: boolean;
   compactLabel?: string;
+  compactHint?: string;
+  usageLabel?: string;
   detail?: ReactNode;
 }) {
   const [active, setActive] = useState<string | null>(null);
   const used = segments.reduce((sum, segment) => sum + segment.tokens, 0);
   const free = Math.max(0, limit - used);
   const shownUsed = useTweened(used);
+  const share = shownUsed / limit;
+  const warning = knownLimit ? warningColor(share, compactAt) : undefined;
 
   return (
-    <div className="w-72 p-3">
-      <div className="mb-3 flex items-baseline justify-between gap-2">
-        <p className="shrink-0 font-medium text-sm text-zinc-900 dark:text-zinc-100">上下文窗口</p>
-        <p className="text-right text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
-          {formatTokens(shownUsed)}{knownLimit ? ` / ${limit.toLocaleString()} Token` : " Token · 容量未知"}
-        </p>
+    <div data-context-breakdown="">
+      <div data-context-heading="">
+        <div>
+          <p>上下文窗口{usageLabel && <small> · {usageLabel}</small>}</p>
+          <p><strong>{exactTokens(shownUsed)}</strong>{knownLimit ? ` / ${limit.toLocaleString()} Token` : " Token · 容量未知"}</p>
+        </div>
+        {knownLimit && <span className={warning} data-context-share="" data-warning={warning ? true : undefined}>
+          <Ring share={share} /><span>{contextPercent(share)}</span>
+        </span>}
       </div>
+      {knownLimit && <p>剩余 {exactTokens(free)} · 建议在 {Math.round(compactAt * 100)}% 前压缩</p>}
 
-      {/* One bar for the whole window, a segment per source. The tick marks
-          where the conversation compacts. */}
-      <div className="relative" onPointerLeave={() => setActive(null)} data-context-bar="">
-        {/* Free space and the zone past the compact line are dithered, so
-            the solid segments read as what is actually used. */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-0 left-0 rounded-l-full bg-zinc-400 dark:bg-zinc-500"
-          style={{ ...FREE_DITHER, width: knownLimit ? `${compactAt * 100}%` : "0%" }}
-        />
-        <span
-          aria-hidden="true"
-          className={cn("absolute inset-y-0 right-0 rounded-r-full", warningColor(used / limit, compactAt) ?? neutralColor, "bg-current")}
-          style={{ ...FREE_DITHER, width: knownLimit ? `${(1 - compactAt) * 100}%` : "0%" }}
-        />
-        <div className="relative flex h-2 overflow-hidden rounded-full">
-          {segments.map((segment, index) => (
-            <span
-              className={cn(
-                "h-full transition-[width,opacity] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-                index > 0 && segment.tokens > 0 && "ml-px",
-                colors[index],
-                active && active !== segment.id && "opacity-30"
-              )}
-              key={segment.id}
-              onPointerEnter={() => setActive(segment.id)}
-              style={{ width: `${(segment.tokens / limit) * 100}%` }}
-            />
+      {/* The ring shows capacity. Normalize the breakdown to the tokens in use. */}
+      {used > 0 && <div data-context-composition="" onPointerLeave={() => setActive(null)}>
+        <p>用量构成</p>
+        <div data-context-bar="" aria-hidden="true" onPointerLeave={() => setActive(null)}>
+          {segments.map(({ id, tokens }, index) => tokens > 0 && (
+            <span key={id} className={colors[index]} style={{ width: `${tokens / used * 100}%` }}
+              data-dimmed={active && active !== id ? true : undefined} onPointerEnter={() => setActive(id)} />
           ))}
         </div>
-        <span
-          aria-hidden="true"
-          className="absolute -top-1 -bottom-1 w-px bg-zinc-400 dark:bg-zinc-500"
-          style={{ left: `${compactAt * 100}%`, display: knownLimit ? undefined : "none" }}
-        />
-      </div>
-      {knownLimit && <p className="mt-1.5 text-right text-[11px] text-zinc-400 dark:text-zinc-500">
-        建议在 {Math.round(compactAt * 100)}% 前压缩
-      </p>}
-
-      <ul className="mt-2 space-y-0.5">
-        {segments.map((segment, index) =>
-          segment.tokens > 0 ? (
-            <li
-              className={cn(
-                "flex items-center gap-2 rounded-lg px-1.5 py-1 text-xs transition-colors duration-150",
-                active === segment.id && "bg-zinc-100 dark:bg-white/5"
-              )}
-              key={segment.id}
-              onPointerEnter={() => setActive(segment.id)}
-              onPointerLeave={() => setActive(null)}
-            >
-              <span className={cn("size-2 rounded-[3px]", colors[index])} />
-              <span className="text-zinc-700 dark:text-zinc-300">
-                {segment.label}
-              </span>
-              <span className="ml-auto text-zinc-500 tabular-nums dark:text-zinc-400">
-                <Tweened format={formatTokens} value={segment.tokens} />
-              </span>
-              {knownLimit && <span className="w-11 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
-                <Tweened
-                  format={percent}
-                  value={(segment.tokens / limit) * 100}
-                />
-              </span>}
+        <ul>
+          {segments.map(({ id, tokens, label }, index) => tokens > 0 && (
+            <li key={id} data-active={active === id || undefined}
+              onPointerEnter={() => setActive(id)} onPointerLeave={() => setActive(null)}>
+              <span className={colors[index]} />{label}
+              <span><Tweened format={exactTokens} value={tokens} /></span>
+              <span><Tweened format={percent} value={tokens / used * 100} /></span>
             </li>
-          ) : null
-        )}
-        {knownLimit && <li className="flex items-center gap-2 px-1.5 py-1 text-xs">
-          <span
-            className="size-2 bg-zinc-400 dark:bg-zinc-500"
-            style={FREE_SWATCH}
-          />
-          <span className="text-zinc-500 dark:text-zinc-400">剩余空间</span>
-          <span className="ml-auto text-zinc-500 tabular-nums dark:text-zinc-400">
-            <Tweened format={formatTokens} value={free} />
-          </span>
-          <span className="w-11 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
-            <Tweened format={percent} value={(free / limit) * 100} />
-          </span>
-        </li>}
-      </ul>
-
+          ))}
+        </ul>
+      </div>}
       {detail}
-      {onCompact && (
-        <div className="mt-3 flex items-center justify-between border-zinc-100 border-t pt-3 dark:border-white/10">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            整理较早消息
-          </p>
-          <button
-            className="h-7 rounded-full bg-zinc-900 px-3 font-medium text-white text-xs shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(0_0_0/0.16)] outline-hidden transition-colors duration-150 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-zinc-400/60 active:bg-zinc-700 disabled:bg-zinc-200 disabled:text-zinc-400 dark:bg-white dark:text-zinc-900 dark:disabled:bg-white/10 dark:disabled:text-zinc-500 dark:active:bg-zinc-300 dark:hover:bg-zinc-200"
-            disabled={compactDisabled ?? (used / limit < 0.4)}
-            onClick={onCompact}
-            type="button"
-          >
-            {compactLabel ?? "压缩上下文"}
-          </button>
-        </div>
-      )}
+      {onCompact && <div data-context-actions="">
+        <p>{compactHint ?? "整理较早消息"}</p>
+        <Button size="sm" type="button" disabled={compactDisabled ?? (used / limit < 0.4)} onClick={onCompact}>
+          {compactLabel ?? "压缩上下文"}
+        </Button>
+      </div>}
     </div>
   );
 }
 
 export default function AIContextMeter({
+  triggerRef: suppliedTriggerRef,
   segments: segmentsProp,
   limit: suppliedLimit = 200_000,
   capacityUnknown = false,
   compactDisabled,
   compactLabel,
+  compactHint,
+  usageLabel,
   detail,
   expanded,
   onExpandedChange,
@@ -469,7 +380,8 @@ export default function AIContextMeter({
     onExpandedChange?.(next);
   }, [expanded, onExpandedChange]);
   const panelId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const localTriggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = suppliedTriggerRef ?? localTriggerRef;
   const { panelRef, placement } = useChatPanelPlacement(open, "right");
 
   // Closes on Escape or a press outside, like any popover.
@@ -477,7 +389,7 @@ export default function AIContextMeter({
     if (!open) {
       return;
     }
-    const onPointer = (event: PointerEvent) => {
+    const closeOutside = (event: Event) => {
       if (!rootRef.current?.contains(event.target as Node)) {
         setOpen(false);
       }
@@ -491,13 +403,15 @@ export default function AIContextMeter({
         setOpen(false);
       }
     };
-    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, setOpen]);
+  }, [open, setOpen, triggerRef]);
 
   const handleCompact = isDemo ? demo.compact : onCompact;
 
@@ -543,12 +457,12 @@ export default function AIContextMeter({
                 exit={{
                   opacity: 0,
                   scale: 0.97,
-                  y: 4,
+                  y: placement?.below ? -4 : 4,
                   transition: { duration: 0.12, ease: EASE_OUT },
                 }}
                 id={panelId}
                 data-context-panel=""
-                initial={{ opacity: 0, scale: 0.97, y: 4 }}
+                initial={{ opacity: 0, scale: 0.97, y: placement?.below ? -4 : 4 }}
                 transition={{ duration: 0.16, ease: EASE_OUT }}
               >
                 <Breakdown
@@ -560,6 +474,8 @@ export default function AIContextMeter({
                   knownLimit={!capacityUnknown}
                   compactDisabled={compactDisabled}
                   compactLabel={compactLabel}
+                  compactHint={compactHint}
+                  usageLabel={usageLabel}
                   detail={detail}
                 />
               </motion.div>

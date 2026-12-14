@@ -261,12 +261,13 @@ try {
   await page.goto(url);
   await page.waitForSelector('.studio-composer textarea');
   const confirmGeneration = async (allow = true, retry = false) => {
-    const name = !allow ? '跳过生成' : retry ? '确认再次提交' : '允许本次生成';
+    const name = !allow ? '跳过' : retry ? '确认再次提交' : '允许生成';
     const selector = '.studio-thread [data-chat-message="assistant"] .studio-media-charge';
     await page.waitForSelector(selector, { visible: true });
     const cardText = await page.$eval(selector, node => node.innerText);
-    assert.match(cardText, /请在 2 分钟内确认/);
-    assert.match(cardText, cardText.includes('确认生成视频') ? /视频生成另需数分钟/ : /生成时间另计/);
+    assert.match(cardText, /2 分钟内确认，超时自动跳过/);
+    assert.equal(await page.$eval(selector, card => card.dataset.chargeKind),
+      ({ 音乐: 'music', 视频: 'video', 音频: 'sound', 图片: 'image' })[cardText.match(/确认生成(音乐|视频|音频|图片)/)?.[1]]);
     assert.equal(cardText.includes('重新提交可能重复计费'), retry);
     assert.equal(await page.$('[role="dialog"]'), null, 'Approvals must not take over the page');
     assert.equal(await page.$('[data-generation-kind]'), null, 'Do not show a generation animation before a decision');

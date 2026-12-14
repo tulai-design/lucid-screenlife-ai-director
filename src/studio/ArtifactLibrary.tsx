@@ -1,10 +1,10 @@
-import { Fragment } from 'react';
+import StudioModal from './StudioModal';
+import { CatalogSearch } from './StudioCatalog';
 import { contractsFor } from '../stages/contracts.ts';
-import { useEffect, useState } from 'react';
-import { Layers, ArrowUpRight, Search, TriangleAlert, CircleCheck } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { Layers, ArrowUpRight, TriangleAlert, CircleCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ARTIFACT_LABELS, manuscriptMarkdown } from '../director/artifactValidation';
 import type { ArtifactRef, ProductionArtifact } from '../director/artifactProtocol';
@@ -65,6 +65,7 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
   projectId: string; initial?: ArtifactRef; open: boolean; onOpenChange(open: boolean): void;
 }) {
   const [items, setItems] = useState<ArtifactListing[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<ArtifactRef | undefined>(initial);
   const [artifact, setArtifact] = useState<ProductionArtifact>();
   const [query, setQuery] = useState('');
@@ -74,7 +75,12 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
   useEffect(() => {
     if (!open) return;
     let live = true;
-    const update = () => { void listArtifacts(projectId).then(rows => { if (live) setItems(rows.sort((a, b) => b.createdAt - a.createdAt)); }, reason => { if (live) setError(String(reason)); }); };
+    setLoading(true);
+    const update = () => {
+      void listArtifacts(projectId).then(rows => {
+        if (live) setItems(rows.sort((a, b) => b.createdAt - a.createdAt));
+      }, reason => { if (live) setError(String(reason)); }).finally(() => { if (live) setLoading(false); });
+    };
     update(); window.addEventListener(ARTIFACTS_CHANGED, update);
     return () => { live = false; window.removeEventListener(ARTIFACTS_CHANGED, update); };
   }, [projectId, open]);
@@ -88,13 +94,15 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
   const current = selected && items.find(item => item.ref.id === selected.id);
   const stale = current?.status === 'stale' || current && current.ref.revision !== selected?.revision;
   const kinds = KIND_ORDER.filter(value => items.some(item => item.ref.kind === value));
-  const needle = query.trim();
-  const shown = items.filter(item => (kind === 'all' || item.ref.kind === kind) && (!needle || `${item.summary}${ARTIFACT_LABELS[item.ref.kind]}`.includes(needle)));
-  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="studio-dialog studio-artifact-dialog">
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = items.filter(item => (kind === 'all' || item.ref.kind === kind) && (!needle || `${item.summary}${ARTIFACT_LABELS[item.ref.kind]}`.toLocaleLowerCase().includes(needle)));
+  const empty = !items.length && !error && !initial;
+  return <Dialog open={open} onOpenChange={onOpenChange}><StudioModal className="studio-artifact-dialog">
     <DialogHeader><DialogTitle>制作工件</DialogTitle><DialogDescription>{items.length ? `本项目共 ${items.length} 份工件，查看版本、依赖与完整交付` : '版本、依赖与完整交付'}</DialogDescription></DialogHeader>
-    <div className="studio-artifact-browser">
+    {loading ? <p role="status" className="studio-artifact-placeholder">正在读取制作工件…</p> : empty ? <div className="studio-artifact-placeholder"><Layers /><strong>还没有制作工件</strong><p>成员交付原稿、分镜或审片报告后，就能在这里查看正文和版本。</p></div>
+      : <div className="studio-artifact-browser">
       <aside>
-        <div className="studio-artifact-search"><Search size={14} aria-hidden="true" /><Input aria-label="搜索制作工件" value={query} placeholder="搜索工件" onChange={event => setQuery(event.target.value)} /></div>
+        <CatalogSearch label="搜索制作工件" query={query} onChange={setQuery} />
         {kinds.length > 1 && <div className="studio-artifact-filters" role="group" aria-label="按类型筛选">
           {(['all', ...kinds] as const).map(value => <Button key={value} variant="ghost" size="xs" aria-pressed={kind === value} onClick={() => setKind(value)}>
             {value === 'all' ? '全部' : ARTIFACT_LABELS[value]}</Button>)}
@@ -107,7 +115,7 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
           {!shown.length && <p className="studio-artifact-empty">{items.length ? '没有匹配的工件' : '暂无制作工件'}</p>}
         </div>
       </aside>
-      <section className="studio-artifact-content">
+      <section className="studio-artifact-content" key={selected?.id}>
         {error ? <p role="alert">{error}</p> : artifact ? <>
           <header>
             <span className="studio-artifact-badges"><em data-kind={artifact.kind}>{ARTIFACT_LABELS[artifact.kind]}</em>
@@ -123,10 +131,10 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
             <TabsContent value="content" className="studio-artifact-document"><ArtifactDocument artifact={artifact} /></TabsContent>
             <TabsContent value="json"><pre>{JSON.stringify(artifact.body, null, 2)}</pre></TabsContent>
           </Tabs>
-        </> : <div className="studio-artifact-placeholder"><Layers size={28} aria-hidden="true" /><p>{selected ? '正在读取工件…' : '从左侧选择一份工件，查看正文和上游版本'}</p></div>}
+        </> : <div className="studio-artifact-placeholder"><Layers size={28} aria-hidden="true" /><p>{selected ? '正在读取工件…' : '选择一份工件，查看正文和上游版本'}</p></div>}
       </section>
-    </div>
-  </DialogContent></Dialog>;
+    </div>}
+  </StudioModal></Dialog>;
 }
 
 /** 单个工件入口：iconOnly 时只显示图标，用于贴在对应的媒体上。 */

@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, ChevronDown } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { listRecoveryRuns } from './runRecovery';
 import { RUN_CHANGED } from './runFence';
 import { RUN_STAGE_LABELS,type RecoveryRun } from '../director/recoveryProtocol';
@@ -10,6 +8,11 @@ import type { ExportJobState } from '../director/stageApi';
 import { EXPORT_PATH, exportMedia } from '../director/stageApi';
 import type { ProjectVideoExport, StudioChatSummary } from './projectStore';
 import { exportLabel, renderProgress, exportActive, exportApiRequest, exportErrorStatus, exportSize } from './videoExportClient';
+
+// The island shows the last item. Keep immediate feedback visible above background work.
+const priority: Record<IslandTask['status'], number> = {
+  cancelled: 0, done: 1, paused: 2, running: 3, error: 4, waiting: 5,
+};
 
 function download(url: string) {
   const anchor = document.createElement('a');
@@ -22,15 +25,15 @@ function jobTask(id: string, job: ExportJobState, actions: { cancel(): void; rel
   const running = exportActive(job);
   const ready = job.status === 'completed';
   return {
-    id, status: running ? 'running' : job.status === 'failed' ? 'error' : 'done',
+    id, status: running ? 'running' : job.status === 'failed' ? 'error' : ready ? 'done' : 'cancelled',
     label: exportLabel(job),
     detail: job.status === 'failed' ? job.message : [job.title, job.mix && `${job.mix.durationMs / 1000} 秒`, job.frames && `${job.frames.durationMs / 1000} 秒`,
       ready && job.sizeBytes !== undefined && exportSize(job.sizeBytes)].filter(Boolean).join(' · '),
     progress: renderProgress(job)?.fraction,
     persistent: ready,
-    action: running ? { label: '取消', onClick: actions.cancel }
-      : ready ? { label: `下载 ${exportMedia(job).label}`, onClick: () => download(`${EXPORT_PATH}/${job.id}/file`) } : undefined,
-    secondaryAction: ready ? { label: job.format === 'wav' ? '清理音频' : '清理成片', onClick: actions.release } : undefined,
+    action: ready ? { label: `下载 ${exportMedia(job).label}`, onClick: () => download(`${EXPORT_PATH}/${job.id}/file`) } : undefined,
+    secondaryAction: running ? { label: '取消', onClick: actions.cancel }
+      : ready ? { label: job.format === 'wav' ? '清理音频' : '清理成片', onClick: actions.release } : undefined,
   };
 }
 
@@ -103,11 +106,15 @@ export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss
     return()=>{live=false;window.removeEventListener(RUN_CHANGED,update);};
   },[recoveryKey]);
   const all = [...tasks];
-  for(const record of recoveries.filter(record=>record.chatId!==currentChatId&&['paused','failed','waiting_approval'].includes(record.status))){
-    const chat=chats.find(chat=>chat.id===record.chatId);
-    if(chat && RUN_STAGE_LABELS[record.lastCompletedStage])all.push({id:`recovery:${record.id}`,status:record.status==='failed'?'error':'done',persistent:true,
-      label:record.status==='waiting_approval'?'制作待确认':'制作可继续',detail:`${chat.title} · ${RUN_STAGE_LABELS[record.lastCompletedStage]}`,
-      action:{label:'打开任务',onClick:()=>openChat(chat)}});
+  for (const record of recoveries) {
+    if (record.chatId === currentChatId || !['paused', 'failed', 'waiting_approval'].includes(record.status)) continue;
+    const chat = chats.find(item => item.id === record.chatId);
+    const stage = RUN_STAGE_LABELS[record.lastCompletedStage];
+    if (!chat || !stage) continue;
+    const status = record.status === 'failed' ? 'error' : record.status === 'waiting_approval' ? 'waiting' : 'paused';
+    all.push({ id: `recovery:${record.id}`, status, persistent: true,
+      label: status === 'waiting' ? '制作待确认' : status === 'error' ? '制作中断，可继续' : '制作可继续',
+      detail: `${chat.title} · ${stage}`, action: { label: '打开任务', onClick: () => openChat(chat) } });
   }
   for (const task of exports) {
     const { format, starting, job, error } = task;
@@ -121,7 +128,7 @@ export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss
   for (const chat of chats) for (const record of chat.videoExports ?? []) {
     const submitting = record.status === 'submitting' && isSubmitting(chat.id, record.requestId);
     if (record.status === 'approval' || record.status === 'submitting' && !submitting) {
-      all.push({ id: `chat-export-approval:${record.requestId}`, status: 'done', persistent: true,
+      all.push({ id: `chat-export-approval:${record.requestId}`, status: 'waiting', persistent: true,
         label: '导出待确认', detail: chat.title, action: { label: '打开对话', onClick: () => openChat(chat) } });
     }
     if (submitting) all.push({ id: `chat-export:${record.requestId}`, status: 'running', label: '正在提交对话导出', detail: chat.title });
@@ -148,28 +155,23 @@ export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss
     }
     all.push(jobTask(`chat-export:${record.requestId}`, job, { cancel: () => void cancel(), release: () => void release() }));
   }
-  const ordered = [...all.filter(task => task.status === 'done'), ...all.filter(task => task.status === 'running'),
-    ...all.filter(task => task.status === 'error'), ...notices];
-  const visible = ordered.filter(task => task.status === 'running' || !dismissed.has(task.id));
+  const ordered = all.sort((a, b) => priority[a.status] - priority[b.status]).concat(notices);
+  const visible = ordered.filter(task => task.status === 'running' || !dismissed.has(`${task.status}:${task.id}`));
   function dismiss(id: string) {
+    const item = visible.find(task => task.id === id);
+    if (!item || item.status === 'running' || item.dismissible === false) return;
     if (notices.some(notice => notice.id === id)) onDismiss(id);
     else {
       for (const task of exports) {
         if (id === `${task.format}:${task.job?.id}` || id.startsWith(`${task.format}-error:`) && !task.job) task.dismiss();
       }
-      setDismissed(previous => new Set([...Array.from(previous).slice(-127), id]));
+      setDismissed(previous => new Set([...Array.from(previous).slice(-127), `${item.status}:${id}`]));
     }
   }
 
   if (mobileAnchor) return createPortal(<StatusIsland compact tasks={visible} onDismiss={dismiss} dismissAfter={6500} />, mobileAnchor);
 
   return createPortal(<div className="studio-activity" data-visible={visible.length > 0} data-collapsed={collapsed}>
-    <div hidden={collapsed} className="studio-activity-expanded">
-      <StatusIsland className="studio-activity-island" tasks={visible} onDismiss={dismiss} dismissAfter={3800} />
-      {visible.length > 0 && <Button variant="ghost" size="icon-sm" className="studio-activity-collapse" aria-label="收起通知与任务" title="收起通知与任务" onClick={() => setCollapsed(true)}><ChevronDown size={15} /></Button>}
-    </div>
-    {collapsed && visible.length > 0 && <Button variant="secondary" className="studio-activity-compact" aria-label={`展开通知与任务（${visible.length} 项）`} title="展开通知与任务" onClick={() => setCollapsed(false)}>
-      <Bell size={15} /><span>{visible.length}</span>{visible.some(task => task.status === 'error') && <i aria-label="有失败任务" />}
-    </Button>}
+    <StatusIsland collapsed={collapsed} onCollapsedChange={setCollapsed} tasks={visible} onDismiss={dismiss} dismissAfter={3800} />
   </div>,document.body);
 }
