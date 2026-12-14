@@ -202,6 +202,15 @@ export function useStudioProjects(report: (message: string) => void) {
     })), showEpisode).catch(() => report('浏览器保存失败，当前剧本仍可下载'));
   }
 
+  function saveTimeline(base: StudioEpisode, script: string) {
+    return save(base.projectId, () => updateEpisode(base.projectId, base.id, stored => {
+      if (stored.stageId !== base.stageId || stored.revision !== base.revision || stored.script !== base.script) {
+        throw Error('本集已有新版本。剪辑草稿仍保留在这里，可先下载草稿，重新打开最新剧本再调整。');
+      }
+      return { ...stored, script, revision: stored.revision + 1 };
+    }), showEpisode);
+  }
+
   function showOpenedProject(project: StudioProject) {
     // Writes from chats running in the background must land before the snapshot or after show().
     const opening = writes.current.then(async () => {
@@ -375,7 +384,7 @@ export function useStudioProjects(report: (message: string) => void) {
       if (current.current === next.id) setProject(next);
     }),
     approveVoice: (...args: Parameters<typeof approveVoice>) => save(args[0].projectId, () => approveVoice(...args), showEpisode),
-    newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
+    newChat, commitChat, decide, addFiles, addGeneratedImage, editScript, saveTimeline, newEpisode, updateProjectDetails, updateEpisodeDetails, updatePublicationArtwork,
     selectManuscript, saveManuscript, saveResearch, saveNote, decideManuscript, saveDesign,
     updateEpisodeFraming: (projectId: string, episodeId: string, framing: StageFraming) => save(projectId,
       () => updateEpisode(projectId, episodeId, episode => ({ ...episode, framing })), showEpisode),

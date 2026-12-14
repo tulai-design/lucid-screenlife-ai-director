@@ -1,8 +1,37 @@
 type Timer = { at: number; callback: () => void; repeat?: number };
 
+/** Capture real timers before a playback stage installs its virtual clock. */
+export function createStagePainter(canvas: HTMLCanvasElement, root: HTMLElement, signal: AbortSignal) {
+  const nativeTimeout = window.setTimeout.bind(window);
+  const nativeClearTimeout = window.clearTimeout.bind(window);
+  const ctx = canvas.getContext('2d', { alpha: false }) as (CanvasRenderingContext2D & {
+    drawElementImage?(el: Element, x: number, y: number, width: number, height: number): void;
+  }) | null;
+  if (!ctx?.drawElementImage) throw new Error('当前浏览器无法绘制舞台 DOM');
+  const draw = ctx.drawElementImage.bind(ctx);
+  return async () => {
+    await new Promise<void>((resolve, reject) => {
+      signal.throwIfAborted();
+      const cleanup = () => {
+        nativeClearTimeout(timeout);
+        canvas.removeEventListener('paint', ready);
+        signal.removeEventListener('abort', aborted);
+      };
+      const ready = () => { cleanup(); resolve(); };
+      const aborted = () => { cleanup(); reject(signal.reason); };
+      const timeout = nativeTimeout(() => { cleanup(); reject(new Error('舞台未能绘制，请保持导出标签页可见后重试')); }, 10_000);
+      canvas.addEventListener('paint', ready, { once: true });
+      signal.addEventListener('abort', aborted, { once: true });
+      (canvas as HTMLCanvasElement & { requestPaint(): void }).requestPaint();
+    });
+    signal.throwIfAborted();
+    // The element size already accounts for the canvas grid. Map the whole stage once.
+    draw(root, 0, 0, canvas.width, canvas.height);
+  };
+}
+
 /** Installed only in the disposable export iframe. Native tasks still let React commit and Chromium paint. */
 export function installOfflineStageClock(frameMs: number, signal: AbortSignal) {
-  const nativeTimeout = window.setTimeout.bind(window);
   const nativeClearTimeout = window.clearTimeout.bind(window);
   const nativeRaf = window.requestAnimationFrame.bind(window);
   const nativeCancelRaf = window.cancelAnimationFrame.bind(window);
@@ -64,22 +93,6 @@ export function installOfflineStageClock(frameMs: number, signal: AbortSignal) {
   return {
     now: () => time,
     flush,
-    paint(canvas: HTMLCanvasElement) {
-      return new Promise<void>((resolve, reject) => {
-        signal.throwIfAborted();
-        const cleanup = () => {
-          nativeClearTimeout(timeout);
-          canvas.removeEventListener('paint', ready);
-          signal.removeEventListener('abort', aborted);
-        };
-        const ready = () => { cleanup(); resolve(); };
-        const aborted = () => { cleanup(); reject(signal.reason); };
-        const timeout = nativeTimeout(() => { cleanup(); reject(new Error('舞台未能绘制，请保持导出标签页可见后重试')); }, 10_000);
-        canvas.addEventListener('paint', ready, { once: true });
-        signal.addEventListener('abort', aborted, { once: true });
-        (canvas as HTMLCanvasElement & { requestPaint(): void }).requestPaint();
-      });
-    },
     async advance(to: number, settleMedia: () => Promise<void>) {
       await flush();
       await settleMedia();

@@ -9,7 +9,13 @@ interface StageRuntime {
 
 // Keep browser code out of the registry used by the server and the selector.
 export const runtimes: Record<StageId, StageRuntime> = {
-  galgame: { View: lazy(() => import('./galgame/GalgameView')) },
+  galgame: {
+    View: lazy(() => import('./galgame/GalgameView')),
+    async prepareOffline() {
+      const { createOfflineCut } = await import('./galgame/cut/offline');
+      return createOfflineCut();
+    },
+  },
   win7: {
     View: lazy(() => import('./win7/Win7Stage')),
     async prepareOffline(root) {

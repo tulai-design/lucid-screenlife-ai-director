@@ -8,6 +8,92 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 
+async function verifyLocalCut(page, folder) {
+  const tone = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=740:duration=0.35:sample_rate=48000', '-f', 'wav', '-']);
+  const { id, chatId } = await page.evaluate(async audio => {
+    const db = await import('/src/studio/projectStore.ts');
+    const id = 'local-cut-smoke';
+    await db.createProject({ stageId: 'galgame', id, title: '雾港', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() });
+    const solid = async color => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320; canvas.height = 180;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = color; ctx.fillRect(0, 0, 320, 180);
+      return new File([await new Promise(resolve => canvas.toBlob(resolve))], `${color}.png`, { type: 'image/png' });
+    };
+    const media = await db.addProjectFiles(id, [await solid('red'), await solid('blue'), new File([Uint8Array.from(atob(audio), c => c.charCodeAt(0))], 'tone.wav', { type: 'audio/wav' })]);
+    const assets = Object.fromEntries(media.map((asset, i) => [['red', 'blue', 'tone'][i], { type: i === 2 ? 'audio' : 'image', src: `asset:${asset.id}` }]));
+    const script = [
+      { op: 'work', title: '雾港', assets },
+      { op: 'bg.show', id: 'sky', asset: 'red' },
+      { op: 'say', id: 'first', text: '到站了。', durationMs: 400, holdMs: 500 },
+      { op: 'bg.show', id: 'change', asset: 'blue' },
+      { op: 'say', id: 'second', text: '下一站。', voice: 'tone', durationMs: 573 },
+      { op: 'end', id: 'end', text: '完' },
+    ].map(step => JSON.stringify(step)).join('\n');
+    const [episode] = await db.listEpisodes(id);
+    await db.updateEpisode(id, episode.id, e => ({ ...e, script }));
+    return { id, chatId: (await db.listChats(id))[0].id };
+  }, tone.toString('base64'));
+  await page.goto(`${origin}/studio?story=${id}&chat=${chatId}&view=stage`);
+  await page.waitForSelector('.studio-render-button:not(:disabled)');
+  assert.equal(await page.$eval('[aria-label="MP4 导出方式"]', el => el.textContent), '本机逐帧渲染');
+  await page.click('.studio-render-button');
+  await page.waitForFunction(() => window.exportFilename && !document.querySelector('.studio-render-button:disabled'), { timeout: 60_000 });
+  await page.waitForFunction(() => document.body.innerText.includes('MP4 已保存到本机'), { timeout: 3000 }).catch(async () => {
+    throw Error(await page.evaluate(() => document.querySelector('.studio-activity')?.innerText || document.body.innerText.slice(-320)));
+  });
+  const path = join(folder, 'cut.mp4');
+  await readExport(page, path);
+  const [v, a] = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', path])).streams;
+  assert.deepEqual([v.codec_name, v.width, v.height, v.avg_frame_rate, +v.nb_frames, a.codec_name, +a.sample_rate, a.channels],
+    ['h264', 1920, 1080, '30/1', 45, 'aac', 48000, 2]);
+  const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', 'crop=80:80,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  for (const i of [0, 26, 27, 44]) assert.ok(rgb[i * 3 + (i < 27 ? 0 : 2)] > 180, `Wrong picture at ${i}`);
+  const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vn', '-ac', '1', '-f', 's16le', '-']);
+  const samples = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2);
+  const peak = (from, to) => samples.subarray(from * 48, to * 48).reduce((max, n) => Math.max(max, Math.abs(n)), 0);
+  const onset = samples.findIndex(n => Math.abs(n) > 500) / 48;
+  assert.ok(Math.abs(onset - 900) < 10, `Voice should start at 900 ms, got ${onset} ms`);
+  assert.ok(peak(0, 860) < 10 && peak(950, 1200) > 500 && peak(1300, 1450) < 10, 'Voice must follow the held beat');
+  assert.ok(Math.abs(+a.duration - +v.duration) < .05);
+  console.log(`Verified local Galgame MP4 with project assets, ${v.nb_frames} frames, cut at 900 ms, voice at ${onset} ms.`);
+
+  // This cut has no other sounds. The keyboard must remain audible without a voice or music track.
+  await page.evaluate(async () => {
+    const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
+    const { stageBinding } = await import('/src/stages/registry.ts');
+    const handle = await (await navigator.storage.getDirectory()).getFileHandle('browser-smoke.mp4');
+    const script = [
+      { op: 'work', title: '站台', typingSound: true, actors: { lu: { name: '陆遥', default: 'quiet', expressions: { quiet: 'xia.quiet', smile: 'xia.smile' } } } },
+      { op: 'bg.show', id: 'hall', asset: 'station.night' },
+      { op: 'actor.show', id: 'enter', actor: 'lu', slot: 'right' },
+      { op: 'say', id: 'promise', actor: 'lu', text: '那就明天见。', durationMs: 800, direction: { cues: [{ phrase: '明天', expression: 'smile' }] } },
+      { op: 'end', id: 'finish', text: '完' },
+    ].map(step => JSON.stringify(step)).join('\n');
+    await renderBrowserMp4({ stageBinding: stageBinding('galgame'), title: '站台', script, baseUrl: null, preset: '16:9',
+      resolution: '1440p', quality: 'standard' }, [], handle, AbortSignal.timeout(30_000), () => {});
+  });
+  const typing = join(folder, 'typing.mp4');
+  await readExport(page, typing);
+  const [picture] = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', typing])).streams;
+  assert.deepEqual([picture.width, picture.height, +picture.nb_frames], [2560, 1440, 24]);
+  const keys = execFileSync('ffmpeg', ['-v', 'error', '-i', typing, '-vn', '-ac', '1', '-f', 's16le', '-']);
+  assert.ok(new Int16Array(keys.buffer, keys.byteOffset, keys.length / 2).some(n => Math.abs(n) > 50), 'Missing typing sound');
+  console.log('Verified 1440p local Galgame MP4 with typing sound.');
+}
+
+async function readExport(page, path) {
+  const data = await page.evaluate(async () => {
+    const handle = await (await navigator.storage.getDirectory()).getFileHandle('browser-smoke.mp4');
+    const reader = new FileReader();
+    const read = new Promise((resolve, reject) => { reader.onload = () => resolve(reader.result); reader.onerror = reject; });
+    reader.readAsDataURL(await handle.getFile());
+    return read;
+  });
+  await writeFile(path, Buffer.from(data.split(',')[1], 'base64'));
+}
+
 const fixture = [
   { op: 'os.config', autoStartQQ: false, autoLoginQQ: false, clockTime: '21:08', clockDate: '2010/11/19' },
   { op: 'scene', phase: 'desktop' },
@@ -55,6 +141,7 @@ try {
   });
   await page.goto(`${origin}/studio`);
   await page.waitForSelector('.studio-chat-welcome');
+  await verifyLocalCut(page, temp);
   const { projectId, chatId } = await page.evaluate(async script => {
     const db = await import('/src/studio/projectStore.ts');
     const projectId = 'local-browser-mp4-smoke';
@@ -68,17 +155,8 @@ try {
   await page.click('.studio-render-button');
   await page.waitForFunction(() => document.querySelector('.studio-activity')?.textContent.includes('MP4 已保存到本机'), { timeout: 90_000 });
   assert.match(await page.evaluate(() => window.exportFilename), /逐帧导出测试.*\.mp4$/);
-  const file = await page.evaluate(async () => {
-    const handle = await (await navigator.storage.getDirectory()).getFileHandle('browser-smoke.mp4');
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      handle.getFile().then(blob => reader.readAsDataURL(blob), reject);
-    });
-  });
   const mp4 = join(temp, 'browser.mp4');
-  await writeFile(mp4, Buffer.from(file.split(',')[1], 'base64'));
+  await readExport(page, mp4);
   const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', mp4], { encoding: 'utf8' }));
   assert.deepEqual(streams.map(stream => stream.codec_name), ['h264', 'aac']);
   const [video, audio] = streams;
@@ -168,22 +246,26 @@ try {
     const writer = await handle.createWritable();
     await writer.write('existing contents');
     await writer.close();
-    const controller = new AbortController();
-    let error;
-    try {
-      const trial = renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'), title: 'cancel', preset: '4:3', baseUrl: null, script: '{"op":"wait","ms":5000}' }, [], handle, controller.signal, () => controller.abort());
+    const failures = [];
+    for (const [stage, preset, script] of [
+      ['win7', '4:3', '{"op":"wait","ms":5000}'],
+      ['galgame', '16:9', '{"op":"work","title":"取消"}\n{"op":"wait","id":"hold","ms":5000}\n{"op":"end","id":"end","text":"完"}'],
+    ]) {
+      const controller = new AbortController();
+      const trial = renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding(stage), title: 'cancel', preset, baseUrl: null, script }, [], handle, controller.signal, () => controller.abort());
       let timeout;
       try {
         await Promise.race([trial, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Browser cancellation did not settle')), 15_000); })]);
-      } finally { clearTimeout(timeout); }
-    } catch (failure) { error = failure.name; }
+      } catch (failure) { failures.push(failure.name); }
+      finally { clearTimeout(timeout); }
+    }
     let missingAnchor;
     try {
       await renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'), title: 'invalid', preset: '4:3', baseUrl: null, script: '// comment\n{"op":"camera.fit","target":"window:missing"}' }, [], handle, AbortSignal.timeout(20_000), () => {});
     } catch (failure) { missingAnchor = failure.message; }
-    return { error, missingAnchor, previous: await (await handle.getFile()).text(), frames: document.querySelectorAll('iframe[title="浏览器 MP4 导出舞台"]').length };
+    return { failures, missingAnchor, previous: await (await handle.getFile()).text(), frames: document.querySelectorAll('iframe[title="浏览器 MP4 导出舞台"]').length };
   });
-  assert.deepEqual(cancelled, { error: 'AbortError', missingAnchor: '第 2 行：未找到可见锚点：window:missing', previous: 'existing contents', frames: 0 });
+  assert.deepEqual(cancelled, { failures: ['AbortError', 'AbortError'], missingAnchor: '第 2 行：未找到可见锚点：window:missing', previous: 'existing contents', frames: 0 });
 
   // Use the real story anchors and an identifiable online audio fixture, with no dependency on a music provider.
   const original = await readFile('public/stories/autumn-camera-2010/story.jsonl', 'utf8');

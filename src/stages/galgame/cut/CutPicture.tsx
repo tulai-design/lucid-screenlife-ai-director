@@ -8,14 +8,17 @@ import effects from '../effects/effects.css?inline';
 
 // An isolated viewport keeps vw, vh and media queries independent of the reviewer's screen.
 // Only static styles enter srcDoc. All story content goes through React.
-const viewport = `<!doctype html><html lang="zh-CN" data-fonts="bundled"><head><meta charset="utf-8"><style>
+const viewport = (content = '') => `<!doctype html><html lang="zh-CN" data-fonts="bundled"><head><meta charset="utf-8"><style>
 ${player}
 ${effects}
 html { overflow:hidden }
 *, *::before, *::after { animation-play-state:paused !important; transition:none !important }
 .vn[data-layout=adv] .vn-dialogue { min-height:140px; padding-bottom:24px }
 .vn[data-layout=adv] .vn-dialogue p { font-size:25px }
-</style></head><body></body></html>`;
+</style></head><body>${content}</body></html>`;
+const preview = viewport();
+// Capture inside the picture document so the browser never has to rasterize a nested iframe.
+const offline = viewport('<canvas content="drawable" style="display:block;width:100vw;height:100vh"><div drawable style="width:100vw;height:100vh"></div></canvas>');
 
 type Props = { work: Work; cut: Timeline; sample: CutSample };
 function Picture({ work, cut, sample }: Props) {
@@ -45,7 +48,7 @@ function Picture({ work, cut, sample }: Props) {
   </main>;
 }
 
-export function CutPicture({ children, ...props }: Props & { children?: ReactNode }) {
+export function CutPicture({ children, drawable, ...props }: Props & { children?: ReactNode; drawable?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const [body, setBody] = useState<HTMLElement>();
   useLayoutEffect(() => {
@@ -56,8 +59,11 @@ export function CutPicture({ children, ...props }: Props & { children?: ReactNod
     return () => observer.disconnect();
   }, []);
   return <div className="cut-picture" ref={host}>
-    <iframe title="成片画面" width={1280} height={720} tabIndex={-1} srcDoc={viewport}
-      onLoad={event => setBody(event.currentTarget.contentDocument!.body)} />
+    <iframe title="成片画面" width={1280} height={720} tabIndex={-1} srcDoc={drawable ? offline : preview}
+      onLoad={event => {
+        const doc = event.currentTarget.contentDocument!;
+        setBody(drawable ? doc.querySelector<HTMLElement>('canvas > [drawable]')! : doc.body);
+      }} />
     {body && createPortal(<Picture key={props.sample.frame.node} {...props} />, body)}
     {children}
   </div>;

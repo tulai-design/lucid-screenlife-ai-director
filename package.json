@@ -31,6 +31,7 @@
     "test:stage-media": "node .github/scripts/smoke-stage-media.mjs",
     "test:published-media": "node .github/scripts/smoke-published-media.mjs",
     "test:browser-mp4": "node .github/scripts/smoke-browser-mp4.mjs",
+    "test:timeline": "node .github/scripts/smoke-timeline.mjs",
     "test:production-contracts": "node --experimental-transform-types --test server/productionContracts.test.mjs server/productionStageAudit.test.mjs",
     "update:model-pricing": "node .github/scripts/update-model-pricing.mjs"
   },

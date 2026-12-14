@@ -61,7 +61,7 @@ test('production stages have consistent authoring, renderer and Agent versions a
   assert.deepEqual(route('/simulator/galgame'), { id: 'galgame', mode: 'simulator' });
   assert.deepEqual(route('/stage/galgame'), { id: 'galgame', mode: 'preview' });
   assert.equal(route('/stage/galgame?mode=replay'), undefined);
-  assert.equal(route('/stage/galgame?mode=offline-export'), undefined);
+  assert.deepEqual(route('/stage/galgame?mode=offline-export'), { id: 'galgame', mode: 'offline-export' });
   for (const entries of [stageContracts, agentProfiles, productionAdapters]) assert.deepEqual(ids(entries), ids(PRODUCTION_MANIFESTS));
   for (const stage of PRODUCTION_MANIFESTS) {
     const binding = stageBinding(stage.id);
@@ -76,7 +76,7 @@ test('production stages have consistent authoring, renderer and Agent versions a
       assert.equal(stageBindingSchema.safeParse(bad).success, false);
       assert.throws(() => agentStageForBinding(bad));
     }
-    for (const mode of ['browser', 'server']) assert.equal(supportsExport(stage.id, mode), stage.id === 'win7' || stage.id === 'galgame' && mode === 'server');
+    for (const mode of ['browser', 'server']) assert.equal(supportsExport(stage.id, mode), true);
   }
   for (const id of [undefined, '', 'test-text', '__proto__']) {
     for (const lookup of [stageBinding, productionStageFor, contractsFor, agentStageFor]) assert.throws(() => lookup(id));

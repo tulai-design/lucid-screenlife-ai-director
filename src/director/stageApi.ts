@@ -137,11 +137,12 @@ export interface StageRunOptions {
   evidence?: EvidenceRunInput;
 }
 
-// Stage-owned sampling runs inside the isolated render page. The server owns encoding and job lifetime.
+// Browser and server encoders sample the same stage-owned timeline.
 export const MIX_RATE = 48000;
 export interface StageFrames {
   durationMs: number;
   draw(ms: number): Promise<Pick<StageProgress, 'stepIndex' | 'line' | 'totalSteps'>>;
+  mix(startMs: number, endMs: number): Promise<AudioBuffer>;
   /** Base64 interleaved signed 16-bit stereo, [startMs, endMs). */
   audio(startMs: number, endMs: number): Promise<string>;
 }

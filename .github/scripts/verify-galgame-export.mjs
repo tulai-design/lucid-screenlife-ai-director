@@ -63,10 +63,19 @@ export async function verify(response, folder, name, ms, width, projectId) {
   return { file, rms, audio };
 }
 
+export async function selectServerRender(page) {
+  const trigger = '[aria-label="MP4 导出方式"]';
+  await page.click(trigger);
+  const option = await page.waitForFunction(() => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent === '服务器逐帧渲染'));
+  await option.asElement().click();
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '服务器逐帧渲染', {}, trigger);
+  await page.waitForFunction(() => !document.querySelector('[role="listbox"]') && getComputedStyle(document.body).pointerEvents !== 'none');
+}
+
 export async function manualExport(page, folder, result) {
   await page.click('button[aria-label="舞台"]');
   await page.waitForSelector('button.studio-render-button:not(:disabled)');
-  assert.equal(await page.$('[aria-label="MP4 导出方式"]'), null);
+  await selectServerRender(page);
   const typingSwitch = '.studio-typing-sound [role="switch"]';
   assert.equal(await page.$eval(typingSwitch, el => el.getAttribute('aria-checked')), 'false');
   await page.click(typingSwitch);
@@ -165,7 +174,7 @@ export async function checkSignals(page, folder) {
   // Compare a single pass with a chunk boundary inside a line, including reverb and a continuing loop.
   const drift = await page.evaluate(async () => {
     const { loadProductionCut } = await import('/src/stages/galgame/cut/productionCut.ts');
-    const { mixCut } = await import('/src/stages/galgame/cut/mix.ts');
+    const { mixCut, encodePcm } = await import('/src/stages/galgame/cut/mix.ts');
     const { signal } = new AbortController();
     const script = [
       { op: 'work', title: '混音' },
@@ -177,7 +186,7 @@ export async function checkSignals(page, folder) {
       { op: 'end', id: 'end', text: '完' },
     ].map(s => JSON.stringify(s)).join('\n');
     const mix = mixCut(await loadProductionCut(script, signal), signal);
-    const samples = async from => new Int16Array(Uint8Array.from(atob(await mix(from, 9050)), c => c.charCodeAt(0)).buffer);
+    const samples = async from => new Int16Array(Uint8Array.from(atob(encodePcm(await mix(from, 9050))), c => c.charCodeAt(0)).buffer);
     const full = (await samples(0)).subarray(8000 * 96), chunk = await samples(8000);
     let sum = 0;
     for (let i = 0; i < full.length; i++) sum += Math.abs(chunk[i] - full[i]);

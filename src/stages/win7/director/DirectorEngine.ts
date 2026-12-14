@@ -1,4 +1,4 @@
-import { declaredStepDuration } from './timing';
+import { declaredStepDuration, defaultDuration, incomingTiming } from './timing';
 import { win7 } from '../manifest';
 import { RuntimeObserver } from './runtimeObserver';
 import { STAGE_EVIDENCE_VERSION, stageStepLocation, type StageEvidence, type StageStepEvidence, type EvidenceRunInput } from '../../../director/stageEvidence';
@@ -241,7 +241,7 @@ export class DirectorEngine {
           const sample: StageStepEvidence = { line: item.line, op: item.step.op, sceneId, beatId, startMs, endMs: this.logicalTimeMs,
             timing: duration.timing, elapsedWallMs: Math.round(performance.now() - started), beforeCamera, afterCamera: this.evidenceCamera(),
             subtitleBounds: subtitleRect && subtitleRect.width > 0 ? { x: subtitleRect.x, y: subtitleRect.y, width: subtitleRect.width, height: subtitleRect.height } : null,
-            declaredSubtitle: item.step.op === 'subtitle' ? { text: item.step.text.slice(0, 2000), durationMs: item.step.duration ?? 2600, position: item.step.position ?? 'bottom', blocking: item.step.blocking ?? false } : null,
+            declaredSubtitle: item.step.op === 'subtitle' ? { text: item.step.text.slice(0, 2000), durationMs: item.step.duration ?? defaultDuration.subtitle, position: item.step.position ?? 'bottom', blocking: item.step.blocking ?? false } : null,
             beforeText, visibleText: this.visibleText(), subtitle: { text: this.observedSubtitle.text.slice(0, 2000), position: this.observedSubtitle.position, visible: this.observedSubtitle.visible },
             audioEvents: [...this.currentAudioEvents],
           };
@@ -888,21 +888,11 @@ export class DirectorEngine {
       case 'qq.incoming': {
         const resolvedImg = step.imageUrl ? this.resolveAsset(step.imageUrl) : undefined;
         if (!step.instant) {
-          const readDelay = step.readMs ?? Math.min(1100, Math.max(420, 350 + Math.round(step.text.length * 18)));
-          if (readDelay > 0) {
-            await this.sleep(readDelay, myRun);
-          }
-          // Realistic human typing duration proportional to message length (default ~5.2 chars/sec)
-          const cleanLen = step.text.replace(/\[[^\]]+\]/g, 'X').length;
-          const friendCps = Math.max(2, step.cps ?? 5.2);
-          const computedTypingMs = Math.min(
-            9500,
-            Math.max(1100, Math.round(650 + (cleanLen / friendCps) * 1000))
-          );
-          const typingDuration = step.typingMs ?? computedTypingMs;
+          const { readMs, typingMs } = incomingTiming(step);
+          if (readMs > 0) await this.sleep(readMs, myRun);
           this.bridge.setQQTyping(step.from, true);
           try {
-            await this.sleep(typingDuration, myRun);
+            await this.sleep(typingMs, myRun);
           } finally {
             this.bridge.setQQTyping(step.from, false);
           }
@@ -948,13 +938,13 @@ export class DirectorEngine {
 
       case 'cursor.move': {
         const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
-        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 620, step.arc, myRun, pt.el);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? defaultDuration[step.op], step.arc, myRun, pt.el);
         return;
       }
 
       case 'cursor.hover': {
         const pt = await this.resolvePoint(step.target, undefined, undefined, 0, 0, myRun);
-        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 520, undefined, myRun, pt.el);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? defaultDuration[step.op], undefined, myRun, pt.el);
         if (this.lastHoveredEl && this.lastHoveredEl !== pt.el) {
           this.dispatchMouseOn(this.lastHoveredEl, 'mouseleave');
           this.dispatchMouseOn(this.lastHoveredEl, 'mouseout');
@@ -977,7 +967,7 @@ export class DirectorEngine {
 
       case 'cursor.click': {
         const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
-        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 540, undefined, myRun, pt.el);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? defaultDuration[step.op], undefined, myRun, pt.el);
         this.cb.setCursor((p) => ({
           ...p,
           clicking: true,
@@ -1012,7 +1002,7 @@ export class DirectorEngine {
 
       case 'cursor.dblclick': {
         const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
-        await this.animateCursorTo(pt.x, pt.y, step.duration ?? 580, undefined, myRun, pt.el);
+        await this.animateCursorTo(pt.x, pt.y, step.duration ?? defaultDuration[step.op], undefined, myRun, pt.el);
         for (let c = 0; c < 2; c++) {
           this.cb.setCursor((p) => ({
             ...p,
@@ -1069,7 +1059,7 @@ export class DirectorEngine {
           );
         }
 
-        const dur = this.validating ? 100 : step.duration ?? 720;
+        const dur = this.validating ? 100 : step.duration ?? defaultDuration[step.op];
         const t0 = performance.now();
         await new Promise<void>((resolve, reject) => {
           const tick = () => {
@@ -1103,7 +1093,7 @@ export class DirectorEngine {
           this.cb.onLog?.(`cursor.select 未找到目标: ${step.target}`);
           return;
         }
-        const dur = this.validating ? 100 : Math.max(160, step.duration ?? 950);
+        const dur = this.validating ? 100 : Math.max(160, step.duration ?? defaultDuration[step.op]);
         const holdMs = step.hold ?? 850;
         const trackCamera = step.trackCamera !== false;
         const camZoom = step.zoom ?? 3.6;
@@ -1554,7 +1544,7 @@ export class DirectorEngine {
         this.followInitialized = false;
         const pt = await this.resolvePoint(step.target, step.x, step.y, step.offsetX, step.offsetY, myRun);
         const zoom = step.zoom ?? 1.45;
-        const durationMs = step.duration ?? 820;
+        const durationMs = step.duration ?? defaultDuration[step.op];
         const easing: CameraEasing = step.easing ?? 'smooth';
         const nextCam = this.computeClampedCamera(pt.x, pt.y, zoom, Boolean(step.free));
         this.cb.setCamera((prev) => ({
@@ -1592,7 +1582,7 @@ export class DirectorEngine {
         const zoom = Math.max(minZ, Math.min(maxZ, rawScale));
         const cx = rect.x + rect.width / 2 + (step.offsetX ?? 0);
         const cy = rect.y + rect.height / 2 + (step.offsetY ?? 0);
-        const durationMs = step.duration ?? 620;
+        const durationMs = step.duration ?? defaultDuration[step.op];
         const easing: CameraEasing = step.easing ?? 'smooth';
         // Allow free centering whenever framing tightly (>=0.82 or zoom>1.55 or cover) so bottom taskbar doesn't hijack frame!
         const allowFree = step.free ?? (step.mode === 'cover' || fill >= 0.82 || zoom > 1.55);
@@ -1625,7 +1615,7 @@ export class DirectorEngine {
         const anchorX = step.anchorX ?? 0.54;
         const anchorY = step.anchorY ?? 0.44;
         const trackCaret = step.trackCaret !== false;
-        const durationMs = step.duration ?? 480;
+        const durationMs = step.duration ?? defaultDuration[step.op];
         const easing: CameraEasing = step.easing ?? 'snappy';
 
         let bgColor: string | null = null;
@@ -1723,7 +1713,7 @@ export class DirectorEngine {
             endCy = resolved.rect.y + resolved.rect.height / 2;
           }
         }
-        const dur = Math.max(400, step.duration ?? 5000);
+        const dur = Math.max(400, step.duration ?? defaultDuration[step.op]);
         const free = startScale > 2.6 || targetScale > 2.6;
         const t0 = performance.now();
 
@@ -1760,7 +1750,7 @@ export class DirectorEngine {
       case 'camera.shake': {
         this.cancelShake();
         const intensity = Math.max(1, Math.min(28, step.intensity ?? 8));
-        const dur = Math.max(80, step.duration ?? 320);
+        const dur = Math.max(80, step.duration ?? defaultDuration[step.op]);
         const freq = step.frequency ?? 30;
         const t0 = performance.now();
 
@@ -1809,7 +1799,7 @@ export class DirectorEngine {
             dim: Math.max(0, Math.min(0.75, step.dim ?? 0.32)),
             blur: Math.max(0, Math.min(8, step.blur ?? 3.2)),
             radius: step.radius ?? 6,
-            durationMs: step.duration ?? 450,
+            durationMs: step.duration ?? defaultDuration[step.op],
           },
         }));
         return;
@@ -1829,7 +1819,7 @@ export class DirectorEngine {
       case 'camera.follow': {
         this.cancelCreep();
         const zoom = step.zoom ?? 1.5;
-        const durationMs = step.duration ?? 450;
+        const durationMs = step.duration ?? defaultDuration[step.op];
         const deadzone = step.deadzone ?? 0.3;
         const damping = step.damping ?? 0.14;
         const lead = step.lead ?? 32;
@@ -1868,7 +1858,7 @@ export class DirectorEngine {
         this.cancelCreep();
         this.cancelShake();
         this.followInitialized = false;
-        const durationMs = step.duration ?? 800;
+        const durationMs = step.duration ?? defaultDuration[step.op];
         const easing: CameraEasing = step.easing ?? 'smooth';
         this.cb.setCamera((prev) => ({
           ...prev,
@@ -1899,7 +1889,7 @@ export class DirectorEngine {
       }
 
       case 'camera.fade': {
-        const durationMs = step.duration ?? 700;
+        const durationMs = step.duration ?? defaultDuration[step.op];
         this.cb.setCamera((prev) => ({
           ...prev,
           fadeOpacity: Math.max(0, Math.min(1, step.opacity)),
@@ -1930,7 +1920,7 @@ export class DirectorEngine {
           speaker: step.speaker,
           position: step.position ?? 'bottom',
         }));
-        const dur = step.duration ?? 2600;
+        const dur = step.duration ?? defaultDuration[step.op];
         if (step.blocking) {
           await this.sleep(dur, myRun);
           this.subtitle(() => ({ ...INITIAL_SUBTITLE_STATE }));
@@ -1990,7 +1980,7 @@ export class DirectorEngine {
 
       case 'audio.silence': { soundEngine.setSceneMuted(step.muted); return; }
       case 'audio.volume': {
-        soundEngine.setTrackVolume(step.id, step.volume, this.validating ? 0 : step.duration ?? 0);
+        soundEngine.setTrackVolume(step.id, step.volume, this.validating ? 0 : step.duration ?? defaultDuration[step.op]);
         if (step.duration) await this.sleep(step.duration, myRun);
         return;
       }

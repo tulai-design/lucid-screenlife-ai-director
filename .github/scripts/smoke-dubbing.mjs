@@ -106,8 +106,10 @@ try {
     return { id, episode: episode.id, chat: chat.id };
   });
   const url = `${origin}studio?story=${fixture.id}&episode=${encodeURIComponent(fixture.episode)}&chat=${fixture.chat}`;
-  const open = async () => {
-    await page.goto(url + '&view=stage'); await click('配音工作台'); await page.waitForSelector('.dub-desk');
+  const open = async (stageUrl = url + '&view=stage') => {
+    await page.goto(stageUrl);
+    const launcher = await page.waitForSelector('button[aria-label="配音工作台"]:enabled', { visible: true });
+    await launcher.press('Enter'); await page.waitForSelector('.dub-desk', { visible: true });
   };
   const state = () => page.evaluate(async id => {
     const db = await import('/src/studio/projectStore.ts');
@@ -136,13 +138,14 @@ try {
   await click('再录一版'); await wait('已保存 1 条候选'); await click('确认使用'); await wait('第 9 行已确认');
   await open(); await wait('已确认 2 / 2');
   if (process.argv.includes('--export')) {
-    const { verify } = await import('./verify-galgame-export.mjs');
+    const { verify, selectServerRender } = await import('./verify-galgame-export.mjs');
     const expectedMs = await page.evaluate(async id => {
       const { listAssets } = await import('/src/studio/projectStore.ts');
       const recordings = (await listAssets(id)).filter(asset => asset.voiceTake);
       return 2 * recordings[0].voiceTake.durationMs;
     }, fixture.id);
     await page.keyboard.press('Escape');
+    await selectServerRender(page);
     for (const [button, width] of [['导出 WAV', 0], ['导出 MP4', 1920]]) {
       const submitted = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/director/export'));
       await click(button);
@@ -281,15 +284,16 @@ try {
   await click('确认使用'); await waitForCounts(2);
   assert.equal((await state()).approvals.length, 2);
   assert.equal(calls.length, beforeReceipt);
-  await page.evaluate(async ({ id, episode }) => {
+  const nextEpisodeUrl = await page.evaluate(async ({ id, episode }) => {
     const db = await import('/src/studio/projectStore.ts');
     const { example } = await import('/src/stages/galgame/agent.ts');
     const other = await db.createEpisode(id, '再见', '');
     await db.updateEpisode(id, other.episode.id, row => ({ ...row, script: example }));
     if (other.episode.id === episode) throw Error('Episode id collision');
-    location.href = `/studio?story=${id}&episode=${other.episode.id}&view=stage`;
+    return new URL(`/studio?story=${id}&episode=${other.episode.id}&view=stage`, location.origin).href;
   }, fixture);
-  await click('配音工作台'); await wait('已确认 0 / 2'); await wait('批量补录 2 句');
+  await open(nextEpisodeUrl);
+  await wait('已确认 0 / 2'); await wait('批量补录 2 句');
   await click('声音档案'); await click('陆遥');
   assert.equal(await page.$eval('#dub-ref', field => field.value), 'lu-id');
   await click('新建角色'); await page.type('#dub-name', '站务员'); await page.type('#dub-actor', 'stationStaff');

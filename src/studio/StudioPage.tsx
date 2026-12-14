@@ -14,7 +14,8 @@ import {
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
   RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { AudioLines, Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Terminal, X } from 'lucide-react';
+import { AudioLines, Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Scissors, Terminal, X } from 'lucide-react';
+import { timelines } from '../stages/installed/timelines';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -67,6 +68,7 @@ const DirectorConversation = lazy(() => import('./DirectorConversation'));
 const SkillsPage = lazy(() => import('./SkillsPage'));
 const ChatDubbing = lazy(() => import('./DubbingDesk').then(module => ({ default: module.ChatDubbing })));
 const DubbingDesk = lazy(() => import('./DubbingDesk'));
+const TimelineEditor = lazy(() => import('./TimelineEditor'));
 const ToolsPage = lazy(() => import('./ToolsPage'));
 const COMPACT_WORKSPACE = '(max-width: 960px)';
 
@@ -167,7 +169,7 @@ export default function StudioPage() {
   const [signingOut, setSigningOut] = useState(false);
   const [mobileActivityAnchor, setMobileActivityAnchor] = useState<HTMLDivElement | null>(null);
   const [canExportLocally] = useState(browserMp4Supported);
-  const [preferredExportMethod, setExportMethod] = useState<'browser' | 'server'>('browser');
+  const [preferredExportMethod, setExportMethod] = useState<'browser' | 'server'>(canExportLocally ? 'browser' : 'server');
   const [localExport, setLocalExport] = useState<{ frames: number; controller: AbortController }>();
   const localExportRef = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => localExportRef.current?.abort(), []);
@@ -486,6 +488,7 @@ export default function StudioPage() {
 
   function resetEpisodeControls() {
     importId.current++;
+    setEditingEpisode(undefined);
     setSceneResult(undefined);
     setCheckLineTarget(undefined);
     setSelectedLine(1);
@@ -775,12 +778,12 @@ export default function StudioPage() {
     }
   }
 
-  function downloadScript(asJson = false) {
-    const content = asJson ? JSON.stringify(parsed.steps.map(({ step }) => step), null, 2) : scriptDoc.script;
+  function downloadScript(asJson = false, draft?: string) {
+    const content = draft ?? (asJson ? JSON.stringify(parsed.steps.map(({ step }) => step), null, 2) : scriptDoc.script);
     const url = URL.createObjectURL(new Blob([content], { type: asJson ? 'application/json;charset=utf-8' : 'application/x-ndjson;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = asJson ? scriptDoc.scriptFile.replace(/\.[^.]+$/, '') + '.json' : scriptDoc.scriptFile;
+    link.download = draft ? `剪辑草稿-${scriptDoc.scriptFile}` : asJson ? scriptDoc.scriptFile.replace(/\.[^.]+$/, '') + '.json' : scriptDoc.scriptFile;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -799,6 +802,8 @@ export default function StudioPage() {
   const episodeJob = video.job?.episode?.projectId === project.id && video.job.episode.episodeId === episode?.id &&
     video.job.episode.revision === episode?.revision ? video.job : undefined;
   const [dubbingEpisode, setDubbingEpisode] = useState<string>();
+  const [editingEpisode, setEditingEpisode] = useState<StudioEpisode>();
+  const openTimeline = timelines[project.stageId];
   const review = useMemo(() => {
     if (!episode) return;
     if (section === 'tools' && dubbingEpisode === episode.id) return reviewDubbing({ lines: [], usage: [] }, episode, project.voiceProfiles, projects.assets);
@@ -811,17 +816,19 @@ export default function StudioPage() {
   const mixJob = mix.job?.episode?.projectId === project.id && mix.job.episode.episodeId === episode?.id &&
     mix.job.episode.revision === episode?.revision ? mix.job : undefined;
   const exportFeedback = video.busy || localExport ? 'pending'
+    : exportMethod === 'browser' ? 'idle'
     : video.error || episodeJob?.status === 'failed' ? 'error'
       : episodeJob?.status === 'completed' ? 'success' : 'idle';
-  const exportBlocker = loadingProject ? '正在读取本集剧本' :
+  const sharedBlocker = loadingProject ? '正在读取本集剧本' :
     parsed.errors.length ? '修正 JSONL 错误后才能导出' :
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
     review?.blocker ? review.blocker :
-    exportBusy ? '已有导出任务在运行' :
-    exportMethod === 'browser' ? canExportLocally ? undefined : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge' :
-    !exportAvailability ? '正在检查导出服务' :
+    exportBusy ? '已有导出任务在运行' : undefined;
+  const serverBlocker = !exportAvailability ? '正在检查导出服务' :
     !exportAvailability.available ? exportAvailability.message || '当前部署未提供导出服务' :
     video.releasing || mix.releasing ? '正在清理服务器文件' : undefined;
+  const exportBlocker = sharedBlocker ?? (exportMethod === 'server' ? serverBlocker :
+    canExportLocally ? undefined : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge');
   const projectPicker = (next: StudioSection) => <ProjectPicker side={next === 'episodes' ? 'bottom' : 'top'} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   const activityTasks: IslandTask[] = [...pendingTasks];
@@ -881,6 +888,15 @@ export default function StudioPage() {
         onDeleteChat={item => setDeletingChat(item)}
         onNewChat={() => void createConversation()} onNewProject={() => setNewProjectOpen(true)} onSignOut={studioAuthenticationRequired ? () => void signOut() : undefined} />
 
+      {editingEpisode && editingEpisode.id === episode?.id && openTimeline && <Suspense fallback={null}>
+        <TimelineEditor key={editingEpisode.id} episode={editingEpisode} assets={projects.assets} open={openTimeline} title={exportTitle}
+          framing={framing} baseUrl={project.baseUrl} onClose={() => setEditingEpisode(undefined)} onDownload={draft => downloadScript(false, draft)}
+          onSave={async (base, script) => {
+            const saved = await projects.saveTimeline(base, script);
+            setEditingEpisode(undefined); resetStage(); setSceneResult(undefined);
+            notify(`剪辑已保存到本集 · 第 ${saved.revision} 版`);
+          }} />
+      </Suspense>}
       {episode && review && dubbingEpisode === episode.id && <Suspense fallback={null}>
         <DubbingDesk key={episode.id} quick={section === 'tools'} review={review} episode={episode} projects={projects} capabilities={capabilities}
           selectedLine={selectedLine} onClose={() => setDubbingEpisode(undefined)} />
@@ -895,6 +911,9 @@ export default function StudioPage() {
             </div>
           </div>
           <div className="studio-workbench-right">
+            {openTimeline && episode && !previewingProposal && <Button variant="outline" size="sm" className="tl-open" aria-label="剪辑轨道"
+              title={valid ? '剪辑轨道' : '请先准备可播放的本集剧本'} disabled={!valid || exportBusy || projects.saving}
+              onClick={() => { if (previewBusy) stopPreview(); setEditingEpisode(episode); }}><Scissors size={15} />剪辑</Button>}
             {review && episode && <Button variant="outline" size="sm" className="dub-open" aria-label="配音工作台" disabled={loadingProject || exportBusy}
               onClick={() => { if (previewBusy) stopPreview(); setDubbingEpisode(episode.id); }}><AudioLines size={15} />配音<span>工作台</span></Button>}
             {view === 'script' && <Button variant="outline" size="sm" className="studio-split-toggle" aria-pressed={stageOpen}
@@ -1067,15 +1086,16 @@ export default function StudioPage() {
               </div>}
               {view === 'stage' && !previewingProposal && productionStage.exports.length > 0 && <div className="studio-render-actions">
                 <div className="studio-render-resolution">
-                  {productionStage.exports.length === 1 ? <span className="studio-profile-state">{exportMethod === 'server' ? '服务器逐帧渲染' : '本机逐帧渲染'}</span> : <Select value={exportMethod} disabled={exportBusy} onValueChange={value => {
+                  <Select value={exportMethod} disabled={exportBusy || productionStage.exports.length < 2} onValueChange={value => {
                     if (value === 'browser' || value === 'server') setExportMethod(value);
                   }}>
                     <SelectTrigger className="studio-render-select" aria-label="MP4 导出方式"><SelectValue /></SelectTrigger>
                     <SelectContent align="end" position="popper">
-                      <SelectItem value="browser">本机逐帧渲染</SelectItem>
-                      <SelectItem value="server">服务器录制</SelectItem>
+                      {productionStage.exports.map(method => <SelectItem key={method} value={method}>
+                        {method === 'browser' ? '本机逐帧渲染' : 'serverRender' in productionStage ? '服务器逐帧渲染' : '服务器录制'}
+                      </SelectItem>)}
                     </SelectContent>
-                  </Select>}
+                  </Select>
                   <Select value={resolution} onValueChange={value => {
                     if (isExportResolution(value)) setVideoSettings(settings => ({ ...settings, resolution: value }));
                   }} disabled={exportBusy}>
@@ -1103,14 +1123,15 @@ export default function StudioPage() {
                     onClick={() => void exportEpisode('mp4')}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
                 </div>
                 {audio && <div className="studio-mix-export">
-                  <div><strong>原声混音</strong><span>48 kHz · 16 位 · 立体声</span>
-                    <p id="studio-mix-coverage">{audio.coverage}{audio.voiced < audio.lines && '。设备朗读不入成品'}{review && review.unverified > 0 && `。${review.unverified} 句录音待核对`}</p></div>
+                  <div><strong>原声混音</strong><span>服务器 · 48 kHz · 16 位 · 立体声</span>
+                    <p id="studio-mix-coverage">{audio.coverage}{audio.voiced < audio.lines && '。设备朗读不入成品'}{review && review.unverified > 0 && `。${review.unverified} 句录音待核对`}
+                      {exportMethod === 'browser' && serverBlocker && `。${serverBlocker}`}</p></div>
                   {'setTypingSound' in productionStage && <Label className="studio-typing-sound"
                     title={previewBusy ? '请先停止预览' : '随本集剧本保存，影响预览、MP4 和 WAV'}>
                     打字音<Switch checked={audio.typingSound} disabled={!episode || !valid || previewBusy || exportBusy}
                       onCheckedChange={enabled => changeScript(productionStage.setTypingSound(scriptDoc.script, enabled))} />
                   </Label>}
-                  <Button variant="outline" size="sm" disabled={Boolean(exportBlocker) || !audio.hasSound}
+                  <Button variant="outline" size="sm" disabled={Boolean(sharedBlocker || serverBlocker) || !audio.hasSound} title={sharedBlocker ?? serverBlocker}
                     aria-describedby="studio-mix-coverage" onClick={() => void exportEpisode('wav')}>
                     <AudioLines size={15} />{mix.busy ? '正在混音' : '导出 WAV'}</Button>
                   {mixJob?.status === 'completed' && <div className="studio-mix-result">

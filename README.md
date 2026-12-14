@@ -5,11 +5,11 @@
   <img src="./public/brand/lucid-logo-mono-light.png" alt="入戏 · Lucid" width="220">
 </picture>
 
-入戏 · Lucid 是一个屏幕故事导演台。可以在群聊里和导演、编剧等 AI 成员写故事，再把定稿编排成 Windows 7 模拟桌面上的镜头、对话和操作。成片可导出为 MP4，也可以逐集发布到作品集。
+入戏 · Lucid 是一个屏幕故事导演台。可以在群聊里和导演、编剧等 AI 成员写故事，再把定稿编排成 Windows 7 桌面故事或 Galgame 视觉小说。两个舞台都可以手动剪辑节奏并导出 MP4。
 
 官网为 [lucid.tulai.design](https://lucid.tulai.design)，源代码位于 [tulai-design/lucid-screenlife-ai-director](https://github.com/tulai-design/lucid-screenlife-ai-director)。
 
-首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 可在 `/simulator/win7` 自由操作桌面，选择 Galgame 可在 `/simulator/galgame` 游玩[原创互动短篇《末班车》](docs/galgame.md)。当前导演台的创作与发布功能面向 Windows 7。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
+首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 可在 `/simulator/win7` 自由操作桌面，选择 Galgame 可在 `/simulator/galgame` 游玩[原创互动短篇《末班车》](docs/galgame.md)。当前导演台的公开发布功能面向 Windows 7。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
 
 **工作区版本**　创作协议已切换至 `lucid-production/8`。浏览器会打开独立的新工作区，旧数据留在原位置。新版不读取旧项目或缺少舞台身份的回放。前后端请同步更新。详见[创作系统与舞台解耦记录](docs/plans/stage-independent-production.md)。
 
@@ -21,6 +21,7 @@
 2. 在本集群聊请导演或编剧写原稿。成员把正文存进资源库后，可以请导演推荐定稿，直接在群聊预览并确认。之后让导演编排本集 JSONL，再审阅提案。
 3. 在「资源库」保存参考资料、图片和音频。同一项目里的任意一集都能在群聊用 `@` 引用这些资源。
 4. 在「舞台」试跑场次并预览成片。授权「试跑场次」后，导演或脚本成员也可以在浏览器试跑候选稿，按返回的错误行号修正。
+5. 打开正式稿后，在「剧本」或「舞台」点右上角「剪辑」。Windows 7 和 Galgame 使用[共用剪辑轨道](docs/plans/stage-timeline-editing.md)，可拖动调整节奏，试听后点「保存到本集」。
 
 脚本语法和 MP4 导出见 [剧本工程说明](public/stories/README.md)。剧集与资源的保存方式见 [剧集与项目资源](docs/studio-project-structure.md)。
 

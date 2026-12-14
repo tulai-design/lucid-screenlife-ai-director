@@ -1,22 +1,27 @@
-import { EXPORT_FRAME_RATE } from './stageApi';
-import { installOfflineStageClock } from './offlineStageClock';
+import { EXPORT_FRAME_RATE, type DirectorStageApi } from './stageApi';
+import { createStagePainter, installOfflineStageClock } from './offlineStageClock';
 import { OfflineStageAudio, type OfflineSoundSink } from './offlineStageAudio';
 
-export interface OfflineStage {
+interface OfflineOutput {
   readonly canvas: HTMLCanvasElement;
-  prepare(width: number, height: number, audioUrls: string[]): Promise<void>;
   draw(frame: number): Promise<void>;
   mix(startSample: number, endSample: number): Promise<AudioBuffer>;
   stop(): void;
 }
 
+export interface OfflineTimeline extends OfflineOutput {
+  /** Prepare a resolved script and return its exact length in milliseconds. */
+  prepareTimeline(director: DirectorStageApi, script: string, width: number, height: number): Promise<number>;
+}
+
+interface OfflinePlayback extends OfflineOutput {
+  prepare(width: number, height: number, audioUrls: string[]): Promise<void>;
+}
+
+export type OfflineStage = OfflinePlayback | OfflineTimeline;
+
 export function createOfflineStage(root: HTMLElement, soundEngine: { offlineSink?: OfflineSoundSink; outputMuted: boolean }): OfflineStage {
   const abort = new AbortController();
-  const clock = installOfflineStageClock(1000 / EXPORT_FRAME_RATE, abort.signal);
-  const audio = new OfflineStageAudio(() => clock.now() / 1000, abort.signal);
-  soundEngine.offlineSink = audio;
-  soundEngine.outputMuted = true;
-
   const canvas = document.createElement('canvas');
   canvas.setAttribute('content', 'drawable');
   Object.assign(canvas.style, { width: '100vw', height: '100vh', display: 'block' });
@@ -24,9 +29,11 @@ export function createOfflineStage(root: HTMLElement, soundEngine: { offlineSink
   root.setAttribute('drawable', '');
   document.body.append(canvas);
   canvas.append(root);
-  const ctx = canvas.getContext('2d', { alpha: false }) as (CanvasRenderingContext2D & {
-    drawElementImage?(el: Element, x: number, y: number, width: number, height: number): void;
-  }) | null;
+  const paint = createStagePainter(canvas, root, abort.signal);
+  const clock = installOfflineStageClock(1000 / EXPORT_FRAME_RATE, abort.signal);
+  const audio = new OfflineStageAudio(() => clock.now() / 1000, abort.signal);
+  soundEngine.offlineSink = audio;
+  soundEngine.outputMuted = true;
   const videos = new WeakMap<HTMLVideoElement, { start: number; ended: boolean }>();
 
   function waitForMedia(video: HTMLVideoElement, event: string) {
@@ -83,7 +90,6 @@ export function createOfflineStage(root: HTMLElement, soundEngine: { offlineSink
   return {
     canvas,
     async prepare(width, height, audioUrls) {
-      if (!ctx?.drawElementImage) throw new Error('当前浏览器无法绘制舞台 DOM');
       canvas.width = width;
       canvas.height = height;
       await Promise.all([document.fonts.ready, ...audioUrls.map(source => audio.preload(source))]);
@@ -91,9 +97,7 @@ export function createOfflineStage(root: HTMLElement, soundEngine: { offlineSink
     async draw(frame) {
       await clock.advance(frame * 1000 / EXPORT_FRAME_RATE, () => updateMedia(false));
       await updateMedia(true);
-      await clock.paint(canvas);
-      // The default element size already accounts for the canvas grid. Map the whole stage once.
-      ctx!.drawElementImage!(root, 0, 0, canvas.width, canvas.height);
+      await paint();
     },
     mix: (start, end) => audio.mix(start, end),
     stop() {

@@ -41,6 +41,6 @@ export async function loadProductionCut(source: string, signal: AbortSignal, par
   signal.throwIfAborted();
   const story = await compileStory(manifest, script);
   const cut = await compileTimeline(story, edits, durations);
-  return { work: { story, url }, steps, cut };
+  return { work: { story, url }, steps, cut, durations };
 }
 export type ProductionCut = Awaited<ReturnType<typeof loadProductionCut>>;

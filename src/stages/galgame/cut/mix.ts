@@ -84,14 +84,26 @@ export function mixCut({ work, cut }: ProductionCut, signal: AbortSignal) {
     }
     for (const id of buffers.keys()) if (!used.has(id)) buffers.delete(id);
     const result = await ctx.startRendering();
-    const pcm = new DataView(new ArrayBuffer(samples(endMs - startMs) * 4));
+    signal.throwIfAborted();
+    const mixed = new AudioBuffer({ numberOfChannels: 2, length: samples(endMs - startMs), sampleRate: MIX_RATE });
     for (let channel = 0; channel < 2; channel++) {
       const data = result.getChannelData(channel).subarray(samples(startMs - from));
-      for (let i = 0; i < data.length; i++) pcm.setInt16(i * 4 + channel * 2, Math.round(Math.max(-1, Math.min(1, data[i])) * 32767), true);
+      const out = mixed.getChannelData(channel);
+      for (let i = 0; i < data.length; i++) out[i] = Math.max(-1, Math.min(1, data[i]));
     }
-    const bytes = new Uint8Array(pcm.buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
-    return btoa(binary);
+    return mixed;
   };
+}
+
+/** Only the server transport needs interleaved PCM16 encoded as text. */
+export function encodePcm(mixed: AudioBuffer) {
+  const pcm = new DataView(new ArrayBuffer(mixed.length * 4));
+  for (let channel = 0; channel < 2; channel++) {
+    const data = mixed.getChannelData(channel);
+    for (let i = 0; i < data.length; i++) pcm.setInt16(i * 4 + channel * 2, Math.round(data[i] * 32767), true);
+  }
+  const bytes = new Uint8Array(pcm.buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+  return btoa(binary);
 }

@@ -133,6 +133,6 @@ export default function DirectorStage({ mode }: StageProps) {
     if (!close) window.parent.postMessage(STAGE_READY, location.origin);
     return () => { close?.(); api.stop(); delete window.__SIM_DIRECTOR__; };
   }, [mode]);
-  return <div className="cut-director">{picture ? <CutPicture work={picture.work} cut={picture.cut}
+  return <div className="cut-director">{picture ? <CutPicture work={picture.work} cut={picture.cut} drawable={mode === 'offline-export'}
     sample={sampleTimeline(picture.cut, Math.min(picture.ms, picture.cut.durationMs - 1))!} /> : <span>等待播放 · 视觉小说</span>}</div>;
 }

@@ -59,7 +59,10 @@ function preflightMedia(stage: ReturnType<typeof productionStageFor>, steps: Par
 
 export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAsset[], destination: FileSystemFileHandle, signal: AbortSignal, progress: (frames: number) => void) {
   const binding = stageBindingSchema.parse(payload.stageBinding);
-  if (!supportsExport(binding.stageId, 'browser')) throw new Error('当前舞台不支持浏览器 MP4 导出');
+  if (payload.format === 'wav') throw new Error('原声 WAV 请使用服务器混音');
+  if (!supportsExport(binding.stageId, 'browser')) throw new Error('当前舞台不支持本机 MP4 导出');
+  const adapter = productionStageFor(binding.stageId);
+  if ('fixedFraming' in adapter && payload.preset !== adapter.fixedFraming.preset) throw new Error(`当前舞台只支持 ${adapter.fixedFraming.preset} 画幅`);
   const { CanvasSource, AudioBufferSource, Mp4OutputFormat, Output, Quality, StreamTarget, canEncodeVideo, canEncodeAudio } = await import('mediabunny');
   const links = new Map<string, string>();
   const dimensions = exportFrame(payload.preset, payload.resolution);
@@ -77,11 +80,7 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
   let file: FileSystemWritableFileStream | undefined;
   try {
     for (const asset of assets) links.set(asset.id, URL.createObjectURL(asset.file));
-    const adapter = productionStageFor(binding.stageId);
     const script = adapter.resolveProjectAssets(payload.script, id => links.get(id));
-    const parsed = adapter.parseDirectorScript(script);
-    if (parsed.errors.length || !parsed.steps.length) throw new Error('本集需要有效的 JSONL 剧本');
-    const media = preflightMedia(adapter, parsed.steps, payload.baseUrl);
     frame = stageFrame(binding.stageId, layout.width, layout.height, signal);
     const deadline = performance.now() + 20_000;
     while (!frame.contentWindow?.__SIM_DIRECTOR__ || !frame.contentWindow?.__LUCID_OFFLINE_STAGE__) {
@@ -96,15 +95,29 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
     signal.addEventListener('abort', abortStage, { once: true });
     try {
       signal.throwIfAborted();
-      await Promise.all([
-        stage.prepare(dimensions.width, dimensions.height, media.audio),
-        ...media.pictures.map(async url => {
-          const image = new Image();
-          image.src = url;
-          try { await image.decode(); }
-          catch { throw new Error(`舞台素材无法解码：${new URL(url).pathname.slice(0, 100)}`); }
-        }),
-      ]);
+      let playbackScript: string | undefined;
+      let durationMs: number | undefined;
+      // Timeline stages validate authored asset IDs and decode the resolved media themselves.
+      const parsed = adapter.parseDirectorScript('prepareTimeline' in stage ? payload.script : script);
+      if (parsed.errors.length || !parsed.steps.length) throw new Error(parsed.errors[0]?.message || '本集需要有效的 JSONL 剧本');
+      if ('prepareTimeline' in stage) {
+        durationMs = await stage.prepareTimeline(director, script, dimensions.width, dimensions.height);
+        if (!Number.isSafeInteger(durationMs) || durationMs < 1) throw new Error('舞台没有可编码的时长');
+      } else {
+        const media = preflightMedia(adapter, parsed.steps, payload.baseUrl);
+        await Promise.all([
+          stage.prepare(dimensions.width, dimensions.height, media.audio),
+          ...media.pictures.map(async url => {
+            const image = new Image();
+            image.src = url;
+            try { await image.decode(); }
+            catch { throw new Error(`舞台素材无法解码：${new URL(url).pathname.slice(0, 100)}`); }
+          }),
+        ]);
+        const rows = Array<string>(parsed.steps[parsed.steps.length - 1].line).fill('');
+        for (const { line, step } of parsed.steps) rows[line - 1] = JSON.stringify(step);
+        playbackScript = rows.join('\n');
+      }
       signal.throwIfAborted();
       file = await destination.createWritable();
       const targetFile = file;
@@ -123,13 +136,16 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
       let runError: unknown;
       let activeLine = 0;
       const unsubscribe = director.subscribe(progress => { activeLine = progress.line; });
-      const rows = Array<string>(parsed.steps[parsed.steps.length - 1].line).fill('');
-      for (const { line, step } of parsed.steps) rows[line - 1] = JSON.stringify(step);
-      void director.run(rows.join('\n'), { baseUrl: payload.baseUrl }).then(value => { result = value; }, error => { runError = error; });
+      if (playbackScript !== undefined) {
+        void director.run(playbackScript, { baseUrl: payload.baseUrl }).then(value => { result = value; }, error => { runError = error; });
+      }
+      const frameCount = durationMs === undefined ? Infinity : Math.ceil(durationMs * EXPORT_FRAME_RATE / 1000);
+      const sampleCount = durationMs === undefined ? Infinity : durationMs * EXPORT_SAMPLE_RATE / 1000;
       let encoded = 0;
       let audioCursor = 0;
       const addAudio = async () => {
-        const end = Math.round(encoded * EXPORT_SAMPLE_RATE / EXPORT_FRAME_RATE);
+        const end = Math.min(sampleCount, Math.round(encoded * EXPORT_SAMPLE_RATE / EXPORT_FRAME_RATE));
+        if (end <= audioCursor) return;
         const mixed = await stage.mix(audioCursor, end);
         const pcm = new AudioBuffer({ length: mixed.length, sampleRate: mixed.sampleRate, numberOfChannels: 2 });
         for (let channel = 0; channel < 2; channel++) pcm.copyToChannel(mixed.getChannelData(channel), channel);
@@ -150,7 +166,7 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
           ctx.drawImage(stage.canvas, 0, 0, dimensions.width, dimensions.height);
           await video.add(encoded / EXPORT_FRAME_RATE, 1 / EXPORT_FRAME_RATE);
           if (++encoded % (FILE_WRITE_SECONDS * EXPORT_FRAME_RATE) === 0) { await addAudio(); progress(encoded); }
-        } while (!result);
+        } while (!result && encoded < frameCount);
       } catch (error) {
         // Drain both tracks before discarding the uncommitted file. This also closes a muxer waiting for its first audio packet.
         if (encoded > 0) {
@@ -166,14 +182,19 @@ export async function renderBrowserMp4(payload: ExportRequest, assets: ProjectAs
         unsubscribe();
       }
       video.close();
-      if (audioCursor < Math.round(encoded * EXPORT_SAMPLE_RATE / EXPORT_FRAME_RATE)) await addAudio();
+      await addAudio();
       audio.close();
       signal.throwIfAborted();
       await output.finalize();
       signal.throwIfAborted();
       await file.close();
       file = undefined;
-      return { frames: encoded, seconds: encoded / EXPORT_FRAME_RATE };
+      return { frames: encoded, seconds: durationMs === undefined ? encoded / EXPORT_FRAME_RATE : durationMs / 1000 };
+    } catch (error) {
+      signal.throwIfAborted();
+      // Errors created by the iframe don't pass an instanceof check in the studio window.
+      if (!(error instanceof Error) && error && typeof error === 'object' && 'message' in error) throw new Error(String(error.message));
+      throw error;
     } finally {
       signal.removeEventListener('abort', abortStage);
       stage.stop();

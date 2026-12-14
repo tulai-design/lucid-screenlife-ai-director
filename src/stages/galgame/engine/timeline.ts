@@ -16,6 +16,7 @@ type Line = ReturnType<typeof typeset>;
 interface Beat {
   frame: Frame;
   endMs: number;
+  minimumMs: number;
   voiceMs: number;
   line?: Line;
   revealMs: number[];
@@ -52,7 +53,7 @@ export async function compileTimeline(story: Story, timing: unknown = {}, voiceB
     if (reached.has(node)) fail(at, 'REPEATED_BEAT', '同一节拍重复出现，请先明确每次演出的剪辑位置');
     reached.add(node);
     for (const asset of frame.sounds) sounds.push({ node, atMs: time, asset });
-    const beat: Beat = { frame: { ...frame, sounds: [] }, endMs: time, voiceMs: 0, revealMs: [], keys: [] };
+    const beat: Beat = { frame: { ...frame, sounds: [] }, endMs: time, minimumMs: 1, voiceMs: 0, revealMs: [], keys: [] };
     if (prompt.kind === 'wait') {
       beat.endMs += prompt.ms;
     } else if (prompt.kind === 'say') {
@@ -72,6 +73,7 @@ export async function compileTimeline(story: Story, timing: unknown = {}, voiceB
       // The last visible character needs at least one instant inside this half-open beat.
       const reveal = beat.revealMs.at(-1) ?? 0;
       const minimum = Math.max(reveal + 1, beat.voiceMs, edit?.actionMs ?? 0);
+      beat.minimumMs = minimum;
       const reading = reveal + 1250 + Array.from(prompt.text).length * 42;
       const duration = edit?.durationMs ?? Math.max(reading, minimum);
       if (duration < minimum) fail(at, 'BEAT_TOO_SHORT', `台词、配音或动作至少需要 ${minimum} ms，当前仅有 ${duration} ms`);

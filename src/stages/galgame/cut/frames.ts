@@ -2,20 +2,22 @@ import { flushSync } from 'react-dom';
 import type { StageFrames } from '../../../director/stageApi';
 import { sampleTimeline } from '../engine/timeline';
 import { loadProductionCut, type ProductionCut } from './productionCut';
-import { mixCut } from './mix';
+import { mixCut, encodePcm } from './mix';
 import type { Position } from './playback';
 
-/** Only the server advances this clock. No rAF playback, UI, speech synthesis or player preferences. */
+/** Only the encoder advances this clock. No rAF playback, UI, speech synthesis or player preferences. */
 export async function prepareCutFrames(source: string, signal: AbortSignal,
   display: (p: Position & Pick<ProductionCut, 'work'>) => void): Promise<StageFrames> {
   const production = await loadProductionCut(source, signal);
   const { work, cut, steps } = production;
+  const mix = mixCut(production, signal);
   const indices = new Map(steps.flatMap(({ step }, i) => 'id' in step ? [[step.id, i] as const] : []));
   const painted = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
   let previous: string | undefined, expression: string | undefined;
   return {
     durationMs: cut.durationMs,
-    audio: mixCut(production, signal),
+    mix,
+    audio: async (start, end) => encodePcm(await mix(start, end)),
     async draw(ms) {
       signal.throwIfAborted();
       const sample = sampleTimeline(cut, ms);
