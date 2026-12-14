@@ -3,7 +3,7 @@ export const builtins = {
   "station.night": {
     "type": "image",
     "file": "station.webp",
-    "sha256": "023c29e34115b98405e44761bbfc5f462dbfd1bae62df777d53cf191370bf07b"
+    "sha256": "b0e47b0183eb5f79b5ba5bd49ec9e00e1989a1e91ac65859819725839e001180"
   },
   "platform.night": {
     "type": "image",
@@ -13,12 +13,12 @@ export const builtins = {
   "xia.quiet": {
     "type": "image",
     "file": "xia.webp",
-    "sha256": "9860c51b25fabe89693c319a916dc4db537b7c9e2aff633fe5f9058f46569740"
+    "sha256": "dc92bc3186803a3334c8f08b329f8f97c442a1869d33788dbd9627b326519836"
   },
   "xia.smile": {
     "type": "image",
     "file": "smile.webp",
-    "sha256": "f57a3575dcb079eb8ee104f0c8b44238d42f631373fcfa8d647994838cb8511a"
+    "sha256": "fdd2aa026be66dfbc9a596c9e2892651e67a2ac6e73c8ec7492d698fc5b72eff"
   },
   "rain": {
     "type": "audio",
@@ -39,6 +39,16 @@ export const builtins = {
     "type": "image",
     "file": "ripple.png",
     "sha256": "5576ad484cfc691c1aee9edb006839c996d705158ba025a2676598f19685a893"
+  },
+  "xia.blush": {
+    "type": "image",
+    "file": "blush.webp",
+    "sha256": "416d5ca07fb0f0b15a76d340e96913fdd2626334c07f95f32cc7eef1b57d3fa7"
+  },
+  "classroom.sunset": {
+    "type": "image",
+    "file": "classroom.webp",
+    "sha256": "08abca010ebcee3dc9c0db96d9e91e3953183d4304467924f5b48d7eb225af4a"
   }
 } as const;
 export const bundledUrl = (file: string) => `/galgame/last-train/${file}`;
