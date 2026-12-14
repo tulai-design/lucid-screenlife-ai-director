@@ -12,9 +12,9 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent 
 import {
   RiArrowLeftLine, RiCloseLine, RiCodeBoxLine,
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
-  RiFilmLine, RiPauseFill, RiPlayFill, RiSidebarUnfoldLine, RiStopFill, RiUpload2Line,
+  RiFilmLine, RiPauseFill, RiPlayFill, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { AudioLines, Clapperboard, Globe, Info, ListChecks, MonitorPlay, PanelRight, Scissors, Terminal, X } from 'lucide-react';
+import { AudioLines, ChevronRight, Clapperboard, FileText, Globe, Info, ListChecks, MonitorPlay, PanelRight, Scissors, Terminal, X } from 'lucide-react';
 import { timelines } from '../stages/installed/timelines';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
@@ -83,6 +83,7 @@ interface StudioLocation {
   chatId?: string;
   view: View;
   resourceTab?: ResourceTab;
+  initialManuscriptId?: string;
 }
 
 const EMPTY_EPISODE: StudioEpisode = {
@@ -193,6 +194,9 @@ export default function StudioPage() {
   const scriptDoc = episode ?? EMPTY_EPISODE;
   const episodeChats = projects.chats.filter(item => item.episodeId === episode?.id);
   const chat = episodeChats.find(item => item.id === route.chatId) ?? episodeChats[0];
+  const recentChats = useMemo(() => projects.chats
+    .filter(item => item.id !== chat?.id && item.messages.some(message => message.role !== 'system'))
+    .slice(0, 2), [projects.chats, chat?.id]);
   const runs = useDirectorRuns(chat?.id);
   const manuscripts = projects.resources.filter(item => item.kind === 'manuscript');
   const projectOptions = [...projects.library, ...projects.builtIns.filter(item => !projects.library.some(project => project.id === item.id))];
@@ -829,7 +833,7 @@ export default function StudioPage() {
     video.releasing || mix.releasing ? '正在清理服务器文件' : undefined;
   const exportBlocker = sharedBlocker ?? (exportMethod === 'server' ? serverBlocker :
     canExportLocally ? undefined : '当前浏览器不支持本机逐帧导出，请使用支持此功能的 Chrome 或 Edge');
-  const projectPicker = (next: StudioSection) => <ProjectPicker side={next === 'episodes' ? 'bottom' : 'top'} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
+  const projectPicker = (next: StudioSection, side: 'top' | 'bottom' = 'bottom') => <ProjectPicker side={side} project={project} projects={projectOptions} loading={loadingProject} onSelect={id => void chooseProject(id, next)} />;
 
   const activityTasks: IslandTask[] = [...pendingTasks];
   if (localExport) activityTasks.push({ id: 'browser-export', status: 'running', label: '正在本机逐帧导出',
@@ -945,7 +949,7 @@ export default function StudioPage() {
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={notify} />}
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} episodes={projects.episodes} resources={projects.resources}
-          assets={projects.assets} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab}
+          assets={projects.assets} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab} initialManuscriptId={route.initialManuscriptId}
           imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onFolderChange={resourceTab => navigate('resources', { resourceTab })}
           onOpenEpisode={(episodeId, targetView = 'script') => {
             if (episodeId !== episode?.id) resetEpisodeControls();
@@ -967,12 +971,12 @@ export default function StudioPage() {
               </Suspense>}
               runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
               charges={charges.filter(item => item.projectId === project.id && item.chatId === chat.id)}
-              recentChats={projects.chats.filter(item => item.id !== chat.id).slice(0, 4)}
+              recentChats={recentChats}
               onSelectChat={chooseChat}
               onOpenCreatedEpisode={(episodeId, chatId) => chooseEpisode(episodeId, 'create', chatId)}
               onOpenPublication={setPublication}
               onBibleDecision={(messageId, proposalId, approved) => projects.decideBible(project.id, chat.id, messageId, proposalId, approved)}
-              onOpenResources={(tab = 'manuscripts') => navigate('resources', { resourceTab: tab })}
+              onOpenResources={(tab = 'manuscripts', initialManuscriptId) => navigate('resources', { resourceTab: tab, initialManuscriptId })}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
                 const number = projects.episodes.find(item => item.id === thread.episodeId)?.number;
                 return number === undefined ? [] : [[thread.id, number] as const];
@@ -990,15 +994,16 @@ export default function StudioPage() {
               onSaveManuscript={(messageId, saveId, draft) => projects.saveManuscript(project.id, chat.id, messageId, saveId, draft)}
               onSaveResearch={source => projects.saveResearch(project.id, source)}
               authoring={<div className="studio-composer-tools" role="group" aria-label="本集工作区">
-                <Button variant="ghost" size="sm" aria-label="剧本" title="剧本" disabled={loadingProject} onClick={() => changeView('script')}><RiCodeBoxLine size={16} /><span>剧本</span></Button>
-                <Button variant="ghost" size="sm" aria-label="舞台" title="舞台" disabled={loadingProject} onClick={() => changeView('stage')}><RiSidebarUnfoldLine size={16} /><span>舞台</span></Button>
+                <Button variant="ghost" size="sm" aria-label="剧本" title="剧本" disabled={loadingProject} onClick={() => changeView('script')}><FileText size={16} aria-hidden="true" /><span>剧本</span></Button>
+                <Button variant="ghost" size="sm" aria-label="舞台" title="舞台" disabled={loadingProject} onClick={() => changeView('stage')}><MonitorPlay size={16} aria-hidden="true" /><span>舞台</span></Button>
               </div>}
               onChatList={button => { chatListOpener.current = button; setChatListOpen(true); }}
               draft={drafts.current.get(chat.id)} onDraftChange={draft => { drafts.current.set(chat.id, draft); }}
               onRename={title => projects.commitChat(project.id, chat.id, stored => ({ ...stored, title }))}
               onDeleteChat={() => setDeletingChat(chat)}
-              projectPicker={<div className="studio-composer-scope">{projectPicker('create')}
-                <EpisodePicker episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
+              projectPicker={side => <div className="studio-composer-scope" role="group" aria-label="当前项目和剧集">
+                {projectPicker('create', side)}<ChevronRight size={13} aria-hidden="true" />
+                <EpisodePicker side={side} episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
               onSettings={() => navigate('settings')} onAddFiles={uploadProjectFiles}
               onConfigureCapacity={profileId => {
                 if (models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);

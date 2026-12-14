@@ -79,7 +79,11 @@ try {
     await handle.asElement().press('Enter'); await handle.dispose();
   };
   const wait = text => page.waitForFunction(query => document.body.innerText.includes(query), {}, text);
-  const waitForCounts = confirmed => page.waitForFunction(n => document.querySelector('.dub-chat-bar')?.innerText.includes(`绑定 2 · 已确认 ${n} · 缺配 0`), {}, confirmed);
+  const waitForCounts = confirmed => page.waitForFunction(n => {
+    const toggle = document.querySelector('.dub-chat-toggle');
+    return toggle?.title === `共 2 句，已绑定 2 句，已确认 ${n} 句，缺配 0 句`
+      && toggle.innerText.includes(n === 2 ? '2 句已确认' : `${2 - n} 句待核对`);
+  }, {}, confirmed);
   await page.goto(origin + 'studio/tools');
   await page.waitForSelector('[aria-label="Fish Audio 语音合成"]');
   await page.waitForFunction(() => document.querySelector('[aria-label="Fish Audio 语音合成"] button:last-child:not(:disabled)'));
@@ -183,7 +187,7 @@ try {
     const before = calls.length;
     await page.type('.studio-composer textarea', '用 Fish Audio 给本集 promise 节点配音'); await page.click('button[aria-label="发送消息"]');
     await page.waitForSelector('.studio-media-charge', { visible: true });
-    assert.equal(calls.length, before); await click(allow ? '允许本次生成' : '跳过生成');
+    assert.equal(calls.length, before); await click(allow ? '允许生成' : '跳过');
     await page.waitForSelector('.studio-media-charge', { hidden: true });
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
     assert.equal(calls.length, before + Number(allow));
@@ -191,6 +195,8 @@ try {
   await page.waitForSelector('.studio-chat-media-list audio');
   assert.equal(calls.at(-1).text, '[轻声] 那就明天再见。');
   assert.equal((await state()).count, 7);
+  await page.waitForSelector('.dub-chat-toggle');
+  assert.match(await page.$eval('.dub-chat-toggle', el => el.innerText), /1 句待核对/);
   await click('本集配音'); await wait('候选录音');
   await page.waitForSelector('.dub-chat article audio');
   assert.equal((await state()).approvals.length, 2);
@@ -210,6 +216,11 @@ try {
   assert.ok(saved.script.includes(approved.assetId));
   await page.reload(); await page.waitForSelector('.studio-composer textarea');
   await waitForCounts(2);
+  await click('本集配音');
+  await page.waitForSelector('.dub-chat-links');
+  assert.equal(await page.$('.dub-chat-body'), null);
+  await click('全部 2 句'); await page.waitForSelector('.dub-desk'); await page.keyboard.press('Escape');
+  await click('本集配音');
   const beforeReceipt = calls.length;
   await page.type('.studio-composer textarea', '请回读正式剧本和录音审核状态，告诉我绑定、已确认和缺配的句数。不要重录，也不要改剧本。');
   await page.click('button[aria-label="发送消息"]');
@@ -314,7 +325,7 @@ try {
   await page.click('button[aria-label="发送消息"]');
   await page.waitForSelector('.studio-media-charge', { visible: true });
   assert.equal(calls.length, beforeAudition);
-  await click('允许本次生成');
+  await click('允许生成');
   await wait('同句已有自由试音，未使用声音档案');
   assert.equal(calls.length, beforeAudition + 1);
   assert.equal(calls.at(-1).reference_id, undefined);
@@ -349,7 +360,7 @@ try {
   }, story);
   await click('确认定稿并继续制作');
   await page.waitForSelector('.studio-media-charge', { visible: true });
-  await click('跳过生成'); await page.waitForSelector('.studio-media-charge', { hidden: true });
+  await click('跳过'); await page.waitForSelector('.studio-media-charge', { hidden: true });
   await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   const turns = await page.evaluate(async ({ id, chat }) => (await (await import('/src/studio/projectStore.ts')).getChat(id, chat)).messages, story);
   assert.equal(turns.find(row => row.member === 'writer' && row.handoff)?.handoff.outcome.status, 'DONE');

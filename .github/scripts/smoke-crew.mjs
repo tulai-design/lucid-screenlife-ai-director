@@ -568,7 +568,7 @@ try {
   assert.equal(await page.$$eval('.studio-starter-card', els => els.length), 7);
   assert.equal(await page.$('.studio-team-actions'), null, 'Welcome state duplicates its member controls');
   await page.waitForSelector('.studio-welcome-stack .studio-member-icon[data-motion="active"]');
-  assert.equal(await page.$('.studio-starter-card .studio-member-icon[data-motion]'), null);
+  assert.equal(await page.$$eval('.studio-starter-card .studio-starter-icon', icons => icons.length), 7);
   const faceSelector = '.studio-welcome-stack .studio-member-icon > svg > g > g';
   const portrait = await page.$eval('.studio-welcome-stack .studio-member-icon', element => { const rect = element.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; });
   await page.mouse.move(portrait.x + 150, portrait.y + 60);
@@ -578,6 +578,11 @@ try {
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.waitForFunction(() => !document.querySelector('.studio-member-icon[data-motion]'));
   assert.equal(await page.$eval(faceSelector, element => element.style.translate), '');
+  await page.hover('.studio-starter-card[data-role=writer]');
+  await page.waitForSelector('.studio-starter-hint [data-role=writer]');
+  assert.match(await page.$eval('.studio-starter-hint', el => el.textContent), /邀请编剧入群/);
+  assert.equal(await page.$eval('.studio-starter-card[data-role=writer] .studio-starter-icon', el => el.getAnimations({ subtree: true }).length), 0);
+  await page.mouse.move(1, 1);
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   await page.waitForSelector('.studio-welcome-stack .studio-member-icon[data-motion="active"]');
   await page.click('button[aria-label="邀请剧组成员"]'); await page.waitForSelector('.studio-members-dialog');
@@ -585,13 +590,71 @@ try {
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.studio-members-dialog'));
   if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar-welcome.png') });
 
+  await page.click('.studio-start-resource[aria-label^="引用到对话"]');
+  await page.waitForFunction(() => document.querySelector('.studio-composer textarea').value.includes('@封面照片.jpg'));
   for (const role of roles) {
     await page.click(`.studio-starter-card[data-role=${role}]`);
     await page.waitForFunction(count => document.querySelector('.studio-welcome-roster')?.textContent.includes(`${count} 位 AI`), {}, roles.indexOf(role) + 2);
+    await page.waitForFunction(name => document.querySelector('.studio-composer textarea').value.includes(`@${name}`), {}, names[roles.indexOf(role)]);
+    if (role === 'writer') assert.match(await page.$eval('.studio-composer textarea', el => el.value), /@封面照片\.jpg/);
     await page.$eval('.studio-composer textarea', el => { el.focus(); el.select(); }); await page.keyboard.press('Backspace');
   }
   assert.equal(await page.$('button[aria-label="邀请剧组成员"]'), null);
   assert.equal(await page.$eval('.studio-welcome-overflow', el => el.textContent), '+2');
+  const sendKey = '[data-composer-send]';
+  assert.ok(await page.$(`${sendKey}[data-face=send]:disabled`));
+  await page.click('[data-model-selector-trigger]');
+  await page.waitForSelector('[data-model-selector-panel] [role=radio][aria-checked=true]');
+  for (const width of [320, 390]) {
+    await page.setViewport({ width, height: width === 320 ? 568 : 844 });
+    await page.waitForFunction(() => {
+      const thread = document.querySelector('.studio-thread[data-empty=true]');
+      return thread && thread.offsetWidth === thread.clientWidth && thread.scrollWidth === thread.clientWidth
+        && getComputedStyle(thread).overflowY === 'auto' && getComputedStyle(thread).scrollbarWidth === 'none';
+    });
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('[data-model-selector-panel]');
+      if (!panel || getComputedStyle(panel).opacity !== '1') return false;
+      const box = panel.getBoundingClientRect();
+      const chat = document.querySelector('.studio-thread').getBoundingClientRect();
+      return box.top >= chat.top && box.bottom <= chat.bottom && box.left >= chat.left && box.right <= chat.right
+        && panel.scrollWidth <= panel.clientWidth;
+    });
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-model-selector-panel]', { hidden: true });
+  assert.ok(await page.$('[data-model-selector-trigger]:focus'));
+  await page.click('button[aria-label="点名成员或引用资源"]');
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('[data-composer-mentions]');
+    if (!menu) return false;
+    const box = menu.getBoundingClientRect();
+    const chat = document.querySelector('.studio-thread').getBoundingClientRect();
+    return box.top >= chat.top && box.bottom <= chat.bottom && box.height > 100;
+  });
+  await page.click('[data-mention-option][data-mention-source="member:writer"]');
+  assert.ok(await page.$(`${sendKey}[data-mention-source="member:writer"]:enabled`));
+  await page.keyboard.sendCharacter('@摄影 @编剧 拍一段空镜。');
+  assert.ok(await page.$(`${sendKey}:not([data-mention-source])`));
+  await page.waitForFunction(() => document.querySelectorAll('[data-context-chip] .studio-member-icon').length === 2);
+  const writerChip = '[data-context-chip][data-mention-source="member:writer"]';
+  await page.hover(`${writerChip} button`);
+  await page.waitForFunction(() => document.querySelectorAll('[data-composer-backdrop] mark[data-highlighted]').length === 2);
+  await page.click(`${writerChip} button[aria-label="移除 编剧"]`);
+  assert.equal(await page.$eval('.studio-composer textarea', el => el.value), '@摄影 拍一段空镜。');
+  assert.ok(await page.$('[data-context-chip] [data-member="cinematographer"]'));
+  assert.ok(await page.$(`${sendKey}[data-mention-source="member:cinematographer"]`));
+  await page.$eval('.studio-composer textarea', el => { el.focus(); el.setSelectionRange(4, 4); });
+  await page.keyboard.down('Shift');
+  await page.waitForSelector(`${sendKey}[data-face=newline]`);
+  await page.click(sendKey);
+  await page.keyboard.up('Shift');
+  assert.equal(await page.$eval('.studio-composer textarea', el => el.value), '@摄影 \n拍一段空镜。');
+  console.log('PASS: model menu stays in the chat on resize and the send key follows single/group mentions and Shift.');
+  await page.$eval('.studio-composer textarea', el => { el.focus(); el.select(); });
+  await page.keyboard.press('Backspace');
+  await page.setViewport({ width: 1440, height: 960 });
+  console.log('PASS: mobile mention picker stays visible, repeated mentions share one chip and removal preserves the other role.');
   if (screenshots) await page.screenshot({ path: join(screenshots, 'g01-seven-crew.png') });
   if (screenshots && process.env.AVATAR_MOTION_CAPTURE === '1') {
     const bounds = await page.$eval('.studio-chat-welcome', element => { const rect = element.getBoundingClientRect(); return { x: Math.round(rect.x + rect.width / 2 - 260), y: Math.round(rect.y - 16), width: 520, height: Math.round(rect.height + 32) }; });
@@ -723,6 +786,31 @@ try {
   assert.match(blocked.problems.at(-1), /补充结尾/);
   assert.equal(blocked.drafts.length, 3);
   console.log('PASS: discussion, writer-only first draft, rejection and rewrite, stored review, targeted edit, diff, version selection and blocked dispatch.');
+  const freshChat = await page.evaluate(async ({ id, episode }) => {
+    const store = await import('/src/studio/projectStore.ts');
+    for (let i = 0; i < 5; i++) await store.createChat(id, episode);
+    const invited = await store.createChat(id, episode);
+    await store.updateChat(id, invited.id, chat => ({ ...chat, messages: [
+      { id: crypto.randomUUID(), role: 'system', member: 'writer', membershipEvent: 'joined', text: '编剧已加入' },
+    ] }));
+    return (await store.createChat(id, episode)).id;
+  }, draftProject);
+  await page.goto(`${origin}/studio?story=${draftProject.id}&chat=${freshChat}`);
+  await page.waitForSelector('.studio-start-resources');
+  assert.equal(await page.$$eval('.studio-start-resource[aria-label^="继续对话"]', items => items.length), 1);
+  await page.setViewport({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const buttons = [...document.querySelectorAll('.studio-starter-card')];
+    return buttons.length === 7 && buttons[0].offsetTop === buttons[3].offsetTop &&
+      buttons[4].offsetTop > buttons[3].offsetTop && buttons[4].offsetTop === buttons[6].offsetTop;
+  });
+  await page.click('.studio-start-resource[aria-label^="查看原稿"]');
+  const previewTitle = await page.waitForSelector('.studio-finder-look-dialog [data-slot="dialog-title"]');
+  assert.equal(await previewTitle.evaluate(el => el.textContent), blocked.drafts.at(-1).title);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.studio-finder-look-dialog', { hidden: true });
+  await page.setViewport({ width: 1440, height: 960 });
+  console.log('PASS: welcome shortcuts preserve references, skip empty threads and open the latest manuscript on mobile.');
   const novel = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-novel-probe';

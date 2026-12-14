@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Check, ChevronRight, Download, Mic2, SlidersHorizontal, Square, Upload } from 'lucide-react';
+import { AudioLines, Check, ChevronDown, ChevronRight, Download, ListMusic, Mic2, SlidersHorizontal, Square, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -10,10 +10,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { lineSpeech, profileFor, profileSchema, speechFilename, speechSchema, type Speech, type VoiceProfile } from '../director/speech';
 import { measure } from '../utils/measureAudio';
 import { generateSpeech } from './agentClient';
-import { takeMatches, voiceReviewSummary, type DubbingReview } from './dubbingReview';
+import { takeMatches, type DubbingReview } from './dubbingReview';
 import type { ProjectAsset, StudioEpisode } from './projectStore';
 import type { useStudioProjects } from './useStudioProjects';
 import type { useCapabilities } from './useCapabilities';
+import StarterIcon from './StarterIcon';
 import StudioMediaPlayer from './StudioMediaPlayer';
 
 type Row = DubbingReview['rows'][number];
@@ -100,8 +101,11 @@ export function ChatDubbing({ review, episode, projects, capabilities, disabled 
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
-  const summary = voiceReviewSummary(review);
+  const total = review.rows.length;
   const rows = review.rows.filter(row => row.candidate || row.voice && row.status !== '已确认');
+  // An unbound line with a candidate already appears in the review queue.
+  const unrecorded = review.rows.filter(row => !row.voice && !row.candidate).length;
+  const complete = total > 0 && !rows.length && !unrecorded;
   async function approve(row: Row, asset: ProjectAsset) {
     if (controller.current) return;
     const job = new AbortController();
@@ -120,24 +124,30 @@ export function ChatDubbing({ review, episode, projects, capabilities, disabled 
     row.assetId === notice.assetId && row.status === '已确认'));
   const locked = busy || disabled;
   return <section className="dub-chat" aria-label="本集配音审核">
-    {!summary.total ? <div className="dub-chat-bar">
-      <span>可先设置角色音色，应用剧本后逐句确认</span>
-      <Button size="xs" variant="outline" disabled={locked} onClick={() => openDesk({ line: 0, profiles: true })}>声音档案</Button>
-    </div> : <div className="dub-chat-bar">
-      <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-        <AudioLines size={14} />本集配音<ChevronRight size={13} />
-      </Button>
-      <span>绑定 {summary.bound} · 已确认 {summary.confirmed} · 缺配 {summary.missing}</span>
-      {rows.length > 0 && <Button size="xs" variant="outline" onClick={() => expand(true)}>核对 {rows.length} 句</Button>}
-    </div>}
-    {expanded && summary.total > 0 && <div className="dub-chat-body">
-      <div className="dub-actions">
-        <Button size="xs" variant="outline" disabled={locked} onClick={() => openDesk({ line: rows[0]?.line ?? 0, profiles: true })}>声音档案</Button>
-        <Button size="xs" variant="outline" disabled={locked} onClick={() => openDesk({ line: rows[0]?.line ?? 0, profiles: false })}>全部 {summary.total} 句</Button>
-        <span>待核对 {summary.pending} · 候选 {summary.candidates} 句</span>
-      </div>
-      {noticeCurrent && <p role="status">{notice.text}</p>}
-      {!rows.length && <p>{summary.missing ? '还没有新的候选录音。可先设置角色音色，再在群里点名试音。' : '本集录音均已确认。'}</p>}
+    <div className="dub-chat-bar">
+      {total > 0 ? <Button className="dub-chat-toggle" size="sm" variant="ghost" aria-expanded={expanded}
+        title={`共 ${total} 句，已绑定 ${total - review.missing} 句，已确认 ${review.confirmed} 句，缺配 ${review.missing} 句`}
+        onClick={() => { expand(!expanded); setNotice(undefined); }}>
+        <StarterIcon role="sound_designer" />本集配音<ChevronDown aria-hidden="true" />
+        <span className="dub-chat-progress">
+          {complete ? <><Check aria-hidden="true" />{total} 句已确认</> : <>
+            {rows.length > 0 && <span>{rows.length} 句待核对</span>}
+            {unrecorded > 0 && <span>{unrecorded} 句待录制</span>}
+          </>}
+        </span>
+      </Button> : <span>可先设置角色音色，应用剧本后逐句确认</span>}
+      {(!total || expanded) && <div className="dub-chat-links">
+        <Button size="sm" variant="ghost" disabled={locked} onClick={() => openDesk({ line: rows[0]?.line ?? 0, profiles: true })}>
+          <Mic2 aria-hidden="true" />声音档案
+        </Button>
+        {total > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => openDesk({ line: rows[0]?.line ?? 0, profiles: false })}>
+          <ListMusic aria-hidden="true" />全部 {total} 句
+        </Button>}
+      </div>}
+    </div>
+    {expanded && total > 0 && noticeCurrent && <p role="status">{notice.text}</p>}
+    {expanded && total > 0 && unrecorded > 0 && !rows.length && <p>设置角色音色后，可以在群里点名试音。</p>}
+    {expanded && rows.length > 0 && <div className="dub-chat-body">
       {rows.map(row => {
         const asset = row.status === '待核对' && row.current?.voiceTake ? row.current : row.candidate;
         return <article key={row.node}>

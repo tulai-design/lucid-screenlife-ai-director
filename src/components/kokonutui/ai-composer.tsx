@@ -15,6 +15,7 @@ import {
   ArrowUp,
   AtSign,
   Check,
+  Clock3,
   CornerDownLeft,
   ChevronDown,
   FileCode2,
@@ -42,6 +43,7 @@ import {
   useMemo,
 } from "react";
 import { cn } from "@/lib/utils";
+import { useChatPanelPlacement } from "./useChatPanelPlacement";
 
 export type ComposerSourceKind = "file" | "doc" | "chat" | "web";
 
@@ -289,6 +291,7 @@ interface ContextItem {
   key: string;
   label: string;
   icon: LucideIcon;
+  mentionIcon?: ReactNode;
   tokens: number;
   sourceId?: string;
   uploadId?: string;
@@ -373,12 +376,14 @@ export function composerMentions(text: string, sources: ComposerSource[]) {
 /** The context bar: the sources mentioned, then the files. */
 const contextItems = (
   mentioned: ComposerSource[],
-  uploads: Upload[]
+  uploads: Upload[],
+  renderIcon: AIComposerProps["renderMentionIcon"]
 ): ContextItem[] => [
   ...mentioned.map((source) => ({
     key: source.id,
     label: source.label,
     icon: source.image ? KIND_ICONS.image : KIND_ICONS[source.kind],
+    mentionIcon: renderIcon?.(source),
     tokens: source.tokens ?? 0,
     sourceId: source.id,
     image: source.image,
@@ -447,6 +452,8 @@ function MessageBackdrop({
     const active = highlighted === token.source.id;
     parts.push(
       <mark
+        data-mention-source={token.source.id}
+        data-highlighted={active || undefined}
         className={cn(
           // A box-shadow pads the token without moving the text, so it
           // stays lined up with the caret in the textarea above it.
@@ -522,9 +529,18 @@ function MentionMenu({
   renderIcon?: (source: ComposerSource) => ReactNode;
 }) {
   const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, query]);
+  const { panelRef, placement } = useChatPanelPlacement(true, "left");
+  useLayoutEffect(() => {
+    // Scroll the options only. Moving the chat would also move the anchor.
+    const option = selectedRef.current;
+    const list = option?.closest<HTMLElement>('[role="listbox"]');
+    if (!option || !list) return;
+    const row = option.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (!activeIndex) list.scrollTop = 0;
+    else if (row.top < bounds.top) list.scrollTop += row.top - bounds.top;
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
+  }, [activeIndex, query, placement?.below, placement?.style.maxHeight]);
   const groups = new Map<string, { source: ComposerSource; index: number }[]>();
   options.forEach((source, index) => {
     const name = group?.(source) ?? "";
@@ -537,8 +553,10 @@ function MentionMenu({
   return (
     <motion.div
       animate={{ opacity: 1 }}
+      ref={panelRef}
+      style={placement?.style}
       data-composer-mentions={group ? "grouped" : undefined}
-      className="absolute inset-x-0 bottom-full z-10 mb-2 rounded-xl bg-white p-1 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] dark:bg-zinc-900"
+      className="absolute inset-x-0 z-10 flex flex-col rounded-xl bg-white p-1 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] dark:bg-zinc-900"
       exit={{ opacity: 0, transition: { duration: 0.08 } }}
       initial={{ opacity: 0 }}
       transition={{ duration: 0.12, ease: EASE_OUT }}
@@ -558,6 +576,7 @@ function MentionMenu({
             <div
               aria-selected={active}
               data-mention-option=""
+              data-mention-source={source.id}
               className={cn(
                 "flex h-10 cursor-pointer items-center gap-2.5 rounded-xl px-2.5",
                 active && "bg-black/[0.04] dark:bg-white/[0.07]"
@@ -619,10 +638,12 @@ function MentionMenu({
 /** One slot that crossfades between the item's icon and a check once read. */
 function ItemIcon({
   icon: Icon,
+  mentionIcon,
   image,
   read,
 }: {
   icon: LucideIcon;
+  mentionIcon?: ReactNode;
   image?: Blob;
   read: boolean;
 }) {
@@ -637,7 +658,7 @@ function ItemIcon({
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [image]);
-  let face: ReactNode = <Icon aria-hidden="true" className="size-3.5" />;
+  let face = mentionIcon ?? <Icon aria-hidden="true" className="size-3.5" />;
   if (read) {
     face = <Check aria-hidden="true" className="size-3.5" strokeWidth={2.5} />;
   } else if (preview) {
@@ -697,6 +718,8 @@ function ContextChip({
 
   return (
     <motion.li
+      data-context-chip=""
+      data-mention-source={item.sourceId}
       animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
       className="relative flex h-7 shrink-0 items-center overflow-hidden rounded-md bg-zinc-100 text-xs dark:bg-zinc-800"
       exit={{
@@ -706,8 +729,10 @@ function ContextChip({
       }}
       initial={{ opacity: 0, filter: "blur(2px)", y: 3 }}
       layout="position"
-      onPointerEnter={() => onHover(true)}
+      onPointerEnter={(event) => { if (event.pointerType !== "touch") onHover(true); }}
       onPointerLeave={() => onHover(false)}
+      onFocus={() => onHover(true)}
+      onBlur={() => onHover(false)}
       ref={ref}
       transition={{ duration: 0.2, ease: EASE_OUT }}
     >
@@ -723,7 +748,8 @@ function ContextChip({
         />
       )}
       <button
-        aria-label={onFind ? `Find ${item.label} in the message` : undefined}
+        aria-label={onFind ? `在消息中定位 ${item.label}` : undefined}
+        title={item.label}
         className={cn(
           "relative flex h-full items-center gap-1.5 pl-2 text-black/75 outline-hidden dark:text-white/80",
           "focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:ring-inset",
@@ -735,7 +761,7 @@ function ContextChip({
         tabIndex={onFind ? 0 : -1}
         type="button"
       >
-        <ItemIcon icon={item.icon} image={item.image} read={read} />
+        <ItemIcon icon={item.icon} mentionIcon={item.mentionIcon} image={item.image} read={read} />
         <span className="max-w-36 truncate">{item.label}</span>
       </button>
       {onRemove && (
@@ -790,115 +816,45 @@ function RunStatus({ run, startedAt }: { run: Run; startedAt: number }) {
 
 type KeyFace = "send" | "queue" | "newline" | "stop";
 
-const KEY_FACES: { face: KeyFace; label: string; key: string; icon: LucideIcon }[] = [
-  { face: "send", label: "发送", key: "↵", icon: ArrowUp },
-  { face: "queue", label: "排队", key: "↵", icon: CornerDownLeft },
-  { face: "stop", label: "停止", key: "esc", icon: Square },
-  { face: "newline", label: "换行", key: "⇧↵", icon: CornerDownLeft },
-];
+const KEY_FACES = {
+  send: { label: "发送消息", key: "Enter", icon: ArrowUp },
+  queue: { label: "排到下一轮", key: "Enter", icon: Clock3 },
+  stop: { label: "停止回复", key: "Escape", icon: Square },
+  newline: { label: "换行", key: "Shift+Enter", icon: CornerDownLeft },
+};
 
-/**
- * Send, drawn as the key that sends: Send ↵. It turns into Stop esc while
- * a run goes, reads "New line ⇧↵" while Shift is held, and goes down when
- * Enter is pressed on the keyboard, so the two keys feel like one.
- */
 function SendKey({
   face,
+  recipient,
   enabled,
   pressed,
   onClick,
 }: {
   face: KeyFace;
+  recipient?: string;
   enabled: boolean;
   pressed: boolean;
   onClick: () => void;
 }) {
-  const current = KEY_FACES.find((f) => f.face === face) ?? KEY_FACES[0];
-  const faceRefs = useRef(new Map<KeyFace, HTMLSpanElement>());
-  const [widths, setWidths] = useState<Partial<Record<KeyFace, number>>>({});
-  // Each face is measured as it renders (and again if the font changes it),
-  // so the key eases to the width of the words it shows.
-  useEffect(() => {
-    const observer = new ResizeObserver(() => {
-      const next: Partial<Record<KeyFace, number>> = {};
-      for (const [f, el] of faceRefs.current) {
-        next[f] = el.offsetWidth;
-      }
-      setWidths(next);
-    });
-    for (const el of faceRefs.current.values()) {
-      observer.observe(el);
-    }
-    return () => observer.disconnect();
-  }, []);
-  const width = widths[current.face];
-
+  const { label, key, icon: Icon } = KEY_FACES[face];
   return (
     <button
       data-composer-send=""
-      aria-keyshortcuts={face === "stop" ? "Escape" : "Enter"}
-      aria-label={face === "stop" ? "停止回复" : face === "queue" ? "排到下一轮" : "发送消息"}
-      title={face === "queue" ? "排到下一轮（Enter）" : undefined}
-      className={cn(
-        "relative h-8 shrink-0 rounded-full px-3 font-medium text-xs outline-hidden",
-        "focus-visible:ring-2 focus-visible:ring-violet-500/50",
-        "transition-[background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-        enabled
-          ? "bg-zinc-900 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(0_0_0/0.16)] hover:bg-zinc-800 active:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:active:bg-zinc-300 dark:hover:bg-zinc-200"
-          : "bg-black/5 text-black/35 dark:bg-white/10 dark:text-white/35",
-        enabled &&
-          pressed &&
-          "bg-zinc-700 hover:bg-zinc-700 dark:bg-zinc-300 dark:hover:bg-zinc-300"
-      )}
+      data-face={face}
+      data-pressed={pressed || undefined}
+      data-mention-source={recipient}
+      aria-keyshortcuts={key}
+      aria-label={label}
+      title={`${label}（${key}）`}
+      className="relative flex size-9 shrink-0 items-center justify-center rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-violet-500/50"
       disabled={!enabled}
       onClick={onClick}
       onMouseDown={(e) => e.preventDefault()}
       type="button"
     >
-      {/* Every face sits in one grid cell, so the key keeps one width and
-          nothing next to it moves when it changes. */}
-      <span
-        className={cn(
-          "grid items-center overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
-          // Until the faces are measured, the widest one sizes the key.
-          width && "grid-cols-[minmax(0,1fr)]"
-        )}
-        style={width ? { width } : undefined}
-      >
-        {KEY_FACES.map(({ face: f, label, key, icon: FaceIcon }) => (
-          <span
-            aria-hidden="true"
-            className={cn(
-              "col-start-1 row-start-1 flex w-max items-center justify-center gap-2 justify-self-center",
-              "transition-[opacity,filter] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-              f === current.face ? "opacity-100" : "opacity-0 blur-[2px]",
-              // Touch keyboards have no Shift to hold.
-              f === "newline" && "[@media(pointer:coarse)]:hidden"
-            )}
-            key={f}
-            ref={(el) => {
-              if (el) {
-                faceRefs.current.set(f, el);
-              } else {
-                faceRefs.current.delete(f);
-              }
-            }}
-          >
-            <span data-key-label="">{label}</span>
-            <FaceIcon aria-hidden="true" className="hidden size-4" data-key-icon="" fill={f === "stop" ? "currentColor" : "none"} />
-            <kbd
-              className={cn(
-                "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 font-sans text-[11px] [@media(pointer:coarse)]:hidden",
-                enabled
-                  ? "bg-white/15 text-white/80 dark:bg-black/10 dark:text-zinc-900/70"
-                  : "bg-black/5 dark:bg-white/10"
-              )}
-            >
-              {key}
-            </kbd>
-          </span>
-        ))}
-      </span>
+      <Icon key={face} aria-hidden="true" size={face === "stop" ? 14 : 20} strokeWidth={2.25}
+        fill={face === "stop" ? "currentColor" : "none"} />
+      {face === "queue" && <span aria-hidden="true">排队</span>}
     </button>
   );
 }
@@ -927,6 +883,8 @@ function ModelMenu({
     // primitives the host's shadcn setup uses.
     <Menu.Root>
       <Menu.Trigger
+        data-model-selector-trigger=""
+        aria-label={`模型：${selectedOption?.label ?? selected}`}
         className={cn(
           "group flex h-8 min-w-0 items-center gap-1.5 rounded-full pr-2 pl-2.5 text-black/70 text-xs dark:text-white/70",
           "hover:bg-black/5 hover:text-black data-popup-open:bg-black/5 data-popup-open:text-black",
@@ -938,7 +896,7 @@ function ModelMenu({
         <span className="flex items-center [&_svg]:size-3.5">
           {icon}
         </span>
-        <span className="relative inline-grid min-w-0">
+        <span data-model-name="" className="relative inline-grid min-w-0">
           <AnimatePresence initial={false} mode="popLayout">
             <motion.span
               animate={{ opacity: 1, filter: "blur(0px)" }}
@@ -1446,7 +1404,8 @@ export default function AIComposer({
   useEffect(() => {
     draftListener.current?.({ text: value, files: uploads.map(upload => upload.file), sources: mentioned });
   }, [uploads, value, mentionIndex]);
-  const items = contextItems(mentioned, uploads);
+  const items = contextItems(mentioned, uploads, renderMentionIcon);
+  const recipients = mentioned.filter(source => source.kind === "chat");
   // The message counts too, at a rough four characters a token.
   const totalTokens =
     items.reduce((sum, item) => sum + item.tokens, 0) +
@@ -1579,6 +1538,7 @@ export default function AIComposer({
 
   const removeSource = (id: string) => {
     const { next, caret: at } = withoutSource(value, tokens, id);
+    setHovered(null);
     edit(next, at);
     textareaRef.current?.focus();
   };
@@ -1741,6 +1701,14 @@ export default function AIComposer({
     edit(last.text, last.text.length);
     setUploads(last.uploads);
     return true;
+  };
+
+  const insertNewline = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const { selectionStart, selectionEnd } = el;
+    edit(value.slice(0, selectionStart) + "\n" + value.slice(selectionEnd), selectionStart + 1);
+    el.focus();
   };
 
   /** Enter sends, and the key on screen goes down with it. */
@@ -1969,7 +1937,7 @@ export default function AIComposer({
                 </Menu.Trigger>
                 <Menu.Portal>
                   <Menu.Positioner align="end" side="top" sideOffset={8} className="z-50">
-                    <Menu.Popup className="min-w-44 rounded-xl bg-white p-1 text-sm shadow-[0_8px_24px_-8px_rgb(0_0_0/0.24)] outline-none dark:bg-zinc-900">
+                    <Menu.Popup className="studio-send-options min-w-44 rounded-xl bg-white p-1 text-sm shadow-[0_8px_24px_-8px_rgb(0_0_0/0.24)] outline-none dark:bg-zinc-900">
                       <Menu.Item aria-keyshortcuts="Control+Enter Meta+Enter" className="flex cursor-default justify-between gap-3 rounded-lg px-2.5 py-2 outline-none data-highlighted:bg-zinc-100 dark:data-highlighted:bg-zinc-800"
                         onClick={() => void queueMessage('immediate')}>
                         {busy ? "停止当前轮并发送" : "立即发送"}
@@ -1984,7 +1952,8 @@ export default function AIComposer({
               <SendKey
                 enabled={canQueue || canSend || keyFace === 'stop'}
                 face={keyFace}
-                onClick={canQueue ? () => void queueMessage('next') : keyFace === 'stop' ? stop : submit}
+                recipient={recipients.length === 1 ? recipients[0].id : undefined}
+                onClick={canQueue ? () => void queueMessage('next') : keyFace === 'stop' ? stop : keyFace === 'newline' ? insertNewline : submit}
                 pressed={keyDown}
               />
             </div>

@@ -13,7 +13,7 @@
 import { ChevronDown } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useChatPanelPlacement } from "./useChatPanelPlacement";
 import { cn } from "@/lib/utils";
 
 export interface EffortLevel {
@@ -158,37 +158,6 @@ function carryEffort(from: ModelOption, to: ModelOption, effort: string) {
   return to.efforts[index]?.id ?? to.defaultEffort ?? to.efforts[0].id;
 }
 
-const EFFORT_BARS: Readonly<Record<string, number>> = {
-  default: 0, none: 0, minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4,
-};
-
-/** Rising bars that fill to the current effort, like a signal meter. */
-function EffortGlyph({ filled }: { filled: number }) {
-  const count = 4;
-  return (
-    <span aria-hidden="true" data-model-effort-glyph="" className="flex h-3 items-end gap-[2px]">
-      {Array.from({ length: count }, (_, i) => (
-        <span
-          data-filled={i < filled}
-          className={cn(
-            "w-[3px] rounded-[1px] transition-colors duration-200",
-            i < filled
-              ? "bg-orange-500 dark:bg-orange-400"
-              : "bg-zinc-300 dark:bg-zinc-600"
-          )}
-          // biome-ignore lint/suspicious/noArrayIndexKey: fixed bars, never reordered
-          key={i}
-          style={{
-            height: `${((i + 1) / count) * 100}%`,
-            // Bars fill bottom up and empty top down.
-            transitionDelay: `${(i < filled ? i : count - 1 - i) * 30}ms`,
-          }}
-        />
-      ))}
-    </span>
-  );
-}
-
 /**
  * A detent track: drag the thumb, click a stop or use the arrow keys. The
  * thumb snaps from stop to stop while dragging, so every position is valid.
@@ -286,6 +255,7 @@ function EffortTrack({
                 ? "font-medium text-zinc-900 dark:text-white"
                 : "text-zinc-500 dark:text-zinc-400"
             )}
+            data-selected={index === value || undefined}
             key={level.id}
           >
             {level.label}
@@ -320,9 +290,8 @@ export default function AIModelSelector({
   const [open, setOpen] = useState(defaultOpen);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const { panelRef, placement } = useChatPanelPlacement(open, "left");
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [position, setPosition] = useState<{ left: number; width: number; anchor: number; below: boolean; maxHeight: number }>();
   const panelId = useId();
   const effortLabelId = useId();
 
@@ -344,20 +313,13 @@ export default function AIModelSelector({
 
   useEffect(() => {
     if (!open) return;
-    const place = (event?: Event) => {
-      if (event?.target instanceof Node && panelRef.current?.contains(event.target)) return;
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const width = Math.min(320, window.innerWidth - 24);
-      const below = rect.top < Math.min(340, window.innerHeight / 2) && window.innerHeight - rect.bottom > rect.top;
-      setPosition({ left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)), width, below,
-        anchor: below ? rect.bottom + 8 : window.innerHeight - rect.top + 8,
-        maxHeight: Math.max(96, Math.min(410, (below ? window.innerHeight - rect.bottom : rect.top) - 20)) });
-    };
-    place();
-    optionRefs.current[models.findIndex(option => option.id === model.id)]?.focus({ preventScroll: true });
-    const onPointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node) && !panelRef.current?.contains(event.target as Node)) {
+    const selected = optionRefs.current[models.findIndex(option => option.id === model.id)];
+    selected?.focus({ preventScroll: true });
+    if (selected && panelRef.current && selected.offsetTop + selected.offsetHeight > panelRef.current.clientHeight) {
+      panelRef.current.scrollTop = selected.offsetTop - 6;
+    }
+    const closeOutside = (event: Event) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
         setOpen(false);
       }
     };
@@ -365,21 +327,19 @@ export default function AIModelSelector({
       if (event.key === "Escape") {
         // Only pull focus back when it was in the panel; Escape pressed
         // elsewhere on the page just closes it.
-        if (rootRef.current?.contains(document.activeElement) || panelRef.current?.contains(document.activeElement)) {
+        if (rootRef.current?.contains(document.activeElement)) {
           triggerRef.current?.focus();
         }
         setOpen(false);
       }
     };
-    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
     document.addEventListener("keydown", onKey);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
     return () => {
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
       document.removeEventListener("keydown", onKey);
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
     };
   }, [open]);
 
@@ -403,6 +363,7 @@ export default function AIModelSelector({
             aria-controls={panelId}
             aria-expanded={open}
             aria-label={`模型：${model.name}${model.efforts.length > 1 ? `，思考强度 ${effort?.label}` : ""}`}
+            title={`${model.name}${model.efforts.length > 1 ? ` · 思考强度 ${effort?.label}` : ""}`}
             data-model-selector-trigger=""
             className={cn(
               "flex h-8 items-center gap-2 rounded-full px-2.5 text-xs text-zinc-700 outline-hidden transition-colors duration-150 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-zinc-400/50 dark:text-zinc-200 dark:hover:bg-white/10",
@@ -422,11 +383,10 @@ export default function AIModelSelector({
             <span className="flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5">
               <ModelMark model={model} />
             </span>
-            <span className="truncate font-medium">{model.name}</span>
-            {model.efforts.length > 1 && <span className="flex shrink-0 items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
-              <EffortGlyph filled={effort ? EFFORT_BARS[effort.id] ?? 0 : 0} />
-              <span data-model-effort-label="">{effort?.label}</span>
-            </span>}
+            <span data-model-name="" className="truncate font-medium">{model.name}</span>
+            {model.efforts.length > 1 && (
+              <span data-model-effort-label="" className="shrink-0 text-zinc-500 dark:text-zinc-400">{effort?.label}</span>
+            )}
             <ChevronDown
               aria-hidden="true"
               className={cn(
@@ -435,14 +395,16 @@ export default function AIModelSelector({
               )}
             />
           </button>
-          {typeof document !== 'undefined' && createPortal(<AnimatePresence>
+          <AnimatePresence>
             {open && (
               <motion.div
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 data-model-selector-panel=""
-                className="fixed z-[60] origin-bottom-left overflow-auto rounded-xl bg-white p-1 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] dark:bg-zinc-900"
-                style={position && { left: position.left, width: position.width, maxHeight: position.maxHeight,
-                  ...(position.below ? { top: position.anchor } : { bottom: position.anchor }) }}
+                className={cn(
+                  "absolute z-[60] w-80 overflow-auto rounded-xl bg-white p-1 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] dark:bg-zinc-900",
+                  placement?.below ? "origin-top-left" : "origin-bottom-left"
+                )}
+                style={placement?.style}
                 ref={panelRef}
                 exit={{
                   opacity: 0,
@@ -476,11 +438,11 @@ export default function AIModelSelector({
                           <ModelMark model={option} />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm text-zinc-900 dark:text-zinc-100">
+                          <span className="block truncate text-sm text-zinc-900 dark:text-zinc-100" title={option.name}>
                             {option.name}
                           </span>
                           {option.description && (
-                            <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">
+                            <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={option.description}>
                               {option.description}
                             </span>
                           )}
@@ -511,7 +473,7 @@ export default function AIModelSelector({
                   })}
                 </div>
 
-                {model.efforts.length > 1 && <div className="px-1.5 pt-1.5 pb-2">
+                {model.efforts.length > 1 && <div data-model-effort="" className="px-1.5 pt-1.5 pb-2">
                   <div className="mb-2 flex items-baseline justify-between">
                     <p
                       className="font-medium text-xs text-zinc-900 dark:text-zinc-100"
@@ -534,8 +496,7 @@ export default function AIModelSelector({
                     }
                     value={level}
                   />
-                  {/* Fixed height so the panel doesn't jump as hints change. */}
-                  <div className="relative mt-2 h-8" hidden={!effort?.hint}>
+                  <div className="relative mt-2 h-8" hidden={!model.efforts.some(item => item.hint)}>
                     <AnimatePresence initial={false} mode="popLayout">
                       <motion.p
                         animate={{ opacity: 1, filter: "blur(0px)" }}
@@ -552,7 +513,7 @@ export default function AIModelSelector({
                 </div>}
               </motion.div>
             )}
-          </AnimatePresence>, document.body)}
+          </AnimatePresence>
         </div>
       </div>
     </MotionConfig>

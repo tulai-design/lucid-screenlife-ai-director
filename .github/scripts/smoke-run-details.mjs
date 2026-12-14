@@ -123,12 +123,26 @@ try {
     const selected = await page.$eval('.ui-ard-row__main[data-kind="model"][data-state="failed"]', element => element.getAttribute('aria-pressed'));
     assert.equal(selected, 'true', 'The failed request should be the default selection');
     const inactiveRow = '.ui-ard-row__main[aria-pressed="false"]';
+    // Resolve both theme tokens to the browser's serialized color format.
+    const [hover, selectedRow] = await page.$eval(inactiveRow, button => {
+      const probe = document.createElement('span');
+      button.parentElement.append(probe);
+      const colors = ['--studio-row-hover', '--studio-blue-wash'].map(token => {
+        probe.style.backgroundColor = `var(${token})`;
+        return getComputedStyle(probe).backgroundColor;
+      });
+      probe.remove();
+      return colors;
+    });
+    assert.notEqual(hover, selectedRow);
+    assert.ok(![hover, selectedRow].includes('rgba(0, 0, 0, 0)'));
     await page.hover(inactiveRow);
-    await page.waitForFunction(selector => {
+    await page.waitForFunction((selector, expected) => {
       const button = document.querySelector(selector);
-      return getComputedStyle(button.parentElement).backgroundColor === 'rgb(248, 250, 252)' && getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)';
-    }, {}, inactiveRow);
-    assert.equal(await page.$eval('.ui-ard-row[data-open]', element => getComputedStyle(element).backgroundColor), 'rgb(237, 243, 252)');
+      return button.matches(':hover') && getComputedStyle(button.parentElement).backgroundColor === expected
+        && getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)';
+    }, {}, inactiveRow, hover);
+    assert.equal(await page.$eval('.ui-ard-row[data-open]', element => getComputedStyle(element).backgroundColor), selectedRow);
     assert.match(await page.$eval('.ui-ard-stats', element => element.textContent), /估算费用≈ \$.*Token≈ .*240 入/);
     assert.match(await page.$eval('[aria-label="上游响应（已脱敏）"] pre', element => element.textContent), /partial_json/);
     await page.click('.studio-copy-diagnostic');

@@ -17,11 +17,11 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { cn } from "@/lib/utils";
+import { useChatPanelPlacement } from "./useChatPanelPlacement";
 
 export interface ContextSegment {
   id: string;
@@ -89,7 +89,6 @@ function pixelMask(
 }
 
 const FREE_DITHER = pixelMask(4, 4, () => 0.25, 2);
-const LIMIT_DITHER = pixelMask(4, 4, () => 0.25, 2);
 const FREE_SWATCH = pixelMask(4, 4, () => 0.5, 1);
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -227,7 +226,8 @@ const formatTokens = (tokens: number) =>
     ? `${(tokens / 1000).toFixed(tokens >= 10_000 ? 0 : 1)}k`
     : `${Math.round(tokens)}`;
 
-const percent = (value: number) => `${value.toFixed(1)}%`;
+const percent = (value: number) => value > 0 && value < 0.1 ? "<0.1%" : `${value.toFixed(1)}%`;
+export const contextPercent = (share: number) => share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
 
 /** A number that counts to its new value, so compacting reads as tokens draining. */
 function Tweened({
@@ -240,15 +240,16 @@ function Tweened({
   return <>{format(useTweened(value))}</>;
 }
 
-function levelColor(share: number, compactAt: number) {
+const neutralColor = "text-zinc-600 dark:text-zinc-400";
+
+function warningColor(share: number, compactAt: number) {
   // Dark enough to read at 12px on the light bar (amber-500 was 2:1).
   if (share >= compactAt + (1 - compactAt) / 2) {
     return "text-red-600 dark:text-red-400";
   }
-  if (share >= compactAt - 0.1) {
+  if (share * 100 >= compactAt * 100 - 10) {
     return "text-orange-700 dark:text-orange-400";
   }
-  return "text-zinc-900 dark:text-zinc-100";
 }
 
 function Ring({ share }: { share: number }) {
@@ -312,9 +313,11 @@ function Breakdown({
 
   return (
     <div className="w-72 p-3">
-      <div className="mb-2.5 flex items-baseline justify-between">
-        <p className="font-medium text-sm tabular-nums text-zinc-900 dark:text-zinc-100">{formatTokens(shownUsed)} Token</p>
-        <p className="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{knownLimit ? ` / ${limit.toLocaleString()} Token` : "容量未知"}</p>
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <p className="shrink-0 font-medium text-sm text-zinc-900 dark:text-zinc-100">上下文窗口</p>
+        <p className="text-right text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+          {formatTokens(shownUsed)}{knownLimit ? ` / ${limit.toLocaleString()} Token` : " Token · 容量未知"}
+        </p>
       </div>
 
       {/* One bar for the whole window, a segment per source. The tick marks
@@ -329,8 +332,8 @@ function Breakdown({
         />
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 right-0 rounded-r-full bg-red-400 dark:bg-red-400"
-          style={{ ...LIMIT_DITHER, width: knownLimit ? `${(1 - compactAt) * 100}%` : "0%" }}
+          className={cn("absolute inset-y-0 right-0 rounded-r-full", warningColor(used / limit, compactAt) ?? neutralColor, "bg-current")}
+          style={{ ...FREE_DITHER, width: knownLimit ? `${(1 - compactAt) * 100}%` : "0%" }}
         />
         <div className="relative flex h-2 overflow-hidden rounded-full">
           {segments.map((segment, index) => (
@@ -376,7 +379,7 @@ function Breakdown({
               <span className="ml-auto text-zinc-500 tabular-nums dark:text-zinc-400">
                 <Tweened format={formatTokens} value={segment.tokens} />
               </span>
-              {knownLimit && <span className="w-9 text-right text-zinc-400 tabular-nums dark:text-zinc-500">
+              {knownLimit && <span className="w-11 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
                 <Tweened
                   format={percent}
                   value={(segment.tokens / limit) * 100}
@@ -394,7 +397,7 @@ function Breakdown({
           <span className="ml-auto text-zinc-500 tabular-nums dark:text-zinc-400">
             <Tweened format={formatTokens} value={free} />
           </span>
-          <span className="w-9 text-right text-zinc-400 tabular-nums dark:text-zinc-500">
+          <span className="w-11 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
             <Tweened format={percent} value={(free / limit) * 100} />
           </span>
         </li>}
@@ -458,6 +461,7 @@ export default function AIContextMeter({
   const limit = capacityUnknown ? Math.max(1, used) : Math.max(1, suppliedLimit);
   const share = capacityUnknown ? 0 : used / limit;
   const shownShare = useTweened(share);
+  const warning = capacityUnknown ? undefined : warningColor(share, compactAt);
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const open = expanded ?? internalOpen;
   const setOpen = useCallback((next: boolean) => {
@@ -466,58 +470,7 @@ export default function AIContextMeter({
   }, [expanded, onExpandedChange]);
   const panelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [placement, setPlacement] = useState<{ below: boolean; style: CSSProperties }>();
-
-  // The welcome composer sits near the top of the scrollable chat. A
-  // conversation with messages puts the same trigger at the bottom.
-  useLayoutEffect(() => {
-    const anchor = triggerRef.current?.parentElement;
-    const panel = panelRef.current;
-    if (!open || !anchor || !panel) return;
-    const chat = anchor.closest("[data-empty][data-state]");
-    const viewport = window.visualViewport;
-    const place = () => {
-      const rect = anchor.getBoundingClientRect();
-      const bounds = chat?.getBoundingClientRect();
-      // The chat clips its children. Keep the entire panel inside the visible
-      // part of the chat, including when the on-screen keyboard is open.
-      const x = viewport?.offsetLeft ?? 0;
-      const y = viewport?.offsetTop ?? 0;
-      const left = Math.max(x, bounds?.left ?? 0) + 8;
-      const right = Math.min(x + (viewport?.width ?? window.innerWidth), bounds?.right ?? Infinity) - 8;
-      const top = Math.max(y, bounds?.top ?? 0) + 8;
-      const bottom = Math.min(y + (viewport?.height ?? window.innerHeight), bounds?.bottom ?? Infinity) - 8;
-      const maxWidth = Math.max(0, right - left);
-      const width = Math.min(panel.offsetWidth, maxWidth);
-      const below = bottom - rect.bottom > rect.top - top;
-      const edge = below ? Math.max(top, rect.bottom + 8) : Math.min(bottom, rect.top - 8);
-      setPlacement({ below, style: {
-        maxWidth,
-        right: rect.right - Math.max(left + width, Math.min(rect.right, right)),
-        maxHeight: Math.max(0, Math.min(620, below ? bottom - edge : edge - top)),
-        ...(below ? { top: edge - rect.top } : { bottom: rect.bottom - edge }),
-      } });
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(panel);
-    observer.observe(anchor);
-    if (chat) observer.observe(chat);
-    chat?.addEventListener("scroll", place);
-    window.addEventListener("scroll", place);
-    window.addEventListener("resize", place);
-    viewport?.addEventListener("resize", place);
-    viewport?.addEventListener("scroll", place);
-    return () => {
-      observer.disconnect();
-      chat?.removeEventListener("scroll", place);
-      window.removeEventListener("scroll", place);
-      window.removeEventListener("resize", place);
-      viewport?.removeEventListener("resize", place);
-      viewport?.removeEventListener("scroll", place);
-    };
-  }, [open]);
+  const { panelRef, placement } = useChatPanelPlacement(open, "right");
 
   // Closes on Escape or a press outside, like any popover.
   useEffect(() => {
@@ -558,12 +511,14 @@ export default function AIContextMeter({
           <button
             aria-controls={panelId}
             aria-expanded={open}
-            aria-label={capacityUnknown ? `上下文用量 ${used} Token，容量未知，查看明细` : `上下文用量 ${Math.round(share * 100)}%，查看明细`}
+            aria-label={capacityUnknown ? `上下文用量 ${used} Token，容量未知，查看明细` : `上下文用量 ${contextPercent(share)}，查看明细`}
             title="上下文详情"
+            data-capacity-unknown={capacityUnknown || undefined}
+            data-warning={warning ? true : undefined}
             className={cn(
               "flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs outline-hidden transition-colors duration-150 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-zinc-400/50 dark:hover:bg-white/10",
               open && "bg-black/5 dark:bg-white/10",
-              levelColor(share, compactAt)
+              warning ?? neutralColor
             )}
             onClick={() => setOpen(!open)}
             ref={triggerRef}
@@ -571,7 +526,7 @@ export default function AIContextMeter({
           >
             <Ring share={shownShare} />
             <span className="font-medium tabular-nums">
-              {capacityUnknown ? formatTokens(used) + " Token" : Math.round(shownShare * 100) + "%"}
+              {capacityUnknown ? formatTokens(used) + " Token" : contextPercent(shownShare)}
             </span>
           </button>
           {/* After the trigger in the DOM, so Tab moves into the panel. */}

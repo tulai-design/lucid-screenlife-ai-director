@@ -103,7 +103,7 @@ export default function StudioNavigation({
   const content = <>
     <div className="studio-sidebar-body">
       <div className="studio-create-actions">
-        <Button variant="outline" className="studio-new-chat" disabled={!canCreateChat} onClick={() => { setOpen(false); onNewChat(); }}>
+        <Button variant="ghost" className="studio-new-chat" disabled={!canCreateChat} onClick={() => { setOpen(false); onNewChat(); }}>
           <RiEditBoxLine size={17} aria-hidden="true" /> 新建对话
         </Button>
         <Button variant="ghost" size="icon-sm" className="studio-new-project" aria-label="新建项目" title="新建项目" disabled={loading}

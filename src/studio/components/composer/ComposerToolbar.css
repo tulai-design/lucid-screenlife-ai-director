@@ -1,0 +1,208 @@
+/* Inside the field, only the primary action carries a persistent light. */
+.studio-composer {
+  --control-size: 34px;
+  --tool-hover: color-mix(in srgb, var(--studio-ink) 6%, transparent);
+  --tool-active: color-mix(in srgb, var(--studio-blue) 12%, transparent);
+}
+.studio-composer [data-composer-toolbar] { gap: 2px; padding: 2px 9px 8px 7px; }
+.studio-composer [data-composer-toolbar] > :is(label, button:not([data-composer-send])),
+.studio-composer [data-model-selector-trigger],
+.studio-composer-tools [data-slot='button'],
+.studio .studio-composer-scope .studio-project-picker,
+.studio-context-meter [data-context-trigger-row] > button {
+  height: var(--control-size);
+  min-width: var(--control-size);
+  gap: 6px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--studio-muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.studio-composer [data-composer-toolbar] > :is(label, button:not([data-composer-send])) {
+  flex: none;
+  width: var(--control-size);
+  padding: 0;
+}
+.studio-composer [data-composer-toolbar] > :is(label, button:not([data-composer-send])) > svg { width: 17px; height: 17px; }
+.studio-composer [data-composer-toolbar] > :is(label, button:not([data-composer-send])):is(:hover, :focus-visible, [aria-expanded='true']),
+.studio-composer [data-model-selector-trigger]:hover:enabled,
+.studio-composer-tools [data-slot='button']:hover:enabled,
+.studio .studio-composer-scope .studio-project-picker:hover:enabled,
+.studio-context-meter [data-context-trigger-row] > button:hover {
+  background: var(--tool-hover);
+  color: var(--studio-ink);
+}
+.studio-composer [data-model-selector-trigger][aria-expanded='true'],
+.studio .studio-composer-scope .studio-project-picker[data-state='open'],
+.studio-context-meter [data-context-trigger-row] > button[aria-expanded='true'] {
+  background: var(--tool-active);
+  color: var(--studio-ink);
+}
+
+/* Match the single addressee's portrait. Group messages keep the blue/violet light. */
+.studio-composer [data-composer-send] {
+  --send-tint: var(--role-tint, #3186ff);
+  --send-shift: var(--role-shift, #8c76ff);
+  width: 36px;
+  height: 36px;
+  border: 0;
+  color: var(--studio-quiet);
+  background: color-mix(in srgb, var(--studio-muted) 13%, transparent);
+  isolation: isolate;
+  transition: color 180ms ease, background-color 180ms ease, transform 160ms var(--studio-ease-expressive);
+}
+.studio-composer [data-composer-send]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 80% 64% at 26% 0%, rgb(255 255 255 / 44%), transparent 83%),
+    radial-gradient(ellipse 85% 65% at 86% 105%, var(--send-shift), transparent 98%),
+    linear-gradient(145deg, var(--send-tint), color-mix(in srgb, var(--send-tint) 67%, #1c2394));
+  box-shadow: 0 3px 16px -3px color-mix(in srgb, var(--send-tint) 56%, transparent), inset 0 1px 1px rgb(255 255 255 / 40%);
+  opacity: 0;
+  transform: scale(.65);
+  transition: opacity 180ms ease, transform 330ms var(--studio-ease-spring);
+}
+.studio-composer [data-composer-send]:is([data-face='send'], [data-face='queue']):enabled { color: white; }
+.studio-composer [data-composer-send]:is([data-face='send'], [data-face='queue']):enabled::before {
+  opacity: 1;
+  transform: scale(1);
+}
+.studio-composer [data-composer-send][data-face='queue'] { width: auto; padding-inline: 13px; gap: 5px; font-size: 13px; font-weight: 550; }
+.studio-composer [data-composer-send][data-face='queue'] svg { width: 16px; }
+.studio-composer [data-composer-send]:is([data-face='stop'], [data-face='newline']):enabled {
+  color: var(--studio-ink);
+  background: color-mix(in srgb, var(--studio-muted) 20%, transparent);
+}
+.studio-composer [data-composer-send][data-face='stop']:hover { color: var(--studio-danger); }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-composer [data-composer-send] svg { transition: transform 240ms var(--studio-ease-expressive); }
+  .studio-composer [data-composer-send][data-face='send']:enabled:hover svg { transform: translateY(-2px); }
+  .studio-composer [data-composer-send]:is(:enabled:active, [data-pressed]) { transform: scale(.9); }
+}
+
+/* Model name is the anchor. Effort stays readable without a second control. */
+.studio-composer-model-selector { width: auto; min-width: 0; max-width: min(280px, 46%); }
+.studio-composer-model-selector [data-model-selector-shell] { height: var(--control-size); padding: 0; background: transparent; }
+.studio-composer [data-model-selector-trigger] { max-width: 100%; color: color-mix(in srgb, var(--studio-ink) 77%, var(--studio-muted)); }
+.studio-composer [data-model-selector-trigger]:disabled { opacity: .68; }
+.studio-composer [data-model-selector-trigger] > span:first-child,
+.studio-composer [data-model-selector-trigger] > span:first-child svg { width: 17px; height: 17px; }
+.studio-composer [data-model-selector-trigger] > svg:last-child { color: var(--studio-muted); width: 13px; height: 13px; flex: none; }
+.studio-composer [data-model-effort-label] { display: inline-flex; align-items: center; gap: 6px; color: var(--studio-muted); font-weight: 400; font-size: 12px; }
+.studio-composer [data-model-effort-label]::before { content: ''; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .65; }
+
+/* One path on the left, destinations and context usage on the right. */
+.studio-composer-footer-actions, .studio-composer-scope, .studio-composer-utilities, .studio-composer-tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.studio-composer-footer-actions { width: 100%; justify-content: space-between; gap: 6px; }
+.studio-composer-utilities { flex: none; gap: 6px; }
+.studio-composer-tools { gap: 2px; }
+.studio-composer-scope > svg { flex: none; color: var(--studio-quiet); }
+.studio .studio-composer-scope .studio-project-picker { gap: 7px; font-weight: 450; }
+.studio .studio-composer-scope .studio-project-picker svg { width: 16px; height: 16px; color: inherit; }
+.studio-composer-scope .studio-project-picker:not(.studio-episode-picker) > svg:last-child,
+.studio-composer-scope .studio-episode-picker > svg:first-child { display: none; }
+.studio .studio-composer-scope .studio-episode-picker { flex: none; gap: 4px; }
+.studio .studio-composer-scope .studio-episode-picker > svg:last-child { width: 13px; height: 13px; transition: transform 180ms ease; }
+.studio-composer-scope .studio-episode-picker[data-state='open'] > svg:last-child { transform: rotate(180deg); }
+.studio-composer-tools [data-slot='button'] { font-weight: 450; }
+.studio-composer-tools svg, .studio-composer-scope svg { stroke-width: 1.8; }
+.studio-composer-tools [data-slot='button'] svg { width: 16px; height: 16px; }
+.studio-context-meter { width: auto; flex: none; }
+.studio-context-meter [data-context-trigger-row] { height: var(--control-size); padding: 0; background: transparent; }
+.studio-context-meter [data-context-trigger-row] > button { font-size: 12px; }
+.studio-context-meter [data-context-trigger-row] > button[data-warning] { color: revert-layer; }
+.studio-context-meter [data-context-trigger-row] > button:not([data-warning]) svg { color: var(--studio-blue); }
+.studio-context-meter [data-context-trigger-row] svg circle:first-child { stroke: color-mix(in srgb, var(--studio-muted) 43%, transparent); }
+.studio-context-meter [data-context-trigger-row] [data-capacity-unknown] svg circle:first-child { stroke-dasharray: 4 2.28; }
+
+/* Solid surfaces let the menu cover text and the moving light cleanly. */
+.studio-composer :is([data-model-selector-panel], [data-context-panel]), .studio-send-options {
+  border: 0;
+  border-radius: 20px;
+  background: var(--studio-paper);
+  color: var(--studio-ink);
+  box-shadow: var(--studio-shadow-float);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-border-strong) transparent;
+}
+.studio-composer [data-composer-stage]:has([data-model-selector-panel], [data-context-panel]) { z-index: 2; }
+.studio-context-meter [data-context-panel] { z-index: 25; width: 316px; }
+.studio-context-meter [data-context-panel] > div { width: 100%; padding: 16px; }
+.studio-composer [data-model-selector-panel] { width: 336px; padding: 6px; }
+.studio-composer [data-model-selector-panel] [role='radio'] { gap: 11px; padding: 9px 12px; border-radius: 14px; cursor: pointer; }
+.studio-composer [data-model-selector-panel] [role='radio']:hover { background: var(--tool-hover); }
+.studio-composer [data-model-selector-panel] [role='radio'][aria-checked='true'] { background: var(--tool-active); }
+.studio-composer [data-model-selector-panel] :is([role='radio'], [role='slider']):focus-visible {
+  outline: 2px solid var(--studio-blue);
+  outline-offset: -2px;
+}
+.studio-composer [data-model-selector-panel] [role='radio'] > span:first-child { width: 22px; height: 22px; align-self: center; padding: 0; }
+.studio-composer [data-model-selector-panel] [role='radio'] > span:first-child svg { width: 19px; height: 19px; }
+.studio-composer [data-model-selector-panel] [role='radio'] > span:nth-child(2) > span:first-child { color: var(--studio-ink); font-size: 13.5px; font-weight: 550; }
+.studio-composer [data-model-selector-panel] [role='radio'] > span:nth-child(2) > span + span { font-size: 12px; color: var(--studio-muted); }
+.studio-composer [data-model-selector-panel] [role='radio'] > span:last-child svg { color: var(--studio-blue); }
+.studio-composer [data-model-effort] { margin: 6px; padding: 12px 0 0; border-top: 1px solid var(--studio-divider); }
+.studio-composer [data-model-effort] p { color: var(--studio-muted); }
+.studio-composer [data-model-effort] p[id] { color: var(--studio-ink); }
+.studio-composer [data-model-effort] [role='slider'] { background: var(--studio-inset); padding: 3px; height: 36px; }
+.studio-composer [data-model-effort] [role='slider'] > div > span { font-size: 12px; color: var(--studio-muted); white-space: nowrap; }
+.studio-composer [data-model-effort] [role='slider'] > div > span:first-child { background: color-mix(in srgb, var(--studio-blue) 19%, var(--studio-paper)); box-shadow: none; }
+.studio-composer [data-model-effort] [role='slider'] [data-selected] { color: var(--studio-ink); font-weight: 600; }
+.studio-composer [data-model-effort] > div:last-child { height: 18px; }
+.studio-composer [data-model-effort] > div:last-child p { font-size: 11.5px; }
+
+/* Keep all mobile actions on one row. Spend spare room on the model name first. */
+@media (max-width: 810px) {
+  .studio-composer [data-composer-toolbar] {
+    --control-size: clamp(32px, (100cqw - 10px) / 8, 40px);
+    gap: 0;
+    padding: 0 5px 5px;
+  }
+  .studio-composer [data-composer-toolbar]:has([data-face='queue']) { --control-size: clamp(30px, (100cqw - 10px) / 9, 40px); }
+  .studio-composer [data-composer-footer][data-inline] { flex: none; min-height: 0; padding: 0; }
+  .studio-composer :is(.studio-composer-footer-actions, .studio-composer-utilities, .studio-composer-tools) { gap: 0; }
+  .studio-composer :is(.studio-composer-scope > svg, .studio-project-picker:not(.studio-episode-picker), .studio-episode-picker > span,
+    .studio-episode-picker > svg:last-child, .studio-composer-tools button > span, [data-context-trigger-row] > button > span,
+    [data-model-effort-label], [data-model-selector-trigger] > svg:last-child, [data-composer-send] > span) { display: none; }
+  .studio-composer-scope .studio-episode-picker > svg:first-child { display: block; }
+  .studio-composer-model-selector { max-width: 140px; min-width: var(--control-size); }
+  .studio-composer [data-model-selector-trigger],
+  .studio .studio-composer-scope .studio-episode-picker,
+  .studio-composer-tools [data-slot='button'],
+  .studio-composer-utilities [data-context-trigger-row] > button,
+  .studio-composer [data-composer-send][data-face] {
+    width: var(--control-size); height: var(--control-size); padding: 0; justify-content: center;
+  }
+  .studio-composer [data-model-selector-trigger] { width: auto; padding-inline: 8px; }
+  .studio-composer [data-model-selector-trigger] [data-model-name] { max-width: 94px; }
+  .studio-composer [data-composer-send] svg { width: 18px; }
+  @container studio-composer (width < 350px) {
+    .studio-composer [data-model-selector-trigger] [data-model-name] { display: none; }
+  }
+  @container studio-composer (width < 390px) {
+    .studio-composer [data-composer-toolbar]:has([data-face='queue']) [data-model-name] { display: none; }
+  }
+  @container studio-composer (width >= 470px) {
+    .studio-composer [data-model-selector-trigger] > svg:last-child { display: block; }
+    .studio .studio-composer-scope .studio-episode-picker { width: auto; padding-inline: 9px; }
+    .studio-composer .studio-episode-picker > span { display: inline; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-composer [data-composer-send], .studio-composer [data-composer-send]::before,
+  .studio-composer [data-model-selector-trigger] > svg, .studio-composer .studio-episode-picker > svg:last-child { transition: none; }
+}

@@ -16,6 +16,8 @@ import { readArtifact } from './artifactStore';
 import { sameArtifact } from '../director/artifactProtocol';
 import { StudioModelIcon } from './StudioModelIcon';
 import { useStudioComposerEffects } from './components/composer/ComposerEffects';
+import './components/composer/ComposerMentions.css';
+import './components/composer/ComposerToolbar.css';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
@@ -109,7 +111,7 @@ interface Props {
   onSelectChat(id: string): void;
   onOpenCreatedEpisode(episodeId: string, chatId: string): void;
   onOpenPublication(episodeId: string): void;
-  onOpenResources(tab?: 'manuscripts' | 'research' | 'media'): void;
+  onOpenResources(tab?: 'manuscripts' | 'research' | 'media', manuscriptId?: string): void;
   resources: ProjectResource[];
   manuscriptEpisodes: ReadonlyMap<string, number>;
   draft?: ContextDraft;
@@ -152,7 +154,7 @@ interface Props {
   onViewScript(): void;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   previewBusy: boolean;
-  projectPicker: ReactNode;
+  projectPicker(side: 'top' | 'bottom'): ReactNode;
   authoring: ReactNode;
   dubbingCard?: ReactNode;
 }
@@ -911,14 +913,15 @@ export default function DirectorConversation({
 
   const activeSuggestion = suggestion?.text ?? localSeed;
   async function startWithMember(text: string, member?: SpecialistRole) {
-    if (starterLock.current || active) return;
+    if (starterLock.current || active) return false;
     starterLock.current = true;
     setStarterPending(member);
     try {
       if (member && !members.includes(member)) await invite(member);
       if (!contextDraft.text.includes(text.trim())) setLocalSeed(text);
       else conversationRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus({ preventScroll: true });
-    } catch (failure) { onNotice(failure instanceof Error ? failure.message : '无法邀请成员', 'error'); }
+      return true;
+    } catch (failure) { onNotice(failure instanceof Error ? failure.message : '无法邀请成员', 'error'); return false; }
     finally { starterLock.current = false; setStarterPending(undefined); }
   }
   const contextMeter = <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
@@ -1020,7 +1023,7 @@ export default function DirectorConversation({
             }} />}
           inlineFooter={phone}
           footer={<div className="studio-composer-footer-actions">
-            {projectPicker}<div className="studio-composer-utilities">{authoring}{contextMeter}</div>
+            {projectPicker(isEmpty ? 'bottom' : 'top')}<div className="studio-composer-utilities">{authoring}{contextMeter}</div>
           </div>}
           models={modelOptions.length ? modelOptions : [{ name: '未配置模型' }]}
           placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
@@ -1031,7 +1034,7 @@ export default function DirectorConversation({
           onSubmit={send} onQueue={queueMessage} queuePending={Boolean(queue?.items.length)}
           onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }} />
         {isEmpty && <StudioWelcome members={members} episode={episode} projectTitle={project.title.split('（')[0]}
-          busy={active} inviting={starterPending} onStart={(text, member) => void startWithMember(text, member)}
+          busy={active} inviting={starterPending} onStart={startWithMember}
           recentChats={recentChats} assets={assets} resources={resources} onChat={onSelectChat} onResources={onOpenResources}
           onReference={id => {
             const source = sources.find(item => item.id === id);

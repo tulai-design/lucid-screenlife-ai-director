@@ -1,0 +1,173 @@
+/* Keep mentions above the light spilling out of the field, below the open picker. */
+.studio-composer [data-composer-context] {
+  position: relative;
+  z-index: 1;
+  color: var(--studio-muted);
+}
+.studio-composer [data-composer-stage]:has([data-composer-mentions]) { z-index: 2; }
+.studio-composer [data-composer-context][data-mode='items'] {
+  height: 44px;
+  padding: 0 12px 4px 9px;
+}
+.studio-composer [data-composer-context] [aria-live] { color: inherit; }
+.studio-composer [data-composer-context] ul { gap: 7px; }
+
+.studio-composer :is([data-context-chip], [data-mention-source]) {
+  --mention-accent: var(--role-tint, var(--studio-blue));
+  --mention-accent-ink: color-mix(in srgb, var(--mention-accent) 30%, var(--studio-ink));
+}
+.studio-composer [data-context-chip] {
+  --mention-wash: 8%;
+  height: 30px;
+  border-radius: 999px;
+  color: var(--mention-accent-ink);
+  background: radial-gradient(ellipse 60px 45px at 15px 50%, color-mix(in srgb, var(--mention-accent) 15%, transparent), transparent),
+    color-mix(in srgb, var(--mention-accent) var(--mention-wash), var(--studio-inset));
+  transition: background-color 160ms ease;
+}
+.studio-composer [data-context-chip]:is(:hover, :focus-within) { --mention-wash: 16%; }
+.studio-composer [data-context-chip] > button:first-of-type {
+  color: inherit;
+  padding-left: 5px;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.studio-composer [data-context-chip] :is(button > span:first-child, .studio-member-icon, .studio-mention-thumbnail, .studio-mention-file-icon, img) {
+  width: 20px;
+  height: 20px;
+  color: inherit;
+}
+.studio-composer [data-context-chip] img { object-fit: cover; border-radius: 6px; }
+.studio-composer [data-context-chip] .studio-member-icon {
+  box-shadow: 0 0 9px color-mix(in srgb, var(--mention-accent) 34%, transparent);
+}
+.studio-composer [data-context-chip] > button + button {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  color: var(--studio-muted);
+}
+.studio-composer [data-context-chip] > button + button:is(:hover, :focus-visible, :active) {
+  background: color-mix(in srgb, var(--mention-accent) 16%, transparent);
+  color: var(--studio-ink);
+}
+.studio-composer [data-context-chip] > button:focus-visible {
+  border-radius: 999px;
+  outline: 2px solid var(--mention-accent-ink);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* Preserve the exact metrics of the transparent textarea above this text. */
+.studio-composer mark[data-mention-source] {
+  --mention-highlight: color-mix(in srgb, var(--mention-accent) 11%, transparent);
+  color: var(--mention-accent-ink);
+  background-color: var(--mention-highlight);
+  box-shadow: 0 0 0 1px var(--mention-highlight);
+  border-radius: 5px;
+}
+.studio-composer mark[data-mention-source][data-highlighted] {
+  --mention-highlight: color-mix(in srgb, var(--mention-accent) 24%, transparent);
+  box-shadow: 0 0 0 2px var(--mention-highlight);
+}
+
+.studio-composer [data-composer-mentions='grouped'] {
+  inset-inline-end: auto;
+  width: min(100%, 364px);
+  padding: 6px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--studio-paper);
+  box-shadow: var(--studio-shadow-float);
+}
+.studio-composer [data-composer-mentions='grouped'] [role='listbox'] {
+  min-height: 0;
+  max-height: min(362px, 52dvh);
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-border-strong) transparent;
+}
+.studio-composer .composer-mention-group {
+  padding: 5px 8px 4px;
+  color: var(--studio-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.studio-composer [data-composer-mentions] [role='group'] + [role='group'] {
+  margin-top: 5px;
+  padding-top: 3px;
+  border-top: 1px solid var(--studio-divider);
+}
+.studio-composer [data-mention-option] {
+  height: 42px;
+  gap: 9px;
+  border-radius: 14px;
+  padding-inline: 8px;
+  transition: background-color 100ms ease;
+}
+.studio-composer [data-mention-option][aria-selected='true'] {
+  background: color-mix(in srgb, var(--mention-accent) 13%, transparent);
+}
+.studio-composer [data-mention-name] {
+  flex: none;
+  max-width: 55%;
+  color: var(--studio-ink);
+  font-size: 13px;
+  font-weight: 560;
+}
+.studio-composer [data-mention-option][aria-selected='true'] [data-mention-name] {
+  color: var(--mention-accent-ink);
+}
+.studio-composer [data-mention-detail] {
+  color: var(--studio-muted);
+  font-size: 11.5px;
+  text-align: end;
+}
+.studio-composer [data-mention-option] .studio-member-icon,
+.studio-composer [data-mention-option] :is(.studio-mention-thumbnail, .studio-mention-file-icon),
+.studio-composer [data-mention-option] > span:first-child > span { width: 26px; height: 26px; }
+.studio-composer .studio-mention-thumbnail,
+.studio-composer [data-mention-option] > span:first-child > span:has(img) {
+  border-radius: 7px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-surface);
+  overflow: hidden;
+}
+.studio-composer [data-mention-option] img { border-radius: 6px; object-fit: cover; }
+.studio-mention-file-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  border: 1px solid var(--studio-blue-border);
+  background: var(--studio-blue-wash);
+  color: var(--studio-blue);
+}
+.studio-composer [data-mention-option] > span:last-child svg { color: var(--mention-accent-ink); }
+
+.studio-composer [data-mention-option] > span:first-child > span:has(img) img { width: 100%; height: 100%; }
+
+@media (max-width: 810px) {
+  .studio-composer [data-composer-context][data-mode='items'] { height: 46px; padding-inline: 4px 8px; }
+  .studio-composer [data-context-chip] { height: 34px; }
+  .studio-composer [data-context-chip] > button:first-of-type { padding-left: 7px; }
+  .studio-composer [data-context-chip] > button + button { width: 30px; height: 30px; }
+  .studio-composer [data-context-chip] .truncate { max-width: min(33vw, 9rem); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-composer [data-context-chip] .studio-member-icon {
+    animation: studio-mention-arrival 460ms var(--studio-ease-expressive) both;
+  }
+  .studio-composer [data-context-chip] button:is(:hover, :focus-visible) .studio-member-icon > svg > g > g > rect {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: studio-mention-blink 230ms ease-in-out;
+  }
+}
+@keyframes studio-mention-blink { 45% { scale: 1 .12; } }
+@keyframes studio-mention-arrival {
+  0% { transform: scale(.28); filter: brightness(2.1); }
+  48% { transform: scale(1.1); filter: brightness(1.18); }
+  100% { transform: scale(1); filter: none; }
+}

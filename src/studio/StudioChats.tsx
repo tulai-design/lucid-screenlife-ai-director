@@ -34,7 +34,7 @@ export function ProjectPicker({ project, projects, loading, onSelect, side = 'to
         <SelectLabel className="studio-menu-label">示例剧本</SelectLabel>
         {samples.map(({ id, title }) => <SelectItem key={id} value={id} textValue={title}>
           <span className="studio-menu-item-row">
-            <span className="studio-menu-icon is-sample"><BookOpen size={13} aria-hidden="true" /></span>
+            <span className="studio-menu-icon"><BookOpen size={13} aria-hidden="true" /></span>
             <span className="studio-menu-text" title={title}>{title.split('（')[0]}</span>
           </span>
         </SelectItem>)}
@@ -43,7 +43,8 @@ export function ProjectPicker({ project, projects, loading, onSelect, side = 'to
   </Select>;
 }
 
-export function EpisodePicker({ episode, episodes, loading, onSelect }: {
+export function EpisodePicker({ episode, episodes, loading, onSelect, side }: {
+  side: 'top' | 'bottom';
   episode: StudioEpisode;
   episodes: StudioEpisode[];
   loading: boolean;
@@ -53,15 +54,14 @@ export function EpisodePicker({ episode, episodes, loading, onSelect }: {
     <SelectTrigger className="studio-project-picker studio-episode-picker" aria-label="选择当前剧集" title={episode.title}>
       <Clapperboard size={15} aria-hidden="true" /> <span>第 {episode.number} 集</span>
     </SelectTrigger>
-    <SelectContent className="studio-project-options studio-episode-options" position="popper" align="start" side="top" sideOffset={8}>
+    <SelectContent className="studio-project-options studio-episode-options" position="popper" align="start" side={side} sideOffset={8}>
       <SelectGroup>
         <SelectLabel className="studio-menu-label">切换剧集</SelectLabel>
         {episodes.map(({ id, title, number, script }) => {
-          const display = title === `第 ${number} 集` ? title : title;
           return <SelectItem key={id} value={id} textValue={`第 ${number} 集 ${title}`}>
             <span className="studio-menu-item-row">
               <span className="studio-menu-ep-num">{String(number).padStart(2, '0')}</span>
-              <span className="studio-menu-text" title={title}>{display}</span>
+              <span className="studio-menu-text" title={title}>{title}</span>
               {script.trim() && <span className="studio-item-dot" aria-hidden="true" />}
             </span>
           </SelectItem>;

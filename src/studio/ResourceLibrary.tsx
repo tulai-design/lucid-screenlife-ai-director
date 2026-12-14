@@ -119,6 +119,7 @@ interface Props {
   onOpenProject(id: string): void;
   loading: boolean;
   folder?: ResourceLocation;
+  initialManuscriptId?: string;
   imageLink?: string;
   onImageLinkHandled(): void;
   onFolderChange(folder: ResourceLocation): void;
@@ -457,7 +458,7 @@ function ResourceDialog({ mode, initialUrl, onSaveResearch, onUpload, onClose, o
 }
 
 export default function ResourceLibrary({
-  project, episodes, resources, assets, projectOptions, onOpenProject, loading, folder, imageLink, onImageLinkHandled,
+  project, episodes, resources, assets, projectOptions, onOpenProject, loading, folder, initialManuscriptId, imageLink, onImageLinkHandled,
   onFolderChange, onOpenEpisode, onUpload, onSaveResearch, onDeleteResource, onDeleteAsset, onNotice,
 }: Props) {
   const [viewMode, setViewMode] = useState<ViewMode>('icons');
@@ -474,7 +475,7 @@ export default function ResourceLibrary({
   const [inspectorSheetOpen, setInspectorSheetOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>();
   const [mediaDialog, setMediaDialog] = useState<'upload' | 'image' | 'research'>();
-  const [quickLookFileId, setQuickLookFileId] = useState<string>();
+  const [quickLookFileId, setQuickLookFileId] = useState(initialManuscriptId ? `manuscript:${initialManuscriptId}` : undefined);
   const [deleting, setDeleting] = useState<{ id: string; label: string; kind: Extract<DeleteTargetKind, 'asset' | 'manuscript' | 'research' | 'note'> }>();
   const contentRef = useRef<HTMLDivElement>(null);
 

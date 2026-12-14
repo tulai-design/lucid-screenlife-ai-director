@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight, Layers2 } from 'lucide-react';
-import AIContextMeter, { type ContextSegment } from '@/components/kokonutui/ai-context-meter';
+import AIContextMeter, { contextPercent, type ContextSegment } from '@/components/kokonutui/ai-context-meter';
 import type { ComposerSource } from '@/components/kokonutui/ai-composer';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -158,7 +158,7 @@ export default function StudioContextMeter({ context, chat, draft, model, models
           const total = sumContext(displayedContext(item));
           const { contextWindow: limit, contextWindowSource } = memberCapacity(item);
           return <details className="studio-context-member" key={item.member}>
-            <summary><MemberIcon member={item.member} /><span>{STUDIO_ROLES[item.member].name}</span><small>{total.toLocaleString()} Token{limit ? ` · ${Math.round(total / limit * 100)}%` : ''}</small><ChevronRight size={12} /></summary>
+            <summary><MemberIcon member={item.member} /><span>{STUDIO_ROLES[item.member].name}</span><small>{total.toLocaleString()} Token{limit ? ` · ${contextPercent(total / limit)}` : ''}</small><ChevronRight size={12} /></summary>
             <UsageDetails usage={item} active={Boolean(runs.current?.contextUsage?.[item.member] && active)} />
             {limit && <p className="studio-context-help">剩余约 {Math.max(0, limit - total).toLocaleString()} / {limit.toLocaleString()} Token{contextWindowSource && ` · ${contextWindowSource}`}</p>}
             {!limit && (!item.resolvedModel || item.resolvedModel === item.model) && models.some(profile => profile.id === item.profileId && profile.model === item.model) &&
