@@ -1,9 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronRight, Clapperboard, GitFork, LockKeyhole, LockKeyholeOpen, Minus, Play, Plus, X } from 'lucide-react';
+import { Slider } from '@base-ui/react/slider';
+import { ArrowRight, Check, ChevronRight, Clapperboard, GitFork, LockKeyhole, LockKeyholeOpen, Play, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { replay, type Run } from './engine/run';
-import { history, manual, milestone, pathLabels, pathOf, slotName, slots, summary, type Entry, type Preferences, type Saved } from './progress';
+import { history, manual, milestone, pathLabels, pathOf, slotName, slots, summary, UI_THEMES, type Entry, type Preferences, type Saved } from './progress';
 import { Scene, effectsOf } from './Scene';
+import { TitleAstrolabe } from './Ornament';
 import { Atlas } from './effects/Atlas';
 import type { Category, Sample } from './effects/catalog';
 import type { Work } from './work';
@@ -17,20 +19,38 @@ function Settings({ prefs, change }: { prefs: Preferences; change: (p: Preferenc
   const toggles = [ ['typingSound', '打字音', '关闭', '开启'], ['large', '对话字号', '标准', '大字'], ['motion', '动态演出', '减少', '完整'], ['skipAll', '快进范围', '仅已读', '全部'],
     ['narrate', '本机朗读', '关闭', '普通话'], ['mute', '全局静音', '关闭', '开启'] ] as const;
   const tracks = [['bgm', '背景音乐'], ['bgs', '环境音'], ['se', '音效'], ['voice', '语音']] as const;
+  const currentTheme = prefs.theme ?? 'default';
   return <div className="vn-settings vn-scroll">
+    <div className="vn-theme-section"><h3>界面主题</h3>
+      <div className="vn-theme-grid" role="group" aria-label="界面主题">
+        {UI_THEMES.map(item => <Button key={item.id} className="vn-theme-card" aria-pressed={currentTheme === item.id}
+          onClick={() => change({ ...prefs, theme: item.id })}>
+          <span className="vn-theme-swatches" aria-hidden="true">
+            {item.swatches.map((color, idx) => <i key={idx} style={{ background: color }} />)}
+          </span>
+          <span>{item.name}</span>
+        </Button>)}
+      </div>
+    </div>
     <div><h3>阅读与演出</h3>
       <div>文字速度<span>{(['slow', 'normal', 'fast', 'instant'] as const).map((speed, i) => <Button key={speed}
         aria-pressed={prefs.speed === speed} onClick={() => change({ ...prefs, speed })}>{['慢', '中', '快', '瞬显'][i]}</Button>)}</span></div>
       {toggles.map(([key, label, off, on]) => <div key={key} role="group" aria-label={label}>{label}<span>{[false, true].map(value => <Button key={String(value)}
         aria-pressed={prefs[key] === value} onClick={() => change({ ...prefs, [key]: value })}>{value ? on : off}</Button>)}</span></div>)}
     </div>
-    <div><h3>音量</h3>{tracks.map(([key, label]) => <div key={key}>{label}<span>
-      <Button disabled={!prefs[key]} aria-label={`降低${label}`} onClick={() => change({ ...prefs, [key]: Math.max(0, Math.round(prefs[key] * 100 - 5) / 100) })}><Minus /></Button>
+    <div><h3>音量</h3>{tracks.map(([key, label]) => <div key={key} className="vn-volume-row"><span>{label}</span>
+      <Slider.Root className="vn-slider" value={Math.round(prefs[key] * 100)} min={0} max={100} step={5}
+        onValueChange={value => change({ ...prefs, [key]: value / 100 })}>
+        <Slider.Control className="vn-slider-control">
+          <Slider.Track className="vn-slider-track">
+            <Slider.Indicator className="vn-slider-indicator" />
+            <Slider.Thumb className="vn-slider-thumb" aria-label={label} />
+          </Slider.Track>
+        </Slider.Control>
+      </Slider.Root>
       <output>{Math.round(prefs[key] * 100)}%</output>
-      <Button disabled={prefs[key] === 1} aria-label={`提高${label}`} onClick={() => change({ ...prefs, [key]: Math.min(1, Math.round(prefs[key] * 100 + 5) / 100) })}><Plus /></Button>
-    </span></div>)}
-      <p>打字音跟随音效音量。本机朗读使用设备上的普通话语音。系统开启减少动态效果时，画面动画和逐字显示会自动关闭。</p>
-      <p>空格 / → 推进　← 历史　H 隐藏界面　Esc 返回</p>
+    </div>)}
+      <p className="vn-settings-note">空格 / → 推进　·　← 历史　·　H 隐藏界面　·　Esc 返回</p>
     </div>
   </div>;
 }
@@ -95,6 +115,7 @@ export function Library({ playReel, reviewReel, group, changeGroup, entries, red
     else if (file?.entry) resume(file.entry);
   }
   return <section className="vn-library" aria-label={panels[panel]} data-panel={panel}>
+    <TitleAstrolabe className="vn-library-astrolabe" />
     <header><div><small>{sections[panel]}</small><h2>{panel === 'gallery' && group ? '特效图鉴' : panels[panel]}</h2></div>
       <Button aria-label="关闭面板" onClick={() => navigate()}><X /></Button></header>
     {!!tabs.length && <nav>{tabs.map(name => <Button key={name} aria-pressed={name === panel} onClick={() => navigate(name)}>{panels[name]}</Button>)}</nav>}
@@ -110,9 +131,14 @@ export function Library({ playReel, reviewReel, group, changeGroup, entries, red
           <span className="vn-reel-icon"><Play /></span><span><small>番外试映　·　声画与文字联动</small>
           《{story.manifest.reel?.title}》<span>含闪光与画面晃动</span></span><ChevronRight /></Button>}
         {work.reelError && <p role="status">{work.reelError}</p>}
-        {gallery.map(({ frame }, index) => <Button key={frame.node} data-clip={frame.node} onClick={() => watch(index)}>
-        <Scene mini work={work} frame={frame} /><span><small>{String(index + 1).padStart(2, '0')}　{frame.prompt.kind === 'say' && effectsOf(frame.prompt.direction)}</small>
-          <span>{summary(story, frame).text}</span></span><ChevronRight /></Button>)}</div></> :
+        {gallery.map(({ frame }, index) => <Button key={frame.node} className="vn-reel-frame" data-clip={frame.node} onClick={() => watch(index)}>
+          <Scene mini work={work} frame={frame} />
+          <span className="vn-reel-caption">
+            <small className="vn-reel-index">{String(index + 1).padStart(2, '0')}</small>
+            <span className="vn-reel-quote">{summary(story, frame).text}</span>
+            {frame.prompt.kind === 'say' && <em className="vn-reel-fx">{effectsOf(frame.prompt.direction)}</em>}
+          </span>
+        </Button>)}</div></> :
       <div className="vn-catalog">
         <div className="vn-scroll" ref={list}>
           {panel === 'history' && lines.map(({ frame, index, selected: choice }) => {

@@ -1,13 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, EyeOff, FastForward, FolderOpen, GitFork, LockKeyhole, Pause, Play, Save, Settings2, Volume2, VolumeX, RotateCcw, AudioLines } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, EyeOff, FastForward, FolderOpen, GitFork, LockKeyhole, Palette, Pause, Play, Save, Settings2, Sparkles, Volume2, VolumeX, RotateCcw, AudioLines } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { SIMULATOR_PATH } from '../registry';
 import { PlayerAudio } from './audio';
 import { advance, snapshot, startRun, type Run } from './engine/run';
 import { Library, type Panel } from './Library';
 import { Dialogue, effectsOf, Scene, themeStyle } from './Scene';
+import { OverlayGrain, TitleAstrolabe, TitleLogo } from './Ornament';
 import { cueState, normalGlyphMs, revealTimes, typeset, typingCues } from './engine/typeset';
-import { milestone, milestones, preferences, remember, remembered, saves, showcase, slotName, write, type Entry, type Preferences } from './progress';
+import { milestone, milestones, preferences, remember, remembered, saves, showcase, slotName, UI_THEMES, write, type Entry, type Preferences } from './progress';
 import { loadWork, type Work } from './work';
 import './player.css';
 import './library.css';
@@ -291,14 +292,22 @@ function Player({ work, initial, review, initialGallery, onReview }: {
   if (review) return null;
   const latest = Object.entries(saved).filter(([, value]) => value.entry).sort((a, b) => b[1].stamp - a[1].stamp)[0]?.[0];
   const chosen = clip === undefined && prompt.kind === 'choice' ? remembered(`${version}:choices`) : [];
+  const themeId = prefs.theme ?? 'default';
+  const nextTheme = () => {
+    const idx = UI_THEMES.findIndex(item => item.id === themeId);
+    configure({ ...prefs, theme: UI_THEMES[(idx + 1) % UI_THEMES.length].id });
+  };
+  const themeButton = <Button variant="ghost" aria-label="切换界面主题" title={`主题：${UI_THEMES.find(t => t.id === themeId)?.name ?? '作品默认'}`} onClick={nextTheme}><Palette /></Button>;
   const sound = <Button variant="ghost" onClick={() => configure({ ...prefs, mute: !prefs.mute })} aria-label={prefs.mute ? '开启声音' : '静音'}>{prefs.mute ? <VolumeX /> : <Volume2 />}</Button>;
   const settings = <Button variant="ghost" aria-label="设置" onClick={() => navigate('settings')}><Settings2 /></Button>;
-  return <main ref={stage} tabIndex={-1} aria-label={manifest.title} className="vn" style={themeStyle(manifest.theme)}
+  return <main ref={stage} tabIndex={-1} aria-label={manifest.title} className="vn" style={themeId === 'default' ? themeStyle(manifest.theme) : undefined}
+    data-ui-theme={themeId !== 'default' ? themeId : undefined}
     data-motion={prefs.motion} data-size={prefs.large ? 'large' : 'normal'} data-box={manifest.theme?.dialogue}
     data-urgent={prompt.kind === 'choice' && !!prompt.timer && remaining <= 3000} data-skin={session && direction?.box || undefined} data-snap={snap} data-paused={!!panel} data-restored={session?.restored} data-node={session ? node : 'title'}
     data-screen={!session ? 'title' : prompt.kind} data-layout={session && direction?.layout || 'adv'}>
     <Scene key={session?.serial ?? 'title'} work={work} frame={scene} title={!session} previous={session?.previous}
       expression={session ? expression : undefined} paused={!!panel} snap={snap} reduced={reduced} shake={shake} />
+    <OverlayGrain />
     {panel ? <Library key={panel} group={group} changeGroup={changeGroup} entries={entries} reduced={reduced} work={work} panel={panel} preset={preset} navigate={navigate} run={session && clip === undefined ? run : undefined}
       playReel={reel.length ? () => { show(reel[0], false, 0, 0, true); setMode('auto'); } : undefined}
       reviewReel={work.reel ? onReview : undefined}
@@ -306,31 +315,43 @@ function Player({ work, initial, review, initialGallery, onReview }: {
       resume={entry => show(entry.run, true, entry.elapsed)} prefs={prefs} change={configure} /> : hidden ?
       <Button className="vn-forward" aria-label="显示界面" onClick={hide} /> : <>
       <header className="vn-header">
-        {clip !== undefined ? <Button onClick={exitReplay} aria-label="返回鉴赏"><ArrowLeft />{group ? '特效图鉴' : '演出鉴赏'}</Button> : !session ? <Back /> :
-          <Button className="vn-home" onClick={title}><ArrowLeft />标题</Button>}
-        <div className="vn-tools">
-          {session && clip === undefined && <>
-            <Button onClick={() => navigate('history')} aria-label="回退"><BookOpenText /><span>历史</span></Button>
-            <Button onClick={() => navigate('routes')} aria-label="路线图"><GitFork /><span>路线</span></Button>
-            <Button onClick={() => navigate('save')} disabled={prompt.kind === 'wait'} aria-label="存档"><Save /><span>存档</span></Button>
-            <Button onClick={() => navigate('load')} aria-label="读档"><FolderOpen /><span>读档</span></Button>
-          </>}
-          {clip !== undefined && <Button onClick={() => watch(clip)} aria-label="重播"><RotateCcw /><span>重播</span></Button>}
-          {sound}{settings}
-        </div>
+        {clip !== undefined ? <Button className="vn-ghost-nav" onClick={exitReplay} aria-label="返回鉴赏"><ArrowLeft /><span>{group ? '特效图鉴' : '演出鉴赏'}</span></Button> : !session ? <Back /> :
+          <Button className="vn-ghost-nav vn-home" onClick={title}><ArrowLeft /><span>标题</span></Button>}
+        {(!session || ended) && <div className="vn-title-utils">{themeButton}{sound}{settings}</div>}
+        {clip !== undefined && <div className="vn-title-utils"><Button variant="ghost" onClick={() => watch(clip)} aria-label="重播"><RotateCcw /></Button>{themeButton}{sound}{settings}</div>}
       </header>
       {(!session || ended) && <section className="vn-title">
+        <TitleAstrolabe />
         <div className="vn-station"><i />{manifest.chapter}<i /></div>
-        <h1>{ended ? text : manifest.title}</h1>
-        <div className="vn-subtitle">{ended ? 'FIN' : manifest.subtitle}</div>
+        {ended ? <>
+          <h1>{text}</h1>
+          <div className="vn-subtitle">FIN</div>
+        </> : <TitleLogo alt={manifest.title} fallback={<>
+          <h1>{manifest.title}</h1>
+          <div className="vn-subtitle">{manifest.subtitle}</div>
+        </>} />}
         {!ended && manifest.caption && <p>{manifest.caption}</p>}
-        <nav className="vn-actions">
-          {!ended && suspended && <Button className="vn-primary" onClick={() => show(suspended.run, true, suspended.elapsed)}>继续阅读<ArrowRight /></Button>}
-          <Button className={suspended ? undefined : 'vn-primary'} onClick={() => show(initial)}>{ended ? '重新开始' : '开始故事'}{suspended ? <small>NEW GAME</small> : <ArrowRight />}</Button>
-          <Button aria-label={ended ? '查看路线' : '读取存档'} onClick={() => ended ? navigate('routes') : navigate('load', latest)}><span>{ended ? '查看路线' : '读取存档'}</span><small>{ended ? 'STORY MAP' : 'LOAD'}</small></Button>
-          {ended ? <Button onClick={title}>返回标题<small>TITLE</small></Button> : <>
-            {!!gallery.length && <Button aria-label="演出鉴赏" onClick={() => { changeGroup(undefined); navigate('gallery'); }}><span>演出鉴赏</span><small>REPLAY</small></Button>}
-            <Button onClick={() => navigate('routes')}>路线图<small>STORY MAP</small></Button></>}
+        <nav className="vn-title-menu" aria-label="主菜单">
+          {!ended && suspended && <Button className="vn-menu-item is-primary" onClick={() => show(suspended.run, true, suspended.elapsed)}>
+            <strong>继续阅读</strong><small>CONTINUE</small>
+          </Button>}
+          <Button className={suspended ? 'vn-menu-item' : 'vn-menu-item is-primary'} onClick={() => show(initial)}>
+            <strong>{ended ? '重新开始' : '开始故事'}</strong><small>{ended ? 'RESTART' : 'NEW GAME'}</small>
+          </Button>
+          <Button className="vn-menu-item" aria-label={ended ? '查看路线' : '读取存档'} onClick={() => ended ? navigate('routes') : navigate('load', latest)}>
+            <strong>{ended ? '查看路线' : '读取存档'}</strong><small>{ended ? 'STORY MAP' : 'LOAD'}</small>
+          </Button>
+          {ended ? <Button className="vn-menu-item" onClick={title}><strong>返回标题</strong><small>TITLE</small></Button> : <>
+            {!!gallery.length && <Button className="vn-menu-item" aria-label="演出鉴赏" onClick={() => { changeGroup(undefined); navigate('gallery'); }}>
+              <strong>演出鉴赏</strong><small>SCENE REPLAY</small>
+            </Button>}
+            <Button className="vn-menu-item" aria-label="路线图" onClick={() => navigate('routes')}>
+              <strong>路线图</strong><small>STORY MAP</small>
+            </Button>
+            <Button className="vn-menu-item" aria-label="偏好设置" onClick={() => navigate('settings')}>
+              <strong>偏好设置</strong><small>CONFIG</small>
+            </Button>
+          </>}
         </nav>
       </section>}
       {session && prompt.kind === 'say' && <>
@@ -338,18 +359,25 @@ function Player({ work, initial, review, initialGallery, onReview }: {
         <Dialogue key={session.serial} work={work} frame={run.frame} line={line} shown={shown}>
           {!typing && <ChevronDown className="vn-next" aria-hidden="true" />}
         </Dialogue>
-        <nav className="vn-bar">
+        <nav className="vn-bar" aria-label="对话控制">
           {clip !== undefined ? <>
             <Button aria-label="连播" aria-pressed={mode === 'auto'} onClick={() => toggleMode('auto')}>{mode === 'auto' ? <Pause /> : <Play />}</Button>
             <Button aria-label="上一幕" disabled={clip === 0} onClick={() => watch(clip - 1)}><ChevronLeft /></Button>
-            <span>{clip + 1} / {clips.length}　{session.reel ? manifest.reel?.title : group ? entries[clip].name : effectsOf(direction)}</span>
+            <span className="vn-clip-label">{clip + 1} / {clips.length} · {session.reel ? manifest.reel?.title : group ? entries[clip].name : effectsOf(direction)}</span>
             <Button aria-label="下一幕" onClick={() => watch((clip + 1) % clips.length)}><ChevronRight /></Button>
           </> : <>
-            <Button className="vn-quick" aria-label="快速存档" onClick={() => navigate('save', 'quick')}><Save />快存</Button>
-            <Button className="vn-quick" aria-label="快速读档" disabled={!saved.quick?.entry} onClick={() => navigate('load', 'quick')}><FolderOpen />快读</Button>
-            <Button aria-label="自动" aria-pressed={mode === 'auto'} onClick={() => toggleMode('auto')}>{mode === 'auto' ? <Pause /> : <Play />}自动</Button>
-            <Button aria-label="快进" aria-pressed={mode === 'skip'} onClick={() => toggleMode('skip')}><FastForward />快进</Button>
-            {(prompt.voice || prefs.narrate) && <Button onClick={() => { setMode(undefined); audio.speak(run.frame); }}><AudioLines />重听</Button>}
+            <Button onClick={() => navigate('history')} aria-label="回退"><BookOpenText /><span>历史</span></Button>
+            <Button onClick={() => navigate('routes')} aria-label="路线图"><GitFork /><span>路线</span></Button>
+            <Button onClick={() => navigate('save')} aria-label="存档"><Save /><span>存档</span></Button>
+            <Button onClick={() => navigate('load')} aria-label="读档"><FolderOpen /><span>读档</span></Button>
+            <i className="vn-bar-sep" aria-hidden="true" />
+            <Button className="vn-quick" aria-label="快速存档" onClick={() => navigate('save', 'quick')}><span>快存</span></Button>
+            <Button className="vn-quick" aria-label="快速读档" disabled={!saved.quick?.entry} onClick={() => navigate('load', 'quick')}><span>快读</span></Button>
+            <Button aria-label="自动" aria-pressed={mode === 'auto'} onClick={() => toggleMode('auto')}>{mode === 'auto' ? <Pause /> : <Play />}<span>自动</span></Button>
+            <Button aria-label="快进" aria-pressed={mode === 'skip'} onClick={() => toggleMode('skip')}><FastForward /><span>快进</span></Button>
+            {(prompt.voice || prefs.narrate) && <Button onClick={() => { setMode(undefined); audio.speak(run.frame); }}><AudioLines /><span>重听</span></Button>}
+            <i className="vn-bar-sep" aria-hidden="true" />
+            {settings}
           </>}
           <Button aria-label="隐藏界面" onClick={hide}><EyeOff /><span>隐藏</span></Button>
         </nav>

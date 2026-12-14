@@ -2,10 +2,20 @@ import { z } from 'zod';
 import type { Story } from './engine/protocol.ts';
 import { advance, restore, startRun, type Frame, type Input, type Run } from './engine/run.ts';
 
+export const UI_THEMES = [
+  { id: 'default', name: '作品默认', swatches: ['#12223e', '#ffd69c', '#fff7e7'] },
+  { id: 'sakura', name: '樱色昼梦', swatches: ['#fff5f8', '#e65382', '#2b1824'] },
+  { id: 'sunset', name: '暮光校舍', swatches: ['#281612', '#ffb35c', '#fff4e6'] },
+  { id: 'midnight', name: '星夜蓝调', swatches: ['#0b1528', '#8ec5ff', '#f4f8ff'] },
+  { id: 'paper', name: '和纸极简', swatches: ['#fbf8f1', '#c83e32', '#1c2026'] },
+] as const;
+export type UiThemeId = (typeof UI_THEMES)[number]['id'];
+
 const volume = z.number().min(0).max(1);
 const preferenceSchema = z.strictObject({
   speed: z.enum(['slow', 'normal', 'fast', 'instant']), large: z.boolean(), motion: z.boolean(),
-  typingSound: z.boolean().optional(), mute: z.boolean(), narrate: z.boolean(), skipAll: z.boolean(), bgm: volume, bgs: volume, voice: volume, se: volume,
+  typingSound: z.boolean().optional(), theme: z.enum(['default', 'sakura', 'sunset', 'midnight', 'paper']).optional(),
+  mute: z.boolean(), narrate: z.boolean(), skipAll: z.boolean(), bgm: volume, bgs: volume, voice: volume, se: volume,
 });
 export type Preferences = z.infer<typeof preferenceSchema>;
 export const defaults: Preferences = { speed: 'normal', large: false, motion: true, mute: false, narrate: false, skipAll: false,

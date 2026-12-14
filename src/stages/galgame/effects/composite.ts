@@ -150,40 +150,171 @@ export function impact(c: Context, src: Image | undefined, kind: NonNullable<Dir
     }
     c.strokeStyle = '#fff'; c.lineWidth = 6*(1-p); line(c,0,h*.68,w,h*.15); return;
   }
-  c.translate(w*.52,h*.42); c.globalAlpha = Math.min(1,(1-p)*2);
-  c.strokeStyle = '#fff9c9'; c.fillStyle = '#fff'; c.lineWidth = 2;
-  if (kind === 'circle' || kind === 'ring' || kind === 'hitstop') {
-    const a = r*(kind === 'circle' ? .29 * Math.min(1,p*4) : Math.sqrt(p)*.53);
-    c.rotate(t); c.shadowBlur=15; c.shadowColor='#4bcbff'; c.strokeStyle='#cefdff';
-    for (const size of [a,a*.93]) { c.lineWidth=kind==='circle'?2:10*(1-p); c.beginPath();c.arc(0,0,size,0,tau);c.stroke(); }
-    if (kind === 'circle') for(let i=0;i<12;i++) {
-      c.rotate(tau/12); line(c,0,-a,a*.8,a*.47); disc(c,0,-a,4);
+  c.translate(w * .52, h * .44);
+  const fade = Math.min(1, p * 5) * Math.min(1, (1 - p) * 2.2);
+  c.globalAlpha = fade;
+  c.globalCompositeOperation = 'screen';
+
+  if (kind === 'circle') {
+    // Layered Type-Moon / anime sacred geometry magic circle
+    const ease = 1 - Math.pow(1 - Math.min(1, p * 2.6), 3);
+    const a = r * .33 * ease;
+    light(c, 0, 0, a * 1.45, '#38bdf8');
+    light(c, 0, 0, a * .85, '#ffe69a');
+
+    // Outer clockwise ring + rune ticks + cardinal orbs
+    c.save();
+    c.rotate(t * .45);
+    c.shadowBlur = 18; c.shadowColor = '#38bdf8'; c.strokeStyle = '#e0f7ff';
+    for (const [ratio, lw] of [[1, 2.2], [.93, 1.2], [.82, 1.8], [.78, .9]] as const) {
+      c.lineWidth = lw; c.beginPath(); c.arc(0, 0, a * ratio, 0, tau); c.stroke();
     }
-    if (kind === 'hitstop') light(c,0,0,r*(1-p),'#fff3c5');
-  } else if (kind === 'slash' || kind === 'cross' || kind === 'claw' || kind === 'beam') {
-    c.shadowColor='#7bdfff'; c.shadowBlur=25;
-    for (let i=0;i<(kind==='cross'?2:kind==='claw'?3:1);i++) {
-      c.save(); c.rotate(kind==='beam'?0:i===1&&kind==='cross'?.51:-.51); c.translate(0,i*36);
-      const width = kind==='beam' ? 35 : 13; c.lineWidth=width*(1-p);
-      line(c,-w,0,w*Math.min(1,p*7-.56),0); c.restore();
-    }
-  } else if (kind === 'lightning' || kind === 'crack') {
-    c.strokeStyle = kind === 'lightning' ? '#d7f3ff' : '#ffffffc9';
-    c.shadowBlur = kind === 'lightning' ? 20 : 3; c.shadowColor='#6e99ff';
-    for (let n=0;n<(kind === 'lightning'?3:15);n++) {
-      c.save(); c.rotate(kind === 'lightning' ? (n-1)*.5 : random(n)*tau); c.lineWidth = kind==='lightning'?4:1.6;
-      let x=0,y=kind==='lightning'?-h*.5:0;
-      for(let j=0;j<16;j++){const nx=(random(j+n*43)-.5)*r*.105,ny=y+h*.053;line(c,x,y,nx,ny); x=nx; y=ny;}
+    // 36 arcane dial ticks & glyph bars between .82 and .93
+    for (let i = 0; i < 36; i++) {
+      c.save(); c.rotate(i * tau / 36);
+      c.lineWidth = i % 3 === 0 ? 1.8 : .9;
+      c.strokeStyle = i % 3 === 0 ? '#fff3c4' : 'rgba(186, 238, 255, 0.78)';
+      line(c, 0, -a * .82, 0, -a * (i % 3 === 0 ? .93 : .88));
+      if (i % 6 === 0) {
+        c.fillStyle = '#fff9e0';
+        disc(c, 0, -a * .965, 3.2);
+        c.beginPath(); c.arc(0, -a * .875, a * .055, 0, tau); c.stroke();
+      }
       c.restore();
     }
-  } else for(let i=0;i<60;i++) {
-    const a = tau*random(i), b = random(i+73), dist = r*Math.sqrt(p)*(.14+b*.38);
-    const x = Math.cos(a)*dist,y = Math.sin(a)*dist - p*r*.13;
+    // Inscribed hexagram (two opposing equilateral triangles)
+    c.strokeStyle = '#fff0b8'; c.shadowColor = '#fbbf24'; c.shadowBlur = 14; c.lineWidth = 1.6;
+    for (const offset of [0, Math.PI / 3]) {
+      c.beginPath();
+      for (let i = 0; i <= 3; i++) {
+        const ang = offset + i * tau / 3 - Math.PI / 2;
+        const x = Math.cos(ang) * a * .78, y = Math.sin(ang) * a * .78;
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+    c.restore();
+
+    // Inner counter-rotating octagram & core sanctuary
+    c.save();
+    c.rotate(-t * .75);
+    c.strokeStyle = '#bae6fd'; c.shadowColor = '#38bdf8'; c.shadowBlur = 16; c.lineWidth = 1.4;
+    c.beginPath(); c.arc(0, 0, a * .48, 0, tau); c.stroke();
+    c.beginPath(); c.arc(0, 0, a * .42, 0, tau); c.stroke();
+    for (const offset of [0, Math.PI / 4]) {
+      c.beginPath();
+      for (let i = 0; i <= 4; i++) {
+        const ang = offset + i * tau / 4;
+        const x = Math.cos(ang) * a * .48, y = Math.sin(ang) * a * .48;
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+    c.fillStyle = '#fffbe6'; disc(c, 0, 0, a * .06);
+    c.restore();
+
+    // Rising mana motes around the circle
+    for (let i = 0; i < 24; i++) {
+      const ang = random(i * 19) * tau;
+      const dist = a * (.3 + random(i * 31) * .85);
+      const rise = ((p * 1.4 + random(i * 7)) % 1) * a * .55;
+      const x = Math.cos(ang) * dist, y = Math.sin(ang) * dist - rise;
+      light(c, x, y, 7 + random(i) * 8, i % 2 ? '#7dd3fc' : '#fde68a');
+    }
+    return;
+  }
+
+  if (kind === 'ring' || kind === 'hitstop') {
+    const a = r * Math.sqrt(p) * .56;
+    c.shadowBlur = 22; c.shadowColor = '#7dd3fc'; c.strokeStyle = '#e0f7ff';
+    c.lineWidth = 10 * (1 - p); c.beginPath(); c.arc(0, 0, a, 0, tau); c.stroke();
+    c.lineWidth = 3 * (1 - p); c.strokeStyle = '#fff7d6'; c.beginPath(); c.arc(0, 0, a * .86, 0, tau); c.stroke();
+    if (kind === 'hitstop') light(c, 0, 0, r * .7 * (1 - p), '#fff3c5');
+    return;
+  }
+
+  if (kind === 'slash' || kind === 'cross' || kind === 'claw' || kind === 'beam') {
+    const count = kind === 'cross' ? 2 : kind === 'claw' ? 3 : 1;
+    for (let i = 0; i < count; i++) {
+      c.save();
+      c.rotate(kind === 'beam' ? 0 : i === 1 && kind === 'cross' ? .52 : -.48);
+      c.translate(0, (i - (count - 1) / 2) * 32);
+      const reach = w * .72 * Math.min(1, p * 4.5);
+      const thick = (kind === 'beam' ? 38 : 16) * (1 - p * .85);
+      c.shadowColor = kind === 'beam' ? '#60a5fa' : '#93c5fd'; c.shadowBlur = 28;
+      const g = c.createLinearGradient(-reach, 0, reach, 0);
+      g.addColorStop(0, 'rgba(186,230,253,0)');
+      g.addColorStop(.5, '#ffffff');
+      g.addColorStop(1, 'rgba(186,230,253,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(-reach, 0);
+      c.quadraticCurveTo(0, -thick, reach, 0);
+      c.quadraticCurveTo(0, thick * .45, -reach, 0);
+      c.fill();
+      c.restore();
+    }
+    return;
+  }
+
+  if (kind === 'lightning' || kind === 'crack') {
+    c.strokeStyle = kind === 'lightning' ? '#e0f7ff' : 'rgba(255,255,255,0.85)';
+    c.shadowBlur = kind === 'lightning' ? 26 : 4; c.shadowColor = '#60a5fa';
+    if (kind === 'lightning') light(c, 0, 0, r * .6 * (1 - p), '#93c5fd');
+    for (let n = 0; n < (kind === 'lightning' ? 4 : 16); n++) {
+      c.save();
+      c.rotate(kind === 'lightning' ? (n - 1.5) * .32 : random(n) * tau);
+      c.lineWidth = kind === 'lightning' ? (n < 2 ? 3.5 : 1.6) * (1 - p * .5) : 1.5;
+      let x = 0, y = kind === 'lightning' ? -h * .55 : 0;
+      c.beginPath(); c.moveTo(x, y);
+      for (let j = 0; j < 18; j++) {
+        x += (random(j + n * 43) - .5) * r * .11;
+        y += h * .055;
+        c.lineTo(x, y);
+      }
+      c.stroke();
+      c.restore();
+    }
+    return;
+  }
+
+  if (kind === 'ice') {
+    // Crystalline frost bloom + faceted 6-point hexagonal ice shards
+    light(c, 0, 0, r * .46 * (1 - p * .4), '#7dd3fc');
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * tau + random(i) * .25;
+      const dist = r * (.06 + Math.sqrt(p) * (.18 + random(i + 51) * .34));
+      const len = r * (.05 + random(i + 97) * .09) * (1 - p * .35);
+      const wid = len * .28;
+      c.save();
+      c.translate(Math.cos(ang) * dist, Math.sin(ang) * dist);
+      c.rotate(ang);
+      c.shadowColor = '#38bdf8'; c.shadowBlur = 12;
+      const g = c.createLinearGradient(-len, 0, len, 0);
+      g.addColorStop(0, 'rgba(186, 230, 253, 0.15)');
+      g.addColorStop(.55, 'rgba(224, 247, 255, 0.92)');
+      g.addColorStop(1, 'rgba(125, 211, 252, 0.35)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(len, 0); c.lineTo(0, -wid); c.lineTo(-len * .6, 0); c.lineTo(0, wid); c.closePath();
+      c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = .9; c.stroke();
+      c.restore();
+    }
+    return;
+  }
+
+  // fire, smoke, sparks
+  for (let i = 0; i < 54; i++) {
+    const a = tau * random(i), b = random(i + 73), dist = r * Math.sqrt(p) * (.1 + b * .4);
+    const x = Math.cos(a) * dist, y = Math.sin(a) * dist - p * r * .18;
     if (kind === 'smoke' || kind === 'fire') {
-      light(c,x*.54,y*.58,r*(.12 + .09*p),kind === 'smoke' ? '#79819a' : i%3?'#fa5515':'#ffdf54');
+      if (kind === 'smoke') c.globalCompositeOperation = 'source-over';
+      light(c, x * .56, y * .6, r * (.1 + .1 * p), kind === 'smoke' ? '#7b859c' : i % 4 === 0 ? '#fff4b8' : i % 2 ? '#fb923c' : '#ef4444');
     } else {
-      c.strokeStyle = kind==='ice'?'#a4faff':'#ffb039'; c.lineWidth=kind==='ice'?6:2;
-      line(c,x,y,x*(kind==='ice'?.47:.89),y*(kind==='ice'?.47:.89));
+      c.strokeStyle = i % 2 ? '#fde68a' : '#fb923c'; c.lineWidth = 2.2 * (1 - p * .5);
+      line(c, x, y, x * .84, y * .84);
+      light(c, x, y, 6, '#fde047');
     }
   }
 }

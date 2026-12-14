@@ -6,6 +6,7 @@ import type { Work } from './work';
 import { Surface } from './effects/Surface';
 import { pose } from './effects/pose';
 import { Prop } from './effects/Props';
+import { DialogueDivider, DialogueFiligree } from './Ornament';
 
 export function themeStyle(theme: Manifest['theme']) {
   if (!theme) return {};
@@ -72,6 +73,8 @@ export function Dialogue({ work, frame, line, shown, children }: {
     {direction?.prop && <Prop item={direction.prop} />}
     {direction?.layout === 'thoughts' && <div className="vn-thoughts" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <span key={i}>{text}</span>)}</div>}
     <section className="vn-dialogue">
+      <DialogueDivider />
+      <DialogueFiligree />
       <div className="vn-speaker"><i />{speaker ? work.story.manifest.actors[speaker].name : '旁白'}<i /></div>
       <p aria-label={text}><Line line={line} shown={shown} />{children}</p>
     </section>
