@@ -1,0 +1,159 @@
+/* ========================================================================== */
+/* Lucid Composer Visual Stack (Canvas Backdrop + Specular + SVG Agent Trail) */
+/* ========================================================================== */
+
+@keyframes lucid-trail-orbit {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -100; }
+}
+
+.studio-composer [data-composer-stage] {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+}
+
+/* Layer 1 + 2: External Ambient Glow & Dynamic Halftone Canvas */
+.lucid-composer-backdrop {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  display: block;
+}
+
+/* Layer 4 + 5: Overlay sitting cleanly on the glass rim (below MentionMenu z-30) */
+.lucid-composer-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  overflow: visible;
+}
+
+/* Layer 4: Localized 1px Glass Specular Reflection + Soft 6px Bloom */
+.lucid-specular {
+  position: absolute;
+  left: 0;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(228 174 255 / 15%) 18%,
+    rgb(255 213 239 / 68%) 38%,
+    rgb(255 253 246 / 96%) 50%,
+    rgb(255 233 244 / 72%) 62%,
+    transparent 100%
+  );
+}
+
+.lucid-specular::after {
+  content: '';
+  position: absolute;
+  inset: -6px 6%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    rgb(255 223 205 / 42%) 0%,
+    rgb(255 159 214 / 22%) 32%,
+    rgb(249 132 210 / 10%) 64%,
+    transparent 100%
+  );
+  filter: blur(2.5px);
+}
+
+.lucid-specular--top {
+  top: 0;
+}
+
+.lucid-specular--bottom {
+  bottom: 0;
+}
+
+/* Light mode specular tint: crisp pearl-lavender gleam */
+:root:not(.dark):not([data-theme='dark']) .lucid-specular {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(124 146 255 / 22%) 18%,
+    rgb(196 132 255 / 62%) 38%,
+    rgb(255 255 255 / 98%) 50%,
+    rgb(148 184 255 / 66%) 62%,
+    transparent 100%
+  );
+}
+
+:root:not(.dark):not([data-theme='dark']) .lucid-specular::after {
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    rgb(168 134 255 / 36%) 0%,
+    rgb(96 165 250 / 20%) 45%,
+    transparent 100%
+  );
+}
+
+/* Layer 5: Uniform-Speed SVG Agent Light Trail */
+.lucid-agent-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+  transition: opacity 420ms var(--studio-ease-expressive, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.lucid-composer-overlay[data-active='true'] .lucid-agent-trail {
+  opacity: 1;
+}
+
+.lucid-trail-bloom,
+.lucid-trail-body,
+.lucid-trail-head {
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  transition: stroke 420ms ease;
+}
+
+.lucid-trail-bloom {
+  stroke-width: 5.5;
+  stroke-dasharray: 26 74;
+  opacity: 0.42;
+  filter: blur(4.5px);
+}
+
+.lucid-trail-body {
+  stroke-width: 1.75;
+  stroke-dasharray: 22 78;
+  opacity: 0.92;
+}
+
+.lucid-trail-head {
+  stroke-width: 1.4;
+  stroke-dasharray: 6.5 93.5;
+  opacity: 0.95;
+}
+
+:is(.dark, [data-theme='dark']) .lucid-trail-bloom {
+  opacity: 0.56;
+}
+
+.lucid-composer-overlay[data-active='true'] .lucid-trail-bloom,
+.lucid-composer-overlay[data-active='true'] .lucid-trail-body,
+.lucid-composer-overlay[data-active='true'] .lucid-trail-head {
+  animation: lucid-trail-orbit 3.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lucid-composer-overlay[data-active='true'] .lucid-trail-bloom,
+  .lucid-composer-overlay[data-active='true'] .lucid-trail-body,
+  .lucid-composer-overlay[data-active='true'] .lucid-trail-head {
+    animation: none;
+    stroke-dasharray: 100 0;
+    opacity: 0.45;
+  }
+}

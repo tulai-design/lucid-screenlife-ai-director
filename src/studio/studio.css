@@ -1,29 +1,82 @@
+@property --studio-beam-angle {
+  syntax: '<angle>';
+  initial-value: 215deg;
+  inherits: false;
+}
+
+@property --studio-orb-x {
+  syntax: '<percentage>';
+  initial-value: 86%;
+  inherits: false;
+}
+
+@property --studio-orb-y {
+  syntax: '<percentage>';
+  initial-value: 76%;
+  inherits: false;
+}
+
+@keyframes studio-comet-orbit {
+  to { --studio-beam-angle: 575deg; }
+}
+
+@keyframes studio-orb-drift {
+  0%, 100% { --studio-orb-x: 86%; --studio-orb-y: 76%; }
+  50% { --studio-orb-x: 78%; --studio-orb-y: 66%; }
+}
+
+@keyframes studio-orb-glide {
+  0% { --studio-orb-x: 88%; --studio-orb-y: 72%; }
+  50% { --studio-orb-x: 18%; --studio-orb-y: 62%; }
+  100% { --studio-orb-x: 88%; --studio-orb-y: 72%; }
+}
+
+@keyframes studio-aura-breathe {
+  0%, 100% { transform: translate(-50%, 0) scale(1); opacity: .72; }
+  50% { transform: translate(-50%, 6px) scale(1.06); opacity: 1; }
+}
+
 :root {
   color-scheme: light;
-  --studio-canvas: #f2f4f7;
-  --studio-surface: #f7f8fa;
+  /* Google AI Era — Hue-Shifted Spectral Tokens */
+  --ai-blue: #3186ff;
+  --ai-blue-mid: #7199ff;
+  --ai-periwinkle: #a9a8ff;
+  --ai-red: #fc423f;
+  --ai-pink: #ff63a1;
+  --ai-yellow: #fec802;
+  --ai-peach: #ffbb9b;
+  --ai-rose: #ffb6e8;
+  --ai-green: #01af57;
+  --ai-teal: #45bfb8;
+  --ai-cyan: #79c8ff;
+  --studio-ease-expressive: cubic-bezier(0.22, 1, 0.36, 1);
+  --studio-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --studio-canvas: #f3f5f8;
+  --studio-surface: #f7f9fc;
   --studio-paper: #ffffff;
-  --studio-inset: #eef1f5;
-  --studio-hover: #e7ebf1;
-  --studio-row-hover: #f8fafc;
-  --studio-border: rgb(15 23 42 / 8%);
-  --studio-border-strong: rgb(15 23 42 / 13%);
-  --studio-divider: rgb(15 23 42 / 6%);
-  --studio-ink: #181d27;
-  --studio-muted: #535c6c;
-  --studio-quiet: #6d7788;
-  --studio-blue: #2558a8;
-  --studio-blue-hover: #1e4b91;
-  --studio-blue-wash: #edf3fc;
-  --studio-blue-border: rgb(37 88 168 / 20%);
-  --studio-danger: #b43c3c;
-  --studio-radius-card: 14px;
-  --studio-radius-control: 8px;
-  --studio-radius-button: 8px;
+  --studio-inset: #eef2f7;
+  --studio-hover: #e7ecf4;
+  --studio-row-hover: #f6f8fc;
+  --studio-border: rgb(17 24 39 / 8%);
+  --studio-border-strong: rgb(17 24 39 / 13%);
+  --studio-divider: rgb(17 24 39 / 6%);
+  --studio-ink: #111318;
+  --studio-muted: #525b6c;
+  --studio-quiet: #6d778a;
+  --studio-blue: #2f7df6;
+  --studio-blue-hover: #216ce0;
+  --studio-blue-wash: rgb(49 134 255 / 10%);
+  --studio-blue-border: rgb(49 134 255 / 24%);
+  --studio-danger: #d63d48;
+  --studio-radius-card: 18px;
+  --studio-radius-control: 10px;
+  --studio-radius-button: 10px;
   --studio-padding: clamp(14px, 2.2vw, 32px);
-  --studio-shadow-xs: 0 1px 2px rgb(15 23 42 / 5%);
-  --studio-shadow-card: 0 1px 2px rgb(15 23 42 / 4%), 0 1px 1px rgb(15 23 42 / 2%);
-  --studio-shadow-float: 0 10px 30px -8px rgb(15 23 42 / 16%), 0 2px 6px -1px rgb(15 23 42 / 6%);
+  --studio-shadow-xs: 0 1px 2px rgb(24 41 105 / 5%);
+  --studio-shadow-card: 0 2px 10px rgb(24 41 105 / 4%), 0 0 0 1px rgb(17 24 39 / 5%);
+  --studio-shadow-float: 0 18px 46px -12px rgb(24 41 105 / 16%), 0 4px 12px -2px rgb(17 24 39 / 7%);
   --studio-mono: var(--font-ui-mono);
 
   --background: var(--studio-canvas);
@@ -103,8 +156,12 @@
   grid-template-columns: clamp(198px, 17vw, 240px) minmax(0, 1fr);
   min-height: 560px;
   height: 100dvh;
-  padding: 8px 8px 8px 0;
-  background: var(--studio-canvas);
+  padding: 10px 10px 10px 0;
+  background:
+    radial-gradient(ellipse 68% 48% at 14% 4%, rgb(169 168 255 / 14%), transparent 62%),
+    radial-gradient(ellipse 52% 42% at 88% 8%, rgb(121 200 255 / 13%), transparent 58%),
+    radial-gradient(ellipse 46% 38% at 58% 96%, rgb(255 182 232 / 10%), transparent 60%),
+    var(--studio-canvas);
   color: var(--studio-ink);
   font: 14px/1.55 var(--font-ui);
 }
@@ -186,8 +243,8 @@
 :is(.dark, [data-theme='dark']) .studio-brand-logo-dark { display: block; }
 .studio-brand-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--studio-paper); color: var(--studio-ink); box-shadow: 0 1px 3px rgb(0 0 0 / 7%); flex: none; }
 .studio-create-actions { display: flex; align-items: center; gap: 5px; margin-bottom: 7px; }
-:where(.studio, .studio-navigation-drawer) [data-slot='button'].studio-new-chat { flex: 1; justify-content: flex-start; gap: 8px; padding-inline: 10px; background: var(--studio-paper); border-color: var(--studio-border-strong); color: var(--studio-ink); box-shadow: var(--studio-shadow-xs); }
-:where(.studio, .studio-navigation-drawer) [data-slot='button'].studio-new-chat:hover:not(:disabled) { background: var(--studio-row-hover); border-color: rgb(15 23 42 / 18%); }
+:where(.studio, .studio-navigation-drawer) [data-slot='button'].studio-new-chat { flex: 1; justify-content: flex-start; gap: 8px; padding-inline: 11px; border-radius: 12px; background: rgb(255 255 255 / 82%); backdrop-filter: blur(12px); border-color: rgb(255 255 255 / 90%); color: var(--studio-ink); box-shadow: 0 2px 8px rgb(24 41 105 / 5%), 0 0 0 1px rgb(17 24 39 / 6%); transition: background 180ms var(--studio-ease-expressive), box-shadow 180ms var(--studio-ease-expressive), transform 180ms var(--studio-ease-expressive); }
+:where(.studio, .studio-navigation-drawer) [data-slot='button'].studio-new-chat:hover:not(:disabled) { background: rgb(255 255 255 / 96%); box-shadow: 0 4px 14px rgb(49 134 255 / 10%), 0 0 0 1px rgb(49 134 255 / 18%); }
 .studio-new-project { color: var(--studio-muted); }
 .studio-main-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; min-width: 0; }
 .studio-project-tree { flex: 1; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; padding: 6px 2px; margin-top: 7px; }
@@ -224,8 +281,8 @@
 .studio-nav-link, .studio-desktop-link { justify-content: flex-start; gap: 9px; padding-inline: 9px; color: var(--studio-muted); }
 .studio-nav-link { height: 32px; min-width: 0; font-weight: 500; }
 .studio-nav-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.studio-nav-link[aria-current='page'] { background: var(--studio-paper); border-color: var(--studio-border); box-shadow: var(--studio-shadow-xs); color: var(--studio-ink); font-weight: 600; }
-.studio-nav-link[aria-current='page'] svg { color: var(--studio-blue); }
+.studio-nav-link[aria-current='page'] { background: rgb(255 255 255 / 84%); backdrop-filter: blur(12px); border-color: rgb(255 255 255 / 90%); box-shadow: 0 2px 8px rgb(24 41 105 / 6%), 0 0 0 1px rgb(49 134 255 / 14%); color: var(--studio-ink); font-weight: 600; }
+.studio-nav-link[aria-current='page'] svg { color: var(--ai-blue); }
 .studio-sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-top: auto; }
 .studio-sign-out { color: var(--studio-muted); }
 
@@ -254,12 +311,13 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--studio-border);
+  border: 1px solid rgb(255 255 255 / 88%);
   border-radius: var(--studio-radius-card);
-  background: var(--studio-paper);
-  box-shadow: var(--studio-shadow-xs);
+  background: rgb(255 255 255 / 82%);
+  backdrop-filter: blur(22px) saturate(145%);
+  box-shadow: 0 4px 20px -4px rgb(24 41 105 / 6%), 0 0 0 1px rgb(17 24 39 / 5%), inset 0 1px 0 rgb(255 255 255 / 95%);
 }
-.studio-main:has(> .studio-index) { background: var(--studio-surface); }
+.studio-main:has(> .studio-index) { background: rgb(249 250 253 / 82%); }
 
 .studio-workbench-header {
   display: flex;
@@ -582,7 +640,45 @@
 .studio-timing { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .studio-number input { width: 76px; }
 
-.studio-conversation { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+.studio-conversation { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
+/* Google AI Era — Ambient Energy Field (calm at idle, luminous pulse when active, recedes when settled) */
+.studio-conversation::before {
+  content: '';
+  position: absolute;
+  top: -120px;
+  left: 50%;
+  width: min(760px, 92%);
+  height: 300px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 46% 64% at 32% 48%, rgb(49 134 255 / 14%), transparent 70%),
+    radial-gradient(ellipse 42% 60% at 68% 42%, rgb(169 168 255 / 16%), transparent 70%),
+    radial-gradient(ellipse 36% 52% at 50% 62%, rgb(121 200 255 / 12%), transparent 72%);
+  filter: blur(36px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: .22;
+  transition: opacity .8s var(--studio-ease-expressive), transform .8s var(--studio-ease-expressive);
+}
+.studio-conversation[data-welcome='true']::before { opacity: .74; }
+.studio-conversation[data-active='true']::before { opacity: .95; animation: studio-aura-breathe 4.2s ease-in-out infinite; }
+/* Subtle radial dot-matrix mist (inspired by Google AI Era atmospheric dot field) */
+.studio-conversation::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, rgb(49 134 255 / 16%) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+  -webkit-mask-image: radial-gradient(ellipse 64% 50% at 50% 34%, rgb(0 0 0 / 55%), transparent 74%);
+  mask-image: radial-gradient(ellipse 64% 50% at 50% 34%, rgb(0 0 0 / 55%), transparent 74%);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity .7s var(--studio-ease-expressive);
+}
+.studio-conversation[data-welcome='true']::after { opacity: .65; }
+.studio-conversation > * { position: relative; z-index: 1; }
 .studio-conversation[data-live-panel='true'] { grid-template-columns: minmax(0, 1fr) clamp(300px, 30%, 400px); column-gap: 6px; background: #f3f4f6; }
 .studio-conversation[data-live-panel='true'] > .studio-thread { grid-column: 1; grid-row: 2; background: var(--studio-paper); }
 .studio-conversation[data-live-panel='true'] > .studio-live-panel { grid-column: 2; grid-row: 1 / -1; }
@@ -820,14 +916,33 @@
 .studio-welcome-stack { display: flex; align-items: center; padding-top: 3px; }
 .studio-welcome-stack .studio-welcome-person { width: 46px; height: 46px; padding: 0; border: 0; background: transparent; border-radius: 50%; overflow: visible; }
 .studio-welcome-person + .studio-welcome-person { margin-inline-start: -7px; }
-.studio-crew-portrait { position: relative; display: inline-flex; flex: none; }
-.studio-crew-portrait .studio-member-icon { width: 36px; height: 36px; box-shadow: 0 0 0 2px white, 0 2px 4px rgb(19 30 45 / 9%); }
+.studio-crew-portrait { position: relative; display: inline-flex; flex: none; --role-tint: #3b7bff; }
+.studio-crew-portrait[data-role='director'], .studio-starter-card[data-role='director'] { --role-tint: #3b7bff; --role-shift: #9e8cff; }
+.studio-crew-portrait[data-role='writer'], .studio-starter-card[data-role='writer'] { --role-tint: #9b5cff; --role-shift: #f57cd6; }
+.studio-crew-portrait[data-role='art_director'], .studio-starter-card[data-role='art_director'] { --role-tint: #ec4899; --role-shift: #ffa470; }
+.studio-crew-portrait[data-role='cinematographer'], .studio-starter-card[data-role='cinematographer'] { --role-tint: #18b8f2; --role-shift: #8eb4ff; }
+.studio-crew-portrait[data-role='sound_designer'], .studio-starter-card[data-role='sound_designer'] { --role-tint: #f97352; --role-shift: #ffd25a; }
+.studio-crew-portrait[data-role='script_engineer'], .studio-starter-card[data-role='script_engineer'] { --role-tint: #f5a623; --role-shift: #ff9070; }
+.studio-crew-portrait[data-role='qc_reviewer'], .studio-starter-card[data-role='qc_reviewer'] { --role-tint: #12d3a8; --role-shift: #79c8ff; }
+.studio-crew-portrait .studio-member-icon {
+  width: 36px; height: 36px;
+  box-shadow: 0 5px 14px -3px color-mix(in srgb, var(--role-tint) 48%, transparent), inset 0 1px 1px rgb(255 255 255 / 55%);
+}
 .studio-welcome-stack .studio-member-icon { width: 42px; height: 42px; }
-.studio-crew-role { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border: 2px solid white; border-radius: 50%; background: #edf2fc; color: #3765ad; }
-.studio-crew-portrait[data-role='writer'] .studio-crew-role { background: #f2eaf9; color: #8454a9; }
-.studio-crew-portrait[data-role='script_engineer'] .studio-crew-role { background: #f9efe1; color: #a06728; }
-.studio-crew-portrait[data-role='art_director'] .studio-crew-role { background: #e5f3ed; color: #317f6d; }
-.studio [data-slot='button'].studio-welcome-invite { width: 40px; height: 40px; margin-left: 6px; border: 1px dashed #acb6c6; border-radius: 50%; background: rgb(255 255 255 / 72%); color: #72839c; box-shadow: 0 0 0 2px white; }
+.studio-crew-role {
+  position: absolute; right: -3px; bottom: -3px;
+  display: grid; place-items: center; width: 18px; height: 18px;
+  border: 1.5px solid rgb(255 255 255 / 92%); border-radius: 50%;
+  background: color-mix(in srgb, var(--role-tint) 16%, white);
+  color: color-mix(in srgb, var(--role-tint) 88%, #111318);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--role-tint) 24%, transparent);
+}
+.studio [data-slot='button'].studio-welcome-invite {
+  width: 40px; height: 40px; margin-left: 6px;
+  border: 1px dashed rgb(100 116 139 / 45%); border-radius: 50%;
+  background: rgb(255 255 255 / 68%); color: var(--studio-muted);
+  box-shadow: 0 2px 8px rgb(24 41 105 / 6%);
+}
 .studio [data-slot='button'].studio-welcome-invite:hover { color: var(--studio-blue); background: var(--studio-blue-wash); border-color: var(--studio-blue); }
 .studio-chat-welcome .studio-welcome-roster { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 10px; margin: 1px 0 0; color: var(--studio-muted); font-size: 11px; }
 .studio-welcome-roster span { color: var(--studio-quiet); }
@@ -853,11 +968,30 @@
 .studio-working-chip .studio-member-icon { width: 18px; height: 18px; }
 .studio-empty-deck { display: grid; gap: 16px; margin-top: 12px; }
 .studio-starter-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.studio [data-slot='button'].studio-starter-card[data-role='director'] { grid-column: 1 / -1; min-height: 70px; background: linear-gradient(135deg, rgb(255 255 255 / 88%), rgb(242 246 255 / 72%)); border-color: rgb(37 99 235 / 12%); }
-.studio [data-slot='button'].studio-starter-card { display: flex; align-items: center; justify-content: start; height: auto; min-height: 76px; min-width: 0; padding: 14px 16px; gap: 14px; border: 1px solid rgb(255 255 255 / 85%); border-radius: 14px; background: rgb(255 255 255 / 72%); backdrop-filter: blur(14px) saturate(140%); box-shadow: 0 2px 8px rgb(20 32 51 / 4%), 0 0 0 1px rgb(15 23 42 / 5%), inset 0 1px 0 rgb(255 255 255 / 90%); text-align: left; transition: transform 160ms ease, background 160ms ease, box-shadow 160ms ease; }
-.studio [data-slot='button'].studio-starter-card:hover:not(:disabled) { transform: translateY(-2px); background: rgb(255 255 255 / 92%); box-shadow: 0 8px 20px -6px rgb(20 32 51 / 10%), 0 0 0 1px rgb(15 23 42 / 7%), inset 0 1px 0 white; }
-.studio-starter-card .studio-crew-portrait[data-joined='false'] .studio-member-icon { opacity: .65; filter: saturate(.65); }
-.studio-starter-card:hover .studio-crew-portrait[data-joined='false'] .studio-member-icon { opacity: 1; filter: none; }
+.studio-starter-card { --role-tint: #3b7bff; --role-shift: #9e8cff; }
+.studio [data-slot='button'].studio-starter-card[data-role='director'] {
+  grid-column: 1 / -1; min-height: 70px;
+  background: linear-gradient(125deg, rgb(255 255 255 / 90%), rgb(240 246 255 / 74%) 55%, rgb(247 242 255 / 72%));
+  border-color: rgb(59 123 255 / 14%);
+}
+.studio [data-slot='button'].studio-starter-card {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: start; height: auto; min-height: 76px; min-width: 0;
+  padding: 14px 16px; gap: 14px;
+  border: 1px solid rgb(17 24 39 / 6%); border-radius: 15px;
+  background: rgb(255 255 255 / 76%); backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 2px 8px rgb(24 41 105 / 3%), inset 0 1px 0 rgb(255 255 255 / 90%);
+  text-align: left;
+  transition: transform 200ms var(--studio-ease-expressive), background 200ms var(--studio-ease-expressive), box-shadow 200ms var(--studio-ease-expressive), border-color 200ms var(--studio-ease-expressive);
+}
+.studio [data-slot='button'].studio-starter-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: linear-gradient(135deg, rgb(255 255 255 / 96%), color-mix(in srgb, var(--role-tint) 7%, white));
+  border-color: color-mix(in srgb, var(--role-tint) 28%, white);
+  box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--role-tint) 22%, transparent), inset 0 1px 0 white;
+}
+.studio [data-slot='button'].studio-starter-card:hover .studio-starter-action { color: var(--role-tint); transform: translateX(1px); }
+/* Keep unjoined members in full Lucid vibrancy (distinguished by + icon on right) */
 .studio-starter-copy { display: grid; min-width: 0; gap: 5px; }
 .studio-starter-copy strong { font-weight: 550; color: var(--studio-ink); font-size: 13px; }
 .studio-starter-copy small { color: var(--studio-muted); font-size: 11.5px; font-weight: 400; white-space: normal; line-height: 1.35; }
@@ -903,9 +1037,181 @@
 .studio-connect-model { height: 27px; padding-inline: 6px; color: var(--studio-blue); }
 .studio-composer { max-width: none; padding: 0; }
 .studio-composer > div {
-  background: linear-gradient(180deg, rgb(255 255 255 / 86%), rgb(249 250 252 / 78%));
-  backdrop-filter: blur(20px) saturate(150%);
-  box-shadow: 0 10px 30px -12px rgb(15 23 42 / 10%), 0 1px 3px rgb(15 23 42 / 5%), inset 0 1px 0 rgb(255 255 255 / 92%);
+  background: transparent;
+  box-shadow: none;
+}
+/* Active Agent Energy Spectrum — Composer light adapts to whoever is working! */
+.studio-conversation { --energy-primary: #18b8f2; --energy-secondary: #9b5cff; --energy-warm: #ec4899; }
+.studio-conversation[data-working-role='director'] { --energy-primary: #3b7bff; --energy-secondary: #9e8cff; --energy-warm: #18b8f2; }
+.studio-conversation[data-working-role='writer'] { --energy-primary: #9b5cff; --energy-secondary: #f57cd6; --energy-warm: #3b7bff; }
+.studio-conversation[data-working-role='art_director'] { --energy-primary: #ec4899; --energy-secondary: #ffa470; --energy-warm: #9b5cff; }
+.studio-conversation[data-working-role='cinematographer'] { --energy-primary: #18b8f2; --energy-secondary: #8eb4ff; --energy-warm: #12d3a8; }
+.studio-conversation[data-working-role='sound_designer'] { --energy-primary: #f97352; --energy-secondary: #ffd25a; --energy-warm: #ec4899; }
+.studio-conversation[data-working-role='script_engineer'] { --energy-primary: #f5a623; --energy-secondary: #ff9070; --energy-warm: #f97352; }
+.studio-conversation[data-working-role='qc_reviewer'] { --energy-primary: #12d3a8; --energy-secondary: #79c8ff; --energy-warm: #3b7bff; }
+
+/* Clean Frosted Composer Capsule — Pure glass surface; Ambient Glow + Halftone live in Canvas backdrop; Specular + SVG Trail live in fieldOverlay */
+.studio-composer [data-composer-shell] { overflow: visible; }
+.studio-composer [data-composer-field] {
+  position: relative;
+  z-index: 1;
+  border-radius: 22px;
+  border: 0;
+  background: linear-gradient(180deg, rgb(255 255 255 / 92%), rgb(250 252 255 / 88%));
+  backdrop-filter: blur(20px) saturate(140%);
+  box-shadow:
+    0 10px 26px -12px rgb(24 41 105 / 9%),
+    0 1px 3px rgb(17 24 39 / 4%),
+    inset 0 1px 0 rgb(255 255 255 / 96%),
+    inset 0 0 0 1px rgb(17 24 39 / 7%);
+  transition: box-shadow 320ms var(--studio-ease-expressive), background 320ms var(--studio-ease-expressive);
+}
+.studio-composer [data-composer-field] > :is([data-composer-input], [data-composer-toolbar]) { position: relative; z-index: 3; }
+.studio-composer [data-composer-field] > [data-composer-mentions] { z-index: 30; }
+.studio-composer [data-composer-field]:focus-within {
+  box-shadow:
+    0 12px 32px -12px rgb(49 134 255 / 13%),
+    0 2px 6px rgb(17 24 39 / 5%),
+    inset 0 1px 0 white,
+    inset 0 0 0 1px color-mix(in srgb, var(--energy-primary) 24%, transparent);
+}
+
+/* Google Asymmetric Energy Spot (上层弥散空气光 + 下层清晰底部圆弧光斑) on Composer Controls — Interactive only (hidden at rest) */
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  --spot-rgb: 59 123 255;
+}
+.studio-conversation[data-working-role='writer'] .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { --spot-rgb: 155 92 255; }
+.studio-conversation[data-working-role='art_director'] .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { --spot-rgb: 236 72 153; }
+.studio-conversation[data-working-role='qc_reviewer'] .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { --spot-rgb: 18 211 168; }
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源'])::before {
+  content: '';
+  position: absolute;
+  inset: -42%;
+  z-index: -2;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 52% 48% at 50% 40%,
+    rgb(var(--spot-rgb) / 36%) 0%,
+    rgb(var(--spot-rgb) / 32%) 20%,
+    rgb(var(--spot-rgb) / 18%) 48%,
+    rgb(var(--spot-rgb) / 4%) 74%,
+    transparent 100%
+  );
+  opacity: 0;
+  transform: scale(0.86);
+  transition: opacity 240ms var(--studio-ease-expressive), transform 300ms var(--studio-ease-expressive);
+}
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源'])::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse 71% 63% at 50% 96%,
+    rgb(var(--spot-rgb) / 48%) 0%,
+    rgb(var(--spot-rgb) / 44%) 35%,
+    rgb(var(--spot-rgb) / 26%) 65%,
+    rgb(var(--spot-rgb) / 8%) 88%,
+    transparent 100%
+  );
+  filter: blur(0.65px);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 220ms var(--studio-ease-expressive), transform 260ms var(--studio-ease-expressive);
+}
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']):is(:hover, :focus-visible, :active, [aria-expanded='true'])::before,
+.studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']):is(:hover, :focus-visible, :active, [aria-expanded='true'])::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Luminous Frosted Send Button with Asymmetric Energy Glow */
+.studio-composer [data-composer-send] {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  border: 1px solid rgb(255 255 255 / 24%);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--energy-primary) 92%, #4f8cff), color-mix(in srgb, var(--energy-secondary) 86%, var(--energy-primary)));
+  color: #ffffff;
+  box-shadow:
+    0 6px 18px -6px color-mix(in srgb, var(--energy-primary) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 38%);
+  transition: transform 180ms var(--studio-ease-expressive), box-shadow 220ms var(--studio-ease-expressive), background 220ms var(--studio-ease-expressive), opacity 180ms ease;
+}
+.studio-composer [data-composer-send]::before {
+  content: '';
+  position: absolute;
+  inset: -38% -24%;
+  z-index: -2;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 54% 52% at 50% 42%,
+    color-mix(in srgb, var(--energy-primary) 34%, transparent) 0%,
+    color-mix(in srgb, var(--energy-secondary) 16%, transparent) 48%,
+    transparent 82%
+  );
+  opacity: .55;
+  transition: opacity 240ms var(--studio-ease-expressive);
+}
+.studio-composer [data-composer-send]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    ellipse 76% 64% at 50% 100%,
+    rgb(255 255 255 / 34%) 0%,
+    rgb(255 255 255 / 12%) 56%,
+    transparent 88%
+  );
+  filter: blur(0.6px);
+}
+.studio-composer [data-composer-send] > * { position: relative; z-index: 1; }
+.studio-composer [data-composer-send] kbd {
+  background: rgb(255 255 255 / 20%) !important;
+  color: rgb(255 255 255 / 92%) !important;
+  box-shadow: none !important;
+}
+.studio-composer [data-composer-send]:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 24px -6px color-mix(in srgb, var(--energy-primary) 65%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 48%);
+}
+.studio-composer [data-composer-send]:hover:not(:disabled)::before { opacity: .95; }
+.studio-composer [data-composer-send]:disabled {
+  background: rgb(17 24 39 / 5%);
+  border-color: rgb(17 24 39 / 6%);
+  color: var(--studio-quiet);
+  box-shadow: none;
+  opacity: 1;
+}
+.studio-composer [data-composer-send]:disabled::before,
+.studio-composer [data-composer-send]:disabled::after { opacity: 0; }
+.studio-composer [data-composer-send]:disabled kbd {
+  background: rgb(17 24 39 / 6%) !important;
+  color: var(--studio-quiet) !important;
+}
+:is(.dark, [data-theme='dark']) .studio-composer [data-composer-send]:disabled {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 34%);
+}
+:is(.dark, [data-theme='dark']) .studio-composer [data-composer-send]:disabled kbd {
+  background: rgb(255 255 255 / 8%) !important;
+  color: rgb(255 255 255 / 34%) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-conversation::before,
+  .studio-composer [data-composer-field]::before { animation: none !important; }
 }
 .studio-composer-footer-actions { display: flex; align-items: center; justify-content: space-between; width: 100%; min-width: 0; gap: 5px; }
 .studio-composer-scope { display: flex; align-items: center; gap: 3px; min-width: 0; }
@@ -4566,9 +4872,6 @@
 
 .studio-roster-overflow { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 20px; background: var(--studio-inset); color: var(--studio-muted); font-size: 11px; }
 .studio [data-slot='button'].studio-welcome-overflow { width: 36px; height: 36px; margin-left: 1px; border-radius: 50%; background: var(--studio-inset); color: var(--studio-muted); font-size: 12px; box-shadow: 0 0 0 2px white; }
-.studio-crew-portrait[data-role='cinematographer'] .studio-crew-role { background: #e7eef8; color: #607eaf; }
-.studio-crew-portrait[data-role='sound_designer'] .studio-crew-role { background: #f8efdc; color: #a17c3e; }
-.studio-crew-portrait[data-role='qc_reviewer'] .studio-crew-role { background: #eaf1e9; color: #637f69; }
 .studio-role-name small { font-size: 11px; color: var(--studio-quiet); }
 .studio-members-list { max-height: min(45dvh, 340px); overflow-y: auto; }
 
@@ -5249,4 +5552,660 @@
   .studio-dialog.tl-editor { grid-template-rows: auto minmax(160px, 1fr) auto 125px; overflow: auto; }
   .tl-workspace { grid-template: minmax(0, 1fr) / minmax(0, 1fr) min(47%, 260px); }
   .tl-workspace aside { display: flex; padding: 10px; gap: 8px; }
+}
+
+/* ========================================================================== */
+/* Sidebar Footer Theme Toggle & Google AI Era Obsidian Dark Mode             */
+/* ========================================================================== */
+.studio-sidebar-footer-actions { display: flex; align-items: center; gap: 2px; }
+.studio-theme-toggle { color: var(--studio-muted); border-radius: 9999px; }
+.studio-theme-toggle:hover { color: var(--studio-ink); background: var(--studio-hover); }
+
+:is(.dark, [data-theme='dark']) {
+  color-scheme: dark;
+  --studio-canvas: #070a10;
+  --studio-surface: #0d121c;
+  --studio-paper: #111722;
+  --studio-inset: #161e2c;
+  --studio-hover: #1c2638;
+  --studio-row-hover: #141c2a;
+  --studio-border: rgb(255 255 255 / 9%);
+  --studio-border-strong: rgb(255 255 255 / 15%);
+  --studio-divider: rgb(255 255 255 / 7%);
+  --studio-ink: #f1f5fc;
+  --studio-muted: #98a4bc;
+  --studio-quiet: #6d7992;
+  --studio-blue: #60a5fa;
+  --studio-blue-hover: #7bb6ff;
+  --studio-blue-wash: rgb(49 134 255 / 16%);
+  --studio-blue-border: rgb(96 165 250 / 32%);
+  --studio-danger: #f87171;
+  --studio-shadow-xs: 0 1px 2px rgb(0 0 0 / 35%);
+  --studio-shadow-card: 0 4px 16px rgb(0 0 0 / 36%), 0 0 0 1px rgb(255 255 255 / 6%);
+  --studio-shadow-float: 0 24px 64px -12px rgb(0 0 0 / 68%), 0 6px 18px -4px rgb(0 0 0 / 45%);
+}
+
+/* Obsidian + Borealis Ambient Canvas */
+:is(.dark, [data-theme='dark']) .studio {
+  background:
+    radial-gradient(ellipse 68% 50% at 14% 4%, rgb(18 217 208 / 9%), transparent 60%),
+    radial-gradient(ellipse 56% 46% at 86% 8%, rgb(49 134 255 / 12%), transparent 58%),
+    radial-gradient(ellipse 48% 40% at 54% 96%, rgb(169 168 255 / 9%), transparent 60%),
+    var(--studio-canvas);
+}
+
+/* Frosted Obsidian Main Workspace Shell */
+:is(.dark, [data-theme='dark']) .studio-main {
+  border-color: rgb(255 255 255 / 10%);
+  background: rgb(14 19 30 / 78%);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 45%), inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+:is(.dark, [data-theme='dark']) .studio-main:has(> .studio-index) {
+  background: rgb(12 17 26 / 82%);
+}
+
+/* Sidebar Frosted Controls in Dark Mode */
+:is(.dark, [data-theme='dark']) :where(.studio, .studio-navigation-drawer) [data-slot='button'].studio-new-chat {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 11%);
+  color: var(--studio-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+:is(.dark, [data-theme='dark']) :where(.studio, .studio-navigation-drawer) [data-slot='button'].studio-new-chat:hover:not(:disabled) {
+  background: rgb(255 255 255 / 10%);
+  border-color: rgb(121 200 255 / 26%);
+  box-shadow: 0 4px 16px rgb(18 217 208 / 12%), inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+:is(.dark, [data-theme='dark']) .studio-nav-link[aria-current='page'] {
+  background: rgb(255 255 255 / 9%);
+  border-color: rgb(255 255 255 / 12%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 2px 10px rgb(0 0 0 / 28%);
+  color: #fff;
+}
+:is(.dark, [data-theme='dark']) .studio-nav-link[aria-current='page'] svg { color: #79c8ff; }
+
+/* Ambient Energy Aura & Micro-Dot Mist (Obsidian Bioluminescence) */
+:is(.dark, [data-theme='dark']) .studio-conversation::before {
+  background:
+    radial-gradient(ellipse 46% 64% at 32% 48%, rgb(18 217 208 / 16%), transparent 70%),
+    radial-gradient(ellipse 44% 62% at 68% 44%, rgb(49 134 255 / 18%), transparent 70%),
+    radial-gradient(ellipse 38% 54% at 50% 62%, rgb(169 168 255 / 14%), transparent 72%);
+}
+:is(.dark, [data-theme='dark']) .studio-conversation::after {
+  background-image: radial-gradient(circle, rgb(121 200 255 / 22%) 1px, transparent 1.2px);
+}
+:is(.dark, [data-theme='dark']) .studio-conversation[data-live-panel='true'] { background: var(--studio-canvas); }
+
+/* Dark Frosted Composer Capsule — Pure calm obsidian glass; external glow & halftone handled by Canvas backdrop */
+:is(.dark, [data-theme='dark']) .studio-composer [data-composer-field] {
+  border: 0;
+  background: linear-gradient(180deg, rgb(16 16 27 / 94%), rgb(19 21 36 / 90%));
+  box-shadow:
+    0 12px 30px -12px rgb(0 0 0 / 40%),
+    inset 0 1px 0 rgb(255 255 255 / 11%),
+    inset 0 0 0 1px rgb(148 156 232 / 14%);
+}
+:is(.dark, [data-theme='dark']) .studio-composer [data-composer-field]:focus-within {
+  box-shadow:
+    0 14px 36px -12px rgb(0 0 0 / 46%),
+    inset 0 1px 0 rgb(255 255 255 / 15%),
+    inset 0 0 0 1px rgb(168 156 255 / 26%);
+}
+:is(.dark, [data-theme='dark']) .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) {
+  --spot-rgb: 126 117 255;
+}
+
+/* Dark Dominant-Hue Crew Starter Cards — Lighter, Cleaner Surfaces (No Heavy Plastic Shadows) */
+:is(.dark, [data-theme='dark']) .studio [data-slot='button'].studio-starter-card {
+  border-color: rgb(255 255 255 / 7%);
+  background: rgb(255 255 255 / 3.5%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+:is(.dark, [data-theme='dark']) .studio [data-slot='button'].studio-starter-card[data-role='director'] {
+  background: linear-gradient(125deg, rgb(59 123 255 / 10%), rgb(155 92 255 / 8%) 56%, rgb(236 72 153 / 6%));
+  border-color: rgb(96 165 250 / 18%);
+}
+:is(.dark, [data-theme='dark']) .studio [data-slot='button'].studio-starter-card:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgb(255 255 255 / 7%), color-mix(in srgb, var(--role-tint) 14%, transparent));
+  border-color: color-mix(in srgb, var(--role-tint) 36%, transparent);
+  box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--role-tint) 28%, transparent), inset 0 1px 0 rgb(255 255 255 / 10%);
+}
+:is(.dark, [data-theme='dark']) .studio-start-resources { background: rgb(255 255 255 / 4%); }
+:is(.dark, [data-theme='dark']) .studio-start-resource .studio-start-thumbnail { background: rgb(255 255 255 / 8%); }
+:is(.dark, [data-theme='dark']) .studio [data-slot='select-trigger'].studio-project-picker:hover { background: rgb(255 255 255 / 7%); }
+
+/* Dark Frosted Glass Dialogs & Popovers */
+:is(.dark, [data-theme='dark']) [data-slot='dialog-overlay'] {
+  background: rgb(3 6 12 / 58%);
+  backdrop-filter: blur(10px);
+}
+:is(.dark, [data-theme='dark']) :is(.studio-dialog, .studio-model-options, [data-slot='select-content'], [data-model-selector-panel], .studio-composer [data-composer-mentions='grouped'], .studio-finder-menu) {
+  border-color: rgb(255 255 255 / 12%);
+  background: linear-gradient(180deg, rgb(20 27 40 / 92%), rgb(13 18 28 / 90%));
+  color: var(--studio-ink);
+  box-shadow: 0 24px 60px -12px rgb(0 0 0 / 68%), 0 0 0 1px rgb(255 255 255 / 7%), inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+:is(.dark, [data-theme='dark']) .studio-finder-menu-item {
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-finder-menu-item:hover,
+:is(.dark, [data-theme='dark']) .studio-finder-menu-item:focus-visible {
+  background: rgb(255 255 255 / 8%);
+  color: #fff;
+}
+:is(.dark, [data-theme='dark']) .studio-finder-menu-item[data-danger] { color: #f87171; }
+:is(.dark, [data-theme='dark']) .studio-finder-menu-item[data-danger]:hover { background: rgb(248 113 113 / 14%); color: #fca5a5; }
+:is(.dark, [data-theme='dark']) .studio-finder-menu-icon { color: var(--studio-muted); }
+:is(.dark, [data-theme='dark']) .studio-finder-drop-overlay {
+  background: rgb(12 18 30 / 88%);
+}
+:is(.dark, [data-theme='dark']) .studio-composer [data-composer-mentions='grouped'] [role='listbox'] {
+  scrollbar-color: rgb(255 255 255 / 16%) transparent;
+}
+:is(.dark, [data-theme='dark']) .studio-composer [data-mention-option][aria-selected='true'] {
+  background: rgb(49 134 255 / 16%);
+}
+:is(.dark, [data-theme='dark']) [data-model-selector-panel] [role='radio']:hover {
+  background: rgb(255 255 255 / 6%);
+}
+:is(.dark, [data-theme='dark']) [data-model-selector-panel] [role='radio'][aria-checked='true'] {
+  background: rgb(49 134 255 / 16%);
+}
+:is(.dark, [data-theme='dark']) [data-model-selector-panel] > div:nth-child(2) {
+  background: rgb(10 14 22 / 52%);
+}
+:is(.dark, [data-theme='dark']) .studio-members-list li {
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(255 255 255 / 8%);
+}
+:is(.dark, [data-theme='dark']) .studio-invite-list [data-slot='button'] {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 11%);
+}
+:is(.dark, [data-theme='dark']) .studio-invite-list [data-slot='button']:hover:not(:disabled) {
+  background: rgb(255 255 255 / 12%);
+}
+:is(.dark, [data-theme='dark']) .studio-dialog-form [data-slot='dialog-footer'] {
+  border-top-color: rgb(255 255 255 / 8%);
+}
+:is(.dark, [data-theme='dark']) [data-slot='select-content'] [data-slot='select-item'][data-state='checked'] {
+  background: rgb(49 134 255 / 18%);
+}
+:is(.dark, [data-theme='dark']) .studio-role-dialog textarea {
+  background: rgb(255 255 255 / 5%);
+}
+:is(.dark, [data-theme='dark']) :is(.studio, .studio-dialog) :where([data-variant='outline'][data-slot='button']) {
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(255 255 255 / 12%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) :is(.studio, .studio-dialog) :where([data-variant='outline'][data-slot='button']:hover:not(:disabled)) {
+  background: rgb(255 255 255 / 10%);
+}
+:is(.dark, [data-theme='dark']) :is(.studio, .studio-dialog) :where(input[data-slot='input']) {
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(255 255 255 / 12%);
+  color: var(--studio-ink);
+}
+
+/* ========================================================================== */
+/* Global Diffused Gradient + Frosted Glass Across ALL Studio Pages           */
+/* ========================================================================== */
+.studio-index {
+  position: relative;
+  isolation: isolate;
+}
+.studio-index::before {
+  content: '';
+  position: absolute;
+  top: -110px;
+  right: -60px;
+  width: min(640px, 78%);
+  height: 260px;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 52% 62% at 62% 45%, rgb(49 134 255 / 11%), transparent 70%),
+    radial-gradient(ellipse 46% 58% at 28% 58%, rgb(169 168 255 / 12%), transparent 72%);
+  filter: blur(40px);
+  pointer-events: none;
+  z-index: 0;
+}
+.studio-index > * { position: relative; z-index: 1; }
+
+/* Unified Frosted Glass Surface for Light Mode Cards & Popovers */
+.studio-context-meter [data-context-panel] {
+  border-color: rgb(255 255 255 / 80%);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 88%), rgb(248 250 254 / 84%));
+  backdrop-filter: blur(24px) saturate(165%);
+  box-shadow: 0 20px 50px -12px rgb(24 41 105 / 18%), 0 4px 12px -2px rgb(17 24 39 / 6%), 0 0 0 1px rgb(17 24 39 / 6%), inset 0 1px 0 rgb(255 255 255 / 92%);
+}
+.studio-projects-page .studio-index-body > .studio-project-hero,
+.studio-tools-page .studio-service-card,
+.studio-skills-page .studio-skill-body,
+.studio-models-page .studio-index-body > .studio-timing-card,
+.studio-index-body .studio-empty-card,
+.studio-proposal,
+.studio-finalization-card,
+.studio-design-card,
+.studio-chat-export,
+.studio-visual-approval {
+  border: 1px solid rgb(255 255 255 / 85%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 72%);
+  backdrop-filter: blur(14px) saturate(145%);
+  box-shadow: 0 2px 10px rgb(24 41 105 / 4%), 0 0 0 1px rgb(17 24 39 / 5%), inset 0 1px 0 rgb(255 255 255 / 90%);
+}
+.studio-markdown :where([data-streamdown='code-block'], [data-streamdown='table-wrapper'], blockquote) {
+  border: 1px solid rgb(17 24 39 / 6%);
+  border-radius: 10px;
+  background: rgb(241 245 252 / 78%);
+}
+
+/* ========================================================================== */
+/* Complete Obsidian Dark Mode Coverage (Context, Markdown, All Sub-Pages)    */
+/* ========================================================================== */
+:is(.dark, [data-theme='dark']) .studio-index::before {
+  background:
+    radial-gradient(ellipse 52% 62% at 62% 45%, rgb(18 217 208 / 13%), transparent 70%),
+    radial-gradient(ellipse 46% 58% at 28% 58%, rgb(49 134 255 / 15%), transparent 72%);
+}
+
+/* 1. Context Meter Popover & Details */
+:is(.dark, [data-theme='dark']) .studio-context-meter [data-context-panel] {
+  border-color: rgb(255 255 255 / 12%);
+  background: linear-gradient(180deg, rgb(20 27 40 / 92%), rgb(13 18 28 / 90%));
+  color: var(--studio-ink);
+  box-shadow: 0 24px 60px -12px rgb(0 0 0 / 72%), 0 0 0 1px rgb(255 255 255 / 7%), inset 0 1px 0 rgb(255 255 255 / 10%);
+}
+:is(.dark, [data-theme='dark']) .studio-composer-utilities .studio-context-meter [data-context-trigger-row] > button:hover {
+  background: rgb(255 255 255 / 8%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-context-summary-row,
+:is(.dark, [data-theme='dark']) .studio-context-member[open],
+:is(.dark, [data-theme='dark']) .studio-context-confirm-info {
+  background: rgb(255 255 255 / 5%);
+}
+:is(.dark, [data-theme='dark']) .studio-context-member > summary:hover {
+  background: rgb(255 255 255 / 7%);
+}
+
+/* 2. Markdown Tables, Code Blocks, Blockquotes & Prose */
+:is(.dark, [data-theme='dark']) .studio-markdown {
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-markdown :where([data-streamdown='code-block'], [data-streamdown='table-wrapper'], blockquote),
+:is(.dark, [data-theme='dark']) .studio-thread .studio-markdown blockquote {
+  border: 1px solid rgb(255 255 255 / 9%);
+  background: rgb(255 255 255 / 4.5%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-markdown table {
+  border-color: rgb(255 255 255 / 9%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-markdown thead,
+:is(.dark, [data-theme='dark']) .studio-markdown th {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 10%);
+  color: #f8fafc;
+}
+:is(.dark, [data-theme='dark']) .studio-markdown td {
+  border-color: rgb(255 255 255 / 7%);
+}
+:is(.dark, [data-theme='dark']) .studio-markdown table tr:nth-child(even) {
+  background: rgb(255 255 255 / 2.5%);
+}
+:is(.dark, [data-theme='dark']) .studio-markdown :not(pre) > code {
+  background: rgb(121 200 255 / 12%);
+  color: #93d5ff;
+}
+:is(.dark, [data-theme='dark']) .studio-markdown a {
+  color: #79c8ff;
+}
+
+/* 3. All Frosted Cards Across Chat, Projects, Tools, Skills, Models */
+:is(.dark, [data-theme='dark']) :is(
+  .studio-projects-page .studio-index-body > .studio-project-hero,
+  .studio-tools-page .studio-service-card,
+  .studio-skills-page .studio-skill-body,
+  .studio-models-page .studio-index-body > .studio-timing-card,
+  .studio-index-body .studio-empty-card,
+  .studio-proposal,
+  .studio-finalization-card,
+  .studio-design-card,
+  .studio-chat-export,
+  .studio-visual-approval
+) {
+  border-color: rgb(255 255 255 / 9%);
+  background: rgb(20 27 40 / 64%);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 7%);
+}
+
+/* 4. Projects, Episodes, Skills, Models, Tools, Finder Surfaces */
+:is(.dark, [data-theme='dark']) .studio-projects-page [data-slot='button'].studio-project-tile:hover:not(:disabled) {
+  background: rgb(255 255 255 / 5%);
+}
+:is(.dark, [data-theme='dark']) .studio-projects-page [data-slot='button'].studio-project-tile[aria-current='true'] {
+  background: rgb(49 134 255 / 14%);
+}
+:is(.dark, [data-theme='dark']) .studio-project-tile-icon.is-sample,
+:is(.dark, [data-theme='dark']) .studio-capability-icon[data-kind='sample'],
+:is(.dark, [data-theme='dark']) .studio-inspector-output-icon[data-kind='video'] {
+  background: rgb(169 168 255 / 14%);
+  border-color: rgb(169 168 255 / 26%);
+  color: #c4b5fd;
+}
+:is(.dark, [data-theme='dark']) .studio-capability-icon[data-tool='generate_image'],
+:is(.dark, [data-theme='dark']) .studio-inspector-output-icon[data-kind='image'],
+:is(.dark, [data-theme='dark']) .studio-profile-state[data-connected='true'] {
+  background: rgb(16 185 129 / 15%);
+  border-color: rgb(16 185 129 / 28%);
+  color: #34d399;
+}
+:is(.dark, [data-theme='dark']) :is(.studio-episodes-page .studio-episode-nav, .studio-skills-page .studio-skill-list) {
+  background: rgb(10 14 22 / 65%);
+}
+:is(.dark, [data-theme='dark']) .studio-episode-preview {
+  background: rgb(13 18 28 / 72%);
+}
+:is(.dark, [data-theme='dark']) .studio-episode-preview [data-slot='tabs-trigger'][data-state='active'] {
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+:is(.dark, [data-theme='dark']) :is(
+  .studio [data-slot='button'].studio-episode-nav-item[aria-current='true'],
+  .studio [data-slot='button'].studio-episode-scene-row[aria-pressed='true'],
+  .studio-skills-page [data-slot='button'].studio-skill-select[aria-current='true']
+) {
+  background: rgb(49 134 255 / 18%);
+  color: #79c8ff;
+}
+:is(.dark, [data-theme='dark']) .studio-index .studio-meta-chip,
+:is(.dark, [data-theme='dark']) .studio-models-page .studio-provider-presets [data-slot='button'],
+:is(.dark, [data-theme='dark']) .studio-models-page .studio-profile-row code {
+  background: rgb(255 255 255 / 7%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-models-page .studio-profile-row:nth-of-type(even) {
+  background: rgb(255 255 255 / 2.5%);
+}
+:is(.dark, [data-theme='dark']) .studio-models-page .studio-profile-row:hover {
+  background: rgb(255 255 255 / 6%);
+}
+
+/* 5. Resource Library / Finder Dark Surfaces */
+:is(.dark, [data-theme='dark']) .studio-finder {
+  --finder-window: transparent;
+  --finder-bar: rgb(14 19 30 / 68%);
+  --finder-ink: #f1f5fc;
+  --finder-text: #cbd5e1;
+  --finder-muted: #8b98b2;
+  --finder-line: rgb(255 255 255 / 9%);
+  --finder-hair: rgb(255 255 255 / 6%);
+  --finder-zebra: rgb(255 255 255 / 3%);
+  --finder-hover: rgb(255 255 255 / 7%);
+  --finder-accent: #3186ff;
+  --finder-accent-ink: #ffffff;
+  --finder-icon-on: rgb(49 134 255 / 18%);
+  --finder-track: rgb(255 255 255 / 12%);
+  --finder-page: #182132;
+  --finder-page-stroke: rgb(255 255 255 / 14%);
+  --finder-page-fold: #243047;
+  --finder-page-ink: #94a3b8;
+}
+:is(.dark, [data-theme='dark']) .studio-finder-preview {
+  background: rgb(12 17 26 / 58%);
+}
+:is(.dark, [data-theme='dark']) .studio-finder-view[aria-checked='true'] {
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+}
+:is(.dark, [data-theme='dark']) .studio-finder-search,
+:is(.dark, [data-theme='dark']) .studio-finder-doc,
+:is(.dark, [data-theme='dark']) .studio-finder-thumb {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 10%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-finder-thumb.is-inspector > img {
+  background: rgb(0 0 0 / 35%);
+}
+
+/* 6. Script Editor, Live Panel, Status & Misc Badges */
+:is(.dark, [data-theme='dark']) .studio-code {
+  background: #0b1018;
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-code-highlight { color: #cbd5e1; }
+:is(.dark, [data-theme='dark']) .studio-gutter { background: #0e1420; color: #64748b; }
+:is(.dark, [data-theme='dark']) .studio-code-line.is-selected { background: rgb(49 134 255 / 16%); }
+:is(.dark, [data-theme='dark']) .studio-code-line.is-playing { background: rgb(18 217 208 / 18%); }
+:is(.dark, [data-theme='dark']) .syntax-string { color: #5eead4; }
+:is(.dark, [data-theme='dark']) .syntax-number { color: #79c8ff; }
+:is(.dark, [data-theme='dark']) .studio-diagnostics { background: rgb(248 113 113 / 10%); }
+:is(.dark, [data-theme='dark']) .studio-diagnostics button:hover { background: rgb(248 113 113 / 16%); }
+:is(.dark, [data-theme='dark']) .studio-connect-banner {
+  background: rgb(251 191 36 / 10%);
+  border-color: rgb(251 191 36 / 26%);
+  color: #fde68a;
+}
+:is(.dark, [data-theme='dark']) .studio-danger-ghost:hover:not(:disabled),
+:is(.dark, [data-theme='dark']) .studio-profile-row:not(.studio-role-row) > [data-variant='ghost'][data-slot='button']:hover:not(:disabled) {
+  background: rgb(248 113 113 / 14%) !important;
+  color: #fca5a5 !important;
+}
+/* Unified Dark Mode Crew Role Badges (All 7 Roles — Zero White Rings!) & Invite Button Specificity Fix */
+:is(.dark, [data-theme='dark']) .studio-crew-role {
+  border-color: #111722;
+  background: color-mix(in srgb, var(--role-tint) 22%, #111722);
+  color: color-mix(in srgb, var(--role-tint) 82%, white);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 40%);
+}
+:is(.dark, [data-theme='dark']) .studio [data-slot='button'].studio-welcome-invite {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 16%);
+  color: var(--studio-muted);
+  box-shadow: none;
+}
+:is(.dark, [data-theme='dark']) .studio [data-slot='button'].studio-welcome-invite:hover {
+  background: rgb(255 255 255 / 12%);
+  border-color: rgb(121 200 255 / 45%);
+  color: #fff;
+}
+
+/* 7. Episodes Page (剧集页) — Full Obsidian Frosted Glass */
+:is(.dark, [data-theme='dark']) .studio-episodes-page {
+  background: transparent;
+}
+:is(.dark, [data-theme='dark']) .studio-episode-window {
+  --episode-ink: #f1f5fc;
+  --episode-text: #a5b2c9;
+  --episode-muted: #707d96;
+  --episode-hair: rgb(255 255 255 / 8%);
+  --episode-inset: rgb(255 255 255 / 5%);
+  --episode-hover: rgb(255 255 255 / 7%);
+  background: transparent;
+}
+:is(.dark, [data-theme='dark']) .studio-episode-navigator {
+  background: rgb(10 14 22 / 62%);
+  box-shadow: inset -0.5px 0 0 rgb(255 255 255 / 7%);
+}
+:is(.dark, [data-theme='dark']) .studio-episode-preview {
+  background: rgb(12 17 26 / 58%);
+}
+:is(.dark, [data-theme='dark']) .studio-episode-prose {
+  background: rgb(20 27 40 / 68%);
+  border: 1px solid rgb(255 255 255 / 8%);
+}
+:is(.dark, [data-theme='dark']) .studio-episode-window [data-slot='button'][data-variant='outline'] {
+  background: rgb(255 255 255 / 6%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 11%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio-episode-window [data-slot='button'][data-variant='outline']:hover:not(:disabled) {
+  background: rgb(255 255 255 / 11%);
+}
+
+/* 8. Stage & Script Workbench Pages (舞台页 / 剧本页) — Obsidian Frosted Glass */
+:is(.dark, [data-theme='dark']) :is(
+  .studio-workbench-header,
+  .studio-panel-head,
+  .studio-preview-panel,
+  .studio-outline,
+  .studio-outline-head,
+  .studio-script-panel,
+  .studio-transport
+) {
+  background: transparent;
+}
+:is(.dark, [data-theme='dark']) .studio-panel-head {
+  background: rgb(14 19 30 / 68%);
+  border-bottom: 1px solid rgb(255 255 255 / 7%);
+}
+:is(.dark, [data-theme='dark']) .studio .studio-render-select,
+:is(.dark, [data-theme='dark']) .studio-framing-controls [data-slot='select-trigger'] {
+  background: rgb(255 255 255 / 7%);
+  border-color: rgb(255 255 255 / 11%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .studio .studio-render-select:hover,
+:is(.dark, [data-theme='dark']) .studio-framing-controls [data-slot='select-trigger']:hover {
+  background: rgb(255 255 255 / 12%);
+}
+:is(.dark, [data-theme='dark']) .studio-workbench-header {
+  border-bottom: 1px solid rgb(255 255 255 / 7%);
+  background: rgb(12 17 26 / 56%);
+}
+:is(.dark, [data-theme='dark']) .studio-render-actions,
+:is(.dark, [data-theme='dark']) .studio-inspector {
+  background: rgb(12 17 26 / 62%);
+  border-top-color: rgb(255 255 255 / 7%);
+}
+:is(.dark, [data-theme='dark']) .studio-monitor {
+  background: #080c14;
+}
+:is(.dark, [data-theme='dark']) .studio-transport .studio-primary:hover:not(:disabled) {
+  background: rgb(49 134 255 / 26%);
+}
+:is(.dark, [data-theme='dark']) .studio-workbench-segment,
+:is(.dark, [data-theme='dark']) .studio-tabs {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 8%);
+}
+:is(.dark, [data-theme='dark']) .studio-workbench-segment [data-slot='button'][aria-pressed='true'],
+:is(.dark, [data-theme='dark']) .studio-tabs [data-slot='tabs-trigger'][data-state='active'] {
+  background: rgb(255 255 255 / 12%);
+  border-color: rgb(255 255 255 / 14%);
+  color: #fff;
+}
+:is(.dark, [data-theme='dark']) .studio-outline-content {
+  scrollbar-color: rgb(255 255 255 / 16%) transparent;
+}
+:is(.dark, [data-theme='dark']) .studio-row-button:hover {
+  background: rgb(255 255 255 / 6%);
+}
+
+/* 9. Live Session & Run Detail Panel (运行详情 / 成员工作台) */
+:is(.dark, [data-theme='dark']) .studio-live-panel,
+:is(.dark, [data-theme='dark']) .studio-dialog.studio-live-drawer {
+  background: linear-gradient(180deg, rgb(16 22 34 / 86%), rgb(11 16 26 / 84%));
+  backdrop-filter: blur(22px) saturate(150%);
+  border-left: 1px solid rgb(255 255 255 / 8%);
+}
+:is(.dark, [data-theme='dark']) .studio-conversation[data-live-panel='true'] > :is(.studio-thread, .studio-team-bar) {
+  background: transparent;
+}
+:is(.dark, [data-theme='dark']) .studio-live-lanes,
+:is(.dark, [data-theme='dark']) .studio-run-empty,
+:is(.dark, [data-theme='dark']) .studio-live-panel .ui-ard-stat,
+:is(.dark, [data-theme='dark']) .studio-publish-status {
+  background: rgb(20 27 40 / 64%);
+  border-color: rgb(255 255 255 / 9%);
+}
+:is(.dark, [data-theme='dark']) .studio-connect-banner > span { color: #fde68a; }
+:is(.dark, [data-theme='dark']) .studio-menu-icon.is-sample {
+  background: rgb(169 168 255 / 16%);
+  border-color: rgb(169 168 255 / 28%);
+  color: #c4b5fd;
+}
+:is(.dark, [data-theme='dark']) .studio-start-thumbnail.is-chat {
+  background: rgb(49 134 255 / 16%);
+  color: #79c8ff;
+}
+:is(.dark, [data-theme='dark']) .studio-run-layout {
+  --ink: #f1f5fc;
+  --text: #e2e8f0;
+  --muted: #98a4bc;
+  --faint: #6d7992;
+  --card: rgb(16 22 34 / 78%);
+  --chip: rgb(255 255 255 / 7%);
+  --line-strong: rgb(255 255 255 / 9%);
+  --card-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
+  --card-shadow-hover: inset 0 0 0 1px rgb(96 165 250 / 48%);
+  border-color: rgb(255 255 255 / 9%);
+}
+:is(.dark, [data-theme='dark']) .studio [data-slot='button'].studio-inspector-output-row:hover {
+  background: rgb(255 255 255 / 7%);
+}
+:is(.dark, [data-theme='dark']) .studio-live-lanes [data-agent-step] { background-color: rgb(96 165 250 / 45%); }
+:is(.dark, [data-theme='dark']) .studio-live-lanes [data-agent-step='write'] { background-color: rgb(169 168 255 / 55%); }
+:is(.dark, [data-theme='dark']) .studio-live-lanes [data-agent-step='search'] { background-color: rgb(18 217 208 / 50%); }
+
+/* 10. Dubbing Desk (配音工作台) — Obsidian Frosted Glass */
+:is(.dark, [data-theme='dark']) .dub-rail,
+:is(.dark, [data-theme='dark']) .dub-rail-head {
+  background: rgb(10 14 22 / 64%);
+}
+:is(.dark, [data-theme='dark']) .dub-main {
+  background: transparent;
+}
+:is(.dark, [data-theme='dark']) .dub-line[aria-pressed='true'] {
+  background: rgb(49 134 255 / 16%);
+  border-color: rgb(96 165 250 / 34%);
+  box-shadow: none;
+}
+:is(.dark, [data-theme='dark']) .dub-line span,
+:is(.dark, [data-theme='dark']) .dub-badge,
+:is(.dark, [data-theme='dark']) .dub-takes-head label span {
+  background: rgb(255 255 255 / 8%);
+  color: var(--studio-muted);
+}
+:is(.dark, [data-theme='dark']) .dub-desk [data-status='已确认'] {
+  background: rgb(16 185 129 / 16%);
+  color: #34d399;
+}
+:is(.dark, [data-theme='dark']) .dub-script-card,
+:is(.dark, [data-theme='dark']) .dub-takes,
+:is(.dark, [data-theme='dark']) .dub-stats > div {
+  background: rgb(20 27 40 / 64%);
+  border-color: rgb(255 255 255 / 9%);
+}
+:is(.dark, [data-theme='dark']) .dub-desk [data-slot='select-trigger'],
+:is(.dark, [data-theme='dark']) .dub-main textarea {
+  background: rgb(255 255 255 / 5%);
+  border-color: rgb(255 255 255 / 12%);
+  color: var(--studio-ink);
+}
+:is(.dark, [data-theme='dark']) .dub-wave,
+:is(.dark, [data-theme='dark']) .dub-recording .studio-media-player-controls {
+  background: rgb(255 255 255 / 5%);
+}
+:is(.dark, [data-theme='dark']) .dub-wave-track i {
+  background: rgb(148 163 184 / 42%);
+}
+:is(.dark, [data-theme='dark']) .studio .studio-voice-play {
+  background: #f1f5fc;
+  color: #0b1018;
+}
+:is(.dark, [data-theme='dark']) .studio .studio-voice-play:hover {
+  background: #ffffff;
+  color: #0b1018;
+}
+:is(.dark, [data-theme='dark']) .studio-voice-wave > i {
+  background: rgb(255 255 255 / 22%);
+}
+:is(.dark, [data-theme='dark']) .studio-voice-wave > i[data-on] {
+  background: #79c8ff;
 }

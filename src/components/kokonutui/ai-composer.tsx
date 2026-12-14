@@ -144,6 +144,10 @@ interface AIComposerProps {
   footer?: ReactNode;
   /** 把 footer 放进工具栏同一行（手机等窄屏用），不再单独占一行。 */
   inlineFooter?: boolean;
+  /** Non-interactive decorative backdrop rendered behind the composer field. */
+  fieldBackdrop?: ReactNode;
+  /** Non-interactive decorative overlay rendered on the composer field rim. */
+  fieldOverlay?: ReactNode;
   className?: string;
 }
 
@@ -1362,6 +1366,8 @@ export default function AIComposer({
   queuePending = false,
   footer,
   inlineFooter = false,
+  fieldBackdrop,
+  fieldOverlay,
   className,
 }: AIComposerProps) {
   const [value, setValue] = useState(defaultValue);
@@ -1825,16 +1831,19 @@ export default function AIComposer({
             totalTokens={totalTokens}
           />}
 
-          <div
-            data-composer-field=""
-            className={cn(
-              "relative rounded-[18px] bg-white shadow-[0_1px_2px_rgb(0_0_0/0.06),0_6px_20px_-10px_rgb(0_0_0/0.12)] transition-shadow duration-150 dark:bg-zinc-900",
-              !showContext && "shadow-[0_1px_4px_rgb(0_0_0/0.08),0_6px_23px_-8px_rgb(0_0_0/0.18)]",
-              "has-[textarea:focus-visible]:shadow-[0_1px_3px_rgb(0_0_0/0.12),0_6px_20px_-10px_rgb(0_0_0/0.14)]",
-              isDragging && "bg-violet-50 dark:bg-zinc-800"
-            )}
-          >
-            <AnimatePresence>
+          <div className="relative" data-composer-stage="">
+            {fieldBackdrop}
+            <div
+              data-composer-field=""
+              className={cn(
+                "relative rounded-[18px] bg-white shadow-[0_1px_2px_rgb(0_0_0/0.06),0_6px_20px_-10px_rgb(0_0_0/0.12)] transition-shadow duration-150 dark:bg-zinc-900",
+                !showContext && "shadow-[0_1px_4px_rgb(0_0_0/0.08),0_6px_23px_-8px_rgb(0_0_0/0.18)]",
+                "has-[textarea:focus-visible]:shadow-[0_1px_3px_rgb(0_0_0/0.12),0_6px_20px_-10px_rgb(0_0_0/0.14)]",
+                isDragging && "bg-violet-50 dark:bg-zinc-800"
+              )}
+            >
+              {fieldOverlay}
+              <AnimatePresence>
               {menuOpen && (
                 <MentionMenu
                   activeIndex={activeIndex}
@@ -1941,6 +1950,7 @@ export default function AIComposer({
                 <Plus aria-hidden="true" className="size-4" />
               </label>
               <button
+                aria-expanded={menuOpen}
                 aria-label={mentionLabel}
                 className={ghostIcon}
                 onClick={insertAt}
@@ -1987,6 +1997,7 @@ export default function AIComposer({
               )}
             >
               拖入文件作为附件
+            </div>
             </div>
           </div>
           {footer && !inlineFooter && <div className="flex min-h-9 items-center px-2 pt-1" data-composer-footer="">{footer}</div>}

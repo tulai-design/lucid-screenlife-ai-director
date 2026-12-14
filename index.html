@@ -6,6 +6,17 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=4" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" />
     <title>入戏 · Lucid</title>
+    <script>
+      try {
+        if (location.pathname.startsWith('/studio')) {
+          var t = localStorage.getItem('studio.theme') || 'system';
+          var d = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', d);
+          document.documentElement.dataset.theme = d ? 'dark' : 'light';
+          document.documentElement.style.colorScheme = d ? 'dark' : 'light';
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

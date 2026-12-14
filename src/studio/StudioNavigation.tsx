@@ -3,7 +3,8 @@ import {
   RiCloseLine, RiComputerLine, RiEditBoxLine, RiFolder3Line, RiFolderAddLine,
   RiImage2Line, RiMenuLine, RiSettings3Line, RiSpeakAiLine,
 } from '@remixicon/react';
-import { BookOpen, Layers, LogOut, Wrench } from 'lucide-react';
+import { BookOpen, Layers, LogOut, Monitor, Moon, Sun, Wrench } from 'lucide-react';
+import { useStudioTheme } from './useStudioTheme';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { BRAND_LOGO_DARK, BRAND_LOGO_LIGHT, STUDIO_NAME } from '../branding';
@@ -56,6 +57,9 @@ export default function StudioNavigation({
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const openProjectAfterClose = useRef(false);
+  const { mode: themeMode, cycle: cycleTheme } = useStudioTheme();
+  const themeLabel = themeMode === 'dark' ? '深色模式' : themeMode === 'light' ? '浅色模式' : '跟随系统';
+  const ThemeIcon = themeMode === 'dark' ? Moon : themeMode === 'light' ? Sun : Monitor;
   const title = pageTitle ?? (section === 'create' ? STUDIO_NAME : NAVIGATION.find(item => item.section === section)?.label);
 
   useEffect(() => {
@@ -126,8 +130,12 @@ export default function StudioNavigation({
       <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="选择模拟器">
         <RiComputerLine size={17} aria-hidden="true" /> <span>体验模拟器</span>
       </a></Button>
-      {onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut}
-        onClick={() => { setOpen(false); onSignOut(); }}><LogOut size={16} aria-hidden="true" /></Button>}
+      <div className="studio-sidebar-footer-actions">
+        <Button variant="ghost" size="icon-sm" className="studio-theme-toggle" title={`外观：${themeLabel}（点击切换）`} aria-label={`切换外观，当前${themeLabel}`}
+          onClick={cycleTheme}><ThemeIcon size={16} aria-hidden="true" /></Button>
+        {onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut}
+          onClick={() => { setOpen(false); onSignOut(); }}><LogOut size={16} aria-hidden="true" /></Button>}
+      </div>
     </div>
   </>;
 

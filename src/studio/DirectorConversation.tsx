@@ -15,6 +15,7 @@ import { artifactCandidates } from './productionArtifacts';
 import { readArtifact } from './artifactStore';
 import { sameArtifact } from '../director/artifactProtocol';
 import { StudioModelIcon } from './StudioModelIcon';
+import { useStudioComposerEffects } from './components/composer/ComposerEffects';
 import type { WorkspaceDeletion } from '../director/workspaceTools';
 import { chatRoles, type WorkspaceAction } from './workspaceActions';
 import WorkspaceDeletionCard from './WorkspaceDeletionCard';
@@ -923,7 +924,13 @@ export default function DirectorConversation({
   const contextMeter = <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
     onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />;
 
-  return <section ref={conversationRef} className="studio-conversation" data-welcome={isEmpty} data-live-panel={liveOpen && !compact} aria-label="创作群聊">
+  const activeRole = [...working][0];
+  const { fieldBackdrop, fieldOverlay } = useStudioComposerEffects({
+    welcome: isEmpty,
+    active,
+    workingRole: activeRole,
+  });
+  return <section ref={conversationRef} className="studio-conversation" data-welcome={isEmpty} data-active={active || undefined} data-working-role={activeRole} data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam showActions={!isEmpty} title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
       detailsOpen={teamOpen} onDetailsOpenChange={setTeamOpen}
@@ -999,6 +1006,7 @@ export default function DirectorConversation({
             return messageQueues.edit(chat, id, text, mentioned);
           })} />
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
+          fieldBackdrop={fieldBackdrop} fieldOverlay={fieldOverlay}
           suggestion={activeSuggestion} onSuggestionUsed={() => { if (suggestion) onSuggestionUsed(); setLocalSeed(undefined); }}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources}
           mentionGroup={source => source.kind === 'chat' ? '群聊成员' : '项目资源'} renderMentionIcon={renderMentionIcon} selectedModel={model?.id ?? '选择导演模型'}
