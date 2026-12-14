@@ -448,8 +448,8 @@ function ResourceDialog({ mode, initialUrl, onSaveResearch, onUpload, onClose, o
         </>}
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}><X size={14} /> 取消</Button>
-          <Button type="submit" disabled={saving || !url.trim()}><Check size={14} /> {saving ? '正在保存…' : '保存到项目'}</Button>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving || !url.trim()}>{saving ? '正在保存…' : '保存到项目'}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

@@ -158,7 +158,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
         <DialogFooter><Button variant="ghost" disabled={pending} onClick={() => setConfirmRemoval(false)}><ArrowLeft size={14} /> 返回</Button>
           <Button variant="destructive" disabled={pending} onClick={() => void remove()}><Trash2 size={14} /> {pending ? '正在下架…' : '确认下架本集'}</Button></DialogFooter>
       </> : saved ? <><p role="status">《{saved.title}》的观众现在可以在浏览器里回放本集。</p>
-        <DialogFooter><Button variant="ghost" onClick={onClose}><Check size={14} /> 完成</Button><Button asChild><a href={workHref(saved.id, episode.id)} target="_blank" rel="noreferrer">查看发布页面 <ArrowUpRight size={15} /></a></Button></DialogFooter></> :
+        <DialogFooter><Button variant="ghost" onClick={onClose}>完成</Button><Button asChild><a href={workHref(saved.id, episode.id)} target="_blank" rel="noreferrer">查看发布页面 <ArrowUpRight size={15} /></a></Button></DialogFooter></> :
         <form className="studio-publish-form" onSubmit={event => void publish(event)}>
           <div className="studio-publish-columns">
             <div className="studio-publish-fields">
@@ -203,9 +203,9 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
             </div>
             <div className="studio-publish-actions">
               {published && <Button type="button" variant="ghost" className="studio-danger-ghost" disabled={pending || imageUploading} onClick={() => { setError(''); setConfirmRemoval(true); }}><Trash2 size={14} /> 下架本集</Button>}
-              <Button type="button" variant="outline" disabled={pending || imageUploading} onClick={onClose}><X size={14} /> 取消</Button>
+              <Button type="button" variant="outline" disabled={pending || imageUploading} onClick={onClose}>取消</Button>
               <Button type="button" variant="outline" disabled={!dirty || pending || imageUploading || loading}
-                onClick={() => void saveDraft()}><Check size={14} /> 保存草稿</Button>
+                onClick={() => void saveDraft()}>保存草稿</Button>
               <Button type="submit" disabled={!replay.files || pending || imageUploading || loading || !title.trim() || Boolean(missingImage)}><Globe size={15} /> {pending ? '正在发布…' : published ? '确认更新' : '确认公开发布'}</Button>
             </div>
           </DialogFooter>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -49,7 +49,7 @@ export default function WorkspaceDeleteDialog({ label, episode = false, kind, de
       </DialogHeader>
       {error && <p className="studio-dialog-error" role="alert">{error}</p>}
       <DialogFooter>
-        <Button variant="outline" disabled={busy} onClick={onClose}><X size={14} /> 取消</Button>
+        <Button variant="outline" disabled={busy} onClick={onClose}>取消</Button>
         <Button variant="destructive" disabled={busy} onClick={() => void confirm()}><Trash2 size={14} /> {busy ? '正在删除…' : '确认删除'}</Button>
       </DialogFooter>
     </DialogContent>

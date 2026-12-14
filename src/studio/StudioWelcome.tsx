@@ -1,5 +1,5 @@
 import { ROLE_PRESETS } from '../director/crewProtocol';
-import { AudioLines, Camera, CheckCheck, ArrowUpRight, Clapperboard, CodeXml, FileText, FolderOpen, Image as ImageIcon, MessageCircle, Music2, Palette, PenLine, Plus } from 'lucide-react';
+import { AudioLines, Camera, ScanEye, ArrowUpRight, Clapperboard, CodeXml, FileText, FolderOpen, Image as ImageIcon, MessageCircle, Music2, Palette, PenLine, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { SPECIALIST_ROLES, STUDIO_ROLES, type SpecialistRole, type StudioRole } from '../director/agentProtocol';
@@ -7,7 +7,7 @@ import type { ProjectAsset, ProjectResource, StudioChat, StudioEpisode } from '.
 import { MemberIcon } from './StudioTeam';
 import { useObjectUrl } from './MediaPreviewDialog';
 
-const ROLE_ICONS = { clapperboard: Clapperboard, pen: PenLine, palette: Palette, camera: Camera, audio: AudioLines, code: CodeXml, check: CheckCheck };
+const ROLE_ICONS = { clapperboard: Clapperboard, pen: PenLine, palette: Palette, camera: Camera, audio: AudioLines, code: CodeXml, check: ScanEye };
 
 function CrewPortrait({ role, available = true, animated = false }: { role: StudioRole; available?: boolean; animated?: boolean }) {
   const Icon = ROLE_ICONS[ROLE_PRESETS[role].portrait.icon];

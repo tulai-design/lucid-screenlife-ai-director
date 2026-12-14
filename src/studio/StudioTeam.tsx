@@ -2,9 +2,9 @@ import { useAvatarMotion } from './useAvatarMotion';
 import { ROLE_PRESETS } from '../director/crewProtocol';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Avatar from 'boring-avatars';
-import { Activity, ChevronDown, Pencil, Settings2, Trash2, UserRoundMinus, UserRoundPlus, UsersRound } from 'lucide-react';
+import { Activity, ChevronDown, Settings2, Trash2, UserRoundMinus, UserRoundPlus, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SPECIALIST_ROLES, STUDIO_ROLES, type ModelProfile, type RoleSettings, type SpecialistRole, type StudioRole } from '../director/agentProtocol';
@@ -124,12 +124,11 @@ export default function StudioTeam({ title, showActions, members, profiles, role
       <DialogContent ref={dialogRef} className="studio-dialog studio-members-dialog">
         <DialogHeader>
           <DialogTitle>群聊详情</DialogTitle>
-          <DialogDescription>成员和消息随当前对话保存。</DialogDescription>
         </DialogHeader>
         <form className="studio-chat-name-form" onSubmit={event => void rename(event)}>
           <Label htmlFor="studio-chat-name">对话名称</Label>
           <div><Input id="studio-chat-name" maxLength={MAX_CHAT_TITLE_LENGTH} value={name} required onChange={event => setName(event.target.value)} />
-            <Button variant="outline" type="submit" size="sm" disabled={!name.trim() || name.trim() === title || saving}><Pencil size={14} /> 保存</Button></div>
+            <Button variant="outline" type="submit" size="sm" disabled={!name.trim() || name.trim() === title || saving}>保存</Button></div>
         </form>
         <ul className="studio-members-list" aria-label="已加入的成员">
           {roster.map(member => {

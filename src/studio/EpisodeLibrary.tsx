@@ -60,8 +60,8 @@ export function DetailsDialog({ children, title, description, nameLabel, initial
         <Textarea id="studio-details-summary" value={summary} onChange={event => setSummary(event.target.value)} rows={4} maxLength={EPISODE_SUMMARY_LIMIT} disabled={saving} />
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}><X size={14} /> 取消</Button>
-          <Button type="submit" disabled={saving || !name.trim()}><Check size={14} /> {saving ? '正在保存…' : submitLabel}</Button>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving || !name.trim()}>{saving ? '正在保存…' : submitLabel}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -243,8 +243,8 @@ export default function EpisodeLibrary({
                   {preview ? <article className="studio-episode-document" aria-label={preview.title}>
                     <div className="studio-episode-prose"><MessageMarkdown text={preview.text} /></div>
                     <footer>{preview.id === selected?.id
-                      ? <Button size="sm" variant="ghost" disabled={choosing} onClick={() => void select(episode.id)}><X size={14} /> 取消定稿</Button>
-                      : <Button size="sm" variant="outline" disabled={choosing} onClick={() => void select(episode.id, preview.id)}><Check size={14} /> 设为本集定稿</Button>}
+                      ? <Button size="sm" variant="ghost" disabled={choosing} onClick={() => void select(episode.id)}>取消定稿</Button>
+                      : <Button size="sm" variant="outline" disabled={choosing} onClick={() => void select(episode.id, preview.id)}>设为本集定稿</Button>}
                     </footer>
                   </article> : <div className="studio-episode-empty">
                     <FileText size={25} strokeWidth={1.4} /><h4>{draftState}</h4>

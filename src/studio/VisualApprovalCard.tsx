@@ -36,7 +36,7 @@ export default function VisualApprovalCard({ approval, asset, busy, waiting, que
     <p>{approval.composition}</p>
     {approval.beats.length > 0 && <small>{approval.beats.map(beat => `${beat.sceneId} / ${beat.beatId}`).join(' · ')}</small>}
     {approval.status === 'pending' ? <>
-      <Textarea aria-label="图片修改意见" placeholder="需要重做时，填写希望修改的内容" maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} disabled={busy || pending} />
+      <Textarea aria-label="图片修改意见" placeholder="重做时填写修改意见…" maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} disabled={busy || pending} />
       <AIToolApproval className="studio-export-approval" allowAlways={false} labels={{ allow: '仅选定此图', deny: '退回美术' }}
         calls={[{ id: approval.id, tool: 'request_visual_approval', title: '确认关键图片', icon: <ImageIcon size={16} />,
           input: { 用途: approval.purpose }, state: 'approval-requested', disabled: busy || pending || !asset }]}
@@ -44,7 +44,7 @@ export default function VisualApprovalCard({ approval, asset, busy, waiting, que
     </> : approval.status !== 'superseded' && <>
       {approval.reason && <p>修改意见 · {approval.reason}</p>}
     </>}
-    {waiting && approval.status === 'pending' && <p role="status">选定后继续原待发消息，更新粗剪也只发送一次。</p>}
+    {waiting && approval.status === 'pending' && <p role="status">选定后继续待发消息</p>}
     {approval.status !== 'superseded' && (approval.continuationId
       ? <p role="status">{approval.status === 'rejected' ? '重做' : '更新粗剪'} · {progress}</p>
       : <Button variant="outline" size="sm" disabled={busy || pending || !asset}

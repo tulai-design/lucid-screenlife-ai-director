@@ -137,8 +137,7 @@ export default function StudioContextMeter({ context, chat, draft, model, models
 
   function detail(): ReactNode {
     return <div className="studio-context-detail">
-      {running ? <UsageDetails usage={running} active={active} /> :
-        <p className="studio-context-help">按下一条导演请求估算，会随实际模型请求更新。</p>}
+      {running && <UsageDetails usage={running} active={active} />}
       {next && next.imageCount > 0 && <p className="studio-context-help">本轮 {next.imageCount} 张图片将由美术成员读取。</p>}
       {summary && <div className="studio-context-summary-row">
         <span>已压缩 {summary.coveredMessages} 条消息</span>
@@ -189,7 +188,7 @@ export default function StudioContextMeter({ context, chat, draft, model, models
       <DialogContent className="studio-dialog studio-context-dialog">
         <DialogHeader>
           <DialogTitle>压缩当前群聊</DialogTitle>
-          <DialogDescription>使用模型整理较早的聊天记录。摘要将提供给导演和其他成员，原始消息、资源和剧本完整保留在当前浏览器。</DialogDescription>
+          <DialogDescription>用模型摘要较早的聊天记录，原始消息与剧本完整保留。</DialogDescription>
         </DialogHeader>
         <div className="studio-context-confirm-info">
           <div><span>本次整理</span><strong>{plan ? plan.entries.length : 0} 条消息</strong></div>
@@ -203,7 +202,6 @@ export default function StudioContextMeter({ context, chat, draft, model, models
             </Select> : <span>请连接模型</span>}
           </div>
         </div>
-        <p className="studio-context-help">压缩会发起模型请求并产生相应用量，可随时停止。</p>
         <DialogFooter>
           <Button variant="ghost" onClick={() => setDialog(undefined)}>取消</Button>
           <Button disabled={!canCompact || !selected} onClick={() => { if (selected) onCompact(selected); setDialog(undefined); }}><Layers2 size={15} />确认压缩</Button>

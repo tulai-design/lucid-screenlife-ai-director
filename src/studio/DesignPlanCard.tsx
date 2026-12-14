@@ -91,21 +91,20 @@ export default function DesignPlanCard({ plan, busy, onSave }: {
         <TabsTrigger value="brief">取舍</TabsTrigger>
       </TabsList>
       {(['events', 'camera'] as const).map(key => <TabsContent key={key} value={key}>
-        {editing ? editor(key) : sections[key] ? <MessageMarkdown text={sections[key]} /> : <p>这一项暂时留白，可以编辑补充。</p>}
+        {editing ? editor(key) : sections[key] ? <MessageMarkdown text={sections[key]} /> : <p className="studio-design-note">暂未填写</p>}
       </TabsContent>)}
       <TabsContent value="cues">{editing ? <>{editor('visual')}{editor('sound')}</> : sections.visual || sections.sound
-        ? <Cues sections={sections} /> : <p>这一项暂时留白，可以编辑补充。</p>}</TabsContent>
+        ? <Cues sections={sections} /> : <p className="studio-design-note">暂未填写</p>}</TabsContent>
       <TabsContent value="brief" className="studio-design-brief">
         {(['creativeIntent', 'doNotDo'] as const).map(key => <div key={key} className="studio-design-field">
           <strong>{PLAN_LABELS[key]}</strong>
           {editing ? <Textarea aria-label={PLAN_LABELS[key]} value={sections[key]} disabled={saving}
             maxLength={key === 'creativeIntent' ? 4000 : undefined} onChange={event => update(key, event.target.value)}
-            placeholder={key === 'creativeIntent' ? '例如，让观众看见她的犹豫' : '每行一条，例如，不要把草稿发出去'} />
+            placeholder={key === 'creativeIntent' ? '例如：让观众看见她的犹豫' : '每行一条禁区'} />
             : <p>{sections[key] || '未指定'}</p>}
         </div>)}
-        <p className="studio-design-note">{editing ? '每条禁区单独写一行。清空后不再沿用。' : '随这版方案交给制作成员，审片独立进行。'}</p>
       </TabsContent>
-      {editing && <p className="studio-design-note studio-design-format">可用 Markdown。用「## Scene 02 / Beat 01」标明场次和节拍。</p>}
+      {editing && <p className="studio-design-note studio-design-format">支持 Markdown，可用「## Scene 02 / Beat 01」标注场次。</p>}
     </Tabs> : <p className="studio-design-note">{ready.map(key => DESIGN_LABELS[key]).join(' · ')}</p>}
     {Boolean(displayed.pending?.length) && !dirty && <p className="studio-design-note">{displayed.pending?.map(key => DESIGN_LABELS[key]).join('、')}有段落待定位，开拍前请补全场次或节拍编号。</p>}
     {error && <p role="alert">{error}</p>}

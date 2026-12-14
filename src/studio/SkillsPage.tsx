@@ -66,8 +66,8 @@ function SkillEditor({ initial, exists, onClose, onSave, onRemove }: {
           {exists && <Button type="button" variant="ghost" className="studio-delete-skill" onClick={() => {
             try { onRemove(); } catch (failure) { setError(failure instanceof Error ? failure.message : '无法移除技能'); }
           }}><Trash2 size={14} /> 移除技能</Button>}
-          <Button type="button" variant="outline" onClick={onClose}><X size={14} /> 取消</Button>
-          <Button type="submit"><Check size={14} /> 保存技能</Button>
+          <Button type="button" variant="outline" onClick={onClose}>取消</Button>
+          <Button type="submit">保存技能</Button>
         </DialogFooter>
       </form>
     </DialogContent>

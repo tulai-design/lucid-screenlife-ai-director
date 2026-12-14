@@ -68,8 +68,8 @@ function AgentTimingDialog({ timing, onSave, onClose }: {
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
           <Button variant="ghost" type="button" disabled={saving} onClick={() => { setValues({ ...DEFAULT_AGENT_TIMING }); setError(''); }}><RotateCcw size={14} /> 恢复默认值</Button>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}><X size={14} /> 取消</Button>
-          <Button type="submit" disabled={saving || !isAgentTiming(values)}><Check size={14} /> {saving ? '正在保存' : '保存配置'}</Button>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving || !isAgentTiming(values)}>{saving ? '正在保存' : '保存配置'}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -136,7 +136,7 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
             <Textarea id="studio-role-constraints" value={constraints} maxLength={ROLE_INSTRUCTION_LIMIT} placeholder="添加项目约定或创作限制" onChange={event => setConstraints(event.target.value)} />
           </TabsContent>
         </Tabs>
-        <DialogFooter><Button variant="outline" type="button" onClick={onClose}><X size={14} /> 取消</Button><Button type="submit"><Check size={14} /> 保存职责</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" type="button" onClick={onClose}>取消</Button><Button type="submit">保存职责</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;

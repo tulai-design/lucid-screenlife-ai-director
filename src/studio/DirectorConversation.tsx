@@ -768,10 +768,10 @@ export default function DirectorConversation({
         </div>}
       </>}
       {(status === 'pending' || status === 'saved') && !applied && !stale && <div className="studio-proposal-actions">
-        <Button size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'cut')}><Check size={14} /> 确认定稿并继续制作</Button>
+        <Button size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'cut')}>确认定稿并继续制作</Button>
         <Button variant="outline" size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'plan')}>采用并先出拍摄方案</Button>
         {status === 'pending' && <Button variant="outline" size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'saved')}>仅保存这版</Button>}
-        <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}><X size={14} /> 暂不采用</Button>
+        <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}>暂不采用</Button>
       </div>}
     </section>;
   }
@@ -894,8 +894,8 @@ export default function DirectorConversation({
         {(!proposal.roughCut || compareCutId === item.id) && <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />}
         {proposal.status === 'pending' ? <div className="studio-proposal-actions">
           <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => preview(item)}><Play size={14} /> {proposal.roughCut ? `播放粗剪 v${cutVersions.get(item.id)}` : '预览改动'}</Button>
-          <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}><X size={14} /> 舍弃</Button>
-          <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}><Check size={14} /> 应用到本集剧本</Button>
+          <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
+          <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
           {proposal.roughCut && <>
             {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
             {supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}

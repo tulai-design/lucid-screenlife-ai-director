@@ -108,8 +108,8 @@ function ServiceDialog({ tool, settings, update, onClose }: {
         </div>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" type="button" disabled={saving} onClick={onClose}><X size={14} /> 取消</Button>
-          <Button type="submit" disabled={saving}><Check size={14} /> {saving ? '正在保存' : '保存配置'}</Button>
+          <Button variant="outline" type="button" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" disabled={saving}>{saving ? '正在保存' : '保存配置'}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
