@@ -257,8 +257,8 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
   const builtins = review.usage.filter(item => !item.assetId && item.type === 'image');
   return <Dialog open onOpenChange={open => { if (!open) { controller.current?.abort(); onClose(); } }}>
     <DialogContent className="studio-dialog dub-desk" data-quick={quick}>
-      <DialogHeader><DialogTitle><AudioLines size={20} /> {quick ? 'Fish Audio · 自由合成' : '配音工作台'}</DialogTitle>
-        <DialogDescription>{quick ? `保存到项目「${project.title}」` : `${episode.title}　·　已确认 ${confirmed} / ${rows.length} 句　·　${missing} 句未配音`}</DialogDescription>
+      <DialogHeader><DialogTitle><span className="dub-title-icon"><AudioLines size={16} /></span>{quick ? 'Fish Audio · 自由合成' : '配音工作台'}</DialogTitle>
+        <DialogDescription>{quick ? project.title : `${episode.title} · 已确认 ${confirmed} / ${rows.length} · ${missing} 句未配音`}</DialogDescription>
       </DialogHeader>
       {quick ? <div /> : <Tabs value={tab} onValueChange={navigate}><TabsList variant="line">
         {Object.entries({ lines: '逐句配音', profiles: '声音档案', free: '自由合成', check: '成片检查' }).map(([id, title]) =>
@@ -278,14 +278,16 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
             <div className="dub-actions"><Button onClick={() => generate(batch)}>开始合成</Button><Button variant="outline" onClick={() => setBatchReady(false)}>取消</Button></div>
             {batch.map(item => <p key={item.node}>第 {item.line} 行 · {item.speaker}　{item.text}</p>)}
           </> : <>
-            <div className="dub-meta"><strong>{row.speaker}</strong>第 {row.line} 行 · {row.node}<span data-status={row.status}>{row.status}</span></div>
-            <blockquote>{row.text}</blockquote>
-            <div className="dub-actions">
-              {row.profile && <Button disabled={busy || !available} onClick={() => generate([row])}><Mic2 />{row.versions.length ? '再录一版' : '生成本句'}</Button>}
-              <Button variant={row.profile ? 'outline' : 'default'} disabled={busy} onClick={() => { setRoleId(roleKey(row)); navigate('profiles'); }}><SlidersHorizontal />{row.profile ? `声音档案 · ${row.profile.speed} ×` : '设置声音档案'}</Button>
+            <div className="dub-script-card">
+              <div className="dub-meta"><strong>{row.speaker}</strong><span>L{row.line} · {row.node}</span><span className="dub-badge" data-status={row.status}>{row.status}</span></div>
+              <blockquote>{row.text}</blockquote>
+              <div className="dub-actions">
+                {row.profile && <Button size="sm" disabled={busy || !available} onClick={() => generate([row])}><Mic2 size={14} />{row.versions.length ? '再录一版' : '生成本句'}</Button>}
+                <Button size="sm" variant={row.profile ? 'outline' : 'default'} disabled={busy} onClick={() => { setRoleId(roleKey(row)); navigate('profiles'); }}><SlidersHorizontal size={14} />{row.profile ? `声音档案 · ${row.profile.speed}×` : '设置声音档案'}</Button>
+              </div>
             </div>
             <div className="dub-takes">
-              <div className="dub-actions"><Label htmlFor="dub-take">录音版本 · {row.versions.length} 条候选</Label>
+              <div className="dub-takes-head"><Label htmlFor="dub-take">录音版本 <span>{row.versions.length}</span></Label>
                 <Input hidden className="hidden" type="file" ref={upload} accept="audio/*" onChange={event => {
                   const file = event.target.files?.[0]; event.target.value = '';
                   if (file) run(async signal => {
@@ -294,7 +296,7 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
                     return '录音已导入，确认后写入本句。';
                   });
                 }} />
-                <Button variant="ghost" size="sm" disabled={busy} onClick={() => upload.current?.click()}><Upload /> 导入录音</Button></div>
+                <Button variant="ghost" size="xs" disabled={busy} onClick={() => upload.current?.click()}><Upload size={13} /> 导入录音</Button></div>
               <Select value={picked?.id ?? ''} onValueChange={select} disabled={busy || !audio.length}>
                 <SelectTrigger id="dub-take"><SelectValue placeholder={audio.length ? '从项目音频中选择' : '暂无录音，可导入或生成'} /></SelectTrigger>
                 <SelectContent className="studio-model-options dub-options" position="popper">
@@ -304,12 +306,11 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
                 </SelectContent>
               </Select>
               {(picked || row.url) && <Recording key={picked?.id ?? row.url} asset={picked} src={row.url} />}
-              {take && <p>{take.speaker ?? '自由合成'}　{take.speed} × {take.direction && ` · ${take.direction}`}　「{take.text}」</p>}
-              {otherTake && !(isBound && row.status === '已确认') && <p className="dub-warning">录音来自不同的台词或音色。请试听核对，确认后将按当前版本采用。</p>}
-              {row.voice && !isBound && <p>当前使用 {row.current?.name ?? row.voice}，替换后原素材仍会保留。</p>}
-              <div className="dub-actions">
-                <Button disabled={busy || !picked || (isBound && row.status === '已确认')} onClick={() => apply(picked)}><Check />{isBound ? row.status === '已确认' ? '已确认' : '重新确认' : row.voice ? '确认替换' : '确认使用'}</Button>
-                {row.voice && <Button variant="ghost" disabled={busy} onClick={() => apply()}>解除配音</Button>}
+              {take && <p className="dub-take-meta">{take.speaker ?? '自由合成'} · {take.speed}×{take.direction && ` · ${take.direction}`} · 「{take.text}」</p>}
+              {otherTake && !(isBound && row.status === '已确认') && <p className="dub-warning">录音来自不同的台词或音色，请试听核对。</p>}
+              <div className="dub-takes-foot">
+                {row.voice && <Button variant="ghost" size="sm" disabled={busy} onClick={() => apply()}>解除配音</Button>}
+                <Button size="sm" disabled={busy || !picked || (isBound && row.status === '已确认')} onClick={() => apply(picked)}><Check size={14} />{isBound ? row.status === '已确认' ? '已确认' : '重新确认' : row.voice ? '确认替换' : '确认使用'}</Button>
               </div>
             </div>
           </>}
@@ -324,21 +325,24 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
         <div className="dub-main"><ProfileForm key={roleKey(role) + JSON.stringify(profile)} role={role} profile={profile} busy={busy} save={saveProfile} tryVoice={tryVoice} /></div>
       </div>}
       {tab === 'free' && <div className="dub-main dub-single">
-        {!quick && <h3>自由合成</h3>}<p>做一条广播、旁白或试音。录音会保存到项目素材库{!quick && '，可在逐句配音中选用'}。</p>
-        {!!project.voiceProfiles?.length && <div className="dub-actions">套用档案{project.voiceProfiles.map(item => <Button variant="outline" size="sm" key={roleKey(item)} disabled={busy} onClick={() => setFree(item)}>{item.speaker}</Button>)}</div>}
-        <Label htmlFor="dub-text">朗读文本</Label><Textarea id="dub-text" maxLength={2000} rows={4} value={text} placeholder="写下想听到的话…" onChange={event => setText(event.target.value)} />
+        {!!project.voiceProfiles?.length && <div className="dub-actions"><span>套用档案</span>{project.voiceProfiles.map(item => <Button variant="outline" size="xs" key={roleKey(item)} disabled={busy} onClick={() => setFree(item)}>{item.speaker}</Button>)}</div>}
+        <Label htmlFor="dub-text">朗读文本</Label><Textarea id="dub-text" maxLength={2000} rows={4} value={text} placeholder="输入旁白、广播或试音台词，合成后保存到项目素材库…" onChange={event => setText(event.target.value)} />
         <VoiceFields value={free} change={setFree} optional />
-        <div className="dub-actions"><Button disabled={!freeRequest.success || !available || busy} onClick={() => run(async signal => {
+        <div className="dub-actions"><Button size="sm" disabled={!freeRequest.success || !available || busy} onClick={() => run(async signal => {
           setLast(await record(freeRequest.data!, signal)); return '已保存到项目素材库。';
-        })}><Mic2 />合成并保存</Button><span>{text.length} / 2000</span></div>
-        {last && files.has(last) && <><p>{files.get(last)?.name}</p><Recording key={last} asset={files.get(last)} /></>}
+        })}><Mic2 size={14} />合成并保存</Button><small>{text.length} / 2000</small></div>
+        {last && files.has(last) && <><p className="dub-take-meta">{files.get(last)?.name}</p><Recording key={last} asset={files.get(last)} /></>}
       </div>}
       {tab === 'check' && <div className="dub-main dub-single">
-        <h3>配音核对</h3><p>{missing} 句无录音 · {unverified} 句待核对 · {confirmed} 句已确认。无录音的台词仍可用字幕交付。</p>
+        <div className="dub-stats">
+          <div><strong>{confirmed}</strong><span>已确认</span></div>
+          <div><strong>{unverified}</strong><span>待核对</span></div>
+          <div><strong>{missing}</strong><span>未配音</span></div>
+        </div>
         {(review.blocker || review.error) && <p className="dub-warning">{review.blocker ?? review.error}</p>}
-        {rows.filter(item => item.status !== '已确认').map(item => <Button key={item.node} className="dub-audit" variant="ghost" onClick={() => focus(item)}><span>{item.status}</span><strong>第 {item.line} 行 · {item.speaker}　{item.text}</strong><ChevronRight /></Button>)}
+        {rows.filter(item => item.status !== '已确认').map(item => <Button key={item.node} className="dub-audit" variant="ghost" onClick={() => focus(item)}><span className="dub-badge" data-status={item.status}>{item.status}</span><strong>L{item.line} · {item.speaker} · {item.text}</strong><ChevronRight size={14} /></Button>)}
         {review.visualNote && <p className="dub-warning">{review.visualNote}</p>}
-        <h3>画面与音频</h3><p>{unused.length} 项登记后未调用 · {builtins.length} 项内置画面，请核对是否需要替换。</p>
+        <h3>画面与音频</h3>
         {review.usage.map(item => {
           const line = item.assetId && item.id === `dub.${item.assetId}` ? rows.find(row => row.voice === item.id) : undefined;
           const file = item.assetId ? files.get(item.assetId) : undefined;
@@ -346,16 +350,15 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
             : !file ? '文件缺失' : line ? line.text : file.name;
           return <div className="dub-use" key={item.id}>
             <strong title={item.id}>{line ? `${line.speaker}配音` : item.id}</strong>
-            <span title={file?.name}>{description}</span><small>{item.lines.length ? `第 ${item.lines.join('、')} 行` : '未调用'}</small>
+            <span title={file?.name}>{description}</span><small>{item.lines.length ? `L${item.lines.join('、')}` : '未调用'}</small>
           </div>;
         })}
-        {!!unbound.length && <><h3>本集未使用的项目音频 · {unbound.length}</h3>
-          <p>可回到逐句配音选择其中一条。同名文件用末尾编号区分。</p>
+        {!!unbound.length && <><h3>未使用音频 · {unbound.length}</h3>
           {unbound.map(item => <div className="dub-use" key={item.id}><strong>{item.voiceTake?.speaker ?? '项目音频'}</strong><span>{item.name}</span><small>{item.id.slice(0, 6)}</small></div>)}
         </>}
       </div>}
-      <footer><span className={error ? 'dub-warning' : ''} role={error ? 'alert' : 'status'}>{error || notice || (available ? 'Fish Audio · 免费开发档，合成时发送文本与音色设置。' : disabled ? 'Fish Audio 已停用，请在工具页开启。' : '在工具页配置 Fish Audio 后即可合成。已有录音可直接导入。')}</span>
-        {busy && <Button variant="outline" size="sm" onClick={() => controller.current?.abort()}><Square />停止</Button>}
+      <footer><span className={error ? 'dub-warning' : ''} role={error ? 'alert' : 'status'}>{error || notice || (available ? 'Fish Audio 已就绪' : disabled ? 'Fish Audio 已停用 · 前往工具页开启' : '未配置 Fish Audio · 前往工具页配置，或直接导入本地录音')}</span>
+        {busy && <Button variant="outline" size="xs" onClick={() => controller.current?.abort()}><Square size={12} />停止</Button>}
       </footer>
     </DialogContent>
   </Dialog>;

@@ -911,11 +911,11 @@ export default function StudioPage() {
             </div>
           </div>
           <div className="studio-workbench-right">
-            {openTimeline && episode && !previewingProposal && <Button variant="outline" size="sm" className="tl-open" aria-label="剪辑轨道"
+            {openTimeline && episode && !previewingProposal && <Button variant="ghost" size="sm" className="tl-open" aria-label="剪辑轨道"
               title={valid ? '剪辑轨道' : '请先准备可播放的本集剧本'} disabled={!valid || exportBusy || projects.saving}
-              onClick={() => { if (previewBusy) stopPreview(); setEditingEpisode(episode); }}><Scissors size={15} />剪辑</Button>}
-            {review && episode && <Button variant="outline" size="sm" className="dub-open" aria-label="配音工作台" disabled={loadingProject || exportBusy}
-              onClick={() => { if (previewBusy) stopPreview(); setDubbingEpisode(episode.id); }}><AudioLines size={15} />配音<span>工作台</span></Button>}
+              onClick={() => { if (previewBusy) stopPreview(); setEditingEpisode(episode); }}><Scissors size={15} /><span>剪辑</span></Button>}
+            {review && episode && <Button variant="ghost" size="sm" className="dub-open" aria-label="配音工作台" title="配音工作台" disabled={loadingProject || exportBusy}
+              onClick={() => { if (previewBusy) stopPreview(); setDubbingEpisode(episode.id); }}><AudioLines size={15} /><span>配音</span></Button>}
             {view === 'script' && <Button variant="outline" size="sm" className="studio-split-toggle" aria-pressed={stageOpen}
               disabled={loadingProject || !scriptDoc.id} title={stageOpen ? '收起分屏预览' : '打开分屏舞台预览'}
               onClick={() => stageOpen ? closeStage() : setStageOpen(true)}>
@@ -1064,7 +1064,7 @@ export default function StudioPage() {
                 </> : <><Progress className="studio-progress" aria-label="回放进度" value={progress.totalSteps ? (progress.stepIndex + 1) / progress.totalSteps * 100 : 0} />
                 <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${monitor.steps.length} 步`}</span></>}
               </div>
-              {fixedFraming && <div className="studio-render-actions studio-cut-actions">
+              {fixedFraming && (cuts.length > 0 || Boolean(cue) || Boolean(previewingProposal)) && <div className="studio-render-actions studio-cut-actions">
                 {cuts.length > 0 && <Select value={cutIndex < 0 ? 'episode' : String(cutIndex)} onValueChange={value => {
                   const cut = cuts[Number(value)];
                   play(undefined, cut ? { script: cut.script, framing: cut.checkFraming ?? framing } : undefined, progress.elapsedMs ?? 0);
@@ -1074,7 +1074,7 @@ export default function StudioPage() {
                     {cuts.map((cut, i) => <SelectItem key={i} value={String(i)}>粗剪 V{i + 1}{cut.status === 'applied' ? ' · 已应用' : ''}</SelectItem>)}
                   </SelectContent>
                 </Select>}
-                <span title={cue}>{cue ?? (previewingProposal ? '正在预览，尚未更改本集' : '播放后可定位到具体台词')}</span>
+                <span title={cue}>{cue ?? '正在预览'}</span>
                 {progress.beatStartMs !== undefined && <Button size="sm" variant="ghost" onClick={() => {
                   stageRef.current?.seek?.(progress.beatStartMs!);
                   stageRef.current?.resume();
@@ -1112,28 +1112,29 @@ export default function StudioPage() {
                       {Object.entries(EXPORT_QUALITY_LABELS).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <span className="studio-frame-label">{frame.width} × {frame.height}</span>
+                  <span className="studio-frame-label" aria-hidden="true">{frame.width} × {frame.height}</span>
                 </div>
                 <div className="studio-detail-actions">
-                  {fixedFraming && valid && <span className="studio-export-edition">{cutIndex >= 0 ? `本集使用粗剪 V${cutIndex + 1}` : `本集剧本第 ${scriptDoc.revision} 版`}{episodeJob?.frames && ` · ${episodeJob.frames.durationMs / 1000} 秒`}</span>}
-                  {canPublish && episode && <Button variant="outline" size="sm" disabled={loadingProject} onClick={() => setPublication(episode.id)}><Globe size={14} /> 发布本集</Button>}
+                  {fixedFraming && valid && <span className="studio-export-edition">{cutIndex >= 0 ? `V${cutIndex + 1}` : `v${scriptDoc.revision}`}{episodeJob?.frames && ` · ${episodeJob.frames.durationMs / 1000}s`}</span>}
+                  {canPublish && episode && <Button variant="outline" size="sm" disabled={loadingProject} onClick={() => setPublication(episode.id)}><Globe size={14} /> 发布</Button>}
                   <ParticleButton className="studio-button studio-render-button" size="default" status={exportFeedback}
                     pendingLabel="正在导出" successLabel="导出 MP4" errorLabel="重试导出"
                     disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
                     onClick={() => void exportEpisode('mp4')}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
                 </div>
                 {audio && <div className="studio-mix-export">
-                  <div><strong>原声混音</strong><span>服务器 · 48 kHz · 16 位 · 立体声</span>
-                    <p id="studio-mix-coverage">{audio.coverage}{audio.voiced < audio.lines && '。设备朗读不入成品'}{review && review.unverified > 0 && `。${review.unverified} 句录音待核对`}
-                      {exportMethod === 'browser' && serverBlocker && `。${serverBlocker}`}</p></div>
-                  {'setTypingSound' in productionStage && <Label className="studio-typing-sound"
-                    title={previewBusy ? '请先停止预览' : '随本集剧本保存，影响预览、MP4 和 WAV'}>
-                    打字音<Switch checked={audio.typingSound} disabled={!episode || !valid || previewBusy || exportBusy}
-                      onCheckedChange={enabled => changeScript(productionStage.setTypingSound(scriptDoc.script, enabled))} />
-                  </Label>}
-                  <Button variant="outline" size="sm" disabled={Boolean(sharedBlocker || serverBlocker) || !audio.hasSound} title={sharedBlocker ?? serverBlocker}
-                    aria-describedby="studio-mix-coverage" onClick={() => void exportEpisode('wav')}>
-                    <AudioLines size={15} />{mix.busy ? '正在混音' : '导出 WAV'}</Button>
+                  <p id="studio-mix-coverage" title="48 kHz · 16 位立体声">{audio.coverage}{review && review.unverified > 0 && ` · ${review.unverified} 句待核对`}
+                    {exportMethod === 'browser' && serverBlocker && ` · ${serverBlocker}`}</p>
+                  <div className="studio-mix-controls">
+                    {'setTypingSound' in productionStage && <Label className="studio-typing-sound"
+                      title={previewBusy ? '请先停止预览' : '打字音效'}>
+                      打字音<Switch checked={audio.typingSound} disabled={!episode || !valid || previewBusy || exportBusy}
+                        onCheckedChange={enabled => changeScript(productionStage.setTypingSound(scriptDoc.script, enabled))} />
+                    </Label>}
+                    <Button variant="outline" size="sm" disabled={Boolean(sharedBlocker || serverBlocker) || !audio.hasSound} title={sharedBlocker ?? serverBlocker}
+                      aria-describedby="studio-mix-coverage" onClick={() => void exportEpisode('wav')}>
+                      <AudioLines size={14} />{mix.busy ? '正在混音' : '导出 WAV'}</Button>
+                  </div>
                   {mixJob?.status === 'completed' && <div className="studio-mix-result">
                     <StudioMediaPlayer key={mixJob.id} src={`${EXPORT_PATH}/${mixJob.id}/preview`} name="本集原声试听" />
                     <Button size="sm" asChild><a href={`${EXPORT_PATH}/${mixJob.id}/file`}><RiDownload2Line size={15} /> 下载 WAV</a></Button>

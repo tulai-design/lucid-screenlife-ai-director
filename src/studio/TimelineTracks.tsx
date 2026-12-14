@@ -1,8 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { Camera, Clock, Image, Layers, MessageSquare, Monitor, Music2, Subtitles, User, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { trimValue, type EditClip, type EditTimeline, type TrimField } from '../director/editTimeline';
 
 export const timecode = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${(ms % 60000 / 1000).toFixed(3).padStart(6, '0')}`;
+const TRACK_HEADER_W = 104;
+
+function trackIcon(name: string) {
+  if (name.includes('对白') || name.includes('消息')) return MessageSquare;
+  if (name.includes('字幕')) return Subtitles;
+  if (name.includes('背景')) return Image;
+  if (name.includes('桌面')) return Monitor;
+  if (name.includes('配乐')) return Music2;
+  if (name.includes('音效') || name.includes('声音')) return Volume2;
+  if (name.includes('镜头')) return Camera;
+  if (name.includes('角色')) return User;
+  if (name.includes('等待')) return Clock;
+  return Layers;
+}
 
 interface Props {
   timeline: EditTimeline;
@@ -38,7 +53,7 @@ export default function TimelineTracks({ timeline, selected, position, playing, 
   const unit = scale / 1000;
   const groups = useMemo(() => lanes(timeline.clips, unit), [timeline, unit]);
   const extent = useMemo(() => timeline.clips.reduce((end, c) => Math.max(end, c.start + c.length), timeline.duration), [timeline]);
-  const width = Math.max(extent * unit + 36, region.width - 72);
+  const width = Math.max(extent * unit + 36, region.width - TRACK_HEADER_W);
   const tick = [500, 1000, 2000, 5000, 10000, 30000, 60000, 120000].find(n => n * unit >= 85)!;
   const first = Math.max(0, region.x - 300), last = region.x + region.width + 300;
   const times = [];
@@ -82,8 +97,8 @@ export default function TimelineTracks({ timeline, selected, position, playing, 
       }} onPointerCancel={() => setDrag(undefined)} onLostPointerCapture={() => setDrag(undefined)} />;
   }
   return <div className="tl-scroll" ref={scroll}>
-    <div className="tl-grid" data-scale={scale} style={{ width: width + 72 }}>
-      <div className="tl-row tl-ruler"><strong>时间</strong>
+    <div className="tl-grid" data-scale={scale} style={{ width: width + TRACK_HEADER_W }}>
+      <div className="tl-row tl-ruler"><strong aria-hidden="true" />
         <Button variant="ghost" className="tl-scale" aria-label="定位时间" style={{ backgroundSize: `${unit * tick / 5}px 6px` }}
           disabled={locked} onPointerDown={event => {
             if (event.button !== 0) return;
@@ -97,8 +112,10 @@ export default function TimelineTracks({ timeline, selected, position, playing, 
           {times.map(ms => <span key={ms} style={{ left: ms * unit }}>{timecode(ms).slice(0, tick === 500 ? -2 : -4)}</span>)}
         </Button>
       </div>
-      {groups.map(([track, { rows, items }]) => <div key={track} className="tl-row"><strong>{track}</strong>
-        <div className="tl-lane" style={{ height: rows.length * 34 + 4 }}>
+      {groups.map(([track, { rows, items }]) => {
+        const Icon = trackIcon(track);
+        return <div key={track} className="tl-row"><strong><Icon size={13} aria-hidden="true" /><span>{track}</span></strong>
+        <div className="tl-lane" style={{ height: rows.length * 36 + 6 }}>
           {items.map(({ clip, row }, index) => {
             const moving = drag?.clip === clip;
             if (!moving && (clip.start * unit > last || (clip.start + clip.length) * unit < first)) return null;
@@ -108,7 +125,7 @@ export default function TimelineTracks({ timeline, selected, position, playing, 
             const size = Math.max(12, length * unit - 2);
             const title = `L${clip.line} · ${clip.label} · ${timecode(clip.start)}`;
             return <div className="tl-item" data-color={clip.color} data-selected={active} data-moving={moving} key={index}
-              style={{ left: clip.start * unit, top: 3 + row * 34, width: size }}>
+              style={{ left: clip.start * unit, top: 4 + row * 36, width: size }}>
               <Button variant="ghost" className="tl-block" aria-pressed={active} aria-label={title} title={title} disabled={locked} onClick={() => select(clip)}>
                 {tail > 0 && <i style={{ width: `${100 * tail / Math.max(length, 1)}%` }} />}
                 {size < 32 ? <b aria-hidden="true" /> : <span>{clip.label}</span>}
@@ -119,8 +136,9 @@ export default function TimelineTracks({ timeline, selected, position, playing, 
             </div>;
           })}
         </div>
-      </div>)}
-      <div className="tl-playhead" style={{ left: 72 + position * unit }} />
+      </div>;
+      })}
+      <div className="tl-playhead" style={{ left: TRACK_HEADER_W + position * unit }} />
     </div>
   </div>;
 }

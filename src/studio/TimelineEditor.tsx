@@ -55,7 +55,7 @@ export default function TimelineEditor(props: Props) {
 
   function fit(layout: EditTimeline) {
     const extent = layout.clips.reduce((end, c) => Math.max(end, c.start + c.length), layout.duration);
-    const available = Math.min(1380, window.innerWidth - (window.innerWidth <= 740 ? 10 : 48)) - 112;
+    const available = Math.min(1480, window.innerWidth - (window.innerWidth <= 740 ? 10 : 24)) - 136;
     setScale(Math.min(640, Math.max(1, Math.floor(available * 1000 / Math.max(1, extent)))));
   }
 
@@ -195,59 +195,74 @@ export default function TimelineEditor(props: Props) {
     const value = changing ? pending.text : String(field.value);
     const valid = value !== '' && Number.isSafeInteger(+value) && +value >= field.min && +value <= (field.max ?? 86_400_000);
     return <div className="tl-number" key={field.key}>
-      <label>{field.label}<Input type="number" inputMode="numeric" min={field.min} max={field.max} step={1} value={value}
+      <label><span>{field.label}</span><div className="tl-input-wrap"><Input type="number" inputMode="numeric" min={field.min} max={field.max} step={1} value={value}
         disabled={busy || playing || (!!pending && !changing)} aria-label={field.label} aria-invalid={!valid}
         onChange={e => setPending({ field, text: e.target.value })} onKeyDown={e => {
           if (e.key === 'Enter' && valid) edit(clip, field, +value);
           if (e.key === 'Escape') { e.stopPropagation(); setPending(undefined); }
-        }} /><span>ms</span></label>
-      {changing ? <><Button size="icon-sm" aria-label="应用数值" disabled={!valid || busy} onClick={() => edit(clip, field, +value)}><Check /></Button>
-        <Button size="icon-sm" variant="ghost" aria-label="取消数值" onClick={() => setPending(undefined)}><X /></Button></> :
-        field.resettable && <Button size="xs" variant="outline" disabled={locked || playing} onClick={() => edit(clip, field)}>自动</Button>}
-      {!valid && <small>请输入 {field.min}–{field.max ?? 86_400_000} 的整数</small>}
+        }} /><em>ms</em></div></label>
+      <div className="tl-number-actions">
+        {changing ? <><Button size="icon-sm" aria-label="应用数值" disabled={!valid || busy} onClick={() => edit(clip, field, +value)}><Check size={14} /></Button>
+          <Button size="icon-sm" variant="ghost" aria-label="取消数值" onClick={() => setPending(undefined)}><X size={14} /></Button></> :
+          field.resettable && <Button size="xs" variant="ghost" disabled={locked || playing} onClick={() => edit(clip, field)}>自动</Button>}
+      </div>
+      {!valid && <small>{field.min}–{field.max ?? 86_400_000} ms</small>}
     </div>;
   }
   return <Dialog open onOpenChange={value => { if (!value) close(); }}>
     <DialogContent className="studio-dialog tl-editor" showCloseButton={false} onEscapeKeyDown={e => {
       if (discard || pending) { e.preventDefault(); if (discard) setDiscard(false); else setPending(undefined); }
     }}>
-      <header><div><DialogTitle><Scissors size={16} />剪辑轨道</DialogTitle>
-        <DialogDescription>{title} · 第 {base.revision} 版{dirty ? ' · 未保存' : ''}</DialogDescription></div>
-        <Button size="icon-sm" variant="ghost" title="下载当前草稿" aria-label="下载剪辑草稿" disabled={!cut || !!pending} onClick={() => props.onDownload(cut!.source)}><Download /></Button>
-        <Button size="sm" disabled={!dirty || locked} onClick={save}>保存到本集</Button>
-        <Button size="icon-sm" variant="ghost" aria-label="关闭剪辑" onClick={close}><X /></Button>
+      <header>
+        <div className="tl-head-title">
+          <DialogTitle><Scissors size={15} />剪辑轨道</DialogTitle>
+          <DialogDescription>{title} · v{base.revision}{dirty ? ' · 未保存' : ''}</DialogDescription>
+        </div>
+        <div className="tl-head-actions">
+          <Button size="icon-sm" variant="ghost" title="下载当前草稿" aria-label="下载剪辑草稿" disabled={!cut || !!pending} onClick={() => props.onDownload(cut!.source)}><Download size={15} /></Button>
+          <Button size="sm" disabled={!dirty || locked} onClick={save}>保存到本集</Button>
+          <Button size="icon-sm" variant="ghost" aria-label="关闭剪辑" onClick={close}><X size={15} /></Button>
+        </div>
       </header>
       {cut && timeline && selected ? <>
         <div className="tl-workspace">
           <StageMonitor key={replay.id} stageId={base.stageId} framing={framing} picking={false} onReady={setApi} onPick={() => {}} />
           <aside>
-            <div className="tl-meta">{selected.track} · L{selected.line} · {timecode(selected.start)}</div>
+            <div className="tl-meta" data-color={selected.color}>
+              <i aria-hidden="true" />
+              <span>{selected.track}</span>
+              <em>L{selected.line} · {timecode(selected.start)}</em>
+            </div>
             <strong title={selected.label}>{selected.label}</strong>
-            {selected.trim ? <>{numeric(selected, selected.trim)}{selected.tail && numeric(selected, selected.tail)}
-              {selected.trim.min > 1 && <small>{selected.trim.label}至少 {selected.trim.min} ms</small>}</> : <small>跟随剧本，当前片段仅可定位</small>}
-            <small>{sequential ? '时间为估算值，回放将从头执行至所选步骤。' : '拖动边缘调整时长，后续片段自动顺延。'}</small>
-            <Button size="sm" variant="outline" disabled={locked || !api || preparing} onClick={() => {
+            {selected.trim && <div className="tl-fields">{numeric(selected, selected.trim)}{selected.tail && numeric(selected, selected.tail)}</div>}
+            <Button size="sm" variant="ghost" className="tl-play-clip" disabled={locked || !api || preparing} onClick={() => {
               if (sequential) restart(selected.line);
               else { api?.seek?.(selected.start); api?.resume(); }
-            }}><StepBack />{sequential ? '回放至此' : '从片段开头播放'}</Button>
+            }}><StepBack size={14} />{sequential ? '回放至此' : '从片段开头播放'}</Button>
           </aside>
         </div>
         <div className="tl-bar">
-          <Button size="icon-sm" variant="ghost" aria-label="撤销剪辑" title="撤销" disabled={locked || playing || !history.index} onClick={() => void change({ ...history, index: history.index - 1 })}><Undo2 /></Button>
-          <Button size="icon-sm" variant="ghost" aria-label="重做剪辑" title="重做" disabled={locked || playing || history.index === history.items.length - 1} onClick={() => void change({ ...history, index: history.index + 1 })}><Redo2 /></Button>
-          <Button size="icon-sm" aria-label={playing ? '暂停剪辑' : '播放剪辑'} disabled={locked || !api || preparing} onClick={() => {
-            if (playing) api?.pause();
-            else if (sequential && progress.status !== 'paused') restart();
-            else api?.resume();
-          }}>{playing ? <Pause /> : <Play />}</Button>
-          <Button size="icon-sm" variant="ghost" aria-label="停止剪辑回放" disabled={locked || !api} onClick={() => {
-            if (sequential) { api?.stop(); setCursor(0); }
-            else locate(0);
-          }}><Square /></Button>
-          <output>{timecode(cursor)} <span>/ {sequential && '约 '}{timecode(timeline.duration)}</span></output>
-          <Button size="icon-sm" variant="ghost" aria-label="缩小轨道" disabled={scale <= scales[0]} onClick={() => setScale(scales.filter(n => n < scale).at(-1)!)}><Minus /></Button>
-          <Button size="icon-sm" variant="ghost" aria-label="放大轨道" disabled={scale >= scales.at(-1)!} onClick={() => setScale(scales.find(n => n > scale)!)}><Plus /></Button>
-          <Button size="icon-sm" variant="ghost" aria-label="适应窗口" title="适应窗口" onClick={() => fit(timeline)}><Maximize2 /></Button>
+          <div className="tl-bar-group">
+            <Button size="icon-sm" variant="ghost" aria-label="撤销剪辑" title="撤销" disabled={locked || playing || !history.index} onClick={() => void change({ ...history, index: history.index - 1 })}><Undo2 size={15} /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label="重做剪辑" title="重做" disabled={locked || playing || history.index === history.items.length - 1} onClick={() => void change({ ...history, index: history.index + 1 })}><Redo2 size={15} /></Button>
+          </div>
+          <div className="tl-bar-transport">
+            <Button size="icon-sm" className="tl-play-btn" aria-label={playing ? '暂停剪辑' : '播放剪辑'} disabled={locked || !api || preparing} onClick={() => {
+              if (playing) api?.pause();
+              else if (sequential && progress.status !== 'paused') restart();
+              else api?.resume();
+            }}>{playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}</Button>
+            <Button size="icon-sm" variant="ghost" aria-label="停止剪辑回放" disabled={locked || !api} onClick={() => {
+              if (sequential) { api?.stop(); setCursor(0); }
+              else locate(0);
+            }}><Square size={13} fill="currentColor" /></Button>
+            <output>{timecode(cursor)} <span>/ {sequential && '约 '}{timecode(timeline.duration)}</span></output>
+          </div>
+          <div className="tl-bar-group">
+            <Button size="icon-sm" variant="ghost" aria-label="缩小轨道" disabled={scale <= scales[0]} onClick={() => setScale(scales.filter(n => n < scale).at(-1)!)}><Minus size={14} /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label="放大轨道" disabled={scale >= scales.at(-1)!} onClick={() => setScale(scales.find(n => n > scale)!)}><Plus size={14} /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label="适应窗口" title="适应窗口" onClick={() => fit(timeline)}><Maximize2 size={14} /></Button>
+          </div>
         </div>
         <TimelineTracks timeline={timeline} selected={selected} position={cursor} scale={scale} playing={playing} locked={locked || (preparing && !sequential)}
           select={select} locate={scrub} edit={edit} />
