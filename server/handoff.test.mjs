@@ -1,4 +1,5 @@
 import { stageBinding } from '../src/stages/registry.ts';
+import { roleCapabilities } from '../src/director/agentPrompts.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -46,6 +47,21 @@ test('QC excludes director instructions but can reference its own previous QC re
   assert.doesNotMatch(ctx.dynamic.content, /SECRET/);
   assert.match(ctx.dynamic.content, /qc:/);
   assert.ok(roleReferences('writer', input, [refs[1].id]).some(ref => ref.id === refs[1].id));
+});
+test('a full silent playback stays readable for QC without offering an identical replay', async () => {
+  const evidence = { mode: 'playback', coverage: 'full', limitations: ['sampling_not_continuous', 'audio_not_observed'] };
+  const candidate = { ...input.scriptCandidates[0], script: input.script, report: { evidence } };
+  const assigned = { ...input, stageCheck: true, episode: { ...input.episode, baseRevision: 7 }, scriptCandidates: [candidate] };
+  const task = { ...envelope(refs), targetRole: 'qc_reviewer', expectedOutput: 'qc_report' };
+  const ctx = await memberContext(assigned, task, { purpose: 'produce' }, 'model');
+  assert.match(ctx.dynamic.content, /"manualReview":true/);
+  assert.match(ctx.dynamic.content, /"episodeRevision":7/);
+  assert.doesNotMatch(ctx.dynamic.content, /SCRIPT_SECRET/);
+  const access = () => new Set(roleCapabilities('qc_reviewer', assigned, undefined, task).tools.map(tool => tool.function.name));
+  assert.ok(access().has('read_script'));
+  assert.ok(!access().has('test_scene'));
+  evidence.mode = 'validation';
+  assert.ok(access().has('test_scene'));
 });
 test('QC pins one complete candidate/check pair even when several receipts share a candidate', () => {
   const latest = { ...refs[2], id: `chk:${id(80)}` };

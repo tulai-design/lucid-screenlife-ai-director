@@ -45,6 +45,7 @@ export interface ProjectVideoExport {
   requestId: string;
   options: MediaExportOptions;
   revision: number;
+  voiceCounts?: Pick<import('../director/speech').VoiceReviewSummary, 'bound' | 'confirmed' | 'missing'>;
   status: 'approval' | 'submitting' | 'submitted' | 'failed' | 'declined' | 'expired' | 'released';
   job?: ExportJobState;
   error?: string;

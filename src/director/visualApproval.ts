@@ -37,8 +37,11 @@ export interface VisualApproval {
   decidedAt?: number;
   replaces?: string;
 }
+export function blockingVisualApproval(approvals: VisualApproval[], refs: ArtifactRef[]) {
+  return approvals.find(item => item.status !== 'approved' && refs.some(ref => sameArtifact(item.target, ref)));
+}
 export function visualBlocked(approvals: VisualApproval[], ref: ArtifactRef) {
-  return approvals.some(item => sameArtifact(item.target, ref) && item.status !== 'approved');
+  return Boolean(blockingVisualApproval(approvals, [ref]));
 }
 export function visualDecisionText(item: VisualApproval) {
   const target = JSON.stringify(item.target);

@@ -91,7 +91,7 @@ export interface AgentToolCall {
   trace?: { input?: string; output?: string; inputTokens?: number; outputTokens?: number; truncated?: boolean;
     error?: import('./modelDiagnostics').UpstreamDiagnostic['error']; upstream?: import('./modelDiagnostics').UpstreamDiagnostic };
   image?: { size?: string; assetRef?: string };
-  media?: { kind: 'audio' | 'music' | 'video'; aspectRatio?: string; assetRefs?: string[] };
+  media?: { kind: 'audio' | 'music' | 'video'; aspectRatio?: string; assetRefs?: string[]; missingProfileText?: string };
 }
 
 export interface AgentDelivery {

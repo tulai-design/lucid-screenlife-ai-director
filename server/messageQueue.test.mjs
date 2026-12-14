@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   EMPTY_QUEUE, beginQueuedMessage, canPassCheckpoint, finishQueuedMessage, interruptedRoundId, nextQueuedMessage,
-  prioritizeQueuedMessage, putQueuedMessage, removeQueuedMessage, reorderQueuedMessages,
+  prioritizeQueuedMessage, putQueuedMessage, removeQueuedMessage, reorderQueuedMessages, waitingForVisual,
 } from '../src/studio/messageQueue.ts';
 
 const episode = { id: 'ep-1', revision: 2, script: 'before', selectedManuscriptId: 'draft-1' };
@@ -104,4 +104,61 @@ test('approving a saved draft continues past its own failed turn without skippin
   }
   assert.equal(nextQueuedMessage(room, episode), draft);
   assert.equal(nextQueuedMessage(chat(queue, [saved, { videoExport: { status: 'approval', revision: 2 } }]), episode), undefined);
+});
+
+const image = { action: 'visual_asset', id: 'choice', runId: 'art', chatId: 'chat', projectId: 'project', episodeId: episode.id,
+  beats: [{ sceneId: '01', beatId: '02' }], target: { id: 'asset:photo', episodeId: null, projectId: 'project', revision: 1, contentHash: 'hash' }, status: 'pending' };
+function visualRoom(queue, approval = image) {
+  return { ...chat(queue), projectId: image.projectId, episodeId: image.episodeId, id: image.chatId, visualApprovals: [approval] };
+}
+
+test('only production that needs the pending image waits, then the original queued request runs exactly once', () => {
+  for (const text of ['如果刚才那张双人主图已经入库，就用它做全场主画面，别再生图。请脚本交可播放的粗剪。',
+    '采用新图继续', '请用这张图更新粗剪', '请按定稿开拍', '请生成本集剧本', '请采用此图']) {
+    const message = entry(text);
+    const queue = putQueuedMessage(EMPTY_QUEUE, message, false);
+    const room = visualRoom(queue);
+    assert.equal(waitingForVisual(room)?.id, image.id, text);
+    assert.equal(nextQueuedMessage(room, episode), undefined);
+    assert.equal(beginQueuedMessage(visualRoom(prioritizeQueuedMessage(queue, message.id)), episode, message), undefined);
+    const approved = visualRoom(queue, { ...image, status: 'approved' });
+    assert.equal(nextQueuedMessage(approved, episode), message);
+    const running = beginQueuedMessage(approved, episode, message);
+    assert.equal(running.activeId, message.id);
+    assert.equal(nextQueuedMessage(visualRoom(running), episode), undefined);
+  }
+  for (const text of ['只讨论粗剪', '为什么要采用此图？', '不要做粗剪，先给我配音', '不用这张图，先做一版粗剪',
+    '请导出本集 WAV，不改稿', '请按 asset:other 更新粗剪', '请检查剧本', '请让美术重做这张图片']) {
+    const message = entry(text);
+    assert.equal(nextQueuedMessage(visualRoom({ items: [message] }), episode), message, text);
+  }
+  for (const change of [{ status: 'superseded' }, { chatId: 'another' }, { episodeId: 'other' }, { beats: [] }]) {
+    const message = entry('请直接开拍');
+    assert.equal(nextQueuedMessage(visualRoom({ items: [message] }, { ...image, ...change }), episode), message);
+  }
+});
+
+test('visual continuation resolves only its failed turn or a trial blocked by this exact approval', () => {
+  const approved = { ...image, status: 'approved', decidedBy: 'owner', continuationId: 'continue' };
+  const cut = { ...entry(approved.continuationId), visualDecision: { approvalId: image.id, action: 'cut', target: image.target } };
+  const queue = putQueuedMessage({ items: [entry('later')], paused: 'interrupted' }, cut, true);
+  const room = visualRoom(queue, approved);
+  const failure = { id: 'art', chatId: room.id, status: 'failed' };
+  assert.equal(nextQueuedMessage(room, episode), cut);
+  assert.equal(canPassCheckpoint(room, failure), true);
+  const another = { ...failure, id: 'cut' };
+  assert.equal(canPassCheckpoint(room, another), false);
+  room.messages.push({ roundId: 'cut', tools: [{ name: 'test_scene', stageCheck: { status: 'unavailable', issues: [{ target: 'visualApprovals.choice' }] } }] });
+  assert.equal(canPassCheckpoint(room, another), true);
+  for (const change of [{ status: 'running' }, { status: 'paused' }, { chatId: 'elsewhere' }]) {
+    assert.equal(canPassCheckpoint(room, { ...another, ...change }), false);
+  }
+  for (const change of [{ continuationId: 'stale' }, { decidedBy: null }, { target: { ...image.target, revision: 2 } }]) {
+    assert.equal(canPassCheckpoint(visualRoom(queue, { ...approved, ...change }), failure), false);
+  }
+  room.messages[0].tools.push({ name: 'test_scene', stageCheck: { status: 'unavailable', issues: [{ target: 'visualApprovals.other' }] } });
+  assert.equal(canPassCheckpoint(room, another), false);
+  room.messages.push({ videoExport: { status: 'approval', revision: episode.revision } });
+  assert.equal(nextQueuedMessage(room, episode), undefined);
+  assert.deepEqual(queue.items.map(item => item.id), ['continue', 'later']);
 });

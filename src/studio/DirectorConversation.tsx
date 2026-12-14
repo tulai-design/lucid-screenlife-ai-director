@@ -48,7 +48,7 @@ import { compactChat, contextHistory, historyTooLarge } from './chatContext';
 import { validateDeliveredScript, type ScriptCandidate } from '../director/scriptDelivery';
 import { attachImage, bundledAgentAssets, invitedMembers, joinedMessage, mergeMessages, runDirectorConversation } from './directorRun';
 import { withProductionLock } from './runFence';
-import { MAX_CHAT_MESSAGE_LENGTH, hasQueueApproval } from './messageQueue';
+import { MAX_CHAT_MESSAGE_LENGTH, hasQueueApproval, waitingForVisual } from './messageQueue';
 import type { useMessageQueues } from './useMessageQueues';
 import type { useDirectorRuns } from './useDirectorRuns';
 import type { StageFraming, VideoExportOptions } from '../director/stageApi';
@@ -320,12 +320,15 @@ export default function DirectorConversation({
   const compacting = runs.current?.compacting;
   const status = active ? (liveMessages?.size ? 'streaming' : 'submitted') : 'ready';
   const queue = chat.messageQueue;
+  const waitingImage = waitingForVisual(chat);
   let queueStatus: string | undefined;
-  if (queue?.paused === 'interrupted') queueStatus = '上一轮中断，待发消息已保留';
+  if (queue?.paused === 'interrupted') queueStatus = queue.items.some(entry => entry.visualDecision)
+    ? '选图决定已保存，请先处理本集未完成的任务' : '上一轮中断，待发消息已保留';
   else if (queue?.paused === 'failed') queueStatus = '发送遇到问题，队列已暂停';
   else if (queue?.paused) queueStatus = '队列已暂停';
-  else if (queue?.immediateId) queueStatus = active ? '等待当前轮停止后发送' : '即将发送';
+  else if (waitingImage) queueStatus = waitingImage.status === 'pending' ? '等待确认关键图片' : '图片已退回，等待重做或调整待发消息';
   else if (queue?.items.length && hasQueueApproval(chat, episode)) queueStatus = '等待确认后继续';
+  else if (queue?.immediateId) queueStatus = active ? '等待当前轮结束后发送' : '即将发送';
   const [error, setError] = useState('');
   const startupError = error || (!runs.current?.roundId ? runs.current?.error : undefined);
   useEffect(() => {
@@ -481,7 +484,7 @@ export default function DirectorConversation({
 
   function send(message: ComposerMessage) {
     setError('');
-    const started = runs.start(chat.id, async (signal, publish) => {
+    const started = !waitingForVisual(chat, message) && runs.start(chat.id, async (signal, publish) => {
       if (!models.find(profile => profile.id === message.model)?.configured) {
         publish({ error: '所选模型尚未连接，请打开模型设置。', unsent: { text: message.text, files: message.files } });
         return { sent: false, status: 'failed' };
@@ -775,6 +778,9 @@ export default function DirectorConversation({
 
   function renderDetails(item: ProjectMessage, inThread = false) {
     const proposal = item.proposal;
+    const historical = proposal?.status === 'applied' && (proposal.script !== episode.script || proposal.baseRevision + 1 !== episode.revision);
+    const proposalTitle = historical ? `应用时快照 · 第 ${proposal.baseRevision + 1} 版`
+      : proposal?.status === 'applied' ? '本集剧本' : proposal?.roughCut ? `粗剪 v${cutVersions.get(item.id)}` : '剧本候选';
     const comparison = proposal?.comparison;
     const previous = comparison && conversation.find(row => row.proposal?.artifacts && sameArtifact(row.proposal.artifacts.candidate, comparison.parent));
     const cutMs = proposal?.checkReport?.evidence?.steps.at(-1)?.endMs;
@@ -830,6 +836,8 @@ export default function DirectorConversation({
           } : message),
         }))} />)}
       {chat.visualApprovals?.filter(approval => approval.taskId === item.id).map(approval => <VisualApprovalCard key={approval.id}
+        waiting={waitingImage?.id === approval.id && !queue?.paused} queue={queue}
+        submitted={Boolean(approval.continuationId && conversation.some(row => row.role === 'user' && row.roundId === approval.continuationId))}
         approval={approval} asset={assets.find(asset => `asset:${asset.id}` === approval.target.id)} busy={active}
         onDecision={async (action, reason) => {
           if ((action === 'cut' || action === 'redo') && !model?.configured) { onSettings(); return; }
@@ -859,7 +867,7 @@ export default function DirectorConversation({
         <div className="studio-proposal-head">
           <span className="studio-proposal-icon"><CodeXml size={16} /></span>
           <div>
-            <strong>{proposal.status === 'applied' ? '本集剧本' : proposal.roughCut ? `粗剪 v${cutVersions.get(item.id)}` : '剧本候选'} · {episode.scriptFile}</strong>
+            <strong>{proposalTitle} · {episode.scriptFile}</strong>
             <p className="studio-episode-kicker">{cutMs ? `${(cutMs / 1000).toFixed(2)} 秒 · ` : ''}{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'} · {reviewLabel}</p>
             <ProposalMedia stageId={project.stageId} script={proposal.script} />
           </div>
@@ -894,7 +902,7 @@ export default function DirectorConversation({
           </>}
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 {proposal.exportAfterApply.format === 'wav' ? 'WAV' : 'MP4'}。</p>}
           {stale && <p>本集定稿、剧本或画幅已更新，请按当前版本重新试跑。</p>}
-        </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
+        </div> : <div className="studio-proposal-actions"><p className="studio-review-state">{historical ? `以上为应用时的画面、时长和配音统计，当前剧本为第 ${episode.revision} 版` : proposal.status === 'applied' ? '已应用到本集剧本' : '已舍弃'}</p>
           {proposal.status === 'applied' && <Button size="sm" variant="outline" onClick={onViewScript}><ExternalLink size={13} /> 查看本集剧本</Button>}</div>}
       </section>}
     </>;
@@ -971,6 +979,9 @@ export default function DirectorConversation({
             <MemberIcon member={role} working animated /><span>{STUDIO_ROLES[role].name}</span>
           </Button>)}
         </div>}
+        {waitingImage && <Button size="xs" variant="outline" onClick={() => jumpToMessage(waitingImage.taskId)}>
+          {waitingImage.status === 'pending' ? '前往选图' : '查看退回的图片'}
+        </Button>}
         <AIMessageQueue className="studio-message-queue" running={active} paused={Boolean(queue?.paused)} waiting={queueStatus}
           queue={queue?.items.map(entry => ({ id: entry.id, text: entry.text, detail: entry.files.map(file => file.name).join('、') || undefined })) ?? []}
           onReorder={ids => queueAction(() => messageQueues.reorder(chat, ids))}

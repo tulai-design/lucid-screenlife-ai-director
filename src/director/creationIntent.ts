@@ -77,6 +77,16 @@ export function requestsScriptRevision(request: string) {
     /(?:^|(?:请|先|帮我|想|需要))\s*(?:修改|改写|重写|更新|调整|补写|重做|修订|补充)[^。；\n]{0,16}(?:剧本|JSONL|脚本(?!\s*(?:成员|同事|角色|Agent))|第[一二三四五六七八九十两\d]+场)|(?:先改|改好)[^。；\n]{0,8}(?:一版|剧本)|(?:剧本|JSONL|脚本)[^。；\n]{0,14}(?:修改|重写|调整|修订)/i.test(clause));
 }
 
+/** Only hold production requests that need an image. Questions and independent work stay available. */
+export function visualCutIntent(request: string) {
+  if (/(?:不用|不要用|别用|无需|不采用|跳过|不等|暂不使用)(?:这张|该|刚才的|这幅)?(?:图|主图|插画|图片|画面)/.test(request)) return;
+  const actions = clauses(request).filter(part => !DISCUSSION.test(part) && !NEGATED_ACTION.test(part) && !scriptReadOnly(part) &&
+    !/不要|暂不|先不|禁止|别(?:再|做|用)|只讨论|是否|能否|能不能|怎么/.test(part));
+  if (actions.some(part => /(?:使?用|采用|选用|复用|沿用|等到|拿到|取得|收到|等)(?:刚才|上一轮|这|那|该|此|新|的|张|幅|双人|关键|已经|入库)*(?:主图|图片|插画|图|画面)|用它做.{0,8}(?:画面|背景)/.test(part))) return 'image';
+  if (actions.some(part => /开拍|拍出来|(?:做|剪|交付?|更新|编排|生成|制作|提交|完成|给我|出).{0,12}粗剪/.test(part)) ||
+      requestsScriptRevision(request) || wantsScriptDelivery(request) && !wantsExistingScript(request)) return 'cut';
+}
+
 export function wantsExistingScript(request: string) {
   return !VERSION.test(request) && !requestsScriptRevision(request) && wantsScriptDelivery(request) &&
     !/(?:生成|编排|编写|制作|写一份|写一个|新建)[^，。；\n]{0,20}(?:JSONL|剧本|脚本)/i.test(request) &&

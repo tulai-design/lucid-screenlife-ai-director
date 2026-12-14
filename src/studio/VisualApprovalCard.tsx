@@ -4,11 +4,13 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import AIToolApproval from '@/components/kokonutui/ai-tool-approval';
 import MediaPreviewDialog, { useObjectUrl } from './MediaPreviewDialog';
+import type { ChatMessageQueue } from './messageQueue';
 import type { ProjectAsset } from './projectStore';
 import type { VisualAction, VisualApproval } from '../director/visualApproval';
 
-export default function VisualApprovalCard({ approval, asset, busy, onDecision }: {
+export default function VisualApprovalCard({ approval, asset, busy, waiting, queue, submitted, onDecision }: {
   approval: VisualApproval; asset?: ProjectAsset; busy: boolean;
+  waiting: boolean; queue?: ChatMessageQueue; submitted: boolean;
   onDecision(action: VisualAction, reason: string): Promise<void>;
 }) {
   const src = useObjectUrl(asset?.file);
@@ -23,6 +25,9 @@ export default function VisualApprovalCard({ approval, asset, busy, onDecision }
     catch (error) { setError(error instanceof Error ? error.message : '审批保存失败'); }
     finally { setPending(false); }
   }
+  const queued = queue?.items.some(item => item.id === approval.continuationId);
+  const progress = queued ? queue?.paused ? '已暂停，待发消息已保留' : '等待发送'
+    : approval.continuationId && queue?.activeId === approval.continuationId ? '进行中' : submitted ? '已发送' : '未发送';
   const labels = { approved: '图片已确认', rejected: '已退回美术', superseded: '已由新版替换', pending: '关键图片待确认' };
   return <section className="studio-visual-approval" aria-label="关键图片审批" data-approval-id={approval.id}>
     <div className="studio-visual-approval-heading"><strong>{approval.purpose}</strong><span>v{approval.target.revision} · {labels[approval.status]}</span></div>
@@ -39,8 +44,9 @@ export default function VisualApprovalCard({ approval, asset, busy, onDecision }
     </> : approval.status !== 'superseded' && <>
       {approval.reason && <p>修改意见 · {approval.reason}</p>}
     </>}
+    {waiting && approval.status === 'pending' && <p role="status">选定后继续原待发消息，更新粗剪也只发送一次。</p>}
     {approval.status !== 'superseded' && (approval.continuationId
-      ? <p role="status">{approval.status === 'rejected' ? '重做' : '更新粗剪'}请求已受理</p>
+      ? <p role="status">{approval.status === 'rejected' ? '重做' : '更新粗剪'} · {progress}</p>
       : <Button variant="outline" size="sm" disabled={busy || pending || !asset}
           onClick={() => void decide(approval.status === 'rejected' ? 'redo' : 'cut')}>
           {approval.status === 'rejected' ? '让美术重做' : '采用此图并更新粗剪'}

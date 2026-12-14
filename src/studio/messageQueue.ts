@@ -1,3 +1,5 @@
+import { sameArtifact } from '../director/artifactProtocol.ts';
+import { visualCutIntent } from '../director/creationIntent.ts';
 import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { sameStageFraming, type StageFraming } from '../director/stageApi.ts';
 import type { ComposerMessage } from '../components/kokonutui/ai-composer';
@@ -76,6 +78,23 @@ export function requireDraftAction(chat: StudioChat, runId: string, decision: Ma
       card.artifact.contentHash !== decision.artifact.contentHash) throw Error('原稿续作与确认卡不一致');
 }
 
+export function queueHead(queue?: ChatMessageQueue) {
+  return queue?.items.find(item => item.id === queue.immediateId) ?? queue?.items[0];
+}
+
+export function waitingForVisual(chat: StudioChat, entry: ComposerMessage | QueuedChatMessage | undefined = queueHead(chat.messageQueue)) {
+  if (!entry || !chat.visualApprovals?.length || 'version' in entry && (entry.visualDecision || entry.manuscriptDecision || entry.designPick)) return;
+  const intent = visualCutIntent(entry.text);
+  const refs = new Set(entry.text.match(/asset:[\w-]+/g));
+  for (const source of entry.sources) if (source.kind === 'file') refs.add(`asset:${source.id}`);
+  return chat.visualApprovals.find(item => {
+    if (item.action !== 'visual_asset' || item.chatId !== chat.id || item.episodeId !== chat.episodeId ||
+        item.projectId !== chat.projectId || !['pending', 'rejected'].includes(item.status)) return false;
+    if (refs.size) return Boolean(intent) && refs.has(item.target.id);
+    return intent === 'image' || intent === 'cut' && item.beats.length > 0;
+  });
+}
+
 export function hasQueueApproval(chat: StudioChat, episode: StudioEpisode) {
   return chat.messages.some(({ proposal, manuscriptProposal, videoExport, bibleProposals }) =>
     proposal?.status === 'pending' && !proposal.roughCut && !isProposalStale(episode, proposal) ||
@@ -86,12 +105,27 @@ export function hasQueueApproval(chat: StudioChat, episode: StudioEpisode) {
   );
 }
 
-/** An approved draft can supersede its own failed turn, never another active production. */
+/** A card may resume only its own failed turn or the cut blocked on that specific image. */
 export function canPassCheckpoint(chat: StudioChat, checkpoint: { id: string; chatId: string; status: string }) {
   const queue = chat.messageQueue;
   const immediate = queue?.items.find(item => item.id === queue.immediateId);
-  if (!immediate?.manuscriptDecision) return Boolean(immediate);
-  return checkpoint.status === 'failed' && checkpoint.chatId === chat.id && chat.messages.some(message =>
+  if (!immediate) return false;
+  const decision = immediate.visualDecision;
+  if (!decision && !immediate.manuscriptDecision) return true;
+  if (checkpoint.status !== 'failed' || checkpoint.chatId !== chat.id) return false;
+  if (decision) {
+    const approval = chat.visualApprovals?.find(item => item.id === decision.approvalId);
+    if (!approval || approval.continuationId !== immediate.id || approval.chatId !== chat.id || approval.episodeId !== chat.episodeId ||
+        approval.projectId !== chat.projectId || approval.decidedBy !== 'owner' || !sameArtifact(approval.target, decision.target) ||
+        approval.status !== (decision.action === 'cut' ? 'approved' : 'rejected')) return false;
+    if (approval.runId === checkpoint.id) return true;
+    // The image may have been generated in an earlier turn. Match the structured storage error, never model prose.
+    const lastTrial = chat.messages.filter(message => message.roundId === checkpoint.id).flatMap(message => message.tools ?? [])
+      .reverse().find(tool => tool.name === 'test_scene' && tool.stageCheckSnapshot?.purpose !== 'probe');
+    return Boolean(lastTrial?.stageCheck?.status === 'unavailable' && lastTrial.stageCheck.issues.some(issue =>
+      issue.target === `visualApprovals.${approval.id}`));
+  }
+  return chat.messages.some(message =>
     message.roundId === checkpoint.id && message.manuscriptProposal?.status === 'applied' &&
     message.manuscriptProposal.continuation?.id === immediate.id);
 }
@@ -100,7 +134,8 @@ export function nextQueuedMessage(chat: StudioChat, episode: StudioEpisode) {
   const queue = chat.messageQueue;
   if (!queue?.items.length || queue.activeId || queue.paused) return;
   const immediate = queue.items.find(item => item.id === queue.immediateId);
-  if (immediate && !immediate.manuscriptDecision) return immediate;
+  if (waitingForVisual(chat, immediate ?? queue.items[0])) return;
+  if (immediate && !immediate.manuscriptDecision && !immediate.visualDecision) return immediate;
   return hasQueueApproval(chat, episode) ? undefined : immediate ?? queue.items[0];
 }
 

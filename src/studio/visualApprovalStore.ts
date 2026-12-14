@@ -1,5 +1,5 @@
 import { sameArtifact } from '../director/artifactProtocol.ts';
-import { EMPTY_QUEUE, putQueuedMessage } from './messageQueue.ts';
+import { EMPTY_QUEUE, putQueuedMessage, queueHead, removeQueuedMessage, waitingForVisual } from './messageQueue.ts';
 import { visualDecisionText, type VisualAction, type VisualDecision, visualRequestSchema, type VisualApproval, type VisualRequest } from '../director/visualApproval.ts';
 import { hashContract } from '../director/productionContract.ts';
 import { ARTIFACTS_CHANGED, ARTIFACT_STORES, currentArtifact, type ArtifactScope } from './artifactStore.ts';
@@ -102,11 +102,16 @@ export async function decideVisualApproval(card: VisualApproval, action: VisualA
     } : { ...previous };
     if (continuing) {
       if (!model) throw Error('请选择导演模型');
-      next.continuationId = crypto.randomUUID();
-      chat.messageQueue = putQueuedMessage(chat.messageQueue ?? EMPTY_QUEUE, {
-        id: next.continuationId, version: 0, model, files: [], sources: [], text: visualDecisionText(next),
+      // Attach the decision to the original request atomically, preserving the author's words and attachments.
+      const queue = chat.messageQueue ?? EMPTY_QUEUE;
+      const queued = action === 'cut' && waitingForVisual(chat)?.id === id ? queueHead(queue) : undefined;
+      next.continuationId = queued?.id ?? crypto.randomUUID();
+      chat.messageQueue = putQueuedMessage(queued ? removeQueuedMessage(queue, queued.id) : queue, {
+        ...(queued ? { ...queued, version: queued.version + 1 } : {
+          id: next.continuationId, version: 0, model, files: [], sources: [], text: visualDecisionText(next),
+        }),
         visualDecision: { approvalId: id, target: next.target, action },
-      }, false);
+      }, true);
     }
     await result(tx.objectStore('approvals').put(next));
     await result(tx.objectStore('chats').put({ ...chat, visualApprovals: chat.visualApprovals?.map(item => item.id === id ? next : item), updatedAt: Date.now() }));

@@ -111,6 +111,20 @@ test('back-to-back nonblocking subtitles need reading time', () => {
   validateCoreDialogue(jsonl(sub, { op: 'wait', ms: 2300 }, sub), source(beat([])));
 });
 
+test('passing probes prompt a full delivery, then stop repeated attempts without counting them as candidates', () => {
+  const monitor = new TrialProgress();
+  assert.equal(monitor.beforeProbe(), undefined);
+  assert.match(monitor.observeProbe({ status: 'passed', checkedSteps: 10 }), /purpose="candidate"/);
+  assert.equal(monitor.observeProbe({ status: 'failed' }), undefined);
+  assert.equal(monitor.beforeProbe(), undefined);
+  assert.match(monitor.observeProbe({ status: 'passed', checkedSteps: 11 }), /暂停/);
+  assert.equal(monitor.beforeProbe().stalled, false);
+  assert.equal(monitor.beforeProbe().stalled, true);
+  assert.equal(new TrialProgress().beforeProbe(), undefined);
+  monitor.observe({ status: 'failed', issues: [{ code: 'stage', message: '需要补充音效' }] });
+  assert.equal(monitor.beforeProbe(), undefined);
+});
+
 test('only unchanged failure sets stall, moving to the next beat and successful trials reset progress', () => {
   const monitor = new TrialProgress();
   const observe = (...targets) => monitor.observe({ status: 'failed', issues: targets.map((target,i) => ({ code: 'stage', line: i + 2, target, message: `第 ${i+2} 行缺少画面` })) });

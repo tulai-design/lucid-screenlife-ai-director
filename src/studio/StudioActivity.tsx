@@ -105,7 +105,7 @@ export default function StudioActivity({ mobileAnchor, tasks, notices, onDismiss
   const all = [...tasks];
   for(const record of recoveries.filter(record=>record.chatId!==currentChatId&&['paused','failed','waiting_approval'].includes(record.status))){
     const chat=chats.find(chat=>chat.id===record.chatId);
-    if(chat)all.push({id:`recovery:${record.id}`,status:record.status==='failed'?'error':'done',persistent:true,
+    if(chat && RUN_STAGE_LABELS[record.lastCompletedStage])all.push({id:`recovery:${record.id}`,status:record.status==='failed'?'error':'done',persistent:true,
       label:record.status==='waiting_approval'?'制作待确认':'制作可继续',detail:`${chat.title} · ${RUN_STAGE_LABELS[record.lastCompletedStage]}`,
       action:{label:'打开任务',onClick:()=>openChat(chat)}});
   }

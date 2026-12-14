@@ -286,6 +286,14 @@ try {
         await send('请导出本集粗剪 V3 的 WAV。');
         await page.waitForFunction(() => document.querySelector('[aria-label="WAV 导出"] [role=alert]')?.textContent.includes('请先应用目标版本'));
       }
+      await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+      await apply();
+      await page.waitForFunction(() => document.body.innerText.includes('应用时快照'));
+      await page.reload();
+      await page.waitForFunction(() => document.body.innerText.includes('已应用到本集剧本'));
+      const titles = await page.$$eval('.studio-proposal-head strong', rows => rows.map(row => row.textContent));
+      assert.equal(titles.filter(title => title.startsWith('应用时快照')).length, 1);
+      assert.equal(titles.filter(title => title.startsWith('本集剧本')).length, 1);
     }
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
   }

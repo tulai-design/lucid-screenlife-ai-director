@@ -409,7 +409,7 @@ async function runAgent(
   const exportIntent = audioIntent ?? (cardAction ? undefined : videoDefaults && requestedExport(ownerRequest, videoDefaults));
   const requestedVideo = cardAction ? undefined : requestedExport(ownerRequest, input.videoExport ?? { preset: DEFAULT_FRAME_PRESET, resolution: '1080p' });
   const mode = delivery && profile.audioExport ? 'other' : creativeMode(input);
-  const replayRequest = !cardAction && mode !== 'cut' && /发布|上线/.test(ownerRequest) && !requestedVideo;
+  const replayRequest = !delivery && !cardAction && mode !== 'cut' && /发布|上线/.test(ownerRequest) && !requestedVideo;
   const directPublication = replayRequest ? directReplayPublication(ownerRequest) : undefined;
   const roughCut = mode === 'cut' && !requestedVideo;
   const directorEffort = input.reasoningEffort === undefined ? provider.reasoningEffort : supportedEffort(provider, input.reasoningEffort);
@@ -883,6 +883,16 @@ async function runAgent(
         const { edits, candidate, scene, throughLine, mode, purpose } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number; mode?: 'validation' | 'playback'; purpose?: StageCheckPurpose };
         if (purpose !== undefined && purpose !== 'candidate' && purpose !== 'probe') throw new Error('试跑用途须为 candidate 或 probe');
         const probe = purpose === 'probe';
+        const producing = access.member === 'script_engineer' && assignedTask?.envelope.expectedOutput === 'artifact_ref' ||
+          access.member === 'director' && roughCut;
+        const monitor = trials.get(messageId) ?? new TrialProgress();
+        if (producing && probe) {
+          const limit = monitor.beforeProbe();
+          if (limit) {
+            if (limit.stalled) stalled = limit.note;
+            artifactFailure('EVIDENCE_MISSING', limit.note, ['test_scene', 'purpose']);
+          }
+        }
         if (probe && candidate === undefined) artifactFailure('INVALID_CONTRACT', '临时试跑需要在 candidate 提供可独立运行的 JSONL 片段', ['candidate']);
         if (mode !== undefined && !['validation', 'playback'].includes(mode)) throw new Error('试跑模式无效');
         if ((scene !== undefined && (typeof scene !== 'string' || !scene.trim() || scene.length > 160 || throughLine !== undefined)) ||
@@ -961,14 +971,16 @@ async function runAgent(
         }
         const notes = complete && 'productionNote' in parsedScript && parsedScript.productionNote
           ? { productionNote: parsedScript.productionNote } : {};
+        const probeNote = producing && probe ? monitor.observeProbe(stageCheck) : undefined;
+        if (probeNote) trials.set(messageId, monitor);
         output = access.member === 'qc_reviewer' ? {
           ...notes, checkId: stageCheckId, status: stageCheck.status, checkedSteps: stageCheck.checkedSteps, issues: stageCheck.issues,
           complete, artifacts: stageCheck.artifacts, audit: stageCheck.audit,
           sampling: stageCheck.evidence?.observation && { complete: stageCheck.evidence.observation.complete, maxSampleGapMs: stageCheck.evidence.observation.maxSampleGapMs },
-        } : { ...stageCheck, ...notes, checkId: stageCheckId, complete, framing: checkFraming, ...(probe && { purpose, note: '临时片段执行结果，仅用于诊断' }) };
+        } : { ...stageCheck, ...notes, checkId: stageCheckId, complete, framing: checkFraming, ...(probe && { purpose, note: probeNote ?? '临时片段执行结果，仅用于诊断' }) };
         detail = stageCheck.status === 'passed' && stageCheck.audit?.verdict === 'REVISE'
           ? `执行通过 · ${stageCheck.checkedSteps} 步 · 量化检查待处理` : stageCheckSummary(stageCheck);
-        if (probe) detail = `临时试跑 · ${detail}`;
+        if (probe) detail = `临时试跑 · ${detail}${probeNote ? ' · 待交正式候选' : ''}`;
         if (stageCheck.status !== 'passed') {
           failure = detail;
           issues = stageCheck.issues.map(issue => ({
@@ -978,7 +990,6 @@ async function runAgent(
           }));
         }
         if (!probe && !qcCandidate && end === undefined && (access.member === 'script_engineer' || access.member === 'director' && roughCut)) {
-          const monitor = trials.get(messageId) ?? new TrialProgress();
           trials.set(messageId, monitor);
           const progress = monitor.observe(stageCheck);
           if (progress) {
@@ -1139,6 +1150,7 @@ async function runAgent(
         };
         detail = [image, speech, media].map(item => `${item.tool} ${item.enabled ? '可用' : item.blockedBy.join('、')}`).join(' · ');
       } else if (name === 'generate_speech') {
+        mediaResult = { kind: 'audio' };
         if (input.recovery) throw new Error('恢复任务不会重复提交语音合成，请核对素材库');
         const request = JSON.parse(args);
         let take: VoiceTake;
@@ -1150,10 +1162,12 @@ async function runAgent(
           const line = stage.dubbing.read(input.script).lines.find(item => item.node === request.node);
           if (!line) throw new Error('请核对本集台词节点');
           const profile = profileFor(input.voiceProfiles, line);
-          if (!profile) throw new Error('该说话人还没有声音档案。可请群主在群聊配音卡指定 Fish 音色，或仅传原句 text 及可选 direction 自由试音，不能保证跨句音色一致');
+          if (!profile) {
+            mediaResult.missingProfileText = line.text;
+            throw new Error('该说话人还没有声音档案。可请群主在群聊配音卡指定 Fish 音色，或仅传原句 text 及可选 direction 自由试音，不能保证跨句音色一致');
+          }
           take = { ...lineSpeech(line, profile), episodeId: input.artifactScope.episodeId, node: line.node, actor: line.actor, speaker: line.speaker };
         } else take = { ...speechSchema.parse(request), episodeId: input.artifactScope.episodeId };
-        mediaResult = { kind: 'audio' };
         await authorizeGeneration(messageId, access.member, 'sound', FISH_MODEL, take, '免费开发档，受公平使用限额约束', toolSignal);
         running('Fish Audio 正在合成语音');
         const { text, referenceId, direction, speed } = take;

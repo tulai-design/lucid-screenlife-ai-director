@@ -210,7 +210,18 @@ const provider = createServer(async (req, res) => {
         assert.ok(tools.some(tool => tool.function.name === 'read_script'));
         assert.match(last.content, /"sceneScope"\s*:\s*\[\s*"Scene 02"\s*\]/);
       }
-      calls = [tool('trial', 'test_scene', revision ? { edits: [messageEdit] } : { candidate: cutScript })];
+      calls = revision ? [tool('trial', 'test_scene', { edits: [messageEdit] })]
+        : ['probe1', 'probe2', 'probe3'].map(id => tool(id, 'test_scene', { purpose: 'probe', candidate: cutScript }));
+    } else if (role === 'script_engineer' && last.tool_call_id === 'probe3') {
+      const [first, second, blocked] = body.messages.slice(-3).map(item => JSON.parse(item.content));
+      for (const trial of [first, second]) {
+        assert.equal(trial.status, 'passed');
+        assert.equal(trial.complete, false);
+        assert.ok(!trial.artifacts);
+        assert.match(trial.note, /purpose="candidate"/);
+      }
+      assert.match(blocked.error, /暂停临时试跑/);
+      calls = [tool('trial', 'test_scene', { purpose: 'candidate', candidate: cutScript })];
     } else if (role === 'cinematographer' || role === 'qc_reviewer') {
       waitingCrew.add(role);
       await delayedCrew;

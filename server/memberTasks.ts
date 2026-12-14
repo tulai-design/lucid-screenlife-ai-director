@@ -82,13 +82,16 @@ export class MemberTasks {
   }
   review(id: string, review: CandidateReview, exhausted = false, evidence?: StageEvidence) {
     const { verdict, explanation, findings } = review;
+    const input = this.env.input();
+    const current = input.scriptCandidates?.some(candidate => candidate.checkId === review.checkId && candidate.script === input.script);
+    const version = current && input.episode?.baseRevision !== undefined ? `本集剧本第 ${input.episode.baseRevision} 版 · ` : '';
     this.savedReviews.set(id, verdict);
-    this.reviewSummaries.set(id, `${verdict} · ${explanation}`);
+    this.reviewSummaries.set(id, `${verdict} · ${version}${explanation}`);
     this.reviewIssues.delete(id);
     if (verdict === 'PASS') return;
     if (manualPlaybackReview(evidence) && Object.values(review.rules).includes('unavailable')) {
-      const message = '回放已完成。连续画面与实际声音输出需要人工复核，重复静音回放不能补齐证据。';
-      this.reviewSummaries.set(id, `REVISE · ${message}${explanation}`);
+      const message = '静音回放已完成。需人工复核全程遮挡、运镜舒适度和实际听感，重复静音回放不能补齐证据。';
+      this.reviewSummaries.set(id, `REVISE · ${version}${message}${explanation}`);
       this.reviewIssues.set(id, [{ code: 'EVIDENCE_MISSING', path: ['qc_report', 'manual'], message },
         ...findings.slice(0, 29).map(finding => ({ code: 'INVALID_CONTRACT' as const, path: ['qc_report', 'findings'], message: finding.message, lines: finding.lines, scene: finding.beat }))]);
     } else if (needsPlaybackEvidence(review, evidence)) {

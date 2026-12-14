@@ -63,7 +63,7 @@ try {
     await db.createProject({ stageId: 'win7', id: projectId, title: '关键图片审批', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: '{"wait":1000}' });
     const [chat] = await db.listChats(projectId);
     const image = await (await fetch('/stories/autumn-camera-2010/assets/zhanqiao_dusk.jpg')).blob();
-    const assets = await db.addProjectFiles(projectId, [new File([image], '封面初稿.jpg', { type: 'image/jpeg' }), new File([image], '封面修订.jpg', { type: 'image/jpeg' })]);
+    const assets = await db.addProjectFiles(projectId, ['封面初稿.jpg', '封面修订.jpg', '主图.jpg'].map(name => new File([image], name, { type: 'image/jpeg' })));
     const refs = await store.listArtifacts(projectId);
     return { projectId, chatId: chat.id, refs: assets.map(asset => refs.find(item => item.ref.id === 'asset:' + asset.id).ref) };
   });
@@ -90,6 +90,13 @@ try {
   await page.waitForSelector('[role="dialog"]');
   await page.keyboard.press('Escape');
   await page.type('textarea[aria-label="图片修改意见"]', '保留留白，降低背景亮度');
+  await page.type('.studio-composer textarea', '请采用此图并更新粗剪');
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(() => document.body.innerText.includes('等待确认关键图片'));
+  assert.ok(await page.evaluate(() => document.querySelector('.studio-visual-approval').textContent.includes('选定后继续原待发消息')));
+  assert.equal(updates, 0);
+  await page.click('button[aria-label="移除待发消息"]');
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="移除待发消息"]'));
   await page.evaluate(() => [...document.querySelectorAll('.studio-visual-approval button')].find(button => button.textContent.includes('退回美术')).click());
   await page.waitForFunction(() => document.querySelector('.studio-visual-approval').textContent.includes('已退回美术'));
   const rejected = await page.evaluate(async ({ projectId, chatId, firstId, refs }) => {
@@ -128,15 +135,50 @@ try {
   }, { projectId, chatId, firstId });
   assert.deepEqual(final, { denied: true, statuses: ['superseded', 'approved'], oldBlocked: true, newBlocked: false });
   proposal = undefined;
+  const card = await page.evaluate(async ({ projectId, chatId, refs }) => {
+    const db = await import('/src/studio/projectStore.ts');
+    const { requestVisualApproval } = await import('/src/studio/visualApprovalStore.ts');
+    const chat = await db.getChat(projectId, chatId);
+    if (chat.messageQueue?.items.length || chat.visualApprovals[1].continuationId) throw Error('Selection started a job');
+    const { taskId, runId, episodeId } = chat.visualApprovals[1];
+    return requestVisualApproval({ projectId, chatId, episodeId, taskId, runId, actor: 'director' }, {
+      idempotencyKey: crypto.randomUUID(), target: refs[2], purpose: '主图', composition: '双人全景', beats: [],
+    });
+  }, fixture);
+  await page.reload();
+  await page.waitForSelector(`[data-approval-id="${card.id}"]`);
+  const instruction = '采用新图继续，保留原文，别再生图。';
+  await page.type('.studio-composer textarea', instruction);
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForFunction(() => document.body.innerText.includes('等待确认关键图片'));
+  const pending = await page.evaluate(async card => {
+    const { getChat } = await import('/src/studio/projectStore.ts');
+    return (await getChat(card.projectId, card.chatId)).messageQueue.items[0];
+  }, card);
+  assert.equal(pending.text, instruction);
+  assert.equal(updates, 0);
   // Leave the studio so neither tab can consume the queue before reload.
   const other = await browser.newPage();
   await Promise.all([page, other].map(tab => tab.goto(origin + '/robots.txt')));
-  const card = await page.evaluate(async ({projectId, chatId}) => {
-    const db = await import('/src/studio/projectStore.ts');
-    const chat = await db.getChat(projectId, chatId);
-    if (chat.messageQueue?.items.length || chat.visualApprovals[1].continuationId) throw Error('Selection started a job');
-    return chat.visualApprovals[1];
-  }, fixture);
+  // Simulate a later failed cut that tried to persist this image before approval.
+  const failedId = await page.evaluate(async card => {
+    const { write, result } = await import('/src/studio/workspaceDatabase.ts');
+    return write(['productionRuns', 'chats'], async tx => {
+      const runs = tx.objectStore('productionRuns');
+      const source = await result(runs.get(card.runId));
+      const id = crypto.randomUUID();
+      const snapshot = { ...source.snapshot, artifactScope: { ...source.snapshot.artifactScope, runId: id }, visualDecision: undefined };
+      await result(runs.add({ ...source, id, snapshot, status: 'failed', token: null, updatedAt: Date.now() }));
+      const chats = tx.objectStore('chats');
+      const chat = await result(chats.get(card.chatId));
+      chat.messageQueue.paused = 'interrupted';
+      chat.messages.push({ id: crypto.randomUUID(), roundId: id, role: 'assistant', member: 'script_engineer', text: '等候审批',
+        tools: [{ id: 'trial', name: 'test_scene', state: 'error', stageCheck: { status: 'unavailable', checkedSteps: 0,
+          issues: [{ code: 'stage', line: 0, target: `visualApprovals.${card.id}`, message: '请先确认关键视觉素材' }] } }] });
+      await result(chats.put(chat));
+      return id;
+    });
+  }, card);
   const ids = await Promise.all([page, other].map(tab => tab.evaluate(async card => {
     const { decideVisualApproval } = await import('/src/studio/visualApprovalStore.ts');
     const { getChat } = await import('/src/studio/projectStore.ts');
@@ -145,18 +187,24 @@ try {
     const model = (await listRecoveryRuns(chat.projectId, chat.id))[0].snapshot.profileId;
     return (await decideVisualApproval(card, 'cut', '', model)).continuationId;
   }, card)));
-  assert.ok(ids[0] && ids[0] === ids[1]);
+  assert.deepEqual(ids, [pending.id, pending.id]);
   const entries = await page.evaluate(async card => {
     const { getChat } = await import('/src/studio/projectStore.ts');
     return (await getChat(card.projectId, card.chatId)).messageQueue.items;
   }, card);
   assert.deepEqual(entries.map(item => item.visualDecision), [{ approvalId: card.id, action: 'cut', target: card.target }]);
+  assert.equal(entries[0].text, instruction);
+  assert.equal(entries[0].version, pending.version + 1);
   await other.close();
   await page.goto(url);
-  await page.waitForFunction(() => document.body.innerText.includes('更新粗剪请求已受理'));
+  await page.waitForFunction(() => document.body.innerText.includes('更新粗剪 · 已发送'));
   await page.waitForFunction(() => document.body.innerText.includes('收到选图')).catch(async err => { console.log(await page.evaluate(() => document.body.innerText.slice(-800))); throw err; });
   // One run may ask the model again for the missing script tool call.
   assert.ok(updates > 0);
+  assert.equal(await page.evaluate(async ({ card, failedId }) => {
+    const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
+    return (await listRecoveryRuns(card.projectId, card.chatId)).find(run => run.id === failedId)?.status;
+  }, { card, failedId }), 'superseded');
   assert.deepEqual(await page.evaluate(async card => {
     const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
     const runs = await listRecoveryRuns(card.projectId, card.chatId);

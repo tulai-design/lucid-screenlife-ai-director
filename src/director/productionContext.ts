@@ -1,3 +1,4 @@
+import { manualPlaybackReview } from './quantitativeQc.ts';
 import { productionStageFor } from '../stages/production.ts';
 import { QC_OBJECTIVE } from './creativeBrief.ts';
 import { designContext } from './designPlan.ts';
@@ -125,6 +126,8 @@ export async function memberContext(input: AgentInput, envelope: HandoffEnvelope
       promptPart('project', Boolean(envelope.episodeScriptHash) && '本次全稿任务另有锁定的本集正式 JSONL，可用 read_script 按原始行号读取。'),
       promptPart('results', qc && JSON.stringify({ candidates: assignedQcCandidates(input, envelope.inputArtifacts).map(candidate => ({
         checkId: candidate.checkId, candidate: candidate.artifacts?.candidate, check: candidate.artifacts?.check, mode: candidate.report?.evidence?.mode,
+        manualReview: manualPlaybackReview(candidate.report?.evidence),
+        ...(candidate.script === input.script && { episodeRevision: input.episode?.baseRevision }),
       })) })),
       promptPart('request', JSON.stringify({ taskId: envelope.taskId, attempt: envelope.attempt, stage: envelope.stage, sceneScope: envelope.sceneScope,
         objective: qc ? QC_OBJECTIVE : envelope.objective,

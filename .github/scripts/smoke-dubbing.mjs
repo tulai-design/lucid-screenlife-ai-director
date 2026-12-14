@@ -30,8 +30,15 @@ const provider = createProvider(async (req, res) => {
   const tool = (name, args) => ({ tool_calls: [{ id: crypto.randomUUID(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
   let message = { content: '已处理。' };
   if (last.role === 'user' && names.includes('export_wav') && last.content.includes('WAV')) {
-    assert.ok(!names.includes('export_mp4'));
+    assert.ok(!names.includes('export_mp4') && !names.includes('prepare_episode_publication'));
     message = tool('export_wav', {});
+  } else if (JSON.stringify(payload.messages).includes('无档案试音测试')) {
+    if (last.role === 'user') {
+      assert.match(payload.messages[0].content, /没有声音档案，不要传 node/);
+      message = tool('generate_speech', { node: 'promise' });
+    } else if (last.role === 'tool' && JSON.parse(last.content).error?.includes('没有声音档案')) {
+      message = tool('generate_speech', { text: '那就明天见。' });
+    }
   } else if (JSON.stringify(payload.messages).includes('雨天试片')) {
     const writer = payload.messages[0].content.includes('编剧子 Agent');
     if (last.role === 'user' && last.content.includes('群主刚在定稿卡上确认')) {
@@ -72,6 +79,7 @@ try {
     await handle.asElement().press('Enter'); await handle.dispose();
   };
   const wait = text => page.waitForFunction(query => document.body.innerText.includes(query), {}, text);
+  const waitForCounts = confirmed => page.waitForFunction(n => document.querySelector('.dub-chat-bar')?.innerText.includes(`绑定 2 · 已确认 ${n} · 缺配 0`), {}, confirmed);
   await page.goto(origin + 'studio/tools');
   await page.waitForSelector('[aria-label="Fish Audio 语音合成"]');
   await page.waitForFunction(() => document.querySelector('[aria-label="Fish Audio 语音合成"] button:last-child:not(:disabled)'));
@@ -198,13 +206,42 @@ try {
   assert.notEqual(approved.assetId, previous.assetId);
   assert.ok(saved.script.includes(approved.assetId));
   await page.reload(); await page.waitForSelector('.studio-composer textarea');
-  await wait('绑定 2 · 已确认 2 · 缺配 0');
+  await waitForCounts(2);
   const beforeReceipt = calls.length;
   await page.type('.studio-composer textarea', '请回读正式剧本和录音审核状态，告诉我绑定、已确认和缺配的句数。不要重录，也不要改剧本。');
   await page.click('button[aria-label="发送消息"]');
   await wait('已绑定 2 句，已确认 2 句，待核对 0 句，缺配 0 句');
   assert.equal(calls.length, beforeReceipt);
-  // Stub the final transport before sending any export prompt. Nothing reaches the renderer.
+  const mixRequests = [
+    '我已经逐句在群聊点完确认使用了。请按已保存的本集正式剧本，直接导出一份含人声、配乐和音效的 WAV 原声混音给我试听，并告诉我实际时长、绑定、已确认和缺配句数。只交付 WAV，不改稿，不补录，不生成视频，不发布。',
+    '请直接导出 WAV，暂不上线。', '导出 WAV，不要生成视频。', '请直接导出 WAV，不做视频。', '不要导出 MP4，只导出 WAV。', '确认导出本集原声 WAV。',
+  ];
+  if (process.argv.includes('--chat-wav')) {
+    const { verify } = await import('./verify-galgame-export.mjs');
+    const expectedMs = await page.evaluate(async id => {
+      const db = await import('/src/studio/projectStore.ts');
+      const [episode] = await db.listEpisodes(id);
+      const assets = await db.listAssets(id);
+      const { measure } = await import('/src/utils/measureAudio.ts');
+      let ms = 0;
+      for (const row of episode.voiceApprovals) {
+        const url = URL.createObjectURL(assets.find(asset => asset.id === row.assetId).file);
+        try { ms += await measure(url, AbortSignal.timeout(5000)); }
+        finally { URL.revokeObjectURL(url); }
+      }
+      return ms;
+    }, fixture.id);
+    const submitted = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/director/export'));
+    await page.type('.studio-composer textarea', mixRequests[0]);
+    await page.click('button[aria-label="发送消息"]');
+    await verify(await submitted, temp, 'chat-mix', expectedMs, 0, fixture.id);
+    await wait('下载 WAV');
+    await page.waitForFunction(ms => document.querySelector('[aria-label="WAV 导出"]')?.innerText.includes(
+      `${ms / 1000} 秒 · 绑定 2 · 已确认 2 · 缺配 0`), {}, expectedMs);
+    assert.equal(await page.$('[aria-label="MP4 导出"]'), null);
+    assert.deepEqual(await state(), saved);
+  }
+  // Intercept transport for the wording variations and missing-approval cases.
   let submissions = 0;
   await page.setRequestInterception(true);
   page.on('request', request => {
@@ -212,7 +249,7 @@ try {
     submissions++;
     return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '已拦截模拟混音请求' }) });
   });
-  for (const text of ['导出 WAV，不要生成视频。', '请直接导出 WAV，不做视频。', '不要导出 MP4，只导出 WAV。', '确认导出本集原声 WAV。']) {
+  for (const text of mixRequests) {
     const expected = submissions + 1;
     await page.waitForSelector('button[aria-label="发送消息"]');
     await page.type('.studio-composer textarea', text); await page.click('button[aria-label="发送消息"]');
@@ -228,7 +265,7 @@ try {
     await db.updateEpisode(id, episode, row => ({ ...row, revision: row.revision + 1, voiceApprovals: [] }));
   }, fixture);
   await page.reload(); await page.waitForSelector('.studio-composer textarea');
-  await wait('绑定 2 · 已确认 0 · 缺配 0');
+  await waitForCounts(0);
   const beforeApproval = tools.length;
   await page.type('.studio-composer textarea', '我已在群里试听并应用这版，确认采用两条录音。请直接把它们在本集登记为已确认，保留角色声音档案，再回读正式剧本和审核状态，告诉我绑定、已确认和缺配的句数。不要重录，也不要改剧本。');
   await page.click('button[aria-label="发送消息"]');
@@ -238,10 +275,10 @@ try {
   await page.waitForSelector('button[aria-label="发送消息"]');
   await page.type('.studio-composer textarea', '请导出本集原声 WAV。'); await page.click('button[aria-label="发送消息"]');
   await wait('群聊配音卡或配音工作台核对或移除录音（共 2 句）');
-  assert.equal(submissions, 4);
+  assert.equal(submissions, mixRequests.length);
   assert.equal(await page.$('[aria-label="MP4 导出"]'), null);
-  await click('本集配音'); await click('确认使用'); await wait('绑定 2 · 已确认 1 · 缺配 0');
-  await click('确认使用'); await wait('绑定 2 · 已确认 2 · 缺配 0');
+  await click('本集配音'); await click('确认使用'); await waitForCounts(1);
+  await click('确认使用'); await waitForCounts(2);
   assert.equal((await state()).approvals.length, 2);
   assert.equal(calls.length, beforeReceipt);
   await page.evaluate(async ({ id, episode }) => {
@@ -258,6 +295,26 @@ try {
   await click('新建角色'); await page.type('#dub-name', '站务员'); await page.type('#dub-actor', 'stationStaff');
   await page.type('#dub-ref', 'voice-staff'); await click('保存档案'); await wait('已保存站务员');
   assert.ok((await state()).profiles.some(item => item.actor === 'stationStaff' && item.speaker === '站务员'));
+  const audition = await page.evaluate(async () => {
+    const db = await import('/src/studio/projectStore.ts');
+    const { example } = await import('/src/stages/galgame/agent.ts');
+    const id = 'local-' + crypto.randomUUID();
+    await db.createProject({ stageId: 'galgame', id, title: '无档案试音测试', description: '', baseUrl: null, bundledAssets: [], updatedAt: Date.now() }, { script: example });
+    const [chat] = await db.listChats(id);
+    return { id, chat: chat.id };
+  });
+  await page.goto(`${origin}studio?story=${audition.id}&chat=${audition.chat}`);
+  await page.waitForSelector('.studio-composer textarea');
+  const beforeAudition = calls.length;
+  await page.type('.studio-composer textarea', '无档案试音测试，请用 Fish Audio 给 promise 节点按原句自由试音。');
+  await page.click('button[aria-label="发送消息"]');
+  await page.waitForSelector('.studio-media-charge', { visible: true });
+  assert.equal(calls.length, beforeAudition);
+  await click('允许本次生成');
+  await wait('同句已有自由试音，未使用声音档案');
+  assert.equal(calls.length, beforeAudition + 1);
+  assert.equal(calls.at(-1).reference_id, undefined);
+  assert.equal(await page.evaluate(() => document.body.innerText.includes('媒体生成未完成')), false);
   // Test the whole approval continuation, including the server-side generation gate, without authorizing a request.
   const configured = await fetch(origin + 'api/director/agent/tools', { method: 'PUT', headers: { 'Content-Type': 'application/json', Origin: new URL(origin).origin },
     body: JSON.stringify({ type: 'image-config', apiKey: 'fake', baseUrl: 'https://api.apimart.ai/v1', options: { model: 'gpt-image-2.6-ext', version: 'flare', resolution: '1K' } }) });

@@ -147,6 +147,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   let planAnchors: string[] | undefined;
   let planRequest = '';
   let exportConflict: string | undefined;
+  let voiceCounts: ProjectVideoExport['voiceCounts'];
   let localEdit: { ref: ArtifactRef; script: string; range: BeatRange } | undefined;
   let lockedSource: ArtifactRef | undefined;
   let lockedMaterials: ArtifactRef[] = [];
@@ -457,6 +458,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
         }
         const record: ProjectVideoExport = {
           requestId: update.requestId, options: update.options, revision: base.revision,
+          ...(update.options.format === 'wav' && { voiceCounts }),
           status: update.autoStart ? 'submitting' : 'approval',
         };
         run.set(update.id, { ...current, videoExport: record });
@@ -600,6 +602,10 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const available = snapshot?.scriptCandidates ?? await artifactCandidates(project.id, episode.id, applied?.baseRevision ?? episode.revision, chatId, { preferred, rejected });
     const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history,
       preparedAssets, research, mentions.filter(member => saved.members.includes(member)), available);
+    if (input.voiceReview) {
+      const { bound, confirmed, missing } = input.voiceReview;
+      voiceCounts = { bound, confirmed, missing };
+    }
     if (snapshot?.manuscriptDecision) input.contextSummary = snapshot.contextSummary;
     input.visualDecision = snapshot?.visualDecision ?? user.visualDecision;
     input.manuscriptDecision = snapshot?.manuscriptDecision ?? user.manuscriptDecision;

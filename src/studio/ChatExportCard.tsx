@@ -100,7 +100,9 @@ export default function ChatExportCard({ record, submissionActive, onDecision, o
     <div className="studio-chat-export-heading">
       <Icon size={16} aria-hidden="true" /><strong>导出 {label}</strong><span>{format}</span>
     </div>
-    {job?.mix && <p className="studio-chat-export-status">本集剧本第 {record.revision} 版 · {job.mix.durationMs / 1000} 秒 · {job.mix.coverage}</p>}
+    {job?.mix && <p className="studio-chat-export-status">本集剧本第 {record.revision} 版 · {job.mix.durationMs / 1000} 秒 · {record.voiceCounts
+      ? `绑定 ${record.voiceCounts.bound} · 已确认 ${record.voiceCounts.confirmed} · 缺配 ${record.voiceCounts.missing}`
+      : job.mix.coverage}</p>}
     {job?.frames && <p className="studio-chat-export-status">本集剧本第 {record.revision} 版 · {(job.frames.durationMs / 1000).toFixed(2)} 秒</p>}
     {!ready && <p className="studio-chat-export-status" role="status">
       {status}{active && progress && ` · ${progress.text}`}

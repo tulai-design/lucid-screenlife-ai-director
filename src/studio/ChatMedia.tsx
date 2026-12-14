@@ -61,6 +61,14 @@ export default function ChatMedia({ message, assets, streaming, projectId }: {
         delivery={deliveries.find(row => row.ref.id === 'asset:' + asset.id)} />;
     })}
     {tasks.map(tool => {
+      const line = tool.media?.missingProfileText;
+      if (line) {
+        const audition = files.some(file => file.voiceTake?.text === line && !file.voiceTake.node);
+        return <p key={tool.id} className="studio-chat-media-status"><AudioLines size={15} aria-hidden="true" />
+          {audition ? '同句已有自由试音，未使用声音档案' : '缺少声音档案，本次未发起合成'}
+          <span>· {line}</span>
+        </p>;
+      }
       const kind = tool.media?.kind ?? 'media';
       if (streaming && tool.state === 'running') return <MediaGenerationState key={tool.id} kind={kind} detail={tool.detail} startedAt={tool.startedAt}
         aspectRatio={kind === 'video' ? generationRatio(tool.media?.aspectRatio, 16 / 9) : undefined} />;
