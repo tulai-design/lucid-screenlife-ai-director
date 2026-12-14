@@ -34,7 +34,8 @@ export async function prepareCutFrames(source: string, signal: AbortSignal,
         await Promise.all([...scene.querySelectorAll('img')].map(img => img.decode()));
         const fonts = scene.ownerDocument.fonts;
         await fonts.ready;
-        if (Array.from(fonts).some(face => face.status === 'error')) throw Error(`画面 ${node} 字体加载失败`);
+        const failed = Array.from(fonts).filter(face => face.status === 'error');
+        if (failed.length) throw Error(`画面 ${node} 字体加载失败：${failed.map(face => `${face.family}（${face.weight}）`).join('、')}`);
         await painted();
         if (scene.querySelector('.vn-missing')) throw Error(`画面 ${node} 素材缺失`);
         previous = node;

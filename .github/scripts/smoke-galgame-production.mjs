@@ -7,6 +7,31 @@ import { join } from 'node:path';
 import { launch } from 'puppeteer-core';
 import { createServer } from 'vite';
 
+async function verifyCutFonts(browser, origin) {
+  const page = await browser.newPage();
+  const session = await page.createCDPSession();
+  await session.send('DOM.enable');
+  await session.send('CSS.enable');
+  // Match the Linux renderer even when the developer's machine has Arial installed.
+  await session.send('CSS.setLocalFontsEnabled', { enabled: false });
+  await page.goto(origin + 'stage/galgame');
+  await page.waitForFunction(() => window.__SIM_DIRECTOR__?.prepareFrames);
+  const faces = await page.evaluate(async () => {
+    const script = [
+      { op: 'work', title: '雾港', theme: { font: 'sans', accent: '#ffc589', paper: '#fff8e9', ink: '#091830', corners: 'soft', dialogue: 'full' } },
+      { op: 'bg.show', id: 'station', asset: 'station.night' },
+      { op: 'say', id: 'arrive', text: '到站了。Station A' },
+      { op: 'end', id: 'end', text: '完' },
+    ].map(step => JSON.stringify(step)).join('\n');
+    const frames = await window.__SIM_DIRECTOR__.prepareFrames(script);
+    await frames.draw(0);
+    const doc = document.querySelector('.cut-picture iframe').contentDocument;
+    return [...doc.fonts].filter(face => face.status === 'loaded').map(face => face.family);
+  });
+  assert.ok(faces.includes('Geist') && faces.includes('frexSansGB'), `Missing cut fonts: ${faces}`);
+  await page.close();
+}
+
 const video = process.argv.includes('--export') && await import('./verify-galgame-export.mjs');
 const temp = await mkdtemp(join(tmpdir(), 'lucid-galgame-production-'));
 process.env.DIRECTOR_AI_CONFIG_DIR = temp;
@@ -66,6 +91,7 @@ try {
   await server.listen();
   const origin = server.resolvedUrls.local[0];
   browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
+  await verifyCutFonts(browser, origin);
   const page = await browser.newPage();
 
   const errors = [];

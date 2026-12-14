@@ -8,7 +8,7 @@ import effects from '../effects/effects.css?inline';
 
 // An isolated viewport keeps vw, vh and media queries independent of the reviewer's screen.
 // Only static styles enter srcDoc. All story content goes through React.
-const viewport = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+const viewport = `<!doctype html><html lang="zh-CN" data-fonts="bundled"><head><meta charset="utf-8"><style>
 ${player}
 ${effects}
 html { overflow:hidden }
