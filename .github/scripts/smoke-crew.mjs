@@ -774,6 +774,10 @@ try {
   await page.waitForSelector('.studio-draft-reader');
   assert.match(await page.$eval('.studio-draft-reader', el => el.textContent), /场末留白/);
   assert.match(await page.$eval('.studio-draft-reader', el => el.textContent), /日记的空白页/);
+  assert.equal(await page.$eval('.studio-draft-reader', reader => {
+    const card = reader.closest('.creation-paper');
+    return reader.querySelector('.studio-manuscript > h1')?.textContent === '日记的空白页' && !card.querySelector(':scope > h3');
+  }), true, 'The full manuscript and its review card should share one title');
   assert.equal(storyRequests, beforeView, 'Displaying the stored draft should not prompt a model');
   await send('可以试试用大型颜文字');
   const revision = await storyState();

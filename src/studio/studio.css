@@ -1016,7 +1016,6 @@
 .studio-connect-banner > svg { flex: none; color: var(--studio-blue); }
 .studio-connect-banner > span { flex: 1; min-width: 160px; color: var(--studio-muted); }
 .studio-working-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 2px 4px; }
-.studio-working-label { color: var(--studio-quiet); font-size: 11.5px; font-weight: 550; }
 .studio [data-slot='button'].studio-working-chip { height: 26px; padding: 0 9px 0 4px; gap: 5px; border-radius: 9999px; font-size: 12px; }
 .studio-working-chip .studio-member-icon { width: 18px; height: 18px; }
 .studio-message-queue { background: var(--studio-inset); }
@@ -1268,16 +1267,6 @@
 .studio-tool-trace [data-tool-result] { min-width: 0; flex: 1; text-align: end; overflow-wrap: anywhere; }
 .studio-tool-trace [data-state='output-error'] [data-tool-result] { text-align: start; padding-inline-start: 0; }
 .studio-tool-trace [data-state='output-error'] [data-tool-result] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.studio-markdown { min-width: 0; overflow-wrap: anywhere; }
-.studio-markdown > :first-child { margin-top: 0; }
-.studio-markdown :where(h1, h2, h3, h4) { font-weight: 650; line-height: 1.4; }
-.studio-markdown :where(h1, h2) { font-size: 1.15em; }
-.studio-markdown a { color: var(--studio-blue); text-decoration: underline; text-underline-offset: 3px; }
-.studio-markdown pre { overflow-x: auto; }
-.studio-markdown :where([data-streamdown='code-block'], [data-streamdown='table-wrapper'], blockquote) { border: 0; border-radius: 8px; background: #f1f4f8; }
-.studio-markdown :where(pre, table, td, th) { border: 0; }
-.studio-markdown table tr:nth-child(even) { background: #f7f8fb; }
-.studio-markdown blockquote { padding-block: 5px; }
 .studio-markdown-image { color: var(--studio-muted); }
 .studio-markdown-image-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; max-width: 100%; }
 .studio-markdown-image-actions [data-slot='button'] { background: var(--studio-inset); color: var(--studio-blue); }
@@ -2645,7 +2634,6 @@
 .studio-team-bar, .studio-live-heading { border: 0; }
 .studio-live-heading { min-height: 58px; background: var(--studio-paper); }
 .studio-team-bar-inner { min-height: 58px; padding-inline: 20px; }
-.studio-thread .studio-markdown blockquote { border: 0; margin-block: 10px; padding: 9px 12px; border-radius: 6px; background: #f6f7f9; }
 .studio-connect-banner { padding: 8px 10px; background: #fffaf0; border: 1px solid #f0dfbd; border-radius: 7px; font-size: 12px; }
 .studio-connect-banner > svg { color: #ad802f; }
 .studio-connect-banner > span { color: #7b653f; }
@@ -2700,7 +2688,6 @@
   .studio-composer [data-composer-input] > div { grid-template-columns: minmax(0, 1fr); font-size: 16px; line-height: 1.45; }
   .studio-composer [data-composer-input] :is(textarea, [data-composer-backdrop]) { min-height: 0; padding: 8px 12px 2px; }
   .studio-working-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .studio-working-label { display: none; }
   .studio-run-layout { grid-template-rows: minmax(0, 1fr) fit-content(30%); }
   .studio-run-layout .ui-ard-stats { gap: 6px; }
   .studio-run-layout .ui-ard-stat { padding: 7px 9px; }
@@ -2784,7 +2771,6 @@
 .studio-run-recovery-actions { display:flex; align-items:center; gap:3px; flex:none; }
 .studio-run-last-stage { color:var(--studio-quiet); font-size:11px; }
 @media (max-width: 810px) {
-  .studio-run-recovery[data-run-active='true'] { display: none; }
   .studio-run-recovery { min-width: 0; min-height: 38px; gap: 6px; padding: 0 5px; }
   .studio-run-recovery-body { display: flex; align-items: baseline; gap: 6px; }
   .studio-run-recovery-body strong { flex: none; }
@@ -3444,14 +3430,8 @@
   backdrop-filter: blur(14px) saturate(145%);
   box-shadow: 0 2px 10px rgb(24 41 105 / 4%), 0 0 0 1px rgb(17 24 39 / 5%), inset 0 1px 0 rgb(255 255 255 / 90%);
 }
-.studio-markdown :where([data-streamdown='code-block'], [data-streamdown='table-wrapper'], blockquote) {
-  border: 1px solid rgb(17 24 39 / 6%);
-  border-radius: 10px;
-  background: rgb(241 245 252 / 78%);
-}
-
 /* ========================================================================== */
-/* Complete Obsidian Dark Mode Coverage (Context, Markdown, All Sub-Pages)    */
+/* Complete Obsidian Dark Mode Coverage (Context and Sub-Pages)              */
 /* ========================================================================== */
 :is(.dark, [data-theme='dark']) .studio-index::before {
   background:
@@ -3466,40 +3446,6 @@
 }
 :is(.dark, [data-theme='dark']) .studio-context-member > summary:hover {
   background: rgb(255 255 255 / 7%);
-}
-
-/* 2. Markdown Tables, Code Blocks, Blockquotes & Prose */
-:is(.dark, [data-theme='dark']) .studio-markdown {
-  color: var(--studio-ink);
-}
-:is(.dark, [data-theme='dark']) .studio-markdown :where([data-streamdown='code-block'], [data-streamdown='table-wrapper'], blockquote),
-:is(.dark, [data-theme='dark']) .studio-thread .studio-markdown blockquote {
-  border: 1px solid rgb(255 255 255 / 9%);
-  background: rgb(255 255 255 / 4.5%);
-  color: var(--studio-ink);
-}
-:is(.dark, [data-theme='dark']) .studio-markdown table {
-  border-color: rgb(255 255 255 / 9%);
-  color: var(--studio-ink);
-}
-:is(.dark, [data-theme='dark']) .studio-markdown thead,
-:is(.dark, [data-theme='dark']) .studio-markdown th {
-  background: rgb(255 255 255 / 6%);
-  border-color: rgb(255 255 255 / 10%);
-  color: #f8fafc;
-}
-:is(.dark, [data-theme='dark']) .studio-markdown td {
-  border-color: rgb(255 255 255 / 7%);
-}
-:is(.dark, [data-theme='dark']) .studio-markdown table tr:nth-child(even) {
-  background: rgb(255 255 255 / 2.5%);
-}
-:is(.dark, [data-theme='dark']) .studio-markdown :not(pre) > code {
-  background: rgb(121 200 255 / 12%);
-  color: #93d5ff;
-}
-:is(.dark, [data-theme='dark']) .studio-markdown a {
-  color: #79c8ff;
 }
 
 /* 3. All Frosted Cards Across Chat, Projects, Tools, Skills, Models */

@@ -78,6 +78,7 @@ import './StudioCapabilities.css';
 import './StudioPreviews.css';
 import './StudioSound.css';
 import './Creation.css';
+import './Markdown.css';
 
 const DirectorConversation = lazy(() => import('./DirectorConversation'));
 const SkillsPage = lazy(() => import('./SkillsPage'));

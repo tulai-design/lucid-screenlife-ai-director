@@ -1019,18 +1019,10 @@ export default function DirectorConversation({
         </>;
       }}
       composer={<div className="studio-conversation-footer">
-        {dubbingCard}
-        <RunRecovery record={recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status))} active={active} messages={conversation} onResume={resumeRun} />
         {!model?.configured && <div className="studio-connect-banner" role="status">
           <Settings2 size={15} aria-hidden="true" />
           <span>连接导演模型，让剧组开始创作。</span>
           <Button variant="outline" size="xs" onClick={onSettings}><Plug size={13} /> 配置模型</Button>
-        </div>}
-        {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
-          <span className="studio-working-label">正在协作</span>
-          {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip" onClick={event => openWork(undefined, event.currentTarget)}>
-            <MemberIcon member={role} working animated /><span>{STUDIO_ROLES[role].name}</span>
-          </Button>)}
         </div>}
         {waitingImage && <Button size="xs" variant="outline" onClick={() => jumpToMessage(waitingImage.taskId)}>
           {waitingImage.status === 'pending' ? '前往选图' : '查看退回的图片'}
@@ -1057,6 +1049,16 @@ export default function DirectorConversation({
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources}
           mentionGroup={source => source.kind === 'chat' ? '群聊成员' : '项目资源'} renderMentionIcon={renderMentionIcon} selectedModel={model?.id ?? '选择导演模型'}
           contextHint=""
+          contextLead={<>
+            {dubbingCard}
+            <RunRecovery record={recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status))} active={active} messages={conversation} onResume={resumeRun} />
+            {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
+              {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip"
+                aria-label={`${STUDIO_ROLES[role].name}正在协作，查看成员工作`} title={`${STUDIO_ROLES[role].name}正在协作`} onClick={event => openWork(undefined, event.currentTarget)}>
+                <MemberIcon member={role} working animated /><span>{STUDIO_ROLES[role].name}</span>
+              </Button>)}
+            </div>}
+          </>}
           modelControl={model ? <AIModelSelector onManage={onSettings} className="studio-composer-model-selector" models={selectorOptions} disabled={active}
             value={{ model: model.id, effort: effortFor(model) ?? supportedEffort(model, model.reasoningEffort) ?? 'default' }}
             onChange={({ model: id, effort }) => {

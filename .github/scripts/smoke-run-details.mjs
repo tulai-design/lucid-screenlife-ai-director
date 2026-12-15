@@ -92,6 +92,30 @@ try {
   await page.click('button[aria-label="发送消息"]');
   await Promise.race([started, delay(10_000, undefined, { ref: false }).then(() => { throw new Error('Model fixture did not receive a request'); })]);
   assert.equal(await page.$('.studio-activity[data-visible="true"]'), null, 'Current chat should use its inline running indicator');
+  await page.waitForSelector('.studio-working-chip');
+  await page.waitForSelector('.studio-run-checkpoint');
+  await page.waitForSelector('.lucid-agent-trail');
+  const compact = await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const row = ['.studio-working-chip', '.studio-run-checkpoint', '[data-composer-context]'].map(box);
+    const field = box('[data-composer-field]');
+    const trail = box('.lucid-agent-trail');
+    return {
+      oneLine: Math.max(...row.map(r => r.top)) < Math.min(...row.map(r => r.bottom)),
+      readingSpace: box('[data-chat-viewport]').height > box('.studio-conversation-footer').height * 3,
+      fitsField: Math.abs(field.width - trail.width) < 1 && Math.abs(field.height - trail.height) < 1,
+    };
+  });
+  assert.deepEqual(compact, { oneLine: true, readingSpace: true, fitsField: true });
+  await page.focus('.studio-composer textarea');
+  await page.keyboard.sendCharacter('长稿粘贴后，光标所在行应该可见。\n'.repeat(20) + '结尾');
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('[data-composer-input]');
+    const overflow = viewport.scrollHeight - viewport.clientHeight;
+    return overflow > 0 && Math.abs(overflow - viewport.scrollTop) < 2;
+  });
+  await page.$eval('.studio-composer textarea', el => el.select());
+  await page.keyboard.press('Backspace');
   await page.click('.studio-main-nav a[href*="/resources"]');
   const island = await page.waitForSelector('.studio-activity[data-visible="true"]');
   await page.waitForFunction(() => document.querySelector('.studio-activity').textContent.includes('创作群聊进行中'));

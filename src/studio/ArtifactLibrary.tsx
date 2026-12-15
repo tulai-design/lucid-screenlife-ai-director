@@ -14,7 +14,7 @@ import MessageMarkdown from './MessageMarkdown';
 function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
   const stage = contractsFor(artifact.stageId);
   if (artifact.kind === 'design_sheet') return <MessageMarkdown text={artifact.body.blocks.map(block => block.markdown).join('\n\n')} />;
-  if (artifact.kind === 'manuscript') return <MessageMarkdown text={manuscriptMarkdown(artifact.stageId, artifact.body)} />;
+  if (artifact.kind === 'manuscript') return <MessageMarkdown manuscript text={manuscriptMarkdown(artifact.stageId, artifact.body)} />;
   if (artifact.kind === 'script_candidate') return <pre>{artifact.body.script}</pre>;
   if (artifact.kind === 'storyboard') return <>{artifact.body.scenes.map(scene => <section key={scene.sceneId}>
     <h3>{scene.sceneId}</h3>

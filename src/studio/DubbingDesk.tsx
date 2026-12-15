@@ -128,7 +128,7 @@ export function ChatDubbing({ review, episode, projects, capabilities, disabled 
   const noticeCurrent = notice && (!notice.node || review.rows.some(row => row.node === notice.node &&
     row.assetId === notice.assetId && row.status === '已确认'));
   const locked = busy || disabled;
-  return <section className="dub-chat" aria-label="本集配音审核">
+  return <section className="dub-chat" aria-label="本集配音审核" data-complete={complete}>
     <div className="dub-chat-bar">
       {total > 0 ? <Button className="dub-chat-toggle" size="sm" variant="ghost" aria-expanded={expanded}
         title={`共 ${total} 句，已绑定 ${total - review.missing} 句，已确认 ${review.confirmed} 句，缺配 ${review.missing} 句`}

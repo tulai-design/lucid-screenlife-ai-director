@@ -805,7 +805,7 @@ function JumpPill({
   onClick: () => void;
 }) {
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+    <div data-chat-jump="" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
       <AnimatePresence>
         {show ? (
           <motion.button
@@ -831,6 +831,7 @@ function JumpPill({
                   className="flex items-center gap-1.5 pl-1 font-medium"
                   exit={{ opacity: 0 }}
                   initial={{ opacity: 0 }}
+                  data-chat-jump-label=""
                   key="new"
                   transition={{ duration: 0.15 }}
                 >

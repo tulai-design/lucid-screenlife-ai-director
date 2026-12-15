@@ -181,7 +181,7 @@ function QuickLookDocumentDialog({ file, onOpenEpisode, onDelete, onClose }: {
       </DialogHeader>
 
       <div className="studio-modal-body studio-finder-look-scroll">
-        {file.kind === 'manuscript' && <div className="studio-finder-look-md"><MessageMarkdown text={file.resource.text} /></div>}
+        {file.kind === 'manuscript' && <div className="studio-finder-look-md"><MessageMarkdown manuscript text={file.resource.text} /></div>}
         {file.kind === 'script' && (
           file.episode.script.trim() ? (
             <pre className="studio-finder-look-code"><code>{file.episode.script}</code></pre>

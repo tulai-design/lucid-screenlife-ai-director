@@ -59,14 +59,16 @@ export default function ManuscriptReviewCard({ card, episode, resources, version
   const compareLabel = parentVersion ? `对比底稿 V${parentVersion}` : '对比底稿';
   const status = card.status;
   const { label, canReview } = draftReviewStatus(card, episode);
-  const excerpt = draft?.text.split(/\r?\n/).filter(line => line.trim() && line.replace(/^#+\s*/, '').trim() !== draft.title).slice(0, 4).join('\n');
+  const showDocumentTitle = view === 'read' && draft && /^#[ \t]+([^\r\n]+)/.exec(draft.text.trimStart())?.[1].trim() === draft.title.trim();
+  const excerpt = draft?.text.split(/\r?\n/).map(line => line.replace(/^#{1,6}\s+/, '').trim())
+    .filter(line => line && line !== draft.title).slice(0, 4).join('\n');
   return <section className="studio-finalization-card creation-paper" aria-label="定稿建议">
     <div className="creation-paper-line"><BookOpen size={16} />第 {episode.number} 集　·　原稿 V{version}
       <span data-review={canReview}>{label}</span></div>
-    <h3>{draft?.title ?? '原稿已变更或移除'}</h3>
+    {!showDocumentTitle && <h3>{draft?.title ?? '原稿已变更或移除'}</h3>}
     {draft && <>
       {view === 'closed' && <p className="creation-excerpt">{excerpt || card.reason}</p>}
-      {view === 'read' && <div className="studio-draft-reader studio-resource-text"><MessageMarkdown text={draft.text} /></div>}
+      {view === 'read' && <div className="studio-draft-reader studio-resource-text"><MessageMarkdown manuscript text={draft.text} /></div>}
       {view === 'compare' && parent && <DraftChanges before={parent.text} after={draft.text} />}
       <div className="studio-draft-links" role="group" aria-label={`原稿 V${version} 操作`}>
         <Button variant="ghost" size="sm" aria-expanded={view === 'read'} onClick={() => toggle('read')}>

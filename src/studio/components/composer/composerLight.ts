@@ -55,7 +55,7 @@ export interface ComposerGeometry {
   compact: boolean;
 }
 
-export function computeGeometry(bw: number, bh: number, compact: boolean): ComposerGeometry {
+export function computeGeometry(bw: number, bh: number, compact: boolean, radius: number): ComposerGeometry {
   const padX = compact ? 38 : 88;
   const padTop = compact ? 42 : 76;
   const padBottom = compact ? 22 : 44;
@@ -66,7 +66,7 @@ export function computeGeometry(bw: number, bh: number, compact: boolean): Compo
     by: padTop,
     bw: Math.max(1, Math.round(bw)),
     bh: Math.max(1, Math.round(bh)),
-    radius: compact ? 20 : 22,
+    radius,
     compact,
   };
 }

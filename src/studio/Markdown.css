@@ -1,0 +1,139 @@
+/* One typographic scale for the transcript, documents and previews. */
+.studio-markdown {
+  --prose-accent: light-dark(#3159a1, #a8caff);
+  --prose-rule: color-mix(in srgb, var(--studio-ink) 16%, transparent);
+  --paragraph-gap: .78em;
+  min-width: 0;
+  max-width: 100%;
+  color: light-dark(#252e40, #dce3ef);
+  font: 400 15px/1.8 var(--font-ui);
+  letter-spacing: .008em;
+  line-break: strict;
+  overflow-wrap: anywhere;
+  text-autospace: normal;
+}
+.studio-markdown :where(p, li) { text-wrap: pretty; }
+.studio-markdown > *, .studio-markdown :where(li, blockquote) > * { margin-block: 0; }
+.studio-markdown > * + * { margin-block-start: var(--paragraph-gap); }
+.studio-markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--studio-ink);
+  font-weight: 640;
+  line-height: 1.45;
+  letter-spacing: .005em;
+  text-wrap: balance;
+}
+.studio-markdown h1 { font-size: 1.6em; line-height: 1.4; }
+.studio-markdown h2 { font-size: 1.3em; }
+.studio-markdown h3 { font-size: 1.14em; }
+.studio-markdown h4 { font-size: 1.06em; }
+.studio-markdown h5 { font-size: 1em; }
+.studio-markdown h6 { font-size: .95em; color: var(--studio-muted); }
+.studio-markdown > * + :is(h1, h2, h3, h4, h5, h6) { margin-block-start: 1.4em; }
+.studio-markdown > :is(h1, h2, h3, h4, h5, h6) + * { margin-block-start: .48em; }
+.studio-markdown > h1 + p { margin-block-start: .8em; }
+.studio-markdown :is(strong, [data-streamdown='strong']) { font-weight: 650; color: var(--studio-ink); }
+.studio-markdown a {
+  color: var(--prose-accent); text-decoration: underline; text-underline-offset: .2em;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-decoration-thickness: 1px;
+}
+.studio-markdown a:hover { text-decoration-color: currentColor; }
+.studio-markdown ::selection { color: inherit; background: color-mix(in srgb, var(--studio-blue) 24%, transparent); }
+
+/* Quotations and scene breaks use the same ink as the surrounding text. */
+.studio-markdown blockquote {
+  padding: .15em 0 .15em 1.18em;
+  border: 0;
+  background: linear-gradient(transparent, var(--prose-accent) 18% 82%, transparent) left / 2px 100% no-repeat;
+  color: color-mix(in srgb, var(--studio-ink) 82%, var(--studio-muted));
+  font: inherit;
+}
+.studio-markdown blockquote > * + * { margin-block-start: .38em; }
+.studio-markdown > blockquote:not(:first-child), .studio-markdown > blockquote + p { margin-block-start: 1.1em; }
+.studio-markdown hr {
+  height: 1px; border: none; background: linear-gradient(90deg, var(--prose-rule) 65%, transparent);
+}
+.studio-markdown > hr:not(:first-child) { margin-block-start: 1.6em; }
+.studio-markdown > hr + * { margin-block-start: 1.15em; }
+
+/* Hanging markers keep wrapped lines aligned, including nested and mixed task lists. */
+.studio-markdown :is(ol, ul) { padding-inline-start: 1.55em; list-style-position: outside; }
+.studio-markdown li { padding: 0 0 0 .22em; }
+.studio-markdown li::marker { color: var(--prose-accent); font: 550 .9em var(--font-ui); font-variant-numeric: tabular-nums; }
+.studio-markdown li > p { display: block; }
+.studio-markdown li > :is([data-streamdown='table-wrapper'], [data-streamdown='code-block']) { margin-block: .65em; }
+.studio-markdown li + li, .studio-markdown li > :is(ol, ul), .studio-markdown li > * + p { margin-top: .32em; }
+.studio-markdown li > :is(ol, ul) { padding-inline-start: 1.28em; }
+.studio-markdown li > ul { list-style-type: circle; }
+.studio-markdown .task-list-item { position: relative; list-style: none; }
+.studio-markdown .task-list-item input[type='checkbox'] { position: absolute; inset: .48em auto auto -1.28em; width: .92em; height: .92em; }
+.studio-markdown sup { color: var(--prose-accent); font: 550 .72em/0 var(--font-ui); }
+.studio-markdown sup a, .studio-markdown .footnotes a[href^='#'] { text-decoration: none; }
+.studio-markdown .footnotes { border-top: 1px solid var(--prose-rule); margin-top: 1.6em; padding-top: .85em; color: var(--studio-muted); font: 400 .86em/1.7 var(--font-ui); }
+
+/* Tables share the reading column. Wide data and code scroll within their own block. */
+.studio-markdown [data-streamdown='table-wrapper'], .studio-markdown [data-streamdown='table-wrapper'] > div {
+  min-width: 0; border: none; border-radius: 0; background: none; padding: 0;
+}
+.studio-markdown :is([data-streamdown='table-wrapper'] > div, [data-streamdown='code-block-body']) {
+  overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-color: var(--studio-border-strong) transparent;
+}
+.studio-markdown table {
+  width: 100%; border-collapse: collapse; border-block: 1px solid var(--prose-rule); overflow-wrap: normal;
+  font: 400 .9em/1.62 var(--font-ui); font-variant-numeric: tabular-nums; letter-spacing: 0;
+}
+.studio-markdown :is(thead, tr) { border: none; background: none; }
+.studio-markdown :is(th, td) { padding: .62em .9em; border: none; border-block-end: 1px solid var(--studio-border); vertical-align: baseline; font-size: inherit; }
+.studio-markdown th { background: var(--studio-inset); font-weight: 600; color: var(--studio-ink); border-color: var(--prose-rule); }
+.studio-markdown td { min-width: min(7em, 28vw); }
+.studio-markdown td:first-child, .studio-markdown td[style*='text-align: right'] { min-width: auto; }
+.studio-markdown [data-streamdown='inline-code'] {
+  padding: .08em .32em; border-radius: .3em; box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  color: light-dark(#254a87, #bbd6fc); background: light-dark(#325a9c0e, #a8ceff12);
+  font: 450 .87em/1.5 var(--studio-mono); letter-spacing: 0; text-autospace: no-autospace;
+}
+.studio-markdown [data-streamdown='code-block'] {
+  gap: 0; padding: 0; border: none; border-radius: 13px; background: var(--studio-inset); letter-spacing: 0;
+}
+.studio-markdown [data-streamdown='code-block-header'] { height: 40px; padding: 0 14px; color: var(--studio-muted); }
+.studio-markdown [data-streamdown='code-block-header'] > span { margin: 0; font: 550 11px var(--studio-mono); text-transform: uppercase; letter-spacing: .08em; }
+.studio-markdown [data-streamdown='code-block-actions'] { border: none; background: none; padding: 0 4px; }
+.studio-markdown [data-streamdown='code-block-copy-button'] { color: var(--studio-muted); }
+.studio-markdown [data-streamdown='code-block-copy-button']:hover { color: var(--studio-ink); }
+.studio-markdown [data-streamdown='code-block-body'] { background: none; border: none; padding: 0 15px 15px; }
+.studio-markdown pre { margin: 0; font: 400 13.5px/1.7 var(--studio-mono); white-space: pre; tab-size: 2; text-autospace: no-autospace; }
+
+/* Manuscripts keep dialogue breaks and a shorter measure than production notes. */
+.studio-manuscript {
+  --paragraph-gap: .6em;
+  max-width: 38em; margin-inline: auto; font-size: 16px; line-height: 1.9; letter-spacing: .015em;
+}
+.studio-manuscript :is(p, h2, h3) { white-space: pre-line; }
+.studio-manuscript > :is(h1, h2) { text-align: center; letter-spacing: .04em; }
+.studio-manuscript > h1 { font-size: 1.5em; }
+.studio-manuscript > h2 { font-size: 1.2em; }
+.studio-manuscript > h2 + p { margin-block-start: 1em; }
+.studio-manuscript hr {
+  width: 4.5em; height: .36em; margin-inline: auto;
+  background: radial-gradient(circle, currentColor 0 .1em, transparent .13em) center / 1.5em 100% repeat-x;
+  color: color-mix(in srgb, var(--studio-muted) 70%, transparent);
+}
+.studio-manuscript :is(button, .studio-markdown-image-actions) { letter-spacing: 0; }
+.studio-reasoning .studio-markdown, .studio-design-brief .studio-markdown {
+  --paragraph-gap: .62em;
+  color: color-mix(in srgb, var(--studio-ink) 60%, var(--studio-muted)); font-size: 14px; line-height: 1.7;
+}
+.studio-reasoning .studio-markdown :is(h1,h2,h3) { font: 600 1.1em/1.5 var(--font-ui); }
+.studio-markdown > [data-leadin]:not(:first-child) { margin-block-start: 1.1em; }
+.studio-markdown > [data-leadin] + :is(p, ul, ol) { margin-block-start: .26em; }
+.studio-markdown [id] { scroll-margin-block: 2em; }
+.studio-markdown :target { background-color: var(--studio-blue-wash); }
+.creation-paper .studio-manuscript > h1:first-child { margin-block: .5em; }
+@media (max-width: 810px) {
+  .studio-markdown { font-size: 14.5px; }
+  .studio-markdown h1 { font-size: 1.5em; }
+  .studio-markdown h2 { font-size: 1.24em; }
+  .studio-markdown h3 { font-size: 1.12em; }
+  .studio-markdown blockquote { padding-inline-start: .9em; }
+  .studio-markdown :is(th,td) { padding-inline: .62em; }
+  .studio-manuscript { font-size: 15px; line-height: 1.88; }
+}

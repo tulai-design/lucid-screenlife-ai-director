@@ -230,11 +230,12 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       if (bw < 20 || bh < 20) return;
 
       const compact = window.innerWidth <= 640 || bw < 420;
+      const radius = parseFloat(getComputedStyle(fieldEl).borderTopLeftRadius);
       const prev = st.geo;
-      const sizeChanged = !prev || Math.abs(prev.bw - bw) > 1 || Math.abs(prev.bh - bh) > 1 || prev.compact !== compact;
+      const sizeChanged = !prev || Math.abs(prev.bw - bw) > 1 || Math.abs(prev.bh - bh) > 1 || prev.compact !== compact || prev.radius !== radius;
       if (!sizeChanged && !forceRebuild) return;
 
-      const geo = computeGeometry(bw, bh, compact);
+      const geo = computeGeometry(bw, bh, compact, radius);
       st.geo = geo;
       st.plates = buildLightPlates(geo, st.isDark);
 
@@ -342,10 +343,11 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
     // Welcome awakening pulse: plays once on initial welcome view
     let welcomeTimer = 0;
     if (welcome && !st.welcomePlayed) {
-      st.welcomePlayed = true;
       st.welcomeCooldownUntil = performance.now() + ACTIVATION_DURATION_MS + 700;
       welcomeTimer = window.setTimeout(() => {
         if (!st.hidden && st.geo) {
+          // Strict Mode can cancel the first timer before the pulse actually plays.
+          st.welcomePlayed = true;
           startActivation();
         }
       }, 220);

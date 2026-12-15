@@ -169,7 +169,6 @@
 }
 .studio-episode-draft-tools [data-slot='select-value'] { display: block; text-overflow: ellipsis; text-align: start; flex: 1; overflow: hidden; }
 .studio-episode-prose { margin: 18px auto; max-width: 42em; font-size: 15px; line-height: 1.85; overflow-wrap: anywhere; }
-.studio-episode-prose .studio-markdown h3 { font-size: 16px; font-weight: 600; }
 
 @media (prefers-reduced-motion: no-preference) {
   .studio-episode-still { animation: episode-reveal .48s var(--studio-ease-expressive); }

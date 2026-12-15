@@ -135,6 +135,8 @@ interface AIComposerProps {
    * and Send waits until something is taken out.
    */
   tokenLimit?: number;
+  /** Persistent workspace details alongside the transient composer status. */
+  contextLead?: ReactNode;
   contextHint?: string;
   mentionLabel?: string;
   mentionGroup?: (source: ComposerSource) => string;
@@ -1080,7 +1082,7 @@ function ContextBar({
   }
 
   return (
-    <div className="flex h-10 items-center gap-2 pr-3 pl-1" data-composer-context="" data-mode={barMode}>
+    <div className="flex h-10 items-center gap-2 pr-3 pl-1" data-composer-context="" data-mode={barMode} data-notice={notice ? "" : undefined}>
       <div className="relative h-full min-w-0 flex-1">
         <AnimatePresence initial={false} mode="popLayout">
           {barMode === "hint" && (
@@ -1314,6 +1316,7 @@ export default function AIComposer({
   maxFileSize = 20 * MB,
   onError,
   tokenLimit,
+  contextLead,
   contextHint = "输入 @ 引用项目素材",
   mentionLabel = "引用项目素材",
   mentionGroup,
@@ -1353,6 +1356,7 @@ export default function AIComposer({
     onModelChange?.(value);
   };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const inputScrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const startedAtRef = useRef(0);
   const noticeIdRef = useRef(0);
@@ -1441,6 +1445,15 @@ export default function AIComposer({
     el.setSelectionRange(next, next);
     setCaret(next);
   });
+
+  // The grid scrolls outside the textarea, so pasting at the end can leave the caret offscreen.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    const viewport = inputScrollRef.current;
+    if (el && viewport && document.activeElement === el && el.selectionStart === value.length) {
+      viewport.scrollTop = viewport.scrollHeight;
+    }
+  }, [value]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -1753,7 +1766,7 @@ export default function AIComposer({
   } else if (shiftHeld) {
     keyFace = "newline";
   }
-  const showContext = contextHint || items.length > 0 || Boolean(run || notice);
+  const showContext = contextHint || items.length > 0 || busy || Boolean(run || notice);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1781,23 +1794,26 @@ export default function AIComposer({
         }}
       >
         <div className={showContext || footer ? "rounded-[22px] bg-black/[0.04] p-1 dark:bg-white/[0.05]" : undefined} data-composer-shell="">
-          {showContext && <ContextBar
-            hint={contextHint}
-            onMention={insertAt}
-            items={items}
-            notice={notice}
-            onFind={findSource}
-            onHover={setHovered}
-            onRemoveSource={removeSource}
-            onRemoveUpload={(id) =>
-              setUploads((current) => current.filter((u) => u.id !== id))
-            }
-            run={run}
-            active={busy}
-            startedAt={runStartedAt ?? startedAtRef.current}
-            tokenLimit={tokenLimit}
-            totalTokens={totalTokens}
-          />}
+          <div data-composer-meta="">
+            {contextLead}
+            {showContext && <ContextBar
+              hint={contextHint}
+              onMention={insertAt}
+              items={items}
+              notice={notice}
+              onFind={findSource}
+              onHover={setHovered}
+              onRemoveSource={removeSource}
+              onRemoveUpload={(id) =>
+                setUploads((current) => current.filter((u) => u.id !== id))
+              }
+              run={run}
+              active={busy}
+              startedAt={runStartedAt ?? startedAtRef.current}
+              tokenLimit={tokenLimit}
+              totalTokens={totalTokens}
+            />}
+          </div>
 
           <div className="relative" data-composer-stage="">
             {fieldBackdrop}
@@ -1833,7 +1849,7 @@ export default function AIComposer({
             </label>
             {/* The backdrop and the textarea share one grid cell. The
                 backdrop sets the height, so the box grows with the text. */}
-            <div data-composer-input="" className="max-h-60 overflow-y-auto">
+            <div ref={inputScrollRef} data-composer-input="" className="max-h-60 overflow-y-auto">
               <div className="grid text-[15px] leading-relaxed [@media(pointer:coarse)]:text-base">
                 <div
                   aria-hidden="true"

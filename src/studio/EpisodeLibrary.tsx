@@ -255,7 +255,7 @@ function EpisodeDrafts({ manuscripts, episodes, episode, onChooseManuscript, onN
         ? <Button variant="ghost" disabled={choosing} onClick={() => void select()}>取消定稿</Button>
         : <Button variant="ghost" disabled={choosing} onClick={() => void select(preview.id)}><Check />设为本集定稿</Button>)}
     </div>}
-    {preview ? <article className="studio-episode-prose" aria-label={preview.title}><MessageMarkdown text={preview.text} /></article>
+    {preview ? <article className="studio-episode-prose" aria-label={preview.title}><MessageMarkdown manuscript text={preview.text} /></article>
       : <div className="studio-episode-empty"><FileText /><strong>本集还没有原稿</strong>
         <Button variant="ghost" onClick={onOpenChat}><MessageCircle />在群聊中创作</Button>
       </div>}

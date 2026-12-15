@@ -33,6 +33,13 @@ export default function RunRecovery({record,active,messages,onResume}:{record?:R
   const failed = !active && record.status === 'failed';
   const title = failed ? '运行失败' : RUN_STAGE_LABELS[record.stage];
   const summary = waiting ? '等待群主确认原提案' : active ? '检查点已保存' : record.reason ? diagnosticSummary(record.reason) : '上次运行未完成，可从已保存交付继续';
+  if (active && !waiting && record.status !== 'failed') {
+    const previous = record.lastCompletedStage !== 'INIT' && record.lastCompletedStage !== record.stage
+      ? `，上一步已完成${RUN_STAGE_LABELS[record.lastCompletedStage]}` : '';
+    return <div className="studio-run-checkpoint" role="status" title={`${title} · ${summary}${previous}`}>
+      <CheckCircle2 size={14} aria-hidden="true" />{title}<span className="sr-only">，{summary}{previous}</span>
+    </div>;
+  }
   const showDiagnostics = !active && !waiting && (failed || Boolean(record.reason && summary !== record.reason));
   const sections = showDiagnostics ? [
     ...(record.reason ? [{ title: '检查点记录', text: record.reason }] : []),

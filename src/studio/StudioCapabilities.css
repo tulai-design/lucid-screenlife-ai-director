@@ -66,8 +66,6 @@
 .studio-skill-assigned .studio-member-icon { width: 22px; height: 22px; }
 .studio-skill-assigned [data-slot='button'] { color: var(--page-accent); margin-left: auto; border-radius: 20px; background: var(--page-soft); height: 36px; padding-inline: 14px; }
 .studio-skill-body { max-width: 50em; margin: 22px auto 0; padding-inline: var(--reading-pad); font: 400 15px/1.95 var(--font-ui); color: color-mix(in srgb, var(--studio-ink) 90%, transparent); }
-.studio-skill-body .studio-markdown :where(h1,h2,h3) { margin: 1.55em 0 .6em; color: var(--studio-ink); font-weight: 590; }
-.studio-skill-body .studio-markdown :where(p,li) { margin: .65em 0; }
 
 /* Service controls sit in the colors of their media. Local tools stay compact. */
 .studio-tools-page .studio-page-search { width: clamp(230px, 23vw, 342px); }

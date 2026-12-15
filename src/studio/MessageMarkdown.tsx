@@ -1,4 +1,4 @@
-import { Children, createContext, isValidElement, useContext, useMemo, useState } from 'react';
+import { Children, createContext, isValidElement, useContext, useId, useMemo, useState } from 'react';
 import { Streamdown, defaultRehypePlugins, type Components } from 'streamdown';
 import { cjk } from '@streamdown/cjk';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,7 @@ import { citationId, normalizeSourceUrl } from '../director/citations';
 import type { SearchSource } from '../director/agentProtocol';
 
 // The sanitizer drops unsafe protocols. Links and images below have stricter app-specific renderers.
-const rehypePlugins = [defaultRehypePlugins.sanitize];
+const rehypePlugins = [defaultRehypePlugins.sanitize, defaultRehypePlugins.undoubleClobberPrefix];
 const plugins = { cjk };
 const isWebUrl = (value: string) => /^https?:\/\//i.test(value);
 const ImageLibraryLink = createContext<((url: string) => void) | undefined>(undefined);
@@ -32,7 +32,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   </span>;
 }
 
-const MarkdownLink: NonNullable<Components['a']> = ({ href, children }) => {
+const MarkdownLink: NonNullable<Components['a']> = ({ href, children, id: anchor, 'aria-label': label }) => {
   const citations = useContext(CitationContext);
   if (Children.toArray(children).some(child => isValidElement(child) && child.type === components.img)) return <span>{children}</span>;
   if (!href) return <span>{children}</span>;
@@ -41,7 +41,7 @@ const MarkdownLink: NonNullable<Components['a']> = ({ href, children }) => {
     const source = citations.byId.get(id);
     return source ? <AICitation sources={[source]} /> : <sup title="这条引用没有对应来源">{children}</sup>;
   }
-  if (href.startsWith('#')) return <a href={href}>{children}</a>;
+  if (href.startsWith('#')) return <a href={href} id={anchor} aria-label={label}>{children}</a>;
   if (!isWebUrl(href)) return <span>{children}</span>;
   const source = citations?.byUrl.get(normalizeSourceUrl(href) ?? '');
   if (source && (typeof children === 'number' || typeof children === 'string' && /^\[?\d{1,3}\]?$/.test(children.trim()))) return <AICitation sources={[source]} />;
@@ -50,13 +50,21 @@ const MarkdownLink: NonNullable<Components['a']> = ({ href, children }) => {
 
 const components: Components = {
   a: MarkdownLink,
+  p: ({ children, node }) => {
+    const only = node?.children.length === 1 ? node.children[0] : undefined;
+    const lead = only?.type === 'element' && only.tagName === 'strong';
+    return <p data-leadin={lead || undefined}>{children}</p>;
+  },
   img: ({ src, alt }) => <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
 };
 const controls = { code: { copy: true, download: false }, table: false };
 
-export default function MessageMarkdown({ text, streaming = false, onSaveImage, sources }: {
-  text: string; streaming?: boolean; onSaveImage?(url: string): void; sources?: SearchSource[];
+export default function MessageMarkdown({ text, streaming = false, manuscript = false, onSaveImage, sources }: {
+  text: string; streaming?: boolean; manuscript?: boolean; onSaveImage?(url: string): void; sources?: SearchSource[];
 }) {
+  // Several messages can use the same footnote number in one transcript.
+  const scope = useId();
+  const footnotes = useMemo(() => ({ clobberPrefix: `user-content-${scope}-`, footnoteLabel: '脚注', footnoteBackLabel: '返回正文' }), [scope]);
   const links = useMemo(() => {
     if (!sources) return undefined;
     const byId = new Map<string, CitationSource>();
@@ -72,7 +80,8 @@ export default function MessageMarkdown({ text, streaming = false, onSaveImage, 
   }, [sources]);
   return <ImageLibraryLink.Provider value={streaming ? undefined : onSaveImage}>
     <CitationContext.Provider value={links}>
-      <Streamdown className="studio-markdown" mode={streaming ? 'streaming' : 'static'} isAnimating={streaming}
+      <Streamdown className={manuscript ? 'studio-markdown studio-manuscript' : 'studio-markdown'} mode={streaming ? 'streaming' : 'static'} isAnimating={streaming}
+        remarkRehypeOptions={text.includes('[^') ? footnotes : undefined}
         skipHtml rehypePlugins={rehypePlugins} plugins={plugins} components={components} controls={controls} lineNumbers={false}>{text}</Streamdown>
     </CitationContext.Provider>
   </ImageLibraryLink.Provider>;
