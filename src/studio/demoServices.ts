@@ -29,16 +29,16 @@ export function updateTools(change: ToolSettingChange) {
 
 function reply(input: AgentInput, role: StudioRole) {
   const request = input.messages.at(-1)?.text ?? '';
-  if (input.manuscriptDecision || request.includes('已确认原稿')) return '原稿已定。我会把「镜头盖」留给夏澄自己拆穿。接下来请摄影排三个镜头，看看她在哪一秒入画最有意思。';
+  if (input.manuscriptDecision || request.includes('已确认原稿')) return '原稿已定。接下来请摄影排三个镜头，看看林晚在哪一秒入画最有意思。';
   if (/发布|导出|配音|生成图/.test(request)) return '自由体验可以在「舞台」里看成片、调整节奏。配音生成、导出和发布需要进入正式导演台。';
   if (!input.script.trim()) return '这是一集空白剧本。可以在「项目」里打开示例，或在「剧本」里导入一份 JSONL，再到「舞台」预览。体验版只提供预设回复。';
   if (input.stageBinding.stageId === 'win7') return '打开「舞台」播放这集桌面故事。试着在「剧本」里找一条 `qq.incoming`，改掉收到的消息，再从这一场开始播放。';
   if (role === 'sound_designer' || /音乐|音效|声音/.test(request)) return '让最后一句先安静半秒。可以在「剧本」里找到 `pause`，把停顿调到 `500`，再听一次铃声落在哪里。';
   if (role === 'cinematographer' || role === 'art_director' || /镜头|分镜|画面/.test(request)) return '试试让镜头在最后一句慢慢拉远。打开「剧本」，把最后一句的 `camera` 从 `push` 换成 `pull`，再到「舞台」比较。';
   if (/预览|播放|试跑|舞台|时间轴/.test(request)) return '点输入框下方的「舞台」，可以播放、暂停或拖动进度。再打开剪辑，试试把最后一句多留一秒。';
-  if (/结尾|改写|悬疑|反转|甜|明天/.test(request) || role === 'writer') {
+  if (/结尾|改写|悬疑|反转|甜|循环/.test(request) || role === 'writer') {
     const ending = /悬疑|反转|悬念/.test(request) ? endings.surprise : endings.promise;
-    return `试试这个结尾，给夏澄一句话就够了。\n\n> ${ending.text}\n\n在「剧本」里替换最后一句，再打开「舞台」看效果。`;
+    return `试试这个结尾，把最后一句留给林晚。\n\n> ${ending.text}\n\n在「剧本」里替换最后一句，再打开「舞台」看效果。`;
   }
   return `《${input.title}》的剧本已经在这里了。先点「舞台」看看，再回到「剧本」改一句台词。\n\n也可以试试发 **换个悬疑结尾**，或者 @摄影 讨论最后一个镜头。`;
 }
@@ -49,26 +49,26 @@ function sampleScene(request: string, role: StudioRole): DemoLine[] | undefined 
     const twist = request.includes('悬疑');
     const ending = twist ? 'surprise' : 'promise';
     return [{ member: role, ending, text: twist
-      ? `我会保留夏澄笑他没摘镜头盖的那一下。让她接过 DV，想看看刚才拍到了什么，笑着笑着突然停一下。
+      ? `我会保留她合上小本子的那一下，故意露出一副没听清的调皮表情，把最后四秒切换成故障闪回。
 
 > ${endings.surprise.text}
 
-这句一出来，刚才还挺好笑的镜头盖就成了线索。你可以先在下面看一遍，再决定要不要把它用到这一集。`
-      : `我想给夏澄一个再见他的借口。她明明已经毕业了，偏偏舍不得脱下校服。
+这句一出来，时间循环又要重新开始了。你可以先在下面看一遍，再决定要不要把它用到这一集。`
+      : `我想让林晚直接亮出底牌——其实前十六次循环有一半是她自己按表帮他重来的。
 
 > ${endings.promise.text}
 
-这版我把最后几秒留给她的表情。点播放看看，你觉得男生听懂了吗？` }];
+这版我把最后几秒留给星芒和她的笑容。点播放看看，气氛是不是刚好从搞笑切回心动？` }];
   }
   if (/生图|配图|生成.{0,6}图|画一?张|画个|画一下|画一?幅/.test(request) && !/不要|不用|先别|别画/.test(request)) {
-    return [{ member: 'art_director', text: '我用《下一班，明天见》的站台和夏澄演示一次生图。图片可以放大看，点开后还能进入资源库。', media: ['station', 'smile'] }];
+    return [{ member: 'art_director', text: '我用《循环第 17 次的告白》的暮色天台和林晚立绘演示一次生图。图片可以放大看，点开后还能进入资源库。', media: ['rooftop', 'linwan'] }];
   }
   if (/构思一幕|故事节拍/.test(request)) return guideScene('story');
   if (/撰写一份故事原稿/.test(request)) return guideScene('story').filter(line => line.member === 'writer');
   if (/设计每场首帧|画分镜|设计分镜/.test(request)) return guideScene('picture').filter(line => line.member === 'cinematographer');
   if (/试听|逐 Beat 声音/.test(request)) return guideScene('sound');
   if (/编排可回放的 JSONL/.test(request)) return guideScene('cut');
-  if (/核查阅读时长/.test(request)) return [{ member: 'qc_reviewer', text: '这版可以重点看两个地方。\n\n- **第 7.5 秒**，夏澄入画时，上一句「我就倒回来听」要来得及读完。\n- **第 11 秒**，留意进站铃有没有盖过最后一句。\n\n我把时间点列给你了，点「舞台」可以拖到对应的画面。体验版不会发起自动审片。' }];
+  if (/核查阅读时长/.test(request)) return [{ member: 'qc_reviewer', text: '这版可以重点看两个地方。\n\n- **第 7.4 秒**，林晚入画时，上一句二倍速表白要留足笑点反应时间。\n- **第 11 秒**，留意时钟铃声有没有和最后一句反转刚好卡在同一拍。\n\n我把时间点列给你了，点「舞台」可以拖到对应的画面。体验版不会发起自动审片。' }];
 }
 
 function pause(ms: number, signal: AbortSignal) {
@@ -118,10 +118,10 @@ export async function respond(input: AgentInput, signal: AbortSignal, emit: (eve
     const media: NonNullable<AgentInput['assetCatalog']> = [];
     for (const key of line.media ?? []) {
       const asset = input.assetCatalog?.filter(item => item.name === samples[key][1]).at(-1);
-      if (key === 'station' || key === 'smile') {
+      if (key === 'rooftop' || key === 'linwan') {
         const toolId = crypto.randomUUID();
-        const image = { size: key === 'station' ? '16:9' : '3:4' };
-        const label = key === 'station' ? '海边车站' : '夏澄立绘';
+        const image = { size: key === 'rooftop' ? '16:9' : '3:4' };
+        const label = key === 'rooftop' ? '暮色天台' : '林晚立绘';
         const tool = { id: toolId, name: 'generate_image', image };
         // Use the normal message lifecycle and reveal animation, without submitting a generation job.
         for (const phase of ['构图', '上色']) {

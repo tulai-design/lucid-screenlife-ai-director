@@ -49,6 +49,66 @@ export const builtins = {
     "type": "image",
     "file": "classroom.webp",
     "sha256": "08abca010ebcee3dc9c0db96d9e91e3953183d4304467924f5b48d7eb225af4a"
+  },
+  "rooftop.dusk": {
+    "type": "image",
+    "file": "rooftop.jpg",
+    "sha256": "7b3f03571ccc8edd457187f6d8d26121d60bc229b9f890b832076db91d1556bf"
+  },
+  "hallway.sunset": {
+    "type": "image",
+    "file": "hallway-sunset.jpg",
+    "sha256": "5f9a7098c45477909e9da9f7edbc92003e2620ce0e691f5fceff9fa4559d8ad5"
+  },
+  "rain.road": {
+    "type": "image",
+    "file": "rain-road.jpg",
+    "sha256": "43f2258fea4fc3ae994efd9128f95929f7a108abd312ebb47b5552ed3c5ad89f"
+  },
+  "linwan.tease": {
+    "type": "image",
+    "file": "linwan-tease.png",
+    "sha256": "b3201908f80046c2f70416eed05f9520b6b0bfde138d12d905d0f8da66c451dc"
+  },
+  "linwan.laugh": {
+    "type": "image",
+    "file": "linwan-laugh.png",
+    "sha256": "50bbea505741162a31870edddbe36f05c996bb50185d483b85f4d70de963dd36"
+  },
+  "bgm.upbeat": {
+    "type": "audio",
+    "file": "bgm-upbeat.mp3",
+    "sha256": "72a1c62f239033926425b07dde9b0cb192bd49430828a2d84ca14d75188640cc"
+  },
+  "bgm.sunset": {
+    "type": "audio",
+    "file": "bgm-sunset.mp3",
+    "sha256": "0cae8df611785305eb62fc05e773e697ff80ca94bb5768594cd1b842a94e64f5"
+  },
+  "bgs.breeze": {
+    "type": "audio",
+    "file": "bgs-breeze.mp3",
+    "sha256": "7233c0101e7dc212f370f825e8c34f174b40b200abc0fe46d96944136f4b6def"
+  },
+  "se.rewind": {
+    "type": "audio",
+    "file": "se-rewind.mp3",
+    "sha256": "51724e426599b4616e2fb3d21e221753291e7601102db4d1f2849513adf67728"
+  },
+  "se.powerdown": {
+    "type": "audio",
+    "file": "se-powerdown.mp3",
+    "sha256": "e6c8d04a7501866a4a65864096085dbf5b745aa9acbc3ebaa9547cf95ca5f659"
+  },
+  "se.chime": {
+    "type": "audio",
+    "file": "se-chime.mp3",
+    "sha256": "37bff82fb724f800dc2787ba9d86ec2afeeae68b06346056a52ed19997ccf3d6"
+  },
+  "se.vibe": {
+    "type": "audio",
+    "file": "se-vibe.mp3",
+    "sha256": "42bfe16dff4dc5cb0ec6b0eee647f0e882aa5aea01fd93837fe93ae698faa5c8"
   }
 } as const;
 export const bundledUrl = (file: string) => `/galgame/last-train/${file}`;

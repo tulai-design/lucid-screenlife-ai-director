@@ -87,7 +87,7 @@ export default function StudioDemo() {
           <div className="demo-crew"><CrewPortrait role={step === 1 ? 'writer' : 'director'} />{step === 1 ? '编剧' : '导演'}</div>
           {step === 0 && <>
             <h1>先给我一句灵感。</h1>
-            <p>试着把下面这段想法发给剧组。接下来，你来决定镜头里的两个人怎么告别。</p>
+            <p>把这段想法发给剧组，再决定天台上的时间要不要往前走。</p>
             <div className="demo-brief">
               <p>{brief}</p>
               <Button className="demo-primary" onClick={() => setStep(1)}>发送示例 <ArrowUp /></Button>
@@ -95,11 +95,11 @@ export default function StudioDemo() {
           </>}
           {step === 1 && <>
             <h1>把最后一句留给她。</h1>
-            <p>他嘴上说要留个纪念，镜头盖都忘了开。夏澄会怎么接这句话？</p>
+            <p>他一口气喊完了告白。林晚要答应他，还是再按一次表？</p>
           </>}
           {step === 2 && <>
             <h1>看看这一版。</h1>
-            <p>{ending === 'promise' ? '说到「明天」时，镜头慢慢推近。让她红着脸，在花瓣里把话说完。' : '说到「明天」时，画面突然有了旧录像带的杂讯。仔细看她的表情。'}</p>
+            <p>{ending === 'promise' ? '镜头慢慢推近。林晚笑着喊出「男朋友」，时间终于往前走了。' : '听到「第十八次」时，留意那声铃响。她又按了一次表。'}</p>
           </>}
         </div>
         {step > 0 && <>
@@ -116,10 +116,10 @@ export default function StudioDemo() {
       </section>
       <section className="demo-scene" ref={scene} aria-label="示例作品">
         <div className="demo-scene-name"><Clapperboard />{title}<span>视觉小说</span></div>
-        {step === 0 && <div className="demo-poster"><h2>下一班，<br />明天见</h2></div>}
+        {step === 0 && <div className="demo-poster"><img src="/stories/loop-17-confession/assets/title.webp" alt={title} /></div>}
         {step === 1 && <div className="demo-script">
-          <h2>海边小站 · 黄昏</h2>
-          <dl>{[...lines, { speaker: '夏澄', text: endings[ending].text }].map(({ speaker, text }, i) =>
+          <h2>高三教学楼天台 · 暮色</h2>
+          <dl>{[...lines, { speaker: '林晚', text: endings[ending].text }].map(({ speaker, text }, i) =>
             <div key={i}><dt>{speaker}</dt><dd>{text}</dd></div>)}</dl>
         </div>}
         {step === 2 && <DemoPlayer key={ending} ending={ending} />}

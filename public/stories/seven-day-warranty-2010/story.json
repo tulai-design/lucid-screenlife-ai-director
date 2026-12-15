@@ -1,11 +1,18 @@
 {
   "id": "seven-day-warranty-2010",
-  "title": "七天包换（2010 桌面微恐悬疑短片）",
-  "description": "根据原著短篇《七天包换》完整改编：周明在电脑城三楼拐角花 1400 块收了台九成新联想 G460 并签下七天包换保修单，深夜登录前机主「北风吹」QQ 后，在断网红叉状态下收到 402 防盗门照片与记事本自动续写……",
+  "title": "七天包换（2010 桌面微恐悬疑）",
+  "description": "周明在电脑城三楼拐角花 1400 块收了台九成新联想 G460，并签下七天包换保修单。深夜登录前机主「北风吹」QQ 后，他在扯断网线的死寂里收到了 402 防盗门照片与记事本自动续写……",
   "script": "story.jsonl",
-  "author": "user",
+  "author": "入戏 · Lucid",
   "tags": ["2010", "七天包换", "微恐", "悬疑", "QQ2010", "Win7", "搜狗输入法"],
   "assets": [
+    "./assets/cover.webp",
+    "./assets/title.webp",
+    "./assets/portrait-zhouming.webp",
+    "./assets/portrait-zhaokai.webp",
+    "./assets/portrait-daliu.webp",
+    "./assets/window-rattle.mp3",
+    "./assets/corridor-light.mp3",
     "./assets/avatar-os.png",
     "./assets/avatar-zhouming.png",
     "./assets/avatar-wanglei.png",
@@ -15,6 +22,6 @@
     "./assets/avatar-zhaokai.png",
     "./assets/avatar-colleague.png",
     "./assets/avatar-black.png",
-    "./assets/door-402.svg"
+    "./assets/door-402.jpg"
   ]
 }

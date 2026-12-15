@@ -69,9 +69,9 @@
   display: grid;
   align-items: end;
   padding: 6%;
-  background: linear-gradient(45deg, #070d22b3, #1c27531f 55%, transparent), url('/galgame/last-train/station.webp') center / cover;
+  background: linear-gradient(45deg, #070d22b3, #1c27531f 55%, transparent), url('/stories/loop-17-confession/assets/cover.webp') center / cover;
 }
-.demo-poster h2 { font-size: clamp(35px, 4.4vw, 68px); font-weight: 680; letter-spacing: -.04em; line-height: 1.18; color: white; }
+.demo-poster img { width: 62%; }
 .demo-screen .studio-monitor { padding: 0; height: 100%; }
 .demo-screen .studio-screen { border-radius: 0; }
 .demo-controls { margin-top: 20px; gap: 18px; }

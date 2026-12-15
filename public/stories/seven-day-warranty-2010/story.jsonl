@@ -1,82 +1,80 @@
 // ============================================================================
-// 《七天包换》 — Screenlife 桌面电影运镜 V2 标杆样片（仿《网络谜踪》镜头语言）
+// 《七天包换》 — Screenlife 桌面微恐悬疑短片
 // 工程目录：public/stories/seven-day-warranty-2010/
-// 运镜技法全覆盖：
-//   - camera.macro（全屏白底输入框极特写 + 打字光标实时跟拍 + 搜狗候选词高清入镜）
-//   - type.draft（内心戏：打字 -> 犹豫停顿 -> 删光重写）
-//   - cursor.select（鼠标拖选蓝色高亮文字 + 镜头沿文字行丝滑横摇特写）
-//   - camera.fit（智能景别自动构图，横屏 16:9 / 竖屏 9:16 均可一眼看清）
-//   - camera.follow V2（中心死区 + 弹簧阻尼 + 移动提前量）
-//   - camera.cut（0ms 悬疑跳切）+ camera.creep（后台慢推）+ camera.shake（冲击震动）
-//   - camera.spotlight（聚光移焦）+ camera.drift（微呼吸漂移）
+// 运镜与声音技法：
+//   - camera.macro（全屏白底输入框极特写 + 打字光标跟拍 + 搜狗候选词入镜）
+//   - type.draft（心理犹豫删改）+ cursor.select（记事本划词横摇特写）
+//   - camera.cut（0ms 悬疑跳切）+ camera.creep（压迫感慢推）+ camera.shake（冲击震动）
+//   - camera.spotlight（聚光移焦）+ camera.drift（呼吸微晃）
+//   - audio.sfx + audio.silence（拔网线瞬间死寂 -> 断网凭空抖动破静）
 // ============================================================================
 
 // ==================== 序幕：背景交代与场景初始化 ====================
 {"op":"camera.fade","opacity":1,"duration":0,"text":"七天包换","subtext":"2010年11月5日 · 20:15 · 红旗路3号院4栋402"}
 {"op":"os.desktop.reset"}
 {"op":"os.network","connected":true}
-{"op":"os.desktop.addFile","id":"memo-txt","label":"备忘.txt","col":1,"row":0,"content":"10月29日：三楼拐角一千四收的联想，成色真不错，捡大漏了。老板让签了七天包换的单子。\n10月31日：怪事，半夜QQ老响，登上去看又没人说话。好友列表最底下多了个没名字的号，黑头像，删不掉，拉黑也没用。\n11月2日：不对劲。它知道我叫什么，连我住棉纺厂宿舍206都知道。我把网线拔了，它还是在发窗口抖动。\n11月4日：我今天回电脑城三楼找那个老板，拐角那个摊位他妈的拉着卷帘门，上面全是灰。隔壁修主板的说那地方空了大半年了。那上礼拜五卖给我电脑的人是谁？\n11月5日："}
+{"op":"os.desktop.addFile","id":"memo-txt","label":"备忘.txt","col":1,"row":0,"content":"10月29日：三楼拐角一千四收的联想，成色真不错，捡大漏了。老板让签了七天包换的单子。\n10月31日：怪事，半夜QQ老响，登上去看又没人说话。好友列表最底下多了个没名字的号，黑头像，删不掉，拉黑也没用。\n11月2日：不对劲。它知道我叫什么，连我住棉纺厂宿舍206都知道。我把网线拔了，它还是在发窗口抖动。\n11月4日：我今天回电脑城三楼找那个老板，拐角那个摊位竟然拉着卷帘门，上面全是灰。隔壁修主板的说那地方空了大半年了。那上礼拜五卖给我电脑的人是谁？\n11月5日："}
 {"op":"os.config","username":"Lenovo","userAvatarUrl":null,"clockTime":"20:15","clockDate":"2010/11/05","autoStartQQ":false,"autoLoginQQ":false}
 {"op":"qq.loginConfig","initialAccount":"519402817","initialPassword":"beifeng2010","savedAccounts":[{"qqNumber":"519402817","password":"beifeng2010","nickname":"北风吹"}]}
 {"op":"scene","phase":"off","wallpaper":"win7-default","aeroColor":"sky","aeroTransparent":true,"qqSkin":"color_1","clearWindows":true,"logoutQQ":true,"resetCamera":true}
-{"op":"qq.profile","qqNumber":"88482010","nickname":"周明","signature":"昨晚台式机主板烧废了，下午1400收了台联想G460，真给力","avatarId":1,"avatarUrl":"./assets/avatar-zhouming.png","status":"online","level":26,"isVip":true,"vipLevel":2,"qqShowOutfit":"blue-street"}
+{"op":"qq.profile","qqNumber":"88482010","nickname":"周明","signature":"昨晚台式机主板烧废了，下午1400收了台联想G460，真给力","avatarId":1,"avatarUrl":"./assets/portrait-zhouming.webp","status":"online","level":26,"isVip":true,"vipLevel":2,"qqShowOutfit":"blue-street"}
 {"op":"qq.friends","mode":"replace","friends":[{"id":"wanglei","qqNumber":"66778899","nickname":"王磊","signature":"挂机下电影中，3Q大战神马都是浮云","avatarId":2,"avatarUrl":"./assets/avatar-wanglei.png","status":"online","group":"我的好友","level":33,"isVip":true,"vipLevel":4,"personality":"gamer","qqShowOutfit":"cyber-gamer"},{"id":"fengjie","qqNumber":"77482910","nickname":"凤姐征婚审核办","signature":"往前推三百年往后推三百年，没人能偷光我农场的菜","avatarId":25,"avatarUrl":"./assets/avatar-fengjie.png","status":"online","group":"我的好友","level":21,"personality":"chill","qqShowOutfit":"blue-rose"},{"id":"fuyun","qqNumber":"10242048","nickname":"神马都是浮云","signature":"蒜你狠豆你玩，房租又涨了真杯具[微笑]","avatarId":15,"avatarUrl":"./assets/avatar-fuyun.png","status":"busy","group":"我的好友","level":28,"personality":"coder","qqShowOutfit":"coder-cool"}]}
-{"op":"qq.history","targetId":"wanglei","clear":true,"messages":[{"sender":"me","text":"磊子，昨晚赶图机箱主板电容爆了，今早请假揣两千块去电脑城淘本子","time":"11:20:15"},{"sender":"friend","text":"三楼那帮js黑得很，擦亮眼别买着翻新机","time":"11:24:02"}]}
+{"op":"qq.history","targetId":"wanglei","clear":true,"messages":[{"sender":"me","text":"磊子，昨晚赶图机箱主板电容爆了，今早请假揣两千块去电脑城淘本子","time":"11:20:15"},{"sender":"friend","text":"三楼那帮奸商黑得很，擦亮眼别买着翻新机","time":"11:24:02"}]}
 {"op":"camera.vignette","strength":0.22}
-{"op":"wait","ms":2400}
+{"op":"wait","ms":2300}
 {"op":"camera.fade","opacity":1,"duration":650,"text":"下午在电脑城三楼消防通道拐角，一千四收了台九成新联想 G460。","subtext":"穿深灰连帽衫的瘦高个说七天包换，让我把名字、手机号和 402 住址写在了淡黄保修单上。"}
-{"op":"wait","ms":3400}
+{"op":"wait","ms":3200}
 
-// ==================== 第一幕：20:15 BIOS 开机 -> 密码框特写 -> 阻尼跟拍 -> 找王磊显摆 ====================
+// ==================== 第一幕：20:15 BIOS 开机 -> 登录 QQ -> 找王磊显摆 ====================
 {"op":"camera.fade","opacity":0,"duration":350}
-{"op":"subtitle","text":"泡完红烧牛肉面，把新收的联想摆上书桌，按下开机键。","duration":2600}
+{"op":"subtitle","text":"泡完红烧牛肉面，把新收的联想摆上书桌，按下开机键。","duration":2500}
 {"op":"os.boot","from":"bios","waitFor":"welcome"}
 {"op":"cursor.show","x":680,"y":440}
 {"op":"camera.fit","target":"win7.welcome.password","fill":0.42,"maxZoom":2.6,"duration":680}
 {"op":"type","target":"win7.welcome.password","text":"123456","cps":6.0}
 {"op":"cursor.click","target":"win7.welcome.submit","duration":340}
-{"op":"wait","ms":2800}
+{"op":"wait","ms":2600}
 {"op":"camera.reset","duration":780}
-{"op":"wait","ms":950}
+{"op":"wait","ms":850}
 
-// 启用阻尼死区跟拍：刷新两下桌面，视线自然过渡到 QQ 图标
+// 启用阻尼死区跟拍：刷新桌面，视线自然过渡到 QQ 图标
 {"op":"camera.follow","enabled":true,"zoom":1.42,"deadzone":0.34,"damping":0.14,"lead":30,"duration":520}
 {"op":"cursor.click","target":"desktop.surface","offsetX":52,"offsetY":-28,"button":"right","duration":480}
 {"op":"wait","ms":240}
 {"op":"cursor.click","target":"desktop.ctx.refresh","duration":280}
 {"op":"wait","ms":360}
 {"op":"cursor.dblclick","target":"desktop.icon:qq","duration":520}
-{"op":"wait","ms":1200}
+{"op":"wait","ms":1100}
 
 // QQ 登录框智能构图：前机主「北风吹」的9位数账号还停在框里
 {"op":"camera.fit","target":"window:qq-login","fill":0.78,"maxZoom":2.1,"duration":650}
-{"op":"subtitle","text":"前任机主的 QQ 号还停在框里，记着密码。先清空登我自己的号。","duration":2800}
-{"op":"wait","ms":650}
+{"op":"subtitle","text":"前任机主的 QQ 号还停在框里，记着密码。先清空登我自己的号。","duration":2700}
+{"op":"wait","ms":600}
 {"op":"camera.fit","target":"qq.login.account","fill":0.46,"maxZoom":2.8,"duration":420}
 {"op":"type","target":"qq.login.account","text":"88482010","cps":6.8,"clear":true}
 {"op":"type","target":"qq.login.password","text":"zm201009","cps":6.8,"clear":true}
 {"op":"camera.fit","target":"window:qq-login","fill":0.78,"maxZoom":1.9,"duration":420}
 {"op":"cursor.click","target":"qq.login.submit","duration":420}
-{"op":"wait","ms":2100}
+{"op":"wait","ms":2000}
 {"op":"camera.reset","duration":680}
-{"op":"wait","ms":450}
+{"op":"wait","ms":420}
 
-// 双击铁哥们王磊 -> 全屏白底输入框极特写打字显摆！
+// 双击铁哥们王磊 -> 全屏白底输入框极特写打字显摆
 {"op":"os.config","clockTime":"20:18"}
 {"op":"camera.fit","target":"qq.friend:wanglei","fill":0.45,"maxZoom":2.4,"duration":600}
 {"op":"cursor.dblclick","target":"qq.friend:wanglei","duration":420}
-{"op":"wait","ms":480}
+{"op":"wait","ms":460}
 {"op":"camera.macro","target":"qq.chat.input:wanglei","zoom":4.2,"trackCaret":true,"anchorX":0.56,"anchorY":0.46,"fillBg":true,"duration":460}
-{"op":"type","target":"qq.chat.input:wanglei","text":"磊子，哥们下午发财了，电脑城三楼一千四收了台九成新联想Win7，跟新机一样","cps":6.2,"submit":true}
+{"op":"type","target":"qq.chat.input:wanglei","text":"磊子，哥们下午捡漏了，电脑城三楼一千四收了台九成新联想Win7，跟新机一样","cps":6.2,"submit":true}
 {"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":480,"free":true}
-{"op":"qq.incoming","from":"wanglei","text":"一千四？你丫别是买着泡水机或者偷来的赃物了吧？三楼那帮孙子最黑，过两天显卡花屏你哭都来不及","cps":6.0}
+{"op":"qq.incoming","from":"wanglei","text":"一千四？你别是买着泡水机或者来路不明的机子了吧？三楼那帮贩子最黑，过两天显卡花屏你哭都来不及","cps":6.0}
 {"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
-{"op":"wait","ms":1300}
+{"op":"wait","ms":1250}
 {"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":440,"free":true}
 {"op":"type","target":"qq.chat.input:wanglei","text":"少酸了你，人家老板老实着呢，还手写了一张保修单，七天包换，写得清清楚楚","cps":6.2,"submit":true}
 {"op":"qq.incoming","from":"wanglei","text":"[抠鼻]行吧，回头记得拿GHOST盘重装一下系统，谁知道前任主人在里头留了什么木马和流氓软件","cps":6.0}
 {"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
-{"op":"wait","ms":1100}
+{"op":"wait","ms":1050}
 
 // ==================== 第二幕：20:22 《备忘.txt》鼠标划选线索特写 ====================
 {"op":"os.config","clockTime":"20:22"}
@@ -85,9 +83,9 @@
 {"op":"cursor.dblclick","target":"desktop.file:memo-txt","duration":200}
 {"op":"wait","ms":480}
 {"op":"camera.fit","target":"window:notepad","fill":0.92,"maxZoom":2.2,"duration":620,"free":true}
-{"op":"wait","ms":1500}
+{"op":"wait","ms":1400}
 
-// 《网络谜踪》标志性划词高亮特写：鼠标沿行拖选关键诡异句子，镜头紧贴文字横摇！
+// 划词高亮特写：鼠标沿行拖选关键诡异句子，镜头紧贴文字横摇
 {"op":"cursor.select","target":"notepad.textarea","text":"黑头像，删不掉，拉黑也没用。","duration":1050,"hold":950,"trackCamera":true,"zoom":3.5}
 {"op":"cursor.select","target":"notepad.textarea","text":"我把网线拔了，它还是在发窗口抖动。","duration":1100,"hold":950,"trackCamera":true,"zoom":3.5}
 {"op":"cursor.select","target":"notepad.textarea","text":"那上礼拜五卖给我电脑的人是谁？","duration":1150,"hold":1100,"trackCamera":true,"zoom":3.7}
@@ -97,24 +95,25 @@
 {"op":"camera.creep","deltaZoom":0.45,"duration":1800}
 {"op":"wait","ms":1800}
 
-// 切回王磊聊天窗当成鬼故事笑话（保留《备忘.txt》不关！）
+// 切回王磊聊天窗当成恶作剧笑话（保留《备忘.txt》不关！）
 {"op":"camera.reset","duration":520}
 {"op":"cursor.dblclick","target":"qq.friend:wanglei","duration":440}
 {"op":"wait","ms":340}
 {"op":"camera.fit","target":"qq.chat.left:wanglei","fill":0.98,"maxZoom":3.2,"duration":500,"free":true}
-{"op":"type","target":"qq.chat.input:wanglei","text":"桌面上留了个备忘.txt，写什么拐角摊位空了大半年、黑头像拔网线还发抖动，你看这上家卖电脑还跟我玩聊斋呢","cps":6.0,"submit":true}
-{"op":"qq.incoming","from":"wanglei","text":"我操，写得还挺瘆人。大晚上的别发这些晦气玩意儿，我去洗澡了，明儿给你带系统盘重装，早点睡吧","cps":5.8}
+{"op":"type","target":"qq.chat.input:wanglei","text":"桌面上留了个备忘.txt，写什么拐角摊位空了大半年、黑头像拔网线还发抖动，上家卖电脑还跟我玩聊斋呢","cps":6.0,"submit":true}
+{"op":"qq.incoming","from":"wanglei","text":"写得还挺瘆人。大晚上的别发这些晦气玩意儿，我去洗澡了，明儿给你带系统盘重装，早点睡吧","cps":5.8}
 {"op":"camera.fit","target":"qq.chat.lastMsg:wanglei","fill":0.82,"maxZoom":3.2,"duration":380,"free":true}
-{"op":"wait","ms":1300}
+{"op":"wait","ms":1250}
 {"op":"qq.friends","mode":"merge","friends":[{"id":"wanglei","nickname":"王磊","status":"offline"}]}
-{"op":"subtitle","text":"王磊头像暗了下去。屋里一下子静了下来，窗外秋风吹得窗户哗啦响。","duration":3200}
-{"op":"wait","ms":1400}
+{"op":"audio.play","src":"./assets/window-rattle.mp3","volume":0.55}
+{"op":"subtitle","text":"王磊头像暗了下去。屋里一下子静了下来，窗外秋风吹得窗户哗啦响。","duration":3100}
+{"op":"wait","ms":1350}
 
-// ==================== 第三幕：22:15 切入「北风吹」-> 黑头像「七天包换」-> 划选大刘求救记录 -> 资料照片 ====================
+// ==================== 第三幕：22:15 切入「北风吹」-> 黑头像「七天包换」-> 大刘求救记录 -> 资料照片 ====================
 {"op":"os.config","clockTime":"22:15"}
 {"op":"camera.vignette","strength":0.42}
 {"op":"camera.reset","duration":560}
-{"op":"subtitle","text":"十点一刻。越是心里发毛，那股好奇心越按不住——我想看看「北风吹」到底在搞什么鬼。","duration":3400}
+{"op":"subtitle","text":"十点一刻。越是心里发毛，那股好奇心越按不住——我想看看「北风吹」到底在搞什么鬼。","duration":3300}
 {"op":"camera.fit","target":"taskbar.tray.qq","fill":0.16,"maxZoom":2.6,"duration":580}
 {"op":"cursor.click","target":"taskbar.tray.qq","button":"right","duration":340}
 {"op":"wait","ms":360}
@@ -122,8 +121,8 @@
 {"op":"wait","ms":480}
 
 // 预载前机主「北风吹（赵凯）」的资料、好友（含最底端无名纯黑头像「七天包换」）与历史记录
-{"op":"qq.profile","qqNumber":"519402817","nickname":"北风吹","signature":"棉纺厂宿舍206","avatarId":5,"avatarUrl":"./assets/avatar-zhaokai.png","status":"online","level":22,"isVip":false,"qqShowOutfit":"coder-cool"}
-{"op":"qq.friends","mode":"replace","friends":[{"id":"daliu","qqNumber":"39481022","nickname":"大刘","signature":"加班狗，有事电联","avatarId":100,"avatarUrl":"./assets/avatar-daliu.png","status":"offline","group":"我的好友","level":27,"personality":"chill","qqShowOutfit":"emo-prince"},{"id":"colleague","qqNumber":"48291033","nickname":"车间老陈","signature":"明日早班","avatarId":35,"avatarUrl":"./assets/avatar-colleague.png","status":"offline","group":"同事","level":14,"personality":"chill","qqShowOutfit":"blue-street"},{"id":"warranty","qqNumber":"00000007","nickname":"   ","signature":"七天包换。","avatarId":1,"avatarUrl":"./assets/avatar-black.png","status":"online","group":"我的好友","level":1,"personality":"chill","qqShowOutfit":"coder-cool"}]}
+{"op":"qq.profile","qqNumber":"519402817","nickname":"北风吹","signature":"棉纺厂宿舍206","avatarId":5,"avatarUrl":"./assets/portrait-zhaokai.webp","status":"online","level":22,"isVip":false,"qqShowOutfit":"coder-cool"}
+{"op":"qq.friends","mode":"replace","friends":[{"id":"daliu","qqNumber":"39481022","nickname":"大刘","signature":"加班狗，有事电联","avatarId":100,"avatarUrl":"./assets/portrait-daliu.webp","status":"offline","group":"我的好友","level":27,"personality":"chill","qqShowOutfit":"emo-prince"},{"id":"colleague","qqNumber":"48291033","nickname":"车间老陈","signature":"明日早班","avatarId":35,"avatarUrl":"./assets/avatar-colleague.png","status":"offline","group":"同事","level":14,"personality":"chill","qqShowOutfit":"blue-street"},{"id":"warranty","qqNumber":"00000007","nickname":"   ","signature":"七天包换。","avatarId":1,"avatarUrl":"./assets/avatar-black.png","status":"online","group":"我的好友","level":1,"personality":"chill","qqShowOutfit":"coder-cool"}]}
 {"op":"qq.history","targetId":"warranty","clear":true,"messages":[]}
 {"op":"qq.history","targetId":"daliu","clear":true,"messages":[{"sender":"me","text":"大刘，下午在电脑城三楼角落1400收了台联想G460，老板还签了七天包换单子","time":"2010-10-29 21:14:02"},{"sender":"friend","text":"1400？你别买个板砖回来","time":"2010-10-29 21:15:30"},{"sender":"me","text":"大刘，我刚回三楼找卖电脑的，铁门锁得死死的积了一指厚灰，隔壁说空了大半年！","time":"2010-11-03 23:18:22"},{"sender":"friend","text":"凯子你是不是加班魔怔了，记错楼层了吧？","time":"2010-11-03 23:21:10"},{"sender":"me","text":"我明白七天包换啥意思了。拔了网线它还发我门外楼道照片。今晚十二点第七天结束，它说要么1400原价卖给下一个人签住址，要么来找我换。","time":"2010-11-04 22:50:19"},{"sender":"friend","text":"别瞎想了！关电脑早点睡，明早我陪你去医院看看","time":"2010-11-04 22:53:04"},{"sender":"me","text":"它在敲门了我没开不对门锁自己转了它进来让我看保修单救命","time":"2010-11-05 00:08:14"}]}
 
@@ -134,9 +133,9 @@
 {"op":"cursor.click","target":"qq.login.acct:519402817","duration":380}
 {"op":"wait","ms":460}
 {"op":"cursor.click","target":"qq.login.submit","duration":420}
-{"op":"wait","ms":2100}
+{"op":"wait","ms":2000}
 {"op":"camera.reset","duration":640}
-{"op":"wait","ms":650}
+{"op":"wait","ms":600}
 
 // 浅景深镜头移焦 + 自动特写 + 悬疑慢推：好友列表最底端纯黑头像「七天包换。」
 {"op":"camera.fit","target":"qq.friend:warranty","fill":0.58,"maxZoom":3.1,"duration":720}
@@ -144,20 +143,20 @@
 {"op":"camera.drift","enabled":true,"amplitude":2.2,"speed":0.4}
 {"op":"camera.creep","deltaZoom":0.42,"duration":3200}
 {"op":"subtitle","text":"好友几乎全灰着，唯独底端亮着个没有名字的纯黑头像，签名写着：七天包换。","duration":3400}
-{"op":"wait","ms":2600}
+{"op":"wait","ms":2500}
 
-// 双击「大刘」-> 划词特写最后一条凌晨 00:08:14 的救命记录！
+// 双击「大刘」-> 划词特写最后一条凌晨 00:08:14 的救命记录
 {"op":"camera.spotlight","enabled":false}
 {"op":"camera.drift","enabled":false}
 {"op":"camera.reset","duration":520}
 {"op":"cursor.dblclick","target":"qq.friend:daliu","duration":460}
-{"op":"wait","ms":480}
+{"op":"wait","ms":460}
 {"op":"camera.fit","target":"qq.chat.messages:daliu","fill":0.84,"maxZoom":2.2,"duration":640}
-{"op":"subtitle","text":"最后一条停在今天凌晨 00:08:14——连标点都没来得及打，那是昨天夜里。","duration":3400}
-{"op":"wait","ms":1600}
+{"op":"subtitle","text":"最后一条停在今天凌晨 00:08:14——连标点都没来得及打，那是昨天夜里。","duration":3300}
+{"op":"wait","ms":1500}
 {"op":"cursor.select","target":"qq.chat.lastMsg:daliu","text":"它在敲门了我没开不对门锁自己转了它进来让我看保修单救命","duration":1450,"hold":1300,"trackCamera":true,"zoom":3.5,"clearAfter":true}
 
-// 点开左上角「北风吹」资料照片 -> 镜头大特写 + 慢推揭示“摊主就是赵凯”！
+// 点开左上角「北风吹」资料照片 -> 镜头大特写 + 慢推揭示“摊主就是赵凯”
 {"op":"os.config","clockTime":"22:26"}
 {"op":"camera.reset","duration":480}
 {"op":"cursor.click","target":"qq.main.avatar","duration":480}
@@ -165,109 +164,112 @@
 {"op":"camera.fit","target":"window:qq-profile","fill":0.88,"maxZoom":2.4,"duration":620,"free":true}
 {"op":"camera.spotlight","target":"window:qq-profile","dim":0.28,"blur":3.5,"padding":14}
 {"op":"camera.creep","deltaZoom":0.28,"duration":3400}
-{"op":"subtitle","text":"我呼吸瞬间断在喉咙里——这号主人叫赵凯，照片里穿深灰连帽衫的脸，跟下午卖我电脑的瘦高个一模一样！","duration":4200}
-{"op":"wait","ms":3400}
+{"op":"subtitle","text":"我呼吸瞬间断在喉咙里——这号主人叫赵凯，照片里穿深灰连帽衫的脸，跟下午卖我电脑的瘦高个一模一样！","duration":4100}
+{"op":"wait","ms":3300}
 {"op":"camera.spotlight","enabled":false}
 {"op":"os.close","target":"qq-profile"}
-{"op":"wait","ms":500}
+{"op":"wait","ms":480}
 
-// ==================== 第四幕：22:28 大刘上线崩溃 -> 全屏聊天+打字区聚焦 -> 极特写犹豫删改心理戏 -> 弹窗冲击 -> 扯网线硬切 ====================
+// ==================== 第四幕：22:28 大刘上线 -> 真相揭晓 -> 强行弹窗 -> 扯断网线死寂 ====================
 {"op":"os.config","clockTime":"22:28"}
-{"op":"camera.vignette","strength":0.42}
+{"op":"camera.vignette","strength":0.44}
 {"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":520,"free":true}
 {"op":"qq.online","friendId":"daliu"}
-{"op":"wait","ms":600}
-{"op":"qq.incoming","from":"daliu","text":"凯子？？","cps":6.0,"readMs":420}
-{"op":"qq.incoming","from":"daliu","text":"操，你号怎么亮了？？","cps":6.0,"readMs":380}
-{"op":"qq.incoming","from":"daliu","text":"房东晚上八点敲不开你门报警了，我打你电话一直关机，你他妈现在到底在哪呢？","cps":5.4}
+{"op":"wait","ms":580}
+{"op":"qq.incoming","from":"daliu","text":"凯子？？","cps":6.0,"readMs":400}
+{"op":"qq.incoming","from":"daliu","text":"你号怎么亮了？？","cps":6.0,"readMs":360}
+{"op":"qq.incoming","from":"daliu","text":"房东晚上八点敲不开你门报警了，打你电话一直关机，你现在到底在哪？","cps":5.4}
 {"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.84,"maxZoom":3.2,"duration":360,"free":true}
-{"op":"wait","ms":1400}
+{"op":"wait","ms":1350}
 
-// 全屏纯白输入框极特写 + 犹豫删改心理戏！
+// 全屏纯白输入框极特写 + 犹豫删改心理戏
 {"op":"camera.macro","target":"qq.chat.input:daliu","zoom":4.6,"trackCaret":true,"anchorX":0.56,"anchorY":0.45,"fillBg":true,"duration":420}
 {"op":"type","target":"qq.chat.input:daliu","draft":"你们是不是在搞恶作剧？","hesitateMs":1300,"eraseCps":14,"afterErasePauseMs":460,"text":"大哥你先别急，我不是赵凯…下午三点我在电脑城三楼收了他的联想本，卖我电脑的人跟这号照片长一模一样","cps":5.0,"submit":true}
 
-// 切到聊天窗顶栏「对方正在输入…」反复出现又消失 + 后台悬疑慢推 + 呼吸漂移！
+// 切到聊天窗顶栏「对方正在输入…」反复出现又消失 + 后台悬疑慢推 + 呼吸漂移
 {"op":"camera.fit","target":"qq.chat.header:daliu","fill":0.82,"maxZoom":3.4,"duration":440,"free":true}
 {"op":"camera.drift","enabled":true,"amplitude":2.4,"speed":0.45}
-{"op":"camera.creep","deltaZoom":0.45,"duration":5400}
-{"op":"wait","ms":800}
+{"op":"camera.creep","deltaZoom":0.45,"duration":5200}
+{"op":"wait","ms":750}
 {"op":"qq.typing","friendId":"daliu","active":true}
-{"op":"wait","ms":2300}
+{"op":"wait","ms":2200}
 {"op":"qq.typing","friendId":"daliu","active":false}
-{"op":"wait","ms":1100}
+{"op":"wait","ms":1050}
 {"op":"qq.typing","friendId":"daliu","active":true}
-{"op":"wait","ms":1900}
+{"op":"wait","ms":1800}
 {"op":"qq.typing","friendId":"daliu","active":false}
-{"op":"wait","ms":700}
+{"op":"wait","ms":650}
 
 {"op":"os.config","clockTime":"22:32"}
-{"op":"camera.vignette","strength":0.54}
+{"op":"camera.vignette","strength":0.56}
 {"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":440,"free":true}
-{"op":"qq.incoming","from":"daliu","text":"你他妈有病吧？","cps":6.0,"readMs":380}
-{"op":"qq.incoming","from":"daliu","text":"拿死人号开这种玩笑你还是人吗？？","cps":5.6}
-{"op":"qq.incoming","from":"daliu","text":"我他妈刚从206楼下出来，人拉走了！","cps":5.2}
+{"op":"qq.incoming","from":"daliu","text":"你疯了吧？","cps":6.0,"readMs":360}
+{"op":"qq.incoming","from":"daliu","text":"拿去世的人的号开这种玩笑，你还是人吗？？","cps":5.6}
+{"op":"qq.incoming","from":"daliu","text":"我刚从206楼下出来，人已经拉走了！","cps":5.2}
 {"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.84,"maxZoom":3.4,"duration":260,"easing":"snappy","free":true}
 {"op":"camera.shake","intensity":7,"duration":260}
 {"op":"wait","ms":1100}
 {"op":"camera.fit","target":"qq.chat.left:daliu","fill":0.98,"maxZoom":3.2,"duration":360,"free":true}
 {"op":"qq.incoming","from":"daliu","text":"警察说昨晚半夜人就没气了，电脑桌上是空的。你少在这装神弄鬼，机子是不是你偷的？我现在就把记录给民警看","cps":4.8}
 {"op":"camera.fit","target":"qq.chat.lastMsg:daliu","fill":0.84,"maxZoom":3.2,"duration":380,"free":true}
-{"op":"wait","ms":2200}
+{"op":"wait","ms":2000}
 
-// 「咚！」黑头像「七天包换」强行弹窗 -> 0ms 硬切纯聊天区 + 强烈冲击震动！
+// 「咚！」黑头像「七天包换」强行弹窗 -> 0ms 硬切纯聊天区 + 强烈冲击震动
 {"op":"os.open","appId":"qq-chat","payload":{"targetType":"friend","targetId":"warranty","title":"与    聊天中","instant":true}}
-{"op":"wait","ms":240}
+{"op":"wait","ms":220}
 {"op":"qq.nudge","friendId":"warranty"}
 {"op":"camera.cut","target":"qq.chat.left:warranty","fill":0.98,"free":true}
 {"op":"camera.shake","intensity":12,"duration":380}
-{"op":"wait","ms":1100}
+{"op":"wait","ms":1050}
 
-// 扯掉宽带网线 -> 0ms 硬切右下角红叉极特写！
-{"op":"subtitle","text":"昨晚半夜人就没气了……那下午卖我电脑的是什么东西？！我一把狠狠扯掉了宽带网线！","duration":3400}
+// 扯掉宽带网线 -> 硬件拔出声 + 全舞台骤然死寂 + 0ms 硬切右下角红叉极特写
+{"op":"subtitle","text":"昨晚半夜人就没气了……那下午卖我电脑的是什么东西？！我一把扯掉了宽带网线！","duration":3300}
+{"op":"audio.sfx","sound":"win7-hw-remove"}
 {"op":"os.network","connected":false,"notify":true}
 {"op":"qq.profile","status":"offline"}
 {"op":"qq.friends","mode":"merge","friends":[{"id":"daliu","nickname":"大刘","status":"offline"}]}
 {"op":"camera.cut","target":"taskbar.tray.network","zoom":4.6,"free":true}
 {"op":"camera.shake","intensity":8,"duration":260}
+{"op":"audio.silence","muted":true}
 {"op":"camera.creep","deltaZoom":0.5,"duration":2000}
 {"op":"wait","ms":2100}
 
-// ==================== 第五幕：22:34 断网硬切 -> 「你好，周明」大特写 -> 402门牌 -> 记事本全屏凭空打字！ ====================
+// ==================== 第五幕：22:34 断网死寂被打破 -> 402防盗门实拍 -> 记事本凭空续写 ====================
 {"op":"os.config","clockTime":"22:34"}
 {"op":"camera.vignette","strength":0.82}
 
-// 0ms 硬切回黑头像顶栏，断网状态下窗口自抖 + 「对方正在输入...」慢推！
+// 恢复声音的一瞬间，断网状态下窗口自抖 + 「对方正在输入...」慢推
+{"op":"audio.silence","muted":false}
 {"op":"camera.cut","target":"qq.chat.header:warranty","zoom":3.2,"free":true}
 {"op":"qq.nudge","friendId":"warranty"}
 {"op":"camera.shake","intensity":11,"duration":360}
-{"op":"camera.creep","deltaZoom":0.5,"duration":2600}
-{"op":"subtitle","text":"网线明明已经扯断了……那个黑头像对话框上方，竟然又跳出了「对方正在输入...」！","duration":3100}
+{"op":"camera.creep","deltaZoom":0.5,"duration":2500}
+{"op":"subtitle","text":"网线明明已经扯断了……那个黑头像对话框上方，竟然又跳出了「对方正在输入...」！","duration":3000}
 {"op":"qq.incoming","from":"warranty","text":"你好，周明。","cps":3.2,"readMs":650}
 {"op":"camera.fit","target":"qq.chat.lastMsg:warranty","fill":0.74,"maxZoom":3.8,"duration":220,"easing":"snappy","free":true}
 {"op":"camera.shake","intensity":8,"duration":240}
-{"op":"wait","ms":1100}
+{"op":"wait","ms":1050}
 
 {"op":"qq.incoming","from":"warranty","text":"红旗路3号院4栋402。","cps":3.2}
 {"op":"camera.fit","target":"qq.chat.lastMsg:warranty","fill":0.76,"maxZoom":3.5,"duration":260,"easing":"snappy","free":true}
-{"op":"wait","ms":1100}
+{"op":"wait","ms":1050}
 
-// 发来 402 防盗门照片 -> 自动构图铺满画面 + 压迫感慢推！
+// 发来 402 防盗门写实照片 -> 自动构图铺满画面 + 压迫感慢推
 {"op":"camera.fit","target":"qq.chat.messages:warranty","fill":0.86,"maxZoom":2.2,"duration":420}
-{"op":"qq.incoming","from":"warranty","text":"","imageUrl":"./assets/door-402.svg","typingMs":1400,"readMs":550}
+{"op":"qq.incoming","from":"warranty","text":"","imageUrl":"./assets/door-402.jpg","typingMs":1400,"readMs":550}
 {"op":"wait","ms":450}
 {"op":"camera.fit","target":"qq.chat.lastMsg:warranty","fill":0.82,"maxZoom":2.8,"duration":560}
 {"op":"camera.creep","deltaZoom":0.35,"duration":3400}
-{"op":"subtitle","text":"掉了漆的绿色铁皮门、红漆 402、撕掉一半的通下水道小广告——那是紧贴着我猫眼拍的！","duration":3600}
-{"op":"wait","ms":3200}
+{"op":"subtitle","text":"掉了漆的绿铁皮门、红漆 402、撕掉一半的通下水道小广告——那是紧贴着我门外拍的！","duration":3600}
+{"op":"wait","ms":3100}
 
-// 《备忘.txt》自动弹到最前 -> 全屏白纸极特写 + 光标实时跟拍凭空续写「11月5日：」！
+// 《备忘.txt》自动弹到最前 -> 全屏白纸极特写 + 光标实时跟拍凭空续写「11月5日：」
 {"op":"os.focus","appId":"notepad"}
 {"op":"camera.cut","target":"notepad.line:5","zoom":3.8,"free":true}
-{"op":"wait","ms":520}
+{"op":"wait","ms":500}
 {"op":"camera.macro","target":"notepad.textarea","zoom":4.6,"trackCaret":true,"anchorX":0.58,"anchorY":0.48,"fillBg":true,"duration":360}
 {"op":"type","target":"notepad.textarea","clear":false,"ime":false,"noCursor":true,"text":"三楼拐角一千四收的联想，成色真不错，捡大漏了。老板让签了七天包换的单子。","cps":6.4}
-{"op":"wait","ms":1600}
+{"op":"wait","ms":1500}
 
 // 黑头像聊天窗再次硬切弹前，全屏纯聊天区发来最终通牒
 {"op":"os.config","clockTime":"22:35"}
@@ -279,28 +281,24 @@
 {"op":"qq.incoming","from":"warranty","text":"你签字的时候，没看单子背面吧？","cps":3.8}
 {"op":"qq.incoming","from":"warranty","text":"11月12日零点前，把电脑带回三楼拐角。还是1400。让下一个人亲手写下名字和住址。","cps":3.6}
 {"op":"camera.fit","target":"qq.chat.lastMsg:warranty","fill":0.8,"maxZoom":3.0,"duration":420}
-{"op":"wait","ms":2600}
+{"op":"wait","ms":2500}
 
-// 镜头缓缓拉远至全景：网线已断，屏幕孤零零亮着，最后再抖一下！
+// 镜头缓缓拉远至全景：网线已断，屏幕孤零零亮着，最后再抖一下
 {"op":"cursor.hide"}
 {"op":"camera.drift","enabled":false}
 {"op":"camera.reset","duration":1200}
-{"op":"wait","ms":1200}
+{"op":"wait","ms":1150}
 {"op":"qq.nudge","friendId":"warranty"}
 {"op":"camera.shake","intensity":9,"duration":300}
-{"op":"wait","ms":2000}
+{"op":"wait","ms":1900}
 
 // ==================== 尾声：保修单落款「赵凯」与门外亮起的声控灯 ====================
-{"op":"camera.fade","opacity":1,"duration":1200,"text":"我把保修单翻了过来。","subtext":"背面印着一排小字。七天包换，逾期由本店上门取件。"}
-{"op":"wait","ms":4200}
+{"op":"camera.fade","opacity":1,"duration":1200,"text":"我把保修单翻了过来。","subtext":"背面印着一排小字：七天包换，逾期由本店上门取件。"}
+{"op":"wait","ms":4000}
 {"op":"camera.fade","opacity":1,"duration":950,"text":"卖方签名那一栏，蓝色的复写字洇开了。","subtext":"赵凯。"}
-{"op":"wait","ms":4400}
+{"op":"wait","ms":4000}
+{"op":"audio.play","src":"./assets/corridor-light.mp3","volume":0.75}
 {"op":"camera.fade","opacity":1,"duration":950,"text":"楼道里没人走动，声控灯却亮了。","subtext":"门缝底下，慢慢塞进来一张白纸。"}
+{"op":"wait","ms":4000}
+{"op":"camera.fade","opacity":1,"duration":1000,"text":"同一张保修单。白色那联。","subtext":"取件地址：红旗路 3 号院 4 栋 402　·　取件日期：11 月 12 日"}
 {"op":"wait","ms":4200}
-{"op":"camera.fade","opacity":1,"duration":1000,"text":"同一张保修单。白色那联。","subtext":"取件地址，红旗路 3 号院 4 栋 402。取件日期，11 月 12 日。"}
-{"op":"wait","ms":3800}
-{"op":"os.network","connected":true}
-{"op":"os.desktop.reset"}
-{"op":"scene","phase":"desktop","wallpaper":"win7-default","clearWindows":true,"logoutQQ":true,"resetCamera":true}
-{"op":"camera.fade","opacity":0,"duration":800}
-{"op":"camera.vignette","strength":0}

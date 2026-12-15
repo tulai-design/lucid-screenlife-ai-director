@@ -173,9 +173,10 @@ try {
   assert.ok(pcm.some(byte => byte !== 0), 'QQ and keyboard audio must be encoded');
   console.log(`Verified ${frames.length} consecutive 30 fps frames, a smooth fade and audible AAC.`);
 
-  const laptop = await readFile('public/stories/secondhand-laptop-2010/story.jsonl', 'utf8');
+  const laptop = await readFile('public/stories/seven-day-warranty-2010/story.jsonl', 'utf8');
   // Reproduce the reported opening card with the same framing on a Retina display.
-  const laptopOpening = laptop.split('\n').slice(0, 11).join('\n');
+  const laptopOpening = laptop.split('\n').find(line => line.startsWith('{'));
+  assert.equal(JSON.parse(laptopOpening).op, 'camera.fade');
   await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
   const openingData = await page.evaluate(async script => {
     const { renderBrowserMp4 } = await import('/src/studio/browserMp4.ts');
@@ -197,7 +198,7 @@ try {
       { op: 'wait', ms: 1000 },
     ];
     await renderBrowserMp4({ stageBinding: (await import('/src/stages/registry.ts')).stageBinding('win7'),
-      title: '1400 块的二手本', script: [script, ...rows.map(row => JSON.stringify(row))].join('\n'), baseUrl: '/stories/secondhand-laptop-2010/',
+      title: '七天包换', script: [script, ...rows.map(row => JSON.stringify(row))].join('\n'), baseUrl: '/stories/seven-day-warranty-2010/',
       preset: '16:9', stageScale: 'large', resolution: '1080p', quality: 'high',
     }, [{ id: assetId, file }], handle, AbortSignal.timeout(60000), () => {});
     return new Promise((resolve, reject) => {

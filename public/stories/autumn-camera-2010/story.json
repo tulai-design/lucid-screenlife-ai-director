@@ -1,11 +1,15 @@
 {
   "id": "autumn-camera-2010",
-  "title": "2010年秋，相机卡里的最后一张（桌面青春微悬疑）",
-  "description": "2010年11月19日周五晚，大二宿舍。陈默把学姐林知夏寄回来的旧相机SD卡插进电脑，开QQ音乐听周杰伦、用360扫毒、在QQ上跟损友贫嘴，却在美图看看的EXIF里发现一张拍摄于自己离开青岛三周后的欠曝照片——直到他在美图秀秀里点下「一键美化」……",
+  "title": "2010年秋，相机卡里的最后一张（青春纯爱）",
+  "description": "2010年11月19日周五晚，大二宿舍。陈默插上学姐林知夏寄回来的旧相机 SD 卡，放着周杰伦的《屋顶》，在美图看看里发现一张拍摄于自己离开青岛三周后的欠曝照片——直到他在美图秀秀里点下「一键美化」，暗部里亮起她藏了整个秋天的心意。",
   "script": "story.jsonl",
-  "author": "antigravity",
-  "tags": ["2010", "青春", "微悬疑", "QQ2010", "QQ音乐", "360安全卫士", "美图看看", "美图秀秀", "搜狗输入法"],
+  "author": "入戏 · Lucid",
+  "tags": ["2010", "青春纯爱", "恋爱", "QQ2010", "QQ音乐", "美图看看", "美图秀秀", "搜狗输入法"],
   "assets": [
+    "./assets/cover.webp",
+    "./assets/title.webp",
+    "./assets/portrait-chenmo.webp",
+    "./assets/pier-surf.mp3",
     "./assets/zhanqiao_dusk.jpg",
     "./assets/avatar_zhixia.jpg",
     "./assets/avatar_aze.jpg"

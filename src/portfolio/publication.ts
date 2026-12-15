@@ -46,6 +46,7 @@ export interface PublishedWork {
   description: string;
   genre?: string;
   coverUrl: string;
+  coverPosition?: string;
   episodes: PublishedEpisode[];
   updatedAt: number;
 }

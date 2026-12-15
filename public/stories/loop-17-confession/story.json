@@ -1,0 +1,13 @@
+{
+  "id": "loop-17-confession",
+  "stageId": "galgame",
+  "title": "循环第 17 次的告白",
+  "description": "晚自习后的三分钟天台时间循环：第 15 次撞上教学楼跳闸，第 16 次撞上广播串台与教导主任突袭。直到第 17 次我开启二倍速一口气喊出表白，才发现林晚手里的记事本早就写满了我的每次翻车现场……",
+  "script": "story.jsonl",
+  "author": "入戏 · Lucid",
+  "tags": ["轻喜剧", "时间循环", "校园恋爱", "视觉小说"],
+  "assets": [
+    "./assets/cover.webp",
+    "./assets/title.webp"
+  ]
+}

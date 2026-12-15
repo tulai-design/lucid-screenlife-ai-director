@@ -1,0 +1,51 @@
+{"op":"work","title":"循环第 17 次的告白","actors":{"wan":{"name":"林晚","default":"tease","expressions":{"tease":"linwan.tease","laugh":"linwan.laugh"}}},"theme":{"accent":"#a8c5ff","paper":"#f4f1ea","ink":"#0e1226","font":"serif","corners":"soft","dialogue":"floating"}}
+{"id":"ch1","op":"say","text":"第 15 次循环 · 18:42 · 天台","direction":{"layout":"chapter","lettering":"rise"},"holdMs":1400}
+{"id":"roof_15","op":"bg.show","asset":"rooftop.dusk"}
+{"id":"bgm_start","op":"audio.play","track":"bgm","asset":"bgm.sunset"}
+{"id":"wind_15","op":"audio.play","track":"bgs","asset":"bgs.breeze"}
+{"id":"wan_15","op":"actor.show","actor":"wan","expression":"tease","slot":"right"}
+{"id":"loop15_intro","op":"say","text":"晚风把暮云吹成紫红色。如果没记错，这已经是我被困在“表白前最后三分钟”的第十五次了。","direction":{"camera":"pan","particle":"dust","prop":{"type":"place","title":"高三教学楼 · 天台","body":"18:42 · 距离时间重置还有 02:58"},"cues":[{"phrase":"第十五次","style":"gold","pause":220}]},"holdMs":1400}
+{"id":"wan_ask_15","op":"say","actor":"wan","text":"叫我来天台吹风，手里攥着饮料罐发抖——你到底想说什么呀？","direction":{"camera":"push","movement":"lean","emote":"question","cues":[{"phrase":"发抖","style":"gold","pause":180}]},"holdMs":1200}
+{"id":"confess_15","op":"say","text":"深呼吸。这次绝不结巴、绝不跑题、绝不看脚尖——林晚，其实我喜——","direction":{"camera":"push","particle":"speed","cues":[{"phrase":"我喜——","speed":"slow","style":"glow","pause":200}]},"holdMs":900}
+{"id":"cut_15","op":"audio.stop","track":"bgm"}
+{"id":"breaker_15","op":"audio.play","track":"se","asset":"se.powerdown"}
+{"id":"blackout_15","op":"say","text":"轰！！整栋教学楼的配电箱精准跳闸，天台瞬间陷入一片漆黑。","direction":{"effect":"blackout","impact":"lightning","audio":"stop","box":"shake","cues":[{"phrase":"精准跳闸","style":"strong","shake":true}]},"holdMs":1200}
+{"id":"laugh_15","op":"actor.show","actor":"wan","expression":"laugh","slot":"right"}
+{"id":"wan_15_end","op":"say","actor":"wan","text":"噗……老天爷是不是专门按着电闸等你开口呢？","direction":{"movement":"hop","emote":"sweat","atmosphere":"glitch","cues":[{"phrase":"按着电闸","style":"gold"}]},"holdMs":1100}
+{"id":"wind_off","op":"audio.stop","track":"bgs"}
+{"id":"rewind_15","op":"audio.play","track":"se","asset":"se.rewind"}
+{"id":"ch2","op":"say","text":"第 16 次循环 · 18:42 · 抢跑三十秒","direction":{"transition":"clock","layout":"chapter","lettering":"cipher"},"holdMs":1400}
+{"id":"class_16","op":"bg.show","asset":"hallway.sunset"}
+{"id":"march_in","op":"audio.play","track":"bgm","asset":"bgm.upbeat"}
+{"id":"wan_16","op":"actor.show","actor":"wan","expression":"tease","slot":"right"}
+{"id":"loop16_plan","op":"say","text":"吃一堑长一智。第 16 次我干脆不等上天台，刚打下课铃就在教室门口截住了她。","direction":{"transition":"clock","camera":"walk","particle":"rays","cues":[{"phrase":"教室门口","style":"gold","pause":180}]},"holdMs":1300}
+{"id":"wan_16_ask","op":"say","actor":"wan","text":"哇，今天怎么这么着急？连楼梯都不爬了？","direction":{"movement":"pop","emote":"question","cues":[{"phrase":"这么着急","style":"gold"}]},"holdMs":1100}
+{"id":"confess_16","op":"say","text":"听好，趁教学楼还没跳闸、天还没黑、旁边没人——林晚，我喜欢你！","direction":{"camera":"crash","particle":"burst","cues":[{"phrase":"我喜欢你","style":"glow","speed":"fast"}]},"holdMs":1000}
+{"id":"pa_blast","op":"say","text":"下一秒，走廊顶上的大喇叭突然串台，震耳欲聋地炸响了《运动员进行曲》，把我后半句盖得严严实实。","direction":{"effect":"quake","box":"shake","particle":"burst","audio":"radio","cues":[{"phrase":"运动员进行曲","style":"strong","shake":true}]},"holdMs":1400}
+{"id":"phone_buzz","op":"audio.play","track":"se","asset":"se.vibe"}
+{"id":"phone_alert","op":"say","text":"与此同时，口袋里的手机疯狂震动，同桌发来一条加急情报。","direction":{"effect":"shake","prop":{"type":"message","title":"同桌 · 紧急广播","body":"快撤！！教导主任提着手电筒刚从三楼拐上来，说抓早恋！！"},"cues":[{"phrase":"加急情报","style":"gold"}]},"holdMs":1600}
+{"id":"laugh_16","op":"actor.show","actor":"wan","expression":"laugh","slot":"right"}
+{"id":"wan_16_laugh","op":"say","actor":"wan","text":"哈哈哈……你刚才是不是在对广播喇叭表白？","direction":{"movement":"hop","emote":"music","audio":"tape","cues":[{"phrase":"广播喇叭","style":"gold","pause":180}]},"holdMs":1200}
+{"id":"cut_16","op":"audio.stop","track":"bgm"}
+{"id":"rewind_16","op":"audio.play","track":"se","asset":"se.rewind"}
+{"id":"ch3","op":"say","text":"第 17 次循环 · 18:42 · 二倍速速通","direction":{"transition":"clock","layout":"chapter","lettering":"stamp"},"holdMs":1400}
+{"id":"roof_17","op":"bg.show","asset":"rooftop.dusk"}
+{"id":"bgm_17","op":"audio.play","track":"bgm","asset":"bgm.upbeat"}
+{"id":"wan_17","op":"actor.show","actor":"wan","expression":"tease","slot":"right"}
+{"id":"loop17_rant","op":"say","text":"行，我彻底破防了。既然这三分钟注定要被各种离谱事故打断，那我就开二倍速一口气说完！","direction":{"transition":"clock","camera":"crash","particle":"speed","cues":[{"phrase":"二倍速","style":"strong","pause":160}]},"holdMs":1300}
+{"id":"loop17_draft","op":"say","text":"林晚！我喜欢你！从高一运动会你借我创可贴那天就开始了！不管待会儿停电还是广播串台还是教导主任空降我都说完啦！","direction":{"draft":"那个……林晚同学，其实今天天气挺适合一起去食堂的……算了不管了！","camera":"push","particle":"speed","box":"shake","cues":[{"phrase":"我喜欢你","style":"glow","speed":"fast"},{"phrase":"创可贴","style":"gold","speed":"fast"},{"phrase":"我都说完啦","style":"strong","shake":true}]},"holdMs":1700}
+{"id":"cut_17","op":"audio.stop","track":"bgm"}
+{"id":"wind_17","op":"audio.play","track":"bgs","asset":"bgs.breeze"}
+{"id":"silence_beat","op":"say","text":"天台突然安静下来。没停电，广播没响，楼梯间也没有手电筒的光。","direction":{"camera":"pull","particle":"dust","cues":[{"phrase":"安静下来","speed":"slow","pause":280}]},"holdMs":1400}
+{"id":"theme_returns","op":"audio.play","track":"bgm","asset":"bgm.sunset"}
+{"id":"wan_reveal_1","op":"say","actor":"wan","text":"……嗯，用时四秒二，吐字清晰，一个结巴都没打。","direction":{"camera":"push","movement":"nod","emote":"idea","cues":[{"phrase":"四秒二","style":"gold","pause":240}]},"holdMs":1400}
+{"id":"wan_reveal_2","op":"say","actor":"wan","text":"顺便一提，你从第 1 次到第 16 次的翻车记录，我全记在这本小本子里了。","direction":{"camera":"push","movement":"lean","emote":"music","prop":{"type":"evidence","title":"林晚的循环观察笔记 · 第 17 页","body":"第 15 次：被跳闸吓到踩自己鞋带。\n第 16 次：对着广播喊表白。\n第 17 次：终于没结巴，合格！"},"cues":[{"phrase":"翻车记录","style":"gold","pause":260}]},"holdMs":2000}
+{"id":"mc_shock","op":"say","text":"等等……你也记得前十六次循环？！","direction":{"effect":"white","camera":"crash","cues":[{"phrase":"你也记得","style":"strong","shake":true}]},"holdMs":1200}
+{"id":"truth_chime","op":"audio.play","track":"se","asset":"se.chime"}
+{"id":"wan_truth","op":"say","actor":"wan","text":"笨蛋，前十六次有一半是你自己紧张到说成“你作业借我抄抄”，另一半是我嫌气氛不够好，偷偷按表帮你重来的呀。","direction":{"camera":"push","movement":"hop","emote":"blush","particle":"bokeh","cues":[{"phrase":"偷偷按表","style":"glow","pause":260},{"phrase":"帮你重来的","style":"gold"}]},"holdMs":1700}
+{"id":"laugh_17","op":"actor.show","actor":"wan","expression":"laugh","slot":"right"}
+{"id":"wan_smile","op":"say","actor":"wan","text":"再说了，如果一次就让你说出口，我怎么听得够十七遍呢？","direction":{"camera":"push","movement":"lean","emote":"heart","particle":"petals","cues":[{"phrase":"十七遍","style":"glow","pause":280}]},"holdMs":1600}
+{"id":"bell_17","op":"audio.play","track":"se","asset":"bell"}
+{"id":"clock_forward","op":"say","text":"教学楼的钟声越过 18:45，第一次稳稳向前走去。晚风里飘起细碎的星光，她把那本写满十七页的小本子合上，放进了我手心。","direction":{"camera":"pull","particle":"stars","layout":"novel","lettering":"soft","cues":[{"phrase":"18:45","style":"gold","pause":240},{"phrase":"放进了我手心","style":"glow","pause":220}]},"holdMs":1800}
+{"id":"wan_final","op":"say","actor":"wan","text":"好了，时间循环正式解除。——你好呀，男朋友。","direction":{"camera":"push","movement":"hop","emote":"heart","particle":"stars","prop":{"type":"letter","title":"循环解除确认单","body":"第 17 次告白已签收。\n以后不用倒带了，我们往后走吧。"},"cues":[{"phrase":"你好呀，男朋友","style":"glow","pause":300}]},"holdMs":2400}
+{"id":"ending","op":"end","text":"第 17 次准时心动"}

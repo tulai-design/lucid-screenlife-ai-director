@@ -471,6 +471,7 @@ body:has(.cinema-root) {
 }
 
 .cinema-hero-card {
+  container-type: inline-size;
   position: relative;
   display: flex;
   align-items: flex-end;
@@ -538,6 +539,7 @@ body:has(.cinema-root) {
 }
 
 .cinema-hero-title button {
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -2952,3 +2954,14 @@ html:has(.cinema-player) { overflow: hidden; }
 
 .cinema-title-artwork { display: block; width: auto; height: auto; max-width: min(100%, 460px); max-height: clamp(72px, 16vw, 180px); object-fit: contain; object-position: left center; }
 .cinema-episode-copy .cinema-title-artwork { max-width: 100%; max-height: 42px; }
+
+@media (min-width: 821px) {
+  .cinema-hero-title .cinema-title-artwork {
+    max-width: min(51cqw, 420px);
+    max-height: min(16cqw, 120px);
+  }
+}
+
+@media (max-width: 820px) {
+  .cinema-detail-hero-body .cinema-title-artwork { margin-inline: auto; }
+}

@@ -287,7 +287,7 @@ function PosterCard({
           onClick={() => onOpenDetail(work)}
           aria-label={`查看《${work.title}》详情与选集`}
         >
-          <img src={work.coverUrl} alt="" loading="lazy" />
+          <img src={work.coverUrl} style={{ objectPosition: work.coverPosition }} alt="" loading="lazy" />
           <div className="cinema-poster-scrim" aria-hidden="true" />
           <div className="cinema-poster-content">
             <span className="cinema-brand-tag">
@@ -437,6 +437,7 @@ function HeroSpotlight({
           <img
             key={heroWork.id}
             src={heroWork.coverUrl}
+            style={{ objectPosition: heroWork.coverPosition }}
             alt=""
             className="cinema-hero-backdrop"
             fetchPriority="high"
@@ -535,7 +536,7 @@ function HeroSpotlight({
                 onClick={() => onOpenDetail(item)}
                 aria-label={`查看《${item.title}》`}
               >
-                <img src={item.coverUrl} alt="" loading="lazy" />
+                <img src={item.coverUrl} style={{ objectPosition: item.coverPosition }} alt="" loading="lazy" />
                 <div className="cinema-side-scrim" aria-hidden="true" />
                 <div className="cinema-side-copy">
                   <span className="cinema-brand-tag">
@@ -649,6 +650,7 @@ function WorkDetailView({
       <section className="cinema-detail-hero" aria-labelledby="cinema-detail-title">
         <img
           src={activeEpisode?.coverUrl || work.coverUrl}
+          style={{ objectPosition: work.coverPosition }}
           alt=""
           className="cinema-detail-backdrop"
           fetchPriority="high"

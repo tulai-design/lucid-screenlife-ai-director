@@ -19,13 +19,13 @@ async function seed() {
   const other = await createEpisode(projectId, endings[alternate].label, endings[alternate].text);
   await updateEpisode(projectId, other.episode.id, episode => ({ ...episode, script: demoCut(alternate).script }));
   await updateEpisode(projectId, defaultEpisodeId(projectId), episode => ({ ...episode, title: endings[initial].label, summary: endings[initial].text }));
-  await updateChat(projectId, other.chat.id, chat => ({ ...chat, title: '另一种告别', members: ['writer', 'cinematographer'], messages: [
+  await updateChat(projectId, other.chat.id, chat => ({ ...chat, title: '另一种结局', members: ['writer', 'cinematographer'], messages: [
     { id: crypto.randomUUID(), role: 'user', text: brief },
-    { id: crypto.randomUUID(), role: 'assistant', member: 'writer', text: `夏澄盯着镜头看了两秒。\n\n> ${endings[alternate].text}` },
-    { id: crypto.randomUUID(), role: 'assistant', member: 'director', text: '这个结尾放在第二集。打开舞台，可以听见她说到「明天」时的铃声。' },
+    { id: crypto.randomUUID(), role: 'assistant', member: 'writer', text: `林晚合上手里的小本子，笑着抬起眼。\n\n> ${endings[alternate].text}` },
+    { id: crypto.randomUUID(), role: 'assistant', member: 'director', text: '这个结尾放在第二集。打开舞台，可以对比最后一句的时钟铃声与星芒/故障反差。' },
   ] }));
   await updateChat(projectId, first.id, chat => ({ ...chat, members: ['writer', 'cinematographer', 'sound_designer'] }));
-  await saveProjectNote(projectId, '拍摄手记 · 两种告别', `${brief}\n\n第一集和第二集共用三个镜头。试着把最后一句的镜头从 push 换成 pull，或者在剪辑里改一改停顿。`);
+  await saveProjectNote(projectId, '拍摄手记 · 两种结局', `${brief}\n\n第一集和第二集共用前三个镜头。试着把最后一句的粒子从 stars 换成 petals，或者在剪辑里微调停顿。`);
   const files = await Promise.all(Object.values(samples).map(async ([path, name]) => {
     // The sample library is optional. A failed download must not block the editor.
     try {

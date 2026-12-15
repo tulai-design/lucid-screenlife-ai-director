@@ -33,22 +33,22 @@ try {
   const editor = '.studio-script-panel textarea';
   try {
     await page.goto(origin + 'demo/studio');
-    await text('下一班，明天见');
+    await text('循环第 17 次的告白');
     await text('示例导演');
     await click('textarea[aria-autocomplete]');
     await page.keyboard.type('换个悬疑结尾');
     await page.keyboard.press('Enter');
-    await text('奇怪，怎么这盘带子里已经有明天的我们了');
+    await text('不过语速太快了，刚才那句我没听清');
     await click('button[aria-label=剧本]');
     await visible(editor);
     const original = await page.$eval(editor, el => el.value);
-    assert.match(original, /毕业那天/);
+    assert.match(original, /暮色漫过/);
     await page.$eval(editor, el => {
       el.focus();
-      const pos = el.value.indexOf('毕业那天');
+      const pos = el.value.indexOf('暮色漫过');
       el.setSelectionRange(pos, pos + 4);
     });
-    await page.keyboard.type('放学以后');
+    await page.keyboard.type('晚霞染红');
     await text('校验通过');
     await click('.studio-workbench-segment button:last-child');
     await click('.studio-transport button:first-child:enabled');
@@ -62,7 +62,7 @@ try {
     for (const name of ['/projects', '/episodes', '/resources', '/skills', '/tools', '/settings', '']) await section(name);
     await click('[aria-label=剧本]');
     await visible(editor);
-    assert.match(await page.$eval(editor, el => el.value), /放学以后/);
+    assert.match(await page.$eval(editor, el => el.value), /晚霞染红/);
     await page.reload();
     await text('校验通过');
     await visible(editor);
@@ -76,9 +76,9 @@ try {
       if (step === 'picture') {
         await page.waitForSelector('[data-generation-kind="image"]', { visible: true, timeout: 20000 });
         await text('模拟生图');
-        await text('海边车站 · 上色');
+        await text('暮色天台 · 上色');
         await visible('.studio-chat-image-open');
-        await text('夏澄立绘 · 构图');
+        await text('林晚立绘 · 构图');
       }
       await page.waitForSelector(`.demo-guide[data-step=${step}]`, { hidden: true, timeout: 30000 });
       if (step === 'story') {
@@ -86,7 +86,7 @@ try {
         assert.doesNotMatch(await page.$eval('.creation-excerpt', el => el.innerText), /\*\*|^>/m);
         await click('.studio-draft-links button:first-child');
         await visible('.studio-draft-reader');
-        await text('那你先把镜头盖打开');
+        await text('终于一个结巴都没打');
         await click('[aria-label=确认定稿并继续制作]');
         await text('原稿已定');
       }
@@ -98,7 +98,7 @@ try {
       }
       if (step === 'sound') {
         await visible('.studio-media-card');
-        assert.deepEqual(await page.$$eval('.studio-voice-name', els => els.map(el => el.textContent)), ['钢琴伴奏', '进站铃声']);
+        assert.deepEqual(await page.$$eval('.studio-voice-name', els => els.map(el => el.textContent)), ['钢琴伴奏', '时钟铃声']);
         await visible('.studio-voice-player .dub-wave-track i');
         await click('[aria-label=播放音频]');
         await visible('[aria-label=暂停音频]');
@@ -120,7 +120,7 @@ try {
     await text('已更新本集的示例剧本');
     await click('[aria-label=剧本]');
     await visible(editor);
-    assert.match(await page.$eval(editor, el => el.value), /明天的我们/);
+    assert.match(await page.$eval(editor, el => el.value), /第十八次吧/);
     await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
     await page.goto(origin + 'demo/studio?ending=surprise');
     await text('示例导演');
@@ -142,7 +142,7 @@ try {
     assert.equal(await page.$eval(composer, el => el.value), edited);
     await click('[aria-label=剧本]');
     await visible(editor);
-    assert.match(await page.$eval(editor, el => el.value), /明天的我们/);
+    assert.match(await page.$eval(editor, el => el.value), /第十八次吧/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name)), []);
     assert.deepEqual(requests, []);

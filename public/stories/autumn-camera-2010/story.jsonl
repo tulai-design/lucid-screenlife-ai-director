@@ -1,9 +1,9 @@
 // =========================================================================
-// 《2010年秋，相机卡里的最后一张》 — Screenlife 桌面电影短片（全软件联动版）
-// 涵盖软件：Win7 旗舰版 / QQ音乐2010 / 360安全卫士7.3 / QQ2010 + 搜狗输入法
+// 《2010年秋，相机卡里的最后一张》 — Screenlife 青春纯爱短片
+// 涵盖软件：Win7 旗舰版 / QQ音乐2010 / QQ2010 + 搜狗输入法
 //          Windows 记事本 / 美图看看2.0（EXIF+放大） / 美图秀秀3.9.6（一键提亮揭秘）
 // 运镜语言：阻尼跟拍 / 智能满屏构图 / 4.6x纯白输入框极特写+心理犹豫删改
-//          记事本划词横摇 / 0ms硬切 / 悬疑&心跳慢推 / 呼吸微晃 / 全屏无断层暗角
+//          记事本划词横摇 / 0ms硬切 / 心动撤回 / 心跳慢推 / 呼吸微晃
 // =========================================================================
 
 // ==================== 序幕：黑幕片头 & 场景初始化 ====================
@@ -14,21 +14,22 @@
 {"op":"os.config","username":"ChenMo","userAvatarUrl":null,"clockTime":"21:08","clockDate":"2010/11/19","autoStartQQ":false,"autoLoginQQ":false}
 {"op":"os.desktop.addFile","id":"note-txt","label":"寄件单纸条.txt","col":3,"row":0,"content":"2010.11.19 晚上七点南门收发室取的快递（顺丰到付12块）\n盒子里除了相机SD卡，还夹了半张撕下来的便签：\n\n陈默：\n前阵子收拾书架，才发现你八月落我这的读卡器和卡。\n卡里照片我没删，最后一张是我自己瞎按的，太暗了没拍好，你别笑话。\n——林知夏"}
 {"op":"qq.resetData"}
-{"op":"qq.profile","qqNumber":"409281735","nickname":"一碗阳春面","signature":"高数谁爱学谁学吧","avatarId":8,"status":"online","level":24,"isVip":false,"qqShowOutfit":"blue-hoodie"}
+{"op":"qq.profile","qqNumber":"409281735","nickname":"一碗阳春面","signature":"高数谁爱学谁学吧","avatarId":8,"avatarUrl":"./assets/portrait-chenmo.webp","status":"online","level":24,"isVip":false,"qqShowOutfit":"blue-hoodie"}
 {"op":"qq.loginConfig","initialAccount":"409281735","initialPassword":"••••••••••","savedAccounts":[{"qqNumber":"409281735","password":"••••••••••","nickname":"一碗阳春面"}]}
-{"op":"qq.friends","mode":"replace","friends":[{"id":"aze","qqNumber":"518290412","nickname":"网瘾少年阿泽","signature":"网吧五连坐，从来没赢过","avatarId":5,"avatarUrl":"./assets/avatar_aze.jpg","status":"online","group":"我的好友","level":27,"isVip":true,"vipLevel":2,"qqShowOutfit":"school-uniform"},{"id":"zhixia","qqNumber":"784120659","nickname":"知夏","signature":"栈桥这边风好大","avatarId":20,"avatarUrl":"./assets/avatar_zhixia.jpg","status":"offline","group":"我的好友","level":29,"hasQZoneUpdate":true,"qqShowOutfit":"pink-dress"},{"id":"mom","qqNumber":"1048293152","nickname":"我妈","signature":"天冷记得加秋裤","avatarId":15,"status":"offline","group":"我的好友","level":11},{"id":"laosan","qqNumber":"602418933","nickname":"寝室老三","signature":"DOTA 6.69 走起","avatarId":12,"status":"online","group":"同学录","level":22,"qqShowOutfit":"blue-hoodie"},{"id":"kedaibiao","qqNumber":"391048271","nickname":"高数课代表","signature":"下周三交第四章作业，别忘","avatarId":3,"status":"away","group":"同学录","level":19}]}
+{"op":"qq.friends","mode":"replace","friends":[{"id":"aze","qqNumber":"518290412","nickname":"网瘾少年阿泽","signature":"网吧五连坐，从来没赢过","avatarId":5,"avatarUrl":"./assets/avatar_aze.jpg","status":"online","group":"我的好友","level":27,"isVip":true,"vipLevel":2,"qqShowOutfit":"school-uniform"},{"id":"zhixia","qqNumber":"784120659","nickname":"知夏","signature":"栈桥这边风好大，吹得人想吃烤鱿鱼","avatarId":20,"avatarUrl":"./assets/avatar_zhixia.jpg","status":"offline","group":"我的好友","level":29,"hasQZoneUpdate":true,"qqShowOutfit":"pink-dress"},{"id":"mom","qqNumber":"1048293152","nickname":"我妈","signature":"天冷记得加秋裤","avatarId":15,"status":"offline","group":"我的好友","level":11},{"id":"laosan","qqNumber":"602418933","nickname":"寝室老三","signature":"DOTA 6.69 走起","avatarId":12,"status":"online","group":"同学录","level":22,"qqShowOutfit":"blue-hoodie"},{"id":"kedaibiao","qqNumber":"391048271","nickname":"高数课代表","signature":"下周三交第四章作业，别忘","avatarId":3,"status":"away","group":"同学录","level":19}]}
 {"op":"qq.history","targetId":"aze","clear":true,"messages":[{"sender":"friend","senderName":"网瘾少年阿泽","text":"今晚去不去二食堂吃炒面","time":"2010-11-19 17:42:10"},{"sender":"me","senderName":"一碗阳春面","text":"不去了 刚取完快递泡了桶面","time":"2010-11-19 17:43:05"}]}
 {"op":"qq.history","targetId":"zhixia","clear":true,"messages":[{"sender":"me","senderName":"一碗阳春面","text":"学姐我上火车了，这两周实习多谢照顾","time":"2010-08-20 14:16:08"},{"sender":"friend","senderName":"知夏","text":"客气啥，一路顺风，到学校发个消息","time":"2010-08-20 14:19:42"},{"sender":"me","senderName":"一碗阳春面","text":"到宿舍了，就是发现相机SD卡好像落你租房桌上了…","time":"2010-08-20 22:04:15"},{"sender":"friend","senderName":"知夏","text":"真在我茶几底下压着呢，回头有空给你寄过去","time":"2010-08-20 22:11:37"}]}
 {"op":"wait","ms":2100}
 
-// 淡入 2010 Win7 桌面
+// 淡入 2010 Win7 桌面 + 插上读卡器提示音
 {"op":"camera.vignette","strength":0.16}
 {"op":"camera.fade","opacity":0,"duration":1000}
+{"op":"audio.sfx","sound":"win7-hw-insert"}
 {"op":"cursor.show","x":540,"y":360}
 {"op":"wait","ms":600}
 
-// ==================== 第一幕：宿舍放首周杰伦《屋顶》 + 插旧卡先用360扫个毒（21:08） ====================
-// 阻尼跟拍鼠标双击 QQ音乐，双击播放完整原声《屋顶》并收起乐库当背景播放器
+// ==================== 第一幕：宿舍放首周杰伦《屋顶》（21:08） ====================
+// 阻尼跟拍鼠标双击 QQ音乐，播放《屋顶》并收起乐库当背景播放器
 {"op":"camera.follow","enabled":true,"zoom":1.42,"deadzone":0.28,"damping":0.14,"lead":28,"duration":460}
 {"op":"cursor.dblclick","target":"desktop.icon:qq-music","duration":520}
 {"op":"wait","ms":650}
@@ -37,28 +38,11 @@
 {"op":"cursor.dblclick","target":"qqmusic.track:tr-wuding","duration":460}
 {"op":"wait","ms":1100}
 {"op":"cursor.click","target":"qqmusic.library-toggle","duration":420}
-{"op":"wait","ms":520}
+{"op":"wait","ms":460}
 
-// 插了别人寄回来的旧SD卡，2010年第一反应先用 360安全卫士 扫一下木马
-{"op":"os.config","clockTime":"21:09"}
-{"op":"camera.reset","duration":520}
-{"op":"cursor.dblclick","target":"desktop.icon:360safe","duration":540}
-{"op":"wait","ms":620}
-{"op":"camera.fit","target":"window:360-safe","fill":0.88,"maxZoom":1.6,"duration":520}
-{"op":"subtitle","text":"别人寄回来的旧存储卡，插电脑前还是习惯先用360扫一遍。","duration":2400}
-{"op":"cursor.click","target":"safe360.tab:查杀木马","duration":420}
-{"op":"wait","ms":360}
-{"op":"cursor.click","target":"safe360.quickscan","duration":420}
-{"op":"wait","ms":2600}
-// 0ms 硬切到顶部扫描结果栏：未发现木马威胁
-{"op":"camera.cut","target":"safe360.trojan-banner","fill":0.82,"free":true}
-{"op":"wait","ms":1350}
-{"op":"camera.reset","duration":420}
-{"op":"os.close","target":"360-safe"}
-{"op":"wait","ms":420}
-
-// ==================== 第二幕：登录 QQ2010 + 损友阿泽日常互怼 + 第一次心理犹豫删改（21:11） ====================
-{"op":"os.config","clockTime":"21:11"}
+// ==================== 第二幕：登录 QQ2010 + 损友阿泽拆台 + 心理犹豫删改（21:10） ====================
+{"op":"os.config","clockTime":"21:10"}
+{"op":"camera.reset","duration":480}
 {"op":"camera.follow","enabled":true,"zoom":1.48,"deadzone":0.28,"damping":0.14,"lead":26,"duration":420}
 {"op":"cursor.dblclick","target":"desktop.icon:qq","duration":520}
 {"op":"wait","ms":580}
@@ -78,13 +62,13 @@
 // 满屏聚焦聊天区（qq.chat.left），观众轻松看清每句对话
 {"op":"camera.fit","target":"qq.chat.left:aze","fill":0.98,"maxZoom":3.0,"duration":480,"free":true}
 {"op":"qq.incoming","from":"aze","text":"老三拉着我来后街网吧了 五黑差个打野 速来","cps":6.8,"readMs":300}
-{"op":"wait","ms":550}
+{"op":"wait","ms":520}
 {"op":"type","target":"qq.chat.input:aze","text":"查完了 你俩十一点前滚回来 不然又翻墙","cps":6.4,"submit":true}
-{"op":"wait","ms":360}
+{"op":"wait","ms":340}
 {"op":"type","target":"qq.chat.input:aze","text":"今晚不去 刚把暑假青岛那张相机卡导进电脑 看看照片","cps":6.2,"submit":true}
-{"op":"qq.incoming","from":"aze","text":"卧槽 那破卡真寄回来了？","cps":6.8,"readMs":520}
-{"op":"qq.incoming","from":"aze","text":"林知夏给你寄的？","cps":6.6,"readMs":260}
-{"op":"wait","ms":650}
+{"op":"qq.incoming","from":"aze","text":"卧槽 那张卡真寄回来了？","cps":6.8,"readMs":480}
+{"op":"qq.incoming","from":"aze","text":"林知夏学姐给你寄的？","cps":6.6,"readMs":260}
+{"op":"wait","ms":620}
 
 // 【极特写心理戏 #1】4.6x 纯白输入框特写：写下心里话 -> 盯着光标犹豫 -> 全删掉改嘴硬
 {"op":"camera.macro","target":"qq.chat.input:aze","zoom":4.6,"trackCaret":true,"anchorX":0.56,"anchorY":0.45,"fillBg":true,"duration":440}
@@ -95,23 +79,23 @@
 {"op":"qq.incoming","from":"aze","text":"行 嘴硬吧你","cps":6.8,"readMs":420}
 {"op":"qq.incoming","from":"aze","text":"我选人了 明早高数帮我喊个到啊 回头请你喝冰红茶[抠鼻]","cps":6.2,"readMs":320}
 {"op":"wait","ms":420}
-{"op":"type","target":"qq.chat.input:aze","text":"滚","cps":7.0,"submit":true}
-{"op":"wait","ms":850}
+{"op":"type","target":"qq.chat.input:aze","text":"少来 自己爬起来","cps":7.0,"submit":true}
+{"op":"wait","ms":800}
 {"op":"os.close","target":"qq-chat"}
-{"op":"wait","ms":380}
+{"op":"wait","ms":360}
 
-// ==================== 第三幕：记事本划词特写 + 美图看看发现 EXIF 日期破绽（21:14） ====================
+// ==================== 第三幕：便签划词特写 + 美图看看发现九月的栈桥（21:14） ====================
 {"op":"os.config","clockTime":"21:14"}
 {"op":"camera.reset","duration":520}
 {"op":"parallel","steps":[{"op":"camera.fit","target":"desktop.file:note-txt","fill":0.28,"maxZoom":2.3,"duration":600},{"op":"cursor.move","target":"desktop.file:note-txt","duration":560}]}
 {"op":"cursor.dblclick","target":"desktop.file:note-txt","duration":200}
 {"op":"wait","ms":480}
 {"op":"camera.fit","target":"window:notepad","fill":0.9,"maxZoom":2.2,"duration":540,"free":true}
-{"op":"wait","ms":1000}
+{"op":"wait","ms":950}
 
-// 《网络谜踪》标志性拖蓝划词横摇特写
+// 拖蓝划词横摇特写
 {"op":"cursor.select","target":"notepad.textarea","text":"最后一张是我自己瞎按的，太暗了没拍好，你别笑话。","duration":1350,"hold":1200,"trackCamera":true,"zoom":3.5,"clearAfter":true}
-{"op":"wait","ms":480}
+{"op":"wait","ms":460}
 {"op":"camera.reset","duration":460}
 {"op":"os.close","target":"notepad"}
 {"op":"wait","ms":360}
@@ -119,41 +103,42 @@
 // 用美图看看 2.0 打开 SD 卡里那张欠曝的《IMG_0814_栈桥.JPG》
 {"op":"os.open","appId":"meitu-kankan","payload":{"initialPhoto":{"url":"./assets/zhanqiao_dusk.jpg","name":"IMG_0814_栈桥.JPG","dimLabel":"960 × 720","sizeLabel":"312.4 KB","date":"2010-09-12 18:42","camera":"Canon PowerShot G11","iso":"ISO 400","aperture":"F2.8  1/60s","baseBrightness":0.23}}}
 {"op":"wait","ms":520}
-{"op":"camera.vignette","strength":0.28}
+{"op":"camera.vignette","strength":0.24}
 {"op":"camera.fit","target":"window:meitu-kankan","fill":0.92,"maxZoom":1.65,"duration":580}
-{"op":"subtitle","text":"点开卡里最后一张，黑乎乎一片，傍晚海边像是举着张什么纸……","duration":2800}
-{"op":"wait","ms":1600}
+{"op":"subtitle","text":"点开卡里最后一张，天色太暗，只隐约看见海边有人举着一张纸……","duration":2800}
+{"op":"wait","ms":1500}
 
-// 点击美图看看底部的「EXIF」拍摄信息按钮 -> 0ms 硬切 EXIF 信息卡片 + 慢推！
+// 点击美图看看底部的「EXIF」拍摄信息按钮 -> 0ms 硬切 EXIF 信息卡片 + 温柔慢推
 {"op":"cursor.click","target":"kankan.exif-btn","duration":480}
 {"op":"wait","ms":320}
 {"op":"camera.cut","target":"kankan.exif-panel","fill":0.62,"free":true}
-{"op":"camera.creep","deltaZoom":0.38,"duration":2800}
-{"op":"subtitle","text":"拍摄日期：2010-09-12 18:42……八月二十号我就回学校了，她九月一个人拿我相机去了栈桥？","duration":3600}
-{"op":"wait","ms":3100}
+{"op":"camera.creep","deltaZoom":0.36,"duration":2800}
+{"op":"subtitle","text":"2010-09-12 18:42——我八月二十号就回学校了，她九月还带着我的相机去了栈桥？","duration":3600}
+{"op":"wait","ms":3000}
 
-// 退回美图看看窗口，连点两次放大按钮想看清纸上的字，但欠曝太暗还是看不清
+// 退回美图看看窗口，连点两次放大想看清纸上的字，但欠曝太暗还是看不清
 {"op":"camera.fit","target":"window:meitu-kankan","fill":0.92,"maxZoom":1.65,"duration":500}
 {"op":"cursor.click","target":"kankan.exif-btn","duration":320}
 {"op":"wait","ms":240}
 {"op":"cursor.click","target":"kankan.zoomin","duration":360}
 {"op":"wait","ms":260}
 {"op":"cursor.click","target":"kankan.zoomin","duration":240}
-{"op":"wait","ms":650}
+{"op":"wait","ms":620}
 
 // 一键点击药丸栏的「用美图秀秀美化此图」跳转美图秀秀 3.9.6！
 {"op":"cursor.click","target":"kankan.to-xiuxiu","duration":460}
 {"op":"wait","ms":700}
 
-// ==================== 第四幕：美图秀秀 3.9.6「一键美化」提亮揭秘！（21:16） ====================
+// ==================== 第四幕：美图秀秀 3.9.6「一键美化」提亮告白！（21:16） ====================
 {"op":"os.config","clockTime":"21:16"}
 {"op":"camera.fit","target":"window:meitu-xiuxiu","fill":0.94,"maxZoom":1.55,"duration":580}
-{"op":"wait","ms":900}
+{"op":"wait","ms":880}
 
 // 鼠标移至左侧「一键美化」按钮，停顿半拍，点击！暗部瞬间平滑点亮！
 {"op":"cursor.move","target":"xiuxiu.onekey","duration":560}
 {"op":"wait","ms":320}
 {"op":"cursor.click","target":"xiuxiu.onekey","duration":120}
+{"op":"audio.play","src":"./assets/pier-surf.mp3","volume":0.26}
 {"op":"wait","ms":880}
 
 // 镜头温柔推向美图秀秀画布，缓慢推近 + 轻呼吸微晃，清晰读出她举着的那两行字
@@ -162,24 +147,29 @@
 {"op":"camera.creep","deltaZoom":0.32,"duration":3600}
 {"op":"wait","ms":3800}
 
-// ==================== 第五幕：林知夏上线破冰 -> 顶栏心跳停顿 -> 最终坦白（21:19） ====================
+// ==================== 第五幕：林知夏上线 -> 心动撤回 -> 顶栏心跳停顿 -> 最终坦白（21:19） ====================
 {"op":"os.config","clockTime":"21:19"}
 {"op":"camera.drift","enabled":false}
-{"op":"camera.vignette","strength":0.22}
+{"op":"camera.vignette","strength":0.2}
 {"op":"qq.online","friendId":"zhixia"}
 {"op":"wait","ms":650}
-{"op":"qq.incoming","from":"zhixia","text":"快递收到了吗？","cps":5.8,"readMs":350}
-{"op":"wait","ms":320}
+{"op":"qq.incoming","id":"zhixia-slip","from":"zhixia","text":"卡里最后那张……你应该没看见吧？","cps":5.2,"readMs":320}
+{"op":"wait","ms":280}
 
 // 拉回桌面，切到QQ好友列表，双击闪动的林知夏头像打开聊天窗并满屏聚焦聊天区
-{"op":"camera.reset","duration":520}
+{"op":"camera.reset","duration":480}
 {"op":"os.focus","appId":"qq-main"}
-{"op":"wait","ms":240}
-{"op":"cursor.dblclick","target":"qq.friend:zhixia","duration":480}
-{"op":"wait","ms":360}
-{"op":"camera.fit","target":"qq.chat.left:zhixia","fill":0.98,"maxZoom":3.0,"duration":520,"free":true}
-{"op":"qq.incoming","from":"zhixia","text":"昨天查单号显示到你们学校南门收发室了","cps":5.4,"readMs":320}
+{"op":"wait","ms":220}
+{"op":"cursor.dblclick","target":"qq.friend:zhixia","duration":460}
+{"op":"wait","ms":320}
+{"op":"camera.fit","target":"qq.chat.left:zhixia","fill":0.98,"maxZoom":3.0,"duration":480,"free":true}
+{"op":"wait","ms":850}
+
+// 【纯爱名场面：刚点开聊天窗，她害羞秒撤回那句试探，假装若无其事问快递】
+{"op":"qq.recall","friendId":"zhixia","messageId":"zhixia-slip","text":"知夏 撤回了一条消息"}
 {"op":"wait","ms":750}
+{"op":"qq.incoming","from":"zhixia","text":"快递收到了吗？昨天查单号显示到你们学校南门收发室了","cps":5.4,"readMs":380}
+{"op":"wait","ms":720}
 
 // 【极特写心理戏 #2】4.6x 纯白输入框特写：差点直接脱口而出 -> 犹豫1.5秒全删掉 -> 装作若无其事
 {"op":"camera.macro","target":"qq.chat.input:zhixia","zoom":4.6,"trackCaret":true,"anchorX":0.56,"anchorY":0.45,"fillBg":true,"duration":440}
@@ -187,7 +177,7 @@
 
 // 切回满屏聊天区
 {"op":"camera.fit","target":"qq.chat.left:zhixia","fill":0.98,"maxZoom":3.0,"duration":440,"free":true}
-{"op":"qq.incoming","from":"zhixia","text":"不用啦，本来就是我拖了快两个月才寄，挺不好意思的","cps":5.4,"readMs":520}
+{"op":"qq.incoming","from":"zhixia","text":"不用啦，本来就是我拖了快两个月才寄，挺不好意思的","cps":5.4,"readMs":500}
 {"op":"qq.incoming","from":"zhixia","text":"卡里照片没少吧","cps":5.8,"readMs":300}
 {"op":"wait","ms":650}
 {"op":"type","target":"qq.chat.input:zhixia","text":"没少，就是最后多了一张9月12号的","cps":5.4,"submit":true}
@@ -195,16 +185,16 @@
 // 【分镜高光：顶栏「对方正在输入…」反复闪烁 + 心跳慢推 + 呼吸微晃】
 {"op":"camera.fit","target":"qq.chat.header:zhixia","fill":0.8,"maxZoom":3.3,"duration":460,"free":true}
 {"op":"camera.drift","enabled":true,"amplitude":2.0,"speed":0.4}
-{"op":"camera.creep","deltaZoom":0.42,"duration":4800}
-{"op":"wait","ms":600}
+{"op":"camera.creep","deltaZoom":0.42,"duration":4600}
+{"op":"wait","ms":550}
 {"op":"qq.typing","friendId":"zhixia","active":true}
-{"op":"wait","ms":2100}
+{"op":"wait","ms":2000}
 {"op":"qq.typing","friendId":"zhixia","active":false}
-{"op":"wait","ms":1000}
+{"op":"wait","ms":950}
 {"op":"qq.typing","friendId":"zhixia","active":true}
-{"op":"wait","ms":1500}
+{"op":"wait","ms":1450}
 {"op":"qq.typing","friendId":"zhixia","active":false}
-{"op":"wait","ms":420}
+{"op":"wait","ms":400}
 
 // 切回满屏聊天区，她轻轻解释
 {"op":"os.config","clockTime":"21:21"}
@@ -228,7 +218,7 @@
 {"op":"wait","ms":1650}
 {"op":"qq.typing","friendId":"zhixia","active":false}
 {"op":"qq.incoming","from":"zhixia","text":"你这人怎么还带用美图秀秀作弊的[抓狂]","cps":5.8,"readMs":200}
-{"op":"wait","ms":950}
+{"op":"wait","ms":920}
 {"op":"qq.incoming","from":"zhixia","text":"那你寒假要是路过青岛，提前跟我说一声","cps":5.0,"readMs":480}
 {"op":"qq.incoming","from":"zhixia","text":"请你吃夏天那次没排上队的烤鱿鱼","cps":5.0,"readMs":320}
 
@@ -248,7 +238,7 @@
 {"op":"camera.fit","target":"qq.chat.lastMsg:zhixia","fill":0.76,"maxZoom":3.1,"duration":540,"easing":"gentle","free":true}
 {"op":"wait","ms":1650}
 {"op":"camera.reset","duration":1250,"easing":"gentle"}
-{"op":"wait","ms":2400}
+{"op":"wait","ms":2200}
 
 // 温柔落幕
 {"op":"camera.fade","opacity":1,"duration":1400,"text":"2011 年 1 月 15 日 · 青岛站，出站口左侧。","subtext":"《2010年秋，相机卡里的最后一张》 · 完"}
