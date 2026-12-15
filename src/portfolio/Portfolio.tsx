@@ -1,9 +1,12 @@
+import { Button } from '@/components/ui/button';
+import LucidLogo, { LucidMark } from '../components/LucidLogo';
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -29,15 +32,15 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Star,
 } from 'lucide-react';
 import {
-  BRAND_LOGO_DARK,
-  BRAND_MARK,
   PRODUCT_NAME,
   PUBLISHER_NAME,
   PUBLISHER_URL,
+  REPOSITORY_URL,
   SITE_DOMAIN,
-  STUDIO_NAME,
+  SUPPORT_PATH,
   TULAI_LOGO_DARK,
 } from '../branding';
 import { SIMULATOR_PATH, STUDIO_PATH } from '../director/stageApi';
@@ -272,7 +275,7 @@ function PosterCard({
           <div className="cinema-poster-scrim" aria-hidden="true" />
           <div className="cinema-poster-content">
             <span className="cinema-brand-tag">
-              <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+              <LucidMark className="cinema-brand-mark-mini" />
               {isSeries ? '剧集' : '短片'}
             </span>
             <h3>{work.title}</h3>
@@ -427,7 +430,7 @@ function HeroSpotlight({
           <div className="cinema-hero-copy" aria-live="polite">
             <div className="cinema-hero-kicker">
               <span className="cinema-brand-tag">
-                <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+                <LucidMark className="cinema-brand-mark-mini" />
                 {heroWork.episodes.length > 1 ? '原创剧集' : '屏幕电影'}
               </span>
               <span className="cinema-quality-badge">
@@ -520,7 +523,7 @@ function HeroSpotlight({
                 <div className="cinema-side-scrim" aria-hidden="true" />
                 <div className="cinema-side-copy">
                   <span className="cinema-brand-tag">
-                    <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+                    <LucidMark className="cinema-brand-mark-mini" />
                     {item.episodes.length > 1 ? '剧集' : '短片'}
                   </span>
                   <h3>{item.title}</h3>
@@ -654,7 +657,7 @@ function WorkDetailView({
         <div className="cinema-detail-hero-body">
           <div className="cinema-detail-kicker">
             <span className="cinema-brand-tag">
-              <img src={BRAND_MARK} alt="" className="cinema-brand-mark-mini" />
+              <LucidMark className="cinema-brand-mark-mini" />
               {work.episodes.length > 1 ? '原创剧集' : '屏幕电影'}
             </span>
             <span className="cinema-quality-badge">
@@ -931,6 +934,12 @@ export default function Portfolio() {
     }
   }, []);
 
+  function goHome(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    setActiveTab('home');
+    navigate();
+  }
+
   const handleOpenWork = useCallback(
     (work: PublishedWork, episode?: PublishedEpisode) => {
       setPlayingSession(null);
@@ -1052,22 +1061,7 @@ export default function Portfolio() {
         {/* Desktop Sidebar Navigation (Ref 2) */}
         <aside className="cinema-sidebar" aria-label="主导航">
           <div className="cinema-sidebar-top">
-            <a
-              href="/"
-              className="cinema-logo"
-              aria-label={STUDIO_NAME}
-              onClick={(event) => {
-                event.preventDefault();
-                setActiveTab('home');
-                navigate();
-              }}
-            >
-              <img
-                src={BRAND_LOGO_DARK}
-                alt={STUDIO_NAME}
-                className="cinema-logo-img"
-              />
-            </a>
+            <LucidLogo className="cinema-logo" onClick={goHome} />
 
             <button
               type="button"
@@ -1147,28 +1141,27 @@ export default function Portfolio() {
                 <span>AI 导演台</span>
               </a>
             </div>
+            <div className="cinema-nav-group">
+              <span className="cinema-nav-label">开源社区</span>
+              <Button asChild variant="ghost">
+                <a href={SUPPORT_PATH}><Heart size={17} aria-hidden="true" /><span>支持与交流</span></a>
+              </Button>
+              <Button asChild variant="ghost">
+                <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
+                  <Star size={17} aria-hidden="true" /><span>去 GitHub 点 Star</span>
+                </a>
+              </Button>
+            </div>
           </nav>
         </aside>
 
         {/* Mobile Floating Top Header (Home View) */}
         {!route.workId && (
           <header className="cinema-mobile-header">
-            <a
-              href="/"
-              className="cinema-logo"
-              aria-label={STUDIO_NAME}
-              onClick={(event) => {
-                event.preventDefault();
-                setActiveTab('home');
-                navigate();
-              }}
-            >
-              <img
-                src={BRAND_LOGO_DARK}
-                alt={STUDIO_NAME}
-                className="cinema-logo-img is-mobile"
-              />
-            </a>
+            <LucidLogo className="cinema-logo" onClick={goHome} />
+            <Button asChild variant="ghost" className="cinema-mobile-support">
+              <a href={SUPPORT_PATH} aria-label="支持入戏与加入交流群"><Heart size={17} aria-hidden="true" /></a>
+            </Button>
             <a href={STUDIO_PATH} className="cinema-mobile-studio">
               <Clapperboard size={15} aria-hidden="true" />
               <span>导演台</span>
@@ -1415,18 +1408,7 @@ export default function Portfolio() {
           <footer className="cinema-footer" aria-label="网站页脚">
             <div className="cinema-footer-main">
               <div className="cinema-footer-brand">
-                <a
-                  href="/"
-                  className="cinema-footer-logo"
-                  aria-label={STUDIO_NAME}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    setActiveTab('home');
-                    navigate();
-                  }}
-                >
-                  <img src={BRAND_LOGO_DARK} alt={STUDIO_NAME} />
-                </a>
+                <LucidLogo className="cinema-footer-logo" onClick={goHome} />
                 <p className="cinema-footer-tagline">沉浸式屏幕电影与互动剧集放映厅</p>
                 <a
                   href={`https://${SITE_DOMAIN}`}
@@ -1486,6 +1468,12 @@ export default function Portfolio() {
                   <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
                     {PUBLISHER_NAME}
                   </a>
+                </div>
+                <div className="cinema-footer-col">
+                  <h3>开源社区</h3>
+                  <Button asChild variant="link"><a href={SUPPORT_PATH}>支持与交流</a></Button>
+                  <Button asChild variant="link"><a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub Star</a></Button>
+                  <Button asChild variant="link"><a href={`${REPOSITORY_URL}/issues`} target="_blank" rel="noopener noreferrer">反馈问题</a></Button>
                 </div>
               </div>
             </div>

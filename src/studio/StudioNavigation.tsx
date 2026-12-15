@@ -1,13 +1,14 @@
+import LucidLogo from '../components/LucidLogo';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   RiCloseLine, RiComputerLine, RiEditBoxLine, RiFolder3Line, RiFolderAddLine,
   RiImage2Line, RiMenuLine, RiSettings3Line, RiSpeakAiLine,
 } from '@remixicon/react';
-import { BookOpen, Layers, LogOut, Monitor, Moon, Sun, Wrench } from 'lucide-react';
+import { BookOpen, Heart, Layers, LogOut, Monitor, Moon, Sun, Wrench } from 'lucide-react';
 import { useStudioTheme } from './useStudioTheme';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { BRAND_LOGO_DARK, BRAND_LOGO_LIGHT, STUDIO_NAME } from '../branding';
+import { STUDIO_NAME, SUPPORT_PATH } from '../branding';
 import { SIMULATOR_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
@@ -94,12 +95,12 @@ export default function StudioNavigation({
     setOpen(false);
   }
 
-  const brand = (
-    <a href="/" className="studio-brand-link" aria-label={STUDIO_NAME}>
-      <img src={BRAND_LOGO_LIGHT} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-light" />
-      <img src={BRAND_LOGO_DARK} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-dark" />
+  const brand = <LucidLogo className="studio-brand-link" />;
+  const support = <Button asChild variant="ghost" size="sm" className="studio-support-link">
+    <a href={SUPPORT_PATH} target="_blank" rel="noopener noreferrer" title="支持入戏与加入交流群（在新标签页打开）">
+      <Heart size={15} aria-hidden="true" /> 支持入戏
     </a>
-  );
+  </Button>;
   const content = <>
     <div className="studio-sidebar-body">
       <div className="studio-create-actions">
@@ -140,7 +141,7 @@ export default function StudioNavigation({
   </>;
 
   if (!mobile) return <aside className="studio-sidebar" aria-label="工作区">
-    <div className="studio-brand">{brand}</div>
+    <div className="studio-brand">{brand}{support}</div>
     {content}
   </aside>;
 
@@ -160,6 +161,7 @@ export default function StudioNavigation({
       }}>
       <div className="studio-drawer-heading">
         <DialogTitle className="studio-brand">{brand}</DialogTitle>
+        {support}
         <DialogClose asChild>
           <Button variant="ghost" size="icon-lg" className="studio-drawer-close" aria-label="关闭工作区菜单"><RiCloseLine size={20} aria-hidden="true" /></Button>
         </DialogClose>

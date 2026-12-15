@@ -1,16 +1,14 @@
+import LucidLogo from '../components/LucidLogo';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  BRAND_LOGO_DARK,
-  BRAND_LOGO_LIGHT,
   PRODUCT_NAME,
   PUBLISHER_NAME,
   PUBLISHER_URL,
   SITE_DOMAIN,
-  STUDIO_NAME,
   TULAI_LOGO_DARK,
   TULAI_LOGO_LIGHT,
 } from '../branding';
@@ -60,10 +58,7 @@ export default function StudioLogin() {
   return (
     <main className="studio studio-login">
       <header className="studio-login-brand">
-        <a href="/" className="studio-brand-link" aria-label={STUDIO_NAME}>
-          <img src={BRAND_LOGO_LIGHT} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-light" />
-          <img src={BRAND_LOGO_DARK} alt={STUDIO_NAME} className="studio-brand-logo studio-brand-logo-dark" />
-        </a>
+        <LucidLogo className="studio-brand-link" />
       </header>
       <section className="studio-login-area" aria-labelledby="studio-login-title">
         <form className="studio-login-form" onSubmit={event => void signIn(event)}>

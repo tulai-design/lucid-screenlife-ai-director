@@ -128,14 +128,14 @@ body:has(.cinema-root) {
   width: fit-content;
 }
 
-.cinema-logo-img {
+.cinema-root .lucid-logo {
   display: block;
   height: 36px;
   width: auto;
-  object-fit: contain;
+  color: white;
 }
 
-.cinema-logo-img.is-mobile {
+.cinema-mobile-header .lucid-logo {
   height: 30px;
 }
 
@@ -272,7 +272,6 @@ body:has(.cinema-root) {
   display: block;
   width: 17px;
   height: 17px;
-  object-fit: contain;
   flex: none;
 }
 
@@ -1465,11 +1464,8 @@ body:has(.cinema-root) {
   border-radius: 8px;
 }
 
-.cinema-footer-logo img {
-  display: block;
+.cinema-footer-logo .lucid-logo {
   height: 34px;
-  width: auto;
-  object-fit: contain;
 }
 
 .cinema-footer-tagline {
@@ -2546,6 +2542,16 @@ html:has(.cinema-player) { overflow: hidden; }
     justify-content: space-between;
   }
 
+  .cinema-mobile-support {
+    display: grid;
+    place-items: center;
+    margin: 0 8px 0 auto;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 34%);
+    backdrop-filter: blur(20px);
+  }
   .cinema-mobile-studio {
     display: inline-flex;
     align-items: center;

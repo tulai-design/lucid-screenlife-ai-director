@@ -1,13 +1,15 @@
 # 入戏 · Lucid
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./public/brand/lucid-logo-mono-dark.png">
-  <img src="./public/brand/lucid-logo-mono-light.png" alt="入戏 · Lucid" width="220">
+  <source media="(prefers-color-scheme: dark)" srcset="./public/brand/lucid-logo-dark.png">
+  <img src="./public/brand/lucid-logo-light.png" alt="入戏 · Lucid" width="220">
 </picture>
 
 入戏 · Lucid 是一个屏幕故事导演台。可以在群聊里和导演、编剧等 AI 成员写故事，再把定稿编排成 Windows 7 桌面故事或 Galgame 视觉小说。两个舞台都可以手动剪辑节奏并导出 MP4。
 
-官网为 [lucid.tulai.design](https://lucid.tulai.design)，源代码位于 [tulai-design/lucid-screenlife-ai-director](https://github.com/tulai-design/lucid-screenlife-ai-director)。
+[放映厅](https://lucid.tulai.design) · [体验模拟器](https://lucid.tulai.design/simulator) · [支持与交流](https://lucid.tulai.design/support) · [反馈问题](https://github.com/tulai-design/lucid-screenlife-ai-director/issues)
+
+如果你喜欢用入戏讲故事，欢迎在 [GitHub 仓库](https://github.com/tulai-design/lucid-screenlife-ai-director)右上角点一颗 **Star**，让更多人发现它。
 
 首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 可在 `/simulator/win7` 自由操作桌面，选择 Galgame 可在 `/simulator/galgame` 游玩[原创互动短篇《末班车》](docs/galgame.md)。当前导演台的公开发布功能面向 Windows 7。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
 
@@ -28,6 +30,8 @@
 设计分镜时，可参考 [Screenlife 镜头设计调研](docs/research/screenlife/README.md)。报告拆解了六部影片的镜头语言，并整理了入戏的运镜能力、样例使用频次和横竖屏试拍对照。
 
 导演台的设计复盘见 [光退去以后，作品留下来](docs/google-ai-era-design.md)。文档用成员交接、资源库改版和粗剪修改说明 Google AI Era Design 在入戏的落地方式，并附界面截图、代码索引与回归清单。
+
+[Google AI Era 图标设计规则](docs/google-ai-era-icons.md)用七个创作入口的前后对照和分镜叠片图解，说明如何画出自发光的色面，并附小尺寸与动效验收方法。
 
 ### 专业制作团队
 
@@ -92,3 +96,18 @@ docker compose up -d --pull never
 如果站点前有反向代理，请把整个站点转发给应用。保留浏览器访问的 `Host`，在 HTTPS 入口设置 `X-Forwarded-Proto: https`。如果代理会改写 `Host`，可在 `.env` 设置 `DIRECTOR_PUBLIC_ORIGIN` 为完整的浏览器地址，例如 `https://director.example.com`。确保 `/api/director/` 不走静态回退或响应缓冲，允许聊天流式返回。
 
 项目、对话、技能和素材保存在当前浏览器。部署后的模型和工具配置及其密钥保存在服务端的 `director-config` 持久卷。一个服务实例共用一套配置，适用于自用或可信协作者。未设置导演台密码时，公开桌面和本地剧本功能可访问，模型和工具 API 返回未启用提示。
+
+## 支持与交流
+
+欢迎在[飞书群](./public/support/feishu-group.jpg)分享作品、聊创作，或在 [GitHub Issues](https://github.com/tulai-design/lucid-screenlife-ai-director/issues) 反馈问题。入戏和 CueLine 共用「图来官方售后群」。
+
+如果想请我喝杯咖啡，可以通过[爱发电](https://afdian.com/a/ROYIANS)或[微信赞赏](./public/support/sponsor-wechat.jpg)支持开发。手机上可以直接打开[支持入戏](https://lucid.tulai.design/support)，保存赞赏码或跳转到飞书加群。
+
+<details>
+<summary>查看微信赞赏码和飞书群二维码</summary>
+
+| 微信赞赏 | 飞书交流群 |
+| :---: | :---: |
+| <img src="./public/support/sponsor-wechat.jpg" alt="不完美小孩的微信赞赏码" width="240"> | <img src="./public/support/feishu-group.jpg" alt="图来官方售后群的飞书邀请二维码" width="240"> |
+
+</details>

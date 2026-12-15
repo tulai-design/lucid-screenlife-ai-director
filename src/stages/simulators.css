@@ -82,7 +82,7 @@ body:has(.simulators) {
   border-radius: 12px;
   width: fit-content;
 }
-.simulators-logo img { display: block; height: 34px; width: auto; object-fit: contain; }
+.simulators-logo .lucid-logo { display: block; height: 34px; width: auto; color: white; }
 
 .simulators-nav { display: grid; gap: 22px; }
 .simulators-nav-group { display: grid; gap: 4px; }
@@ -238,7 +238,8 @@ body:has(.simulators) {
     padding: 14px 18px;
     border-bottom: 1px solid var(--sim-border);
   }
-  .simulators-mobile-header .simulators-logo img { height: 28px; }
+  .simulators-mobile-header .lucid-logo { height: 28px; }
+  .simulators-mobile-support { display: grid; place-items: center; width: 40px; height: 40px; margin: 0 6px 0 auto; border-radius: 50%; }
   .simulators-mobile-cta {
     display: inline-flex;
     align-items: center;

@@ -1,6 +1,8 @@
+import { Button } from '@/components/ui/button';
+import LucidLogo from '../components/LucidLogo';
 import { useEffect, useState } from 'react';
-import { ArrowRight, Clapperboard, Compass, Monitor } from 'lucide-react';
-import { BRAND_LOGO_DARK, PRODUCT_NAME } from '../branding';
+import { ArrowRight, Clapperboard, Compass, Heart, Monitor } from 'lucide-react';
+import { PRODUCT_NAME, SUPPORT_PATH } from '../branding';
 import { STUDIO_PATH } from '../director/stageApi';
 import { simulatorPath, STAGES } from './registry';
 import './simulators.css';
@@ -14,9 +16,7 @@ export default function SimulatorList({ unavailable }: { unavailable: boolean })
       <div className="simulators-aura" style={aura ? { backgroundImage: `url(${aura})` } : undefined} aria-hidden="true" />
       <div className="simulators-shell">
         <aside className="simulators-sidebar" aria-label="主导航">
-          <a href="/" className="simulators-logo" aria-label={`${PRODUCT_NAME} 首页`}>
-            <img src={BRAND_LOGO_DARK} alt={PRODUCT_NAME} />
-          </a>
+          <LucidLogo className="simulators-logo" label={`${PRODUCT_NAME} 首页`} />
           <nav className="simulators-nav">
             <div className="simulators-nav-group">
               <span className="simulators-nav-label">探索</span>
@@ -26,15 +26,19 @@ export default function SimulatorList({ unavailable }: { unavailable: boolean })
             <div className="simulators-nav-group">
               <span className="simulators-nav-label">创作</span>
               <a href={STUDIO_PATH}><Clapperboard size={17} aria-hidden="true" /><span>AI 导演台</span></a>
+              <Button asChild variant="ghost">
+                <a href={SUPPORT_PATH}><Heart size={17} aria-hidden="true" /><span>支持与交流</span></a>
+              </Button>
             </div>
           </nav>
         </aside>
 
         <div className="simulators-content">
           <header className="simulators-mobile-header">
-            <a href="/" className="simulators-logo" aria-label={`${PRODUCT_NAME} 首页`}>
-              <img src={BRAND_LOGO_DARK} alt={PRODUCT_NAME} />
-            </a>
+            <LucidLogo className="simulators-logo" label={`${PRODUCT_NAME} 首页`} />
+            <Button asChild variant="ghost" className="simulators-mobile-support">
+              <a href={SUPPORT_PATH} aria-label="支持入戏与加入交流群"><Heart size={17} aria-hidden="true" /></a>
+            </Button>
             <a href={STUDIO_PATH} className="simulators-mobile-cta">
               <Clapperboard size={15} aria-hidden="true" /><span>导演台</span>
             </a>

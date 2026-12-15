@@ -234,7 +234,12 @@
 .studio-mobile-bar { display: none; }
 .studio-brand { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 5px 4px 12px; font-size: 14px; font-weight: 650; letter-spacing: -.015em; }
 .studio-brand-link { display: inline-flex; align-items: center; min-width: 0; border-radius: 8px; text-decoration: none; }
-.studio-brand-logo { display: block; height: 28px; width: auto; max-width: 100%; object-fit: contain; }
+.studio-brand-link .lucid-logo { display: block; height: 28px; width: auto; max-width: 100%; color: #111729; }
+:is(.dark, [data-theme='dark']) .studio-brand-link .lucid-logo { color: white; }
+.studio-support-link { margin-inline-start: auto; gap: 5px; padding-inline: 8px; color: var(--studio-muted); font-size: 12px; border-radius: 999px; }
+.studio-support-link:is(:hover, :focus-visible) { background: color-mix(in srgb, #ff609a 10%, transparent); color: var(--studio-ink); }
+.studio-support-link:is(:hover, :focus-visible) svg { color: #ec5289; fill: currentColor; }
+.studio-navigation-drawer .studio-support-link { min-height: 42px; font-size: 14px; }
 .studio-brand-logo-dark { display: none; }
 :is(.dark, [data-theme='dark']) .studio-brand-logo-light { display: none; }
 :is(.dark, [data-theme='dark']) .studio-brand-logo-dark { display: block; }

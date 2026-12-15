@@ -1,5 +1,6 @@
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
+import { SUPPORT_PATH } from './branding';
 import { STUDIO_PATH } from './director/stageApi';
 import { STUDIO_LOGIN_PATH } from './director/studioAuth';
 import { REPLAY_PATH, WORK_PATH } from './portfolio/publication';
@@ -15,9 +16,11 @@ const SimulatorList = lazy(() => import('./stages/SimulatorList'));
 const Login = lazy(() => import('./studio/StudioLogin'));
 const Studio = lazy(() => import('./studio/StudioPage'));
 const Replay = lazy(() => import('./portfolio/ReplayPlayer'));
+const SupportPage = lazy(() => import('./support/SupportPage'));
 const Portfolio = lazy(() => import('./portfolio/Portfolio'));
 
 function Root() {
+  if (path === SUPPORT_PATH) return <SupportPage />;
   if (path === STUDIO_LOGIN_PATH) return <Login />;
   if (path === STUDIO_PATH || path.startsWith(`${STUDIO_PATH}/`)) return <Studio />;
   if (standaloneStory || path.startsWith(`${REPLAY_PATH}/`)) return <Replay />;
