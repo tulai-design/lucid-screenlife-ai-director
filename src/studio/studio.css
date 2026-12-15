@@ -954,20 +954,38 @@
 .studio-welcome-stack .studio-welcome-person { width: 46px; height: 46px; padding: 0; border: 0; background: transparent; border-radius: 50%; overflow: visible; }
 .studio-welcome-person + .studio-welcome-person { margin-inline-start: -7px; }
 .studio-crew-portrait { position: relative; display: inline-flex; flex: none; --role-tint: #3b7bff; }
-:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role='director'],
-.studio-composer [data-mention-source='member:director'] { --role-tint: #3b7bff; --role-shift: #9e8cff; }
-:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role='writer'],
-.studio-composer [data-mention-source='member:writer'] { --role-tint: #9b5cff; --role-shift: #f57cd6; }
-:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role='art_director'],
-.studio-composer [data-mention-source='member:art_director'] { --role-tint: #ec4899; --role-shift: #ffa470; }
-:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role='cinematographer'],
-.studio-composer [data-mention-source='member:cinematographer'] { --role-tint: #18b8f2; --role-shift: #8eb4ff; }
-:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role='sound_designer'],
-.studio-composer [data-mention-source='member:sound_designer'] { --role-tint: #f97352; --role-shift: #ffd25a; }
-:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role='script_engineer'],
-.studio-composer [data-mention-source='member:script_engineer'] { --role-tint: #f5a623; --role-shift: #ff9070; }
-:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role='qc_reviewer'],
-.studio-composer [data-mention-source='member:qc_reviewer'] { --role-tint: #12d3a8; --role-shift: #79c8ff; }
+/* A single palette for the avatar, mentions, working member and rim. */
+.studio-member-icon[data-member='owner'] { --crew-tint: #d8e0ec; --crew-deep: #8b97ad; --crew-shift: #eef3fa; --crew-sheen: #ffffff; }
+.studio-conversation[data-working-role='director'], .studio-member-icon[data-member='director'],
+:where(.studio *, .studio-dialog, .studio-dialog *, .creation-delivery)[data-role='director'], .studio-composer [data-mention-source='member:director'] {
+  --crew-tint: #3b7bff; --crew-shift: #9e8cff; --crew-deep: #2448c7; --crew-sheen: #c9e0ff; --crew-core: #e4f4ff;
+}
+.studio-conversation[data-working-role='writer'], .studio-member-icon[data-member='writer'],
+:where(.studio *, .studio-dialog, .studio-dialog *, .creation-delivery)[data-role='writer'], .studio-composer [data-mention-source='member:writer'] {
+  --crew-tint: #9b5cff; --crew-shift: #f57cd6; --crew-deep: #642ad4; --crew-sheen: #ecd2ff; --crew-core: #fceaff;
+}
+.studio-conversation[data-working-role='art_director'], .studio-member-icon[data-member='art_director'],
+:where(.studio *, .studio-dialog, .studio-dialog *, .creation-delivery)[data-role='art_director'], .studio-composer [data-mention-source='member:art_director'] {
+  --crew-tint: #ec4899; --crew-shift: #ffa470; --crew-deep: #ba1c6a; --crew-sheen: #ffd0e6; --crew-core: #fff0f5;
+}
+.studio-conversation[data-working-role='cinematographer'], .studio-member-icon[data-member='cinematographer'],
+:where(.studio *, .studio-dialog, .studio-dialog *, .creation-delivery)[data-role='cinematographer'], .studio-composer [data-mention-source='member:cinematographer'] {
+  --crew-tint: #18b8f2; --crew-shift: #8eb4ff; --crew-deep: #0778b8; --crew-sheen: #ccf4ff; --crew-core: #e6fbff;
+}
+.studio-conversation[data-working-role='sound_designer'], .studio-member-icon[data-member='sound_designer'],
+:where(.studio *, .studio-dialog, .studio-dialog *, .creation-delivery)[data-role='sound_designer'], .studio-composer [data-mention-source='member:sound_designer'] {
+  --crew-tint: #f97352; --crew-shift: #ffd25a; --crew-deep: #c73e20; --crew-sheen: #ffe0cf; --crew-core: #fff5e6;
+}
+.studio-conversation[data-working-role='script_engineer'], .studio-member-icon[data-member='script_engineer'],
+:where(.studio *, .studio-dialog, .studio-dialog *, .creation-delivery)[data-role='script_engineer'], .studio-composer [data-mention-source='member:script_engineer'] {
+  --crew-tint: #f5a623; --crew-shift: #ff9070; --crew-deep: #bd6d06; --crew-sheen: #ffefc2; --crew-core: #fff8e5;
+}
+.studio-conversation[data-working-role='qc_reviewer'], .studio-member-icon[data-member='qc_reviewer'],
+:where(.studio *, .studio-dialog, .studio-dialog *, .creation-delivery)[data-role='qc_reviewer'], .studio-composer [data-mention-source='member:qc_reviewer'] {
+  --crew-tint: #12d3a8; --crew-shift: #79c8ff; --crew-deep: #058a6d; --crew-sheen: #c8fff0; --crew-core: #e5fff8;
+}
+:is(.studio-crew-portrait, .studio-role-row, .studio-role-dialog, .studio-starter-card, .studio-starter-hint > span, .studio-skill-select, .studio-skill-detail)[data-role],
+.studio-composer [data-mention-source^='member:'] { --role-tint: var(--crew-tint); --role-shift: var(--crew-shift); }
 .studio-crew-portrait .studio-member-icon {
   width: 36px; height: 36px;
   box-shadow: 0 5px 14px -3px color-mix(in srgb, var(--role-tint) 48%, transparent), inset 0 1px 1px rgb(255 255 255 / 55%);
@@ -1027,16 +1045,6 @@
   background: transparent;
   box-shadow: none;
 }
-/* Active Agent Energy Spectrum — Composer light adapts to whoever is working! */
-.studio-conversation { --energy-primary: #18b8f2; --energy-secondary: #9b5cff; --energy-warm: #ec4899; }
-.studio-conversation[data-working-role='director'] { --energy-primary: #3b7bff; --energy-secondary: #9e8cff; --energy-warm: #18b8f2; }
-.studio-conversation[data-working-role='writer'] { --energy-primary: #9b5cff; --energy-secondary: #f57cd6; --energy-warm: #3b7bff; }
-.studio-conversation[data-working-role='art_director'] { --energy-primary: #ec4899; --energy-secondary: #ffa470; --energy-warm: #9b5cff; }
-.studio-conversation[data-working-role='cinematographer'] { --energy-primary: #18b8f2; --energy-secondary: #8eb4ff; --energy-warm: #12d3a8; }
-.studio-conversation[data-working-role='sound_designer'] { --energy-primary: #f97352; --energy-secondary: #ffd25a; --energy-warm: #ec4899; }
-.studio-conversation[data-working-role='script_engineer'] { --energy-primary: #f5a623; --energy-secondary: #ff9070; --energy-warm: #f97352; }
-.studio-conversation[data-working-role='qc_reviewer'] { --energy-primary: #12d3a8; --energy-secondary: #79c8ff; --energy-warm: #3b7bff; }
-
 /* Clean Frosted Composer Capsule — Pure glass surface; Ambient Glow + Halftone live in Canvas backdrop; Specular + SVG Trail live in fieldOverlay */
 .studio-composer [data-composer-shell] { overflow: visible; }
 .studio-composer [data-composer-field] {
@@ -1060,7 +1068,7 @@
     0 12px 32px -12px rgb(49 134 255 / 13%),
     0 2px 6px rgb(17 24 39 / 5%),
     inset 0 1px 0 white,
-    inset 0 0 0 1px color-mix(in srgb, var(--energy-primary) 24%, transparent);
+    inset 0 0 0 1px color-mix(in srgb, var(--crew-tint, #18b8f2) 24%, transparent);
 }
 
 /* Google Asymmetric Energy Spot (上层弥散空气光 + 下层清晰底部圆弧光斑) on Composer Controls — Interactive only (hidden at rest) */
@@ -1068,11 +1076,8 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  --spot-rgb: 59 123 255;
+  --spot-color: var(--crew-tint, #3b7bff);
 }
-.studio-conversation[data-working-role='writer'] .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { --spot-rgb: 155 92 255; }
-.studio-conversation[data-working-role='art_director'] .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { --spot-rgb: 236 72 153; }
-.studio-conversation[data-working-role='qc_reviewer'] .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) { --spot-rgb: 18 211 168; }
 .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源'])::before {
   content: '';
   position: absolute;
@@ -1081,10 +1086,10 @@
   pointer-events: none;
   background: radial-gradient(
     ellipse 52% 48% at 50% 40%,
-    rgb(var(--spot-rgb) / 36%) 0%,
-    rgb(var(--spot-rgb) / 32%) 20%,
-    rgb(var(--spot-rgb) / 18%) 48%,
-    rgb(var(--spot-rgb) / 4%) 74%,
+    color-mix(in srgb, var(--spot-color) 36%, transparent) 0%,
+    color-mix(in srgb, var(--spot-color) 32%, transparent) 20%,
+    color-mix(in srgb, var(--spot-color) 18%, transparent) 48%,
+    color-mix(in srgb, var(--spot-color) 4%, transparent) 74%,
     transparent 100%
   );
   opacity: 0;
@@ -1100,10 +1105,10 @@
   border-radius: 50%;
   background: radial-gradient(
     ellipse 71% 63% at 50% 96%,
-    rgb(var(--spot-rgb) / 48%) 0%,
-    rgb(var(--spot-rgb) / 44%) 35%,
-    rgb(var(--spot-rgb) / 26%) 65%,
-    rgb(var(--spot-rgb) / 8%) 88%,
+    color-mix(in srgb, var(--spot-color) 48%, transparent) 0%,
+    color-mix(in srgb, var(--spot-color) 44%, transparent) 35%,
+    color-mix(in srgb, var(--spot-color) 26%, transparent) 65%,
+    color-mix(in srgb, var(--spot-color) 8%, transparent) 88%,
     transparent 100%
   );
   filter: blur(0.65px);
@@ -3357,7 +3362,7 @@
     inset 0 0 0 1px rgb(168 156 255 / 26%);
 }
 :is(.dark, [data-theme='dark']) .studio-composer [data-composer-toolbar] :is(label, button[aria-label='点名成员或引用资源']) {
-  --spot-rgb: 126 117 255;
+  --spot-color: var(--crew-tint, #7e75ff);
 }
 
 :is(.dark, [data-theme='dark']) .studio [data-slot='select-trigger'].studio-project-picker:hover { background: rgb(255 255 255 / 7%); }

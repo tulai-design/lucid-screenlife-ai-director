@@ -196,7 +196,7 @@
 .creation-collaboration .studio-member-icon + .studio-member-icon { margin-left: -6px; }
 .creation-collaboration > button[aria-expanded='true'] > svg { transform: rotate(90deg); }
 .creation-collaboration > div { display: grid; gap: 16px; margin: 13px 0 6px; }
-.creation-delivery { position: fixed; left: -4px; top: -4px; width: 8px; height: 8px; z-index: 80; pointer-events: none; border-radius: 100%; background: #e7f2ff; box-shadow: 0 0 6px 3px #b296ff, 0 0 20px 8px #5e89ff80; }
+.creation-delivery { position: fixed; left: -4px; top: -4px; width: 8px; height: 8px; z-index: 80; pointer-events: none; border-radius: 100%; background: var(--crew-core); box-shadow: 0 0 6px 3px var(--crew-shift), 0 0 20px 8px color-mix(in srgb, var(--crew-tint) 50%, transparent); }
 .studio-thread .studio-export-approval { max-width: none; }
 .studio-thread .studio-export-approval > div, .studio-thread .studio-export-approval [data-call-id] { background: none; padding: 0; box-shadow: none; }
 .studio-thread .studio-export-approval [data-call-id] { color: var(--creation-copy); }
@@ -340,6 +340,23 @@ body:has(.studio[data-focus-stage]) .studio-activity { bottom: calc(120px + env(
 .studio-composer .studio-working-bar { margin-inline-start: auto; flex-wrap: nowrap; max-width: 36%; overflow-x: auto; }
 .studio-composer .studio-working-bar:has(> :nth-child(3)) .studio-working-chip { padding-inline: 5px; }
 .studio-composer .studio-working-bar:has(> :nth-child(3)) .studio-working-chip > span:last-child { display: none; }
+/* Keep members in place during a handoff. Only the speaking member catches the light. */
+.studio .studio-composer .studio-working-chip {
+  border-radius: 999px;
+  transition: background-color 320ms ease, color 320ms ease;
+}
+.studio .studio-composer .studio-working-chip[aria-current='true'] {
+  color: var(--studio-ink);
+  background-color: color-mix(in srgb, var(--crew-tint) 14%, transparent);
+}
+.studio .studio-composer .studio-working-chip .studio-member-icon { box-shadow: none; }
+.studio-working-chip .studio-member-presence { display: none; }
+.studio .studio-composer .studio-working-chip[aria-current='true'] .studio-member-icon {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--crew-tint) 40%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio .studio-composer .studio-working-chip { transition: none; }
+}
 .studio-composer .studio-working-chip:hover { color: var(--studio-ink); }
 .studio-composer [data-composer-context][data-mode='status'] { height: 30px; padding-inline: 0 10px; margin-inline-start: auto; }
 .studio-composer .studio-working-bar + [data-composer-context][data-mode='status'] { margin-inline-start: 0; }

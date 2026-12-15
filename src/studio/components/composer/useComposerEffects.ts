@@ -42,7 +42,6 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
     phase: 'idle' as ComposerEffectPhase,
     focused: false,
     composing: false,
-    active,
     welcomePlayed: false,
     welcomeCooldownUntil: 0,
     startedAt: 0,
@@ -54,10 +53,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
     isDark: false,
     geo: null as ComposerGeometry | null,
     plates: null as LightPlates | null,
-    fieldEl: null as HTMLElement | null,
   });
-
-  stateRef.current.active = active;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -67,9 +63,16 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
     if (!fieldEl) return;
 
     const st = stateRef.current;
-    st.fieldEl = fieldEl;
+    const themeChanged = st.isDark !== isDarkTheme();
     st.isDark = isDarkTheme();
-    st.hidden = document.visibilityState === 'hidden';
+    st.hidden = document.hidden;
+    stageEl?.toggleAttribute('data-suspended', st.hidden);
+    // A fast send can replace the welcome field in the middle of its pulse.
+    // Settle on the new geometry, never leave the old frame painted indefinitely.
+    st.focused = fieldEl.contains(document.activeElement);
+    st.phase = st.focused ? 'settled' : 'idle';
+    st.composing = false;
+    if (!welcome) st.welcomeCooldownUntil = 0;
 
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     st.reducedMotion = motionQuery.matches;
@@ -188,7 +191,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
 
     const startActivation = () => {
       stopLoop();
-      if (st.reducedMotion) {
+      if (st.reducedMotion || active) {
         st.phase = st.focused ? 'settled' : 'idle';
         drawStaticOrFrame(ACTIVATION_DURATION_MS, st.focused ? 1 : 0);
         return;
@@ -223,7 +226,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       }
     };
 
-    const updateGeometry = (forceRebuild = false) => {
+    const updateGeometry = (forceRedraw = false) => {
       const rect = fieldEl.getBoundingClientRect();
       const bw = Math.round(rect.width);
       const bh = Math.round(rect.height);
@@ -233,7 +236,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       const radius = parseFloat(getComputedStyle(fieldEl).borderTopLeftRadius);
       const prev = st.geo;
       const sizeChanged = !prev || Math.abs(prev.bw - bw) > 1 || Math.abs(prev.bh - bh) > 1 || prev.compact !== compact || prev.radius !== radius;
-      if (!sizeChanged && !forceRebuild) return;
+      if (!sizeChanged && !forceRedraw) return;
 
       const geo = computeGeometry(bw, bh, compact, radius);
       st.geo = geo;
@@ -246,6 +249,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       canvas.style.height = `${geo.height}px`;
       canvas.style.left = `${-geo.bx}px`;
       canvas.style.top = `${-geo.by}px`;
+      canvas.style.setProperty('--rim-top', `${geo.by}px`);
 
       setFieldSize((current) =>
         current.width === bw && current.height === bh && current.radius === geo.radius
@@ -256,7 +260,10 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       redrawCurrentState();
     };
 
-    updateGeometry(true);
+    // A run changing state doesn't change the cached light plates.
+    const previousPlates = st.plates;
+    updateGeometry(themeChanged);
+    if (st.plates === previousPlates) redrawCurrentState();
 
     const resizeObserver = new ResizeObserver(() => {
       updateGeometry(false);
@@ -290,22 +297,65 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       // Moving focus to toolbar button or MentionMenu inside field must NOT blur or restart
       if (nextTarget && fieldEl.contains(nextTarget)) return;
       // Clicking a popover portal (e.g. model selector) shouldn't flash if focus returns immediately
+      hideGlint();
       st.focused = false;
       if (st.phase === 'settled' || st.phase === 'activating') {
         startBlurFade();
       }
     };
 
+    // Read the already-rendered text (including mention marks) after React commits.
+    // Never alter the selection or fire for individual IME composition updates.
+    const glint = fieldEl.querySelector<HTMLElement>('.lucid-edit-glint');
+    const backdrop = fieldEl.querySelector<HTMLElement>('[data-composer-backdrop]');
+    let editFrame = 0;
+    let fadeTimer = 0;
+    function hideGlint() {
+      cancelAnimationFrame(editFrame);
+      window.clearTimeout(fadeTimer);
+      glint?.removeAttribute('data-visible');
+    }
+    const onEdit = (event: Event) => {
+      const input = event.target;
+      if (!glint || !backdrop || !(input instanceof HTMLTextAreaElement) || active || st.composing ||
+          st.reducedMotion || st.hidden || st.phase === 'activating') return;
+      cancelAnimationFrame(editFrame);
+      editFrame = requestAnimationFrame(() => {
+        if (input !== document.activeElement || !input.value) return hideGlint();
+        const nodes = document.createTreeWalker(backdrop, NodeFilter.SHOW_TEXT);
+        let offset = input.selectionStart;
+        for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+          const length = node.textContent?.length ?? 0;
+          if (offset > length) { offset -= length; continue; }
+          const range = document.createRange();
+          range.setStart(node, offset);
+          range.collapse(true);
+          const caret = range.getBoundingClientRect();
+          if (!caret.height || !st.geo) return;
+          const x = caret.left - backdrop.getBoundingClientRect().left;
+          const inset = st.geo.radius + 32;
+          glint.style.left = `${Math.max(inset, Math.min(st.geo.bw - inset, x))}px`;
+          glint.setAttribute('data-visible', '');
+          window.clearTimeout(fadeTimer);
+          fadeTimer = window.setTimeout(hideGlint, 240);
+          break;
+        }
+      });
+    };
+
     const onCompositionStart = () => {
+      hideGlint();
       st.composing = true;
     };
-    const onCompositionEnd = () => {
+    const onCompositionEnd = (event: CompositionEvent) => {
       st.composing = false;
+      onEdit(event);
     };
 
     const onMotionChange = (event: MediaQueryListEvent) => {
       st.reducedMotion = event.matches;
       if (st.reducedMotion) {
+        hideGlint();
         stopLoop();
         st.phase = st.focused ? 'settled' : 'idle';
         drawStaticOrFrame(st.focused ? ACTIVATION_DURATION_MS : 0, st.focused ? 1 : 0);
@@ -313,8 +363,10 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
     };
 
     const onVisibilityChange = () => {
-      st.hidden = document.visibilityState === 'hidden';
+      st.hidden = document.hidden;
+      stageEl?.toggleAttribute('data-suspended', st.hidden);
       if (st.hidden) {
+        hideGlint();
         stopLoop();
       } else if (st.phase === 'activating' || st.phase === 'blurring') {
         st.rafId = requestAnimationFrame(tick);
@@ -333,6 +385,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       attributeFilter: ['class', 'data-theme'],
     });
 
+    fieldEl.addEventListener('input', onEdit);
     fieldEl.addEventListener('focusin', onFocusIn);
     fieldEl.addEventListener('focusout', onFocusOut);
     fieldEl.addEventListener('compositionstart', onCompositionStart);
@@ -342,7 +395,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
 
     // Welcome awakening pulse: plays once on initial welcome view
     let welcomeTimer = 0;
-    if (welcome && !st.welcomePlayed) {
+    if (welcome && !active && !st.welcomePlayed) {
       st.welcomeCooldownUntil = performance.now() + ACTIVATION_DURATION_MS + 700;
       welcomeTimer = window.setTimeout(() => {
         if (!st.hidden && st.geo) {
@@ -358,6 +411,8 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       stopLoop();
       resizeObserver.disconnect();
       themeObserver.disconnect();
+      hideGlint();
+      fieldEl.removeEventListener('input', onEdit);
       fieldEl.removeEventListener('focusin', onFocusIn);
       fieldEl.removeEventListener('focusout', onFocusOut);
       fieldEl.removeEventListener('compositionstart', onCompositionStart);
@@ -365,7 +420,7 @@ export function useComposerEffects({ welcome, active }: UseComposerEffectsOption
       motionQuery.removeEventListener('change', onMotionChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [welcome]);
+  }, [welcome, active]);
 
   return {
     canvasRef,

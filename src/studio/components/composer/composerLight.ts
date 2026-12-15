@@ -1,7 +1,3 @@
-import type { SpecialistRole } from '@/director/agentProtocol';
-
-export type ComposerAgentRole = SpecialistRole | 'director';
-
 export const ACTIVATION_DURATION_MS = 1450;
 export const BLUR_FADE_MS = 380;
 
@@ -215,19 +211,3 @@ export function evaluateActivation(t: number): ActivationCurves {
   const highlightXRatio = 0.33 + 0.285 * smoothstep(65, 904, t);
   return { ambient, warm, cool, diffuse, highlight, drift, highlightXRatio };
 }
-
-export interface AgentTrailColors {
-  primary: string;
-  secondary: string;
-  core: string;
-}
-
-export const AGENT_TRAIL_PALETTE: Record<ComposerAgentRole, AgentTrailColors> = {
-  director: { primary: '#3b7bff', secondary: '#9e8cff', core: '#e4f4ff' },
-  writer: { primary: '#9b5cff', secondary: '#f57cd6', core: '#fceaff' },
-  art_director: { primary: '#ec4899', secondary: '#ffa470', core: '#fff0f5' },
-  cinematographer: { primary: '#18b8f2', secondary: '#8eb4ff', core: '#e6fbff' },
-  sound_designer: { primary: '#f97352', secondary: '#ffd25a', core: '#fff5e6' },
-  script_engineer: { primary: '#f5a623', secondary: '#ff9070', core: '#fff8e5' },
-  qc_reviewer: { primary: '#12d3a8', secondary: '#79c8ff', core: '#e5fff8' },
-};

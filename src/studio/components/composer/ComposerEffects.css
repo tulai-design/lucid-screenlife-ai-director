@@ -20,6 +20,22 @@
   pointer-events: none;
   user-select: none;
   display: block;
+  transition: opacity 340ms ease;
+}
+
+.studio-conversation[data-active] .lucid-composer-backdrop { opacity: .32; }
+/* The open space below the title varies with the context row. */
+.studio-conversation[data-welcome='true'] [data-composer-meta]:empty + [data-composer-stage] .lucid-composer-backdrop {
+  mask-image: linear-gradient(transparent calc(var(--rim-top) - 46px), #000 calc(var(--rim-top) - 8px));
+}
+/* Leave a quiet patch under the dubbing controls without a horizontal cutoff. */
+.studio-conversation[data-welcome='true'] [data-composer-meta]:not(:empty) + [data-composer-stage] .lucid-composer-backdrop {
+  mask-image: radial-gradient(ellipse min(68%, 320px) 42px at 22% calc(var(--rim-top) - 28px),
+    rgb(0 0 0 / 12%) 0%, rgb(0 0 0 / 26%) 40%, #000 100%);
+}
+/* Keep the pulse clear of checkpoint text above the field in an existing chat. */
+.studio-conversation[data-welcome='false'] .lucid-composer-backdrop {
+  mask-image: linear-gradient(transparent calc(var(--rim-top) - 46px), #000 calc(var(--rim-top) + 6px));
 }
 
 /* Layer 4 + 5: Overlay sitting cleanly on the glass rim (below MentionMenu z-30) */
@@ -30,6 +46,27 @@
   pointer-events: none;
   border-radius: inherit;
   overflow: visible;
+}
+
+/* Clip the send reflection independently from menus and the exterior bloom. */
+.lucid-send-mask {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.lucid-send-light {
+  position: absolute;
+  width: 66%;
+  height: 180%;
+  right: -27%;
+  top: -16%;
+  opacity: 0;
+  transform-origin: center;
+  background: radial-gradient(ellipse closest-side at center,
+    color-mix(in srgb, var(--crew-core) 28%, transparent),
+    color-mix(in srgb, var(--crew-tint) 24%, transparent) 32%,
+    color-mix(in srgb, var(--crew-shift) 11%, transparent) 65%, transparent);
 }
 
 /* Layer 4: Localized 1px Glass Specular Reflection + Soft 6px Bloom */
@@ -65,6 +102,18 @@
   );
   filter: blur(2.5px);
 }
+
+.lucid-edit-glint {
+  position: absolute;
+  top: 0;
+  height: 1px;
+  width: 64px;
+  transform: translateX(-50%);
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, light-dark(#8564ed, #ffe0fa), transparent);
+  transition: opacity 520ms ease-out, left 140ms ease-out;
+}
+.lucid-edit-glint[data-visible] { opacity: .74; transition-duration: 95ms, 140ms; }
 
 .lucid-specular--top {
   top: 0;
@@ -107,9 +156,13 @@
   transition: opacity 420ms var(--studio-ease-expressive, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.lucid-composer-overlay[data-active='true'] .lucid-agent-trail {
-  opacity: 1;
-}
+.lucid-agent-trail stop { transition: stop-color 360ms ease; }
+/* Fade out in the departing member's color before returning to the default. */
+.lucid-composer-overlay:not([data-active]) .lucid-agent-trail :is(stop, rect) { transition-delay: 420ms; }
+.lucid-composer-overlay[data-active] .lucid-agent-trail { opacity: .83; }
+.lucid-composer-overlay[data-phase='tool'] .lucid-agent-trail { opacity: 1; }
+.lucid-composer-overlay[data-phase='replying'] .lucid-agent-trail { opacity: .32; }
+.lucid-composer-overlay[data-phase='approval'] .lucid-agent-trail { opacity: .48; }
 
 .lucid-trail-bloom,
 .lucid-trail-body,
@@ -142,18 +195,21 @@
   opacity: 0.56;
 }
 
-.lucid-composer-overlay[data-active='true'] .lucid-trail-bloom,
-.lucid-composer-overlay[data-active='true'] .lucid-trail-body,
-.lucid-composer-overlay[data-active='true'] .lucid-trail-head {
-  animation: lucid-trail-orbit 3.1s linear infinite;
+/* Pausing preserves the exact path position through handoffs and the exit fade. */
+.lucid-agent-trail rect { animation: lucid-trail-orbit 3.1s linear infinite paused; }
+.lucid-composer-overlay[data-active]:not([data-hidden], [data-phase='approval']) .lucid-agent-trail rect {
+  animation-play-state: running;
 }
+[data-composer-stage][data-suspended] .lucid-composer-overlay .lucid-agent-trail rect { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
-  .lucid-composer-overlay[data-active='true'] .lucid-trail-bloom,
-  .lucid-composer-overlay[data-active='true'] .lucid-trail-body,
-  .lucid-composer-overlay[data-active='true'] .lucid-trail-head {
+  .lucid-send-light, .lucid-edit-glint { display: none; }
+  .lucid-composer-backdrop, .lucid-agent-trail, .lucid-agent-trail stop { transition: none; }
+  .lucid-agent-trail rect {
     animation: none;
+    transition: none;
     stroke-dasharray: 100 0;
-    opacity: 0.45;
+    opacity: .45;
   }
+  .lucid-agent-trail :is(.lucid-trail-bloom, .lucid-trail-head) { display: none; }
 }

@@ -20,20 +20,8 @@ export function CrewPortrait({ role }: { role: StudioRole }) {
 
 type Member = StudioRole | 'owner';
 
-const GEL_PALETTES: Record<Member, { base: string; deep: string; shift: string; sheen: string; smile: string }> = {
-  owner:           { base: '#d8e0ec', deep: '#8b97ad', shift: '#eef3fa', sheen: '#ffffff', smile: '#1f2937' },
-  director:        { base: '#3b7bff', deep: '#2448c7', shift: '#a28bff', sheen: '#c9e0ff', smile: '#ffffff' },
-  writer:          { base: '#9b5cff', deep: '#642ad4', shift: '#f57cd6', sheen: '#ecd2ff', smile: '#ffffff' },
-  art_director:    { base: '#ec4899', deep: '#ba1c6a', shift: '#ffa470', sheen: '#ffd0e6', smile: '#ffffff' },
-  cinematographer: { base: '#18b8f2', deep: '#0778b8', shift: '#8eb4ff', sheen: '#ccf4ff', smile: '#ffffff' },
-  sound_designer:  { base: '#f97352', deep: '#c73e20', shift: '#ffd25a', sheen: '#ffe0cf', smile: '#ffffff' },
-  script_engineer: { base: '#f5a623', deep: '#bd6d06', shift: '#ff9070', sheen: '#ffefc2', smile: '#ffffff' },
-  qc_reviewer:     { base: '#12d3a8', deep: '#058a6d', shift: '#79c8ff', sheen: '#c8fff0', smile: '#ffffff' },
-};
-
 export function MemberIcon({ member, working = false, animated = false }: { member: Member; working?: boolean; animated?: boolean }) {
   const seed = member === 'owner' ? 'Studio Host' : ROLE_PRESETS[member].portrait.seed;
-  const palette = GEL_PALETTES[member];
   const uid = useId().replace(/:/g, '');
   const ref = useRef<HTMLSpanElement>(null);
   useAvatarMotion(ref, animated && member !== 'owner', seed);
@@ -41,14 +29,14 @@ export function MemberIcon({ member, working = false, animated = false }: { memb
     <svg viewBox="0 0 36 36" width="100%" height="100%" fill="none">
       <defs>
         <radialGradient id={`g-base-${uid}`} cx="32%" cy="24%" r="76%">
-          <stop offset="0%" stopColor={palette.sheen} />
-          <stop offset="36%" stopColor={palette.base} />
-          <stop offset="100%" stopColor={palette.deep} />
+          <stop offset="0%" stopColor="var(--crew-sheen)" />
+          <stop offset="36%" stopColor="var(--crew-tint)" />
+          <stop offset="100%" stopColor="var(--crew-deep)" />
         </radialGradient>
         <radialGradient id={`g-shift-${uid}`} cx="78%" cy="82%" r="64%">
-          <stop offset="0%" stopColor={palette.shift} stopOpacity="0.92" />
-          <stop offset="65%" stopColor={palette.shift} stopOpacity="0.18" />
-          <stop offset="100%" stopColor={palette.shift} stopOpacity="0" />
+          <stop offset="0%" stopColor="var(--crew-shift)" stopOpacity="0.92" />
+          <stop offset="65%" stopColor="var(--crew-shift)" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="var(--crew-shift)" stopOpacity="0" />
         </radialGradient>
         <radialGradient id={`g-spec-${uid}`} cx="32%" cy="22%" r="34%">
           <stop offset="0%" stopColor="#ffffff" stopOpacity="0.36" />
@@ -60,9 +48,9 @@ export function MemberIcon({ member, working = false, animated = false }: { memb
         <rect width="36" height="36" rx="18" transform="translate(0 0)" fill={`url(#g-shift-${uid})`} />
         <rect width="36" height="36" rx="18" fill={`url(#g-spec-${uid})`} />
         {member !== 'owner' && <g>
-          <rect x="12.2" y="13.6" width="2.5" height="3.3" rx="1.25" fill={palette.smile} />
-          <rect x="21.3" y="13.6" width="2.5" height="3.3" rx="1.25" fill={palette.smile} />
-          <path d="M14.4 20.6c1.1 1.5 2.4 2.1 3.6 2.1s2.5-.6 3.6-2.1" stroke={palette.smile} strokeWidth="1.7" strokeLinecap="round" opacity="0.92" />
+          <rect x="12.2" y="13.6" width="2.5" height="3.3" rx="1.25" fill="#fff" />
+          <rect x="21.3" y="13.6" width="2.5" height="3.3" rx="1.25" fill="#fff" />
+          <path d="M14.4 20.6c1.1 1.5 2.4 2.1 3.6 2.1s2.5-.6 3.6-2.1" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" opacity="0.92" />
         </g>}
       </g>
     </svg>

@@ -94,7 +94,14 @@ try {
   assert.equal(await page.$('.studio-activity[data-visible="true"]'), null, 'Current chat should use its inline running indicator');
   await page.waitForSelector('.studio-working-chip');
   await page.waitForSelector('.studio-run-checkpoint');
-  await page.waitForSelector('.lucid-agent-trail');
+  await page.waitForSelector('.lucid-composer-overlay[data-phase="waiting"] .lucid-agent-trail');
+  await page.waitForSelector('.studio-working-chip[aria-current="true"] [data-member="director"]');
+  await page.waitForFunction(() => document.querySelector('[data-composer-context]').textContent.includes('等待回复'));
+  const trailState = () => page.$eval('.lucid-trail-head', node => getComputedStyle(node).animationName);
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  assert.equal(await trailState(), 'none');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  assert.equal(await trailState(), 'lucid-trail-orbit');
   const compact = await page.evaluate(() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
     const row = ['.studio-working-chip', '.studio-run-checkpoint', '[data-composer-context]'].map(box);
@@ -168,6 +175,8 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('chat'), chatId);
   console.log('Verified desktop and mobile task lists, keyboard dismissal, and returning to the active chat');
   finishRequest();
+  await page.waitForSelector('.lucid-composer-overlay[data-phase="idle"]');
+  assert.equal(await page.$eval('.lucid-trail-head', node => getComputedStyle(node).animationPlayState), 'paused');
 
   async function inspect() {
     await page.waitForSelector('button[aria-label="成员工作"]');

@@ -120,6 +120,7 @@ interface AIComposerProps {
    */
   status?: ComposerStatus;
   runStartedAt?: number;
+  activityLabel?: string;
   /** Called on Stop (the key, or Esc) during a run. */
   onStop?: () => void;
   /** File types to take, as in an input's accept: "image/*,.pdf". */
@@ -790,18 +791,11 @@ function Elapsed({ since }: { since: number }) {
   return <>{((now - since) / 1000).toFixed(1)}s</>;
 }
 
-function RunStatus({ run, startedAt }: { run: Run; startedAt: number }) {
+function RunStatus({ run }: { run: Run }) {
   if (run.phase === "reading") {
     return (
       <>
         正在读取 {Math.min(run.read + 1, run.items.length)} / {run.items.length}
-      </>
-    );
-  }
-  if (run.phase === "writing") {
-    return (
-      <>
-        正在生成 · <Elapsed since={startedAt} />
       </>
     );
   }
@@ -981,6 +975,7 @@ function BarStatus({
   over,
   totalTokens,
   startedAt,
+  activityLabel,
   active,
 }: {
   notice: Notice | null;
@@ -988,6 +983,7 @@ function BarStatus({
   over: number;
   totalTokens: number;
   startedAt: number;
+  activityLabel?: string;
   active: boolean;
 }) {
   if (notice) {
@@ -1002,10 +998,9 @@ function BarStatus({
       </span>
     );
   }
-  if (run) {
-    return <RunStatus run={run} startedAt={startedAt} />;
-  }
-  if (active) return <>正在生成 · <Elapsed since={startedAt} /></>;
+  if (run && run.phase !== "writing") return <RunStatus run={run} />;
+  if (active) return <>{activityLabel ?? "正在生成"} · <Elapsed since={startedAt} /></>;
+  if (run) return null;
   if (over > 0) {
     return (
       <span className="text-rose-600 dark:text-rose-400">
@@ -1023,6 +1018,7 @@ function ContextBar({
   run,
   items,
   startedAt,
+  activityLabel,
   active,
   onFind,
   onHover,
@@ -1037,6 +1033,7 @@ function ContextBar({
   run: Run | null;
   items: ContextItem[];
   startedAt: number;
+  activityLabel?: string;
   active: boolean;
   /** Sources, files and the message itself. */
   totalTokens: number;
@@ -1157,6 +1154,7 @@ function ContextBar({
             transition={{ duration: 0.15, ease: EASE_OUT }}
           >
             <BarStatus
+              activityLabel={activityLabel}
               notice={notice}
               over={over}
               run={run}
@@ -1310,6 +1308,7 @@ export default function AIComposer({
   onQueue,
   status,
   runStartedAt,
+  activityLabel,
   onStop,
   accept,
   maxFiles = 8,
@@ -1809,6 +1808,7 @@ export default function AIComposer({
               }
               run={run}
               active={busy}
+              activityLabel={activityLabel}
               startedAt={runStartedAt ?? startedAtRef.current}
               tokenLimit={tokenLimit}
               totalTokens={totalTokens}
@@ -1900,7 +1900,7 @@ export default function AIComposer({
                     );
                   }}
                   placeholder={
-                    busy ? "正在生成…按 Esc 停止，也可以继续输入" : placeholder
+                    busy ? "可以继续输入，按 Esc 停止当前任务" : placeholder
                   }
                   ref={textareaRef}
                   rows={1}

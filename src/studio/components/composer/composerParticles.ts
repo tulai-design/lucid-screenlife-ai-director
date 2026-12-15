@@ -23,30 +23,26 @@ function getDotSprites(isDark: boolean): HTMLCanvasElement[] {
     if (!ctx) return canvas;
 
     const weight = i / (SPRITE_STEPS - 1);
-    const img = ctx.createImageData(SPRITE_SIZE, SPRITE_SIZE);
-    const p = img.data;
-
-    // Color ramp: warm rose-magenta -> cool lavender-blue
-    const r = isDark ? 255 - 92 * weight : 228 - 118 * weight;
-    const g = isDark ? 131 + 22 * weight : 82 + 46 * weight;
-    const b = isDark ? 214 + 41 * weight : 186 + 64 * weight;
-
-    for (let y = 0; y < SPRITE_SIZE; y++) {
-      for (let x = 0; x < SPRITE_SIZE; x++) {
-        const dx = Math.abs(x - 23.5) / 24;
-        const dy = Math.abs(y - 23.5) / 24;
-        const dist = Math.hypot(dx, dy);
-        const diamond = Math.pow(Math.pow(dx, 0.79) + Math.pow(dy, 0.79), 1 / 0.79);
-        const alpha = 0.45 * gauss(dist / 0.44) + 0.55 * (1 - smoothstep(0.22, 0.68, diamond));
-        const idx = 4 * (y * SPRITE_SIZE + x);
-        p[idx] = Math.round(r);
-        p[idx + 1] = Math.round(g);
-        p[idx + 2] = Math.round(b);
-        p[idx + 3] = Math.round(255 * clip(alpha));
-      }
+    const r = Math.round(isDark ? 255 - 92 * weight : 228 - 118 * weight);
+    const g = Math.round(isDark ? 151 + 19 * weight : 82 + 46 * weight);
+    const b = Math.round(isDark ? 216 + 39 * weight : 186 + 64 * weight);
+    const rgb = `${r} ${g} ${b}`;
+    const mid = SPRITE_SIZE / 2;
+    ctx.translate(mid, mid);
+    ctx.scale(mid, mid);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    glow.addColorStop(0, `rgb(${rgb} / 42%)`);
+    glow.addColorStop(1, `rgb(${rgb} / 0%)`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.fillStyle = `rgb(${rgb})`;
+    ctx.beginPath();
+    ctx.moveTo(0, -.9);
+    for (let arm = 0; arm < 4; arm++) {
+      ctx.quadraticCurveTo(.15, -.15, .9, 0);
+      ctx.rotate(Math.PI / 2);
     }
-
-    ctx.putImageData(img, 0, 0);
+    ctx.fill();
     return canvas;
   });
 
@@ -74,7 +70,7 @@ export function drawDynamicHalftone(
   const sprites = getDotSprites(isDark);
   const { width: W, height: H, bx: X, by: Y, bw: BW, bh: BH, radius: R, compact } = geo;
 
-  const pitch = compact ? 11.2 : 9.4;
+  const pitch = compact ? 10.8 : 12.6;
   const step = pitch / 2;
   const bottomLimit = Y + BH + (compact ? 14 : 20);
   const startY = Y + BH + (compact ? 8 : 14);
@@ -85,8 +81,8 @@ export function drawDynamicHalftone(
     (compact ? 12 : 21) * smoothstep(430, 1020, t);
   const center = 0.23 + 0.56 * smoothstep(110, 840, t);
   const maxDist = compact ? 44 : 76;
-  const waveAmp = compact ? 2.1 : 2.85;
-  const basePeakAlpha = isDark ? 0.42 : 0.30;
+  const waveAmp = compact ? 5 : 9;
+  const basePeakAlpha = isDark ? 0.56 : 0.4;
 
   ctx.save();
   ctx.globalCompositeOperation = isDark ? 'lighter' : 'source-over';
@@ -101,15 +97,19 @@ export function drawDynamicHalftone(
     const xOffset = (row % 2) * step + 12;
 
     for (let ix = 0; ix <= colEnd; ix++) {
-      const x = ix * pitch + xOffset;
-      if (x > W - 10) break;
+      const px = ix * pitch + xOffset;
+      if (px > W - 10) break;
+      if (px > X + R && px < X + BW - R && py > Y + 24 && py < Y + BH - 16) continue;
 
-      // Skip the interior of the composer box so text stays 100% pure
-      if (x > X + R && x < X + BW - R && py > Y + 14 && py < Y + BH - 4) continue;
-
-      const u = (x - X) / Math.max(1, BW);
-      const wave = Math.sin(6.3 * u - 3.5 * drift);
-      const y = py - (compact ? 6 : 9) * drift + waveAmp * wave * (0.4 + drift);
+      // Bend both axes of one continuous mesh. The folds control scale and light,
+      // independently of the slower rose-to-violet change in temperature.
+      const u = (px - X) / BW;
+      const v = (py - Y) / 64;
+      const wave = Math.sin(8 * u + 1.2 * v - 3.5 * drift);
+      const fold = Math.cos(9.3 * u - 1.7 * v - 4 * drift + 0.65 * wave);
+      const depth = 0.5 + 0.5 * fold;
+      const x = px + waveAmp * (Math.sin(v * 2 + u * 4 - drift) + 0.45 * fold);
+      const y = py - waveAmp * drift + waveAmp * (wave + 0.64 * fold);
       if (y > bottomLimit || y < 4) continue;
 
       const d = roundedRectDistance(x, y, X, Y, BW, BH, R);
@@ -123,11 +123,11 @@ export function drawDynamicHalftone(
         smoothstep(6, 32, y) *
         (1 - smoothstep(bottomLimit - 18, bottomLimit, y));
       const progress = gauss((y - height - 8 * wave) / (37 + drift * 7));
-      const a = rim * progress * (0.62 + 0.38 * across) * go;
+      const a = rim * progress * (0.66 + 0.34 * across) * (0.28 + 0.72 * depth) * go;
 
       if (a < 0.012) continue;
 
-      const radius = (compact ? 1.55 : 1.86) + (compact ? 2.5 : 3.3) * Math.pow(a, 0.69) + 1.15 * smoothstep(435, 930, t);
+      const radius = (compact ? 1.1 : 1.35) + (compact ? 2.9 : 3.7) * Math.pow(a, 0.64);
       ctx.globalAlpha = clip(basePeakAlpha * Math.pow(a, 0.88) * (0.48 + 0.52 * upper));
       const temp = clip((t - 200) / 545 + 0.25 * (0.4 - u));
       const sprite = sprites[Math.round(temp * (SPRITE_STEPS - 1))];

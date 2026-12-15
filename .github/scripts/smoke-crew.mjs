@@ -1318,6 +1318,8 @@ try {
   }, {}, created);
   await page.waitForSelector('.studio-message-model[data-author="writer"] .studio-member-icon[data-motion="active"]');
   assert.equal(await page.$('.studio-team-actions .studio-member-icon[data-motion]'), null);
+  await page.waitForSelector('.studio-conversation[data-working-role="writer"] .studio-working-chip[aria-current="true"] [data-member="writer"]');
+  assert.equal(await page.$eval('.lucid-trail-head', node => getComputedStyle(node).animationPlayState), 'running');
   if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar-running.png') });
   await page.click('button[aria-label="停止回复"]');
   await page.waitForFunction(async data => {
@@ -1327,6 +1329,8 @@ try {
   await page.waitForFunction(async data=>{const {listRecoveryRuns}=await import('/src/studio/runRecovery.ts');return (await listRecoveryRuns(data.id,data.chat))[0]?.status==='paused';},{},created);
   const stoppedRound = await page.evaluate(async data=>{const {listRecoveryRuns}=await import('/src/studio/runRecovery.ts');return (await listRecoveryRuns(data.id,data.chat))[0];},created);
   assert.equal(stoppedRound.status,'paused');
+  await page.waitForSelector('.lucid-composer-overlay[data-phase="idle"]');
+  assert.equal(await page.$('.studio-working-chip[aria-current="true"]'), null);
   if(screenshots)await page.screenshot({path:join(screenshots,'g06-paused-run.png')});
   await page.reload();await page.waitForSelector('.studio-run-recovery button[aria-label="继续任务"]');
   const beforeResumeUsers=await page.evaluate(async data=>(await (await import('/src/studio/projectStore.ts')).getChat(data.id,data.chat)).messages.filter(message=>message.role==='user').length,created);

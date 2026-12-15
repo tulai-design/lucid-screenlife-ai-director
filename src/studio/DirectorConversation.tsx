@@ -18,6 +18,7 @@ import { artifactCandidates } from './productionArtifacts';
 import { readArtifact } from './artifactStore';
 import { sameArtifact } from '../director/artifactProtocol';
 import { StudioModelIcon } from './StudioModelIcon';
+import { composerActivity } from './components/composer/composerActivity';
 import { useStudioComposerEffects } from './components/composer/ComposerEffects';
 import './components/composer/ComposerMentions.css';
 import './components/composer/ComposerToolbar.css';
@@ -620,7 +621,7 @@ export default function DirectorConversation({
 
   function signalDelivery(id: string) {
     const container = conversationRef.current;
-    if (!container || !Element.prototype.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!container || !visible || document.hidden || !Element.prototype.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const target = container.querySelector('.creation-works-trigger small');
     const source = container.querySelector(`[data-message-id="${CSS.escape(id)}"] :is(.creation-paper, .creation-film, .studio-visual-approval, .studio-design-card)`);
     if (!target || !source || !source.getClientRects().length || !target.getClientRects().length) return;
@@ -629,6 +630,7 @@ export default function DirectorConversation({
     if (y > innerHeight || from.bottom < to.bottom) return;
     const dot = document.createElement('span');
     dot.className = 'creation-delivery';
+    dot.dataset.role = conversation.find(message => message.id === id)?.member ?? 'director';
     dot.setAttribute('aria-hidden', 'true');
     document.body.append(dot);
     const dx = to.left + to.width / 2 - x, dy = to.top + to.height / 2 - y;
@@ -960,11 +962,15 @@ export default function DirectorConversation({
   const contextMeter = <StudioContextMeter context={context} chat={chat} draft={shot ? { ...contextDraft, text: withShot(contextDraft.text, shot) } : contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
     onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />;
 
-  const activeRole = [...working][0];
+  const activity = composerActivity(active ? runs.current : undefined, charges.map(request => request.taskId),
+    recoveryRuns.some(row => row.id === runs.current?.roundId && row.status === 'waiting_approval'));
+  const activeRole = activity.role;
+  const activityLabel = activity.tool ? TOOL_LABELS[activity.tool]?.[0] ?? '正在使用工具' : activity.label;
   const { fieldBackdrop, fieldOverlay } = useStudioComposerEffects({
     welcome: isEmpty,
-    active,
-    workingRole: activeRole,
+    phase: activity.phase,
+    visible,
+    startedAt: runs.current?.startedAt,
   });
   return <section ref={conversationRef} className="studio-conversation" data-welcome={isEmpty} data-active={active || undefined} data-working-role={activeRole} data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam showActions={!isEmpty} title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
@@ -1054,8 +1060,9 @@ export default function DirectorConversation({
             <RunRecovery record={recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status))} active={active} messages={conversation} onResume={resumeRun} />
             {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
               {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip"
+                aria-current={role === activeRole || undefined}
                 aria-label={`${STUDIO_ROLES[role].name}正在协作，查看成员工作`} title={`${STUDIO_ROLES[role].name}正在协作`} onClick={event => openWork(undefined, event.currentTarget)}>
-                <MemberIcon member={role} working animated /><span>{STUDIO_ROLES[role].name}</span>
+                <MemberIcon member={role} working animated={visible && role === activeRole && activity.phase !== 'approval'} /><span>{STUDIO_ROLES[role].name}</span>
               </Button>)}
             </div>}
           </>}
@@ -1076,7 +1083,7 @@ export default function DirectorConversation({
           </div>}
           placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
-          status={status} runStartedAt={runs.current?.startedAt}
+          status={status} runStartedAt={runs.current?.startedAt} activityLabel={activityLabel}
           restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}
           onSubmit={message => {
             send({ ...message, text: withShot(message.text, shot) });
