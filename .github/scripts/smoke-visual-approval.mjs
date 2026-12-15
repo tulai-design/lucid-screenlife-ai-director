@@ -92,6 +92,7 @@ try {
   await page.waitForSelector('.studio-preview-canvas[data-zoomed="true"]');
   await page.keyboard.press('Escape');
   await page.waitForSelector('button[aria-label="预览送审图片"]:focus');
+  await page.evaluate(() => [...document.querySelectorAll('.studio-visual-approval button')].find(button => button.textContent.includes('修改')).click());
   await page.type('textarea[aria-label="图片修改意见"]', '保留留白，降低背景亮度');
   await page.type('.studio-composer textarea', '请采用此图并更新粗剪');
   await page.click('button[aria-label="发送消息"]');

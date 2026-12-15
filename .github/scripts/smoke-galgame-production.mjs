@@ -183,7 +183,7 @@ try {
       const proposal = { ...reviewedCandidate(episode, { checkId, script, framing, report, artifacts }), roughCut: true };
       const message = { id: id(), role: 'assistant', member: 'director', text: '请审阅粗剪', createdAt: Date.now(), proposal };
       await updateChat(projectId, chat.id, stored => ({ ...stored, messages: [...stored.messages, message] }));
-      return { proposal, world: report.evidence.sceneStates.at(-1).world, candidate, report };
+      return { proposal, messageId: message.id, world: report.evidence.sceneStates.at(-1).world, candidate, report };
     };
     const first = await check(script, 'director');
     const parent = await readArtifact(scope, first.candidate);
@@ -197,12 +197,44 @@ try {
     const second = await check(next, 'script_engineer', first.candidate);
     assert(first.world.durationMs + 500 === second.world.durationMs && first.world.cutDigest !== second.world.cutDigest, 'Timing edit did not invalidate the timeline');
     assert((await listEpisodes(projectId))[0].script === '', 'Preview applied without confirmation');
-    return { projectId, chatId: chat.id, durations: [first.world.durationMs, second.world.durationMs], script: next };
+    return { projectId, chatId: chat.id, episodeId: episode.id, messageId: second.messageId, durations: [first.world.durationMs, second.world.durationMs], script: next };
   });
   console.log('Trial versions', result.durations);
-  await page.reload();
+  const empty = await page.evaluate(async ({ projectId, episodeId }) => {
+    const store = await import('/src/studio/projectStore.ts');
+    return (await store.createChat(projectId, episodeId)).id;
+  }, result);
+  await page.goto(`${origin}studio?story=${result.projectId}&chat=${empty}`);
+  await page.waitForSelector('[aria-label="本集作品"]', { visible: true });
+  assert.equal(await page.$('.creation-film'), null);
+  await page.click('[aria-label="本集作品"]');
+  await click('粗剪 V2');
+  await page.waitForSelector(`[data-message-id="${result.messageId}"]:focus`);
+  assert.equal(new URL(page.url()).searchParams.get('chat'), result.chatId);
+  await page.waitForSelector('[aria-label="在对话中播放粗剪 V2"]');
+  assert.equal(await page.$('.creation-frame iframe'), null);
+  await page.click('[aria-label="在对话中播放粗剪 V2"]');
+  await page.waitForSelector('[aria-label="暂停粗剪"]');
+  await page.click('[aria-label="暂停粗剪"]');
+  await page.$eval('.creation-frame iframe', frame => frame.contentWindow.__SIM_DIRECTOR__.seek(3000));
+  await page.waitForFunction(() => document.querySelector('.creation-actions [title*="promise"]'));
+  await click('对比 V1');
+  await page.waitForFunction(() => document.querySelector('[data-version="1"] [aria-label="对话粗剪时间"]')?.getAttribute('aria-valuenow') === '3000');
+  assert.equal(await page.$$eval('.creation-frame iframe', rows => rows.length), 1);
+  await page.type('.studio-composer textarea', '保留我的草稿');
+  await click('改这里');
+  await page.waitForSelector('.creation-quote');
+  assert.match(await page.$eval('.creation-quote', el => el.textContent), /粗剪 V1/);
+  assert.equal(await page.$eval('.studio-composer textarea', el => el.value), '保留我的草稿');
+  if (process.env.CREW_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.CREW_SCREENSHOT_DIR, 'inline-cut.png') });
+  await page.click('[aria-label="移除修改位置"]');
+  await click('回到 V2');
+  await page.waitForSelector('[data-version="2"] [aria-label="对话粗剪时间"]');
   await click('播放粗剪 v2');
+  await page.waitForFunction(() => !document.querySelector('.creation-frame iframe'));
   await page.waitForSelector('[aria-label="粗剪时间"]');
+  await page.waitForFunction(() => document.querySelector('.studio-step-counter')?.textContent.includes('00:03.00'));
+  await page.click('.studio-transport .studio-primary');
   await page.waitForFunction(() => document.querySelector('iframe[title="Galgame 舞台预览"]')?.contentWindow.playingTracks.some(src => src.endsWith('piano.mp3')));
   const bar = await page.$('.studio-cut-slider');
   const rect = await bar.boundingBox();
@@ -218,6 +250,14 @@ try {
   const option = await page.waitForFunction(() => [...document.querySelectorAll('[role=option]')].find(el => el.textContent.includes('V1')));
   await option.asElement().click();
   await page.waitForFunction(() => document.querySelector('.studio-cut-actions button')?.textContent.includes('V1') && document.querySelector('.studio-step-counter')?.textContent.includes('00:03.00'));
+  const monitor = await page.$('#studio-viewer iframe');
+  await page.click('.creation-focus');
+  await page.waitForSelector('.studio[data-focus-stage]');
+  assert.equal(await page.$eval('.studio-outline', el => el.getClientRects().length), 0);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.studio-outline', { visible: true });
+  assert.ok(await monitor.evaluate(frame => frame === document.querySelector('#studio-viewer iframe')));
+  assert.match(await page.$eval('.studio-step-counter', el => el.textContent), /00:03\.00/);
   await page.setViewport({ width: 390, height: 844 });
   await page.waitForFunction(() => {
     const width = document.querySelector('.studio-cut-actions')?.getBoundingClientRect().width;
@@ -230,7 +270,7 @@ try {
   }));
   assert.deepEqual(clipped, [], 'Mobile controls outside viewport ' + JSON.stringify(clipped));
   await click('让导演改这里');
-  await page.waitForFunction(() => [...document.querySelectorAll('textarea,[contenteditable=true]')].some(e => (e.value ?? e.innerText).includes('节点 promise')));
+  await page.waitForFunction(() => document.querySelector('.creation-quote')?.title.includes('节点 promise'));
   await page.evaluate(async ({ projectId, chatId }) => {
     const { getChat } = await import('/src/studio/projectStore.ts');
     const chat = await getChat(projectId, chatId);
@@ -289,10 +329,13 @@ try {
       await getApi().evaluate(() => window.__SIM_DIRECTOR__.seek(3100));
       await page.waitForFunction(() => document.querySelector('.studio-cut-actions')?.textContent.includes('promise'));
       await click('让导演改这里');
-      await page.waitForFunction(() => document.querySelector('.studio-composer textarea')?.value.includes('节点 promise'));
+      await page.waitForFunction(() => document.querySelector('.creation-quote')?.title.includes('节点 promise'));
       await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
       await send('这句说完多停半秒。');
       await page.waitForFunction(() => document.body.innerText.includes('播放粗剪 v2'));
+      const sent = await page.$$eval('.studio-thread [data-chat-message="user"]', rows => rows.at(-1).textContent);
+      assert.match(sent, /粗剪 V1[\s\S]*节点 promise[\s\S]*这句说完多停半秒/);
+      assert.equal(await page.$('.creation-quote'), null);
       const versions = await page.evaluate(async ({ id, chat }) => {
         const store = await import('/src/studio/projectStore.ts');
         return (await store.getChat(id, chat)).messages.filter(m => m.proposal?.roughCut).map(m => m.proposal.script);

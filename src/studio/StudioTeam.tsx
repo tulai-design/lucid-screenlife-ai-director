@@ -2,7 +2,7 @@ import StudioModal from './StudioModal';
 import { useAvatarMotion } from './useAvatarMotion';
 import { ROLE_PRESETS } from '../director/crewProtocol';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { AudioLines, Camera, Clapperboard, CodeXml, Palette, PenLine, ScanEye, Activity, Check, ChevronDown, Pencil, Plus, Settings2, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from 'lucide-react';
+import { AudioLines, Camera, Clapperboard, CodeXml, Palette, PenLine, ScanEye, Activity, Check, ChevronDown, Pencil, Plus, Settings2, Trash2, UserRoundMinus, Layers, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -80,6 +80,9 @@ interface Props {
   working: ReadonlySet<StudioRole>;
   busy: boolean;
   liveOpen: boolean;
+  worksOpen: boolean;
+  workCount: number;
+  onToggleWorks(): void;
   onToggleLive(): void;
   onInvite(member: SpecialistRole): Promise<void>;
   onRemoveMember(member: SpecialistRole): Promise<void>;
@@ -91,7 +94,7 @@ interface Props {
   onDetailsOpenChange(open: boolean): void;
 }
 
-export default function StudioTeam({ title, showActions, members, profiles, roles, director, working, busy, liveOpen, onToggleLive, onInvite, onRemoveMember, onSettings, onChatList, onRename, onDeleteChat, detailsOpen: open, onDetailsOpenChange: setOpen }: Props) {
+export default function StudioTeam({ title, showActions, members, profiles, roles, director, working, busy, liveOpen, worksOpen, workCount, onToggleWorks, onToggleLive, onInvite, onRemoveMember, onSettings, onChatList, onRename, onDeleteChat, detailsOpen: open, onDetailsOpenChange: setOpen }: Props) {
   const [membershipChange, setMembershipChange] = useState<SpecialistRole>();
   const [error, setError] = useState('');
   const [name, setName] = useState(title);
@@ -150,30 +153,33 @@ export default function StudioTeam({ title, showActions, members, profiles, role
         </Button>
       </h1>
       <Dialog open={open} onOpenChange={next => { if (!saving) setOpen(next); }}>
-        {showActions && <div className="studio-team-actions" aria-label="对话成员与动态">
-          <DialogTrigger asChild>
-            <Button variant="ghost" size="sm" className="studio-roster-trigger" data-can-invite={waiting.length > 0 || undefined}
-              aria-label={`管理群成员（当前 ${roster.length} 人）`} title="管理群成员">
-              <span className="studio-roster-list">
-                {roster.slice(0, 5).map(member => {
-                  const label = member === 'owner' ? '你' : STUDIO_ROLES[member].name;
-                  const active = member !== 'owner' && working.has(member);
-                  return <span className="studio-roster-member" data-working={active} key={member} title={active ? `${label}正在处理` : label}>
-                    <MemberIcon member={member} working={active} /><span className="studio-roster-label">{label}</span>
-                  </span>;
-                })}
-                {roster.length > 5 && <span className="studio-roster-overflow">+{roster.length - 5}</span>}
-              </span>
-              <span className="studio-roster-action-icon" aria-hidden="true">
-                {waiting.length ? <UserRoundPlus size={15} /> : <UsersRound size={15} />}
-              </span>
+        {(showActions || workCount > 0) && <div className="studio-team-actions" aria-label="对话成员与动态">
+          {showActions && <>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="sm" className="studio-roster-trigger" data-can-invite={waiting.length > 0 || undefined}
+                aria-label={`管理群成员（当前 ${roster.length} 人）`} title="管理群成员">
+                <span className="studio-roster-list">
+                  {roster.slice(1, 5).map(member => {
+                    const label = member === 'owner' ? '你' : STUDIO_ROLES[member].name;
+                    const active = member !== 'owner' && working.has(member);
+                    return <span className="studio-roster-member" data-working={active} key={member} title={active ? `${label}正在处理` : label}>
+                      <MemberIcon member={member} working={active} /><span className="studio-roster-label">{label}</span>
+                    </span>;
+                  })}
+                  {roster.length > 5 && <span className="studio-roster-overflow">+{roster.length - 5}</span>}
+                </span>
+                <span className="creation-crew-label">制作组</span>
+              </Button>
+            </DialogTrigger>
+            <Button variant="ghost" size="sm" className="studio-live-trigger" data-busy={working.size > 0 || undefined}
+              title="成员工作" aria-label="成员工作" aria-expanded={liveOpen} onClick={onToggleLive}>
+              <Activity size={16} aria-hidden="true" />
+
+              {working.size > 0 && <span className="studio-live-dot" aria-hidden="true" />}
             </Button>
-          </DialogTrigger>
-          <Button variant="ghost" size="sm" className="studio-live-trigger" data-busy={working.size > 0 || undefined}
-            title="成员工作" aria-label="成员工作" aria-expanded={liveOpen} onClick={onToggleLive}>
-            <Activity size={16} aria-hidden="true" />
-            <span className="studio-live-label">成员工作</span>
-            {working.size > 0 && <span className="studio-live-dot" aria-hidden="true" />}
+          </>}
+          <Button variant="ghost" size="sm" className="creation-works-trigger" aria-label="本集作品" title="本集作品" aria-expanded={worksOpen} onClick={onToggleWorks}>
+            <Layers /><span>本集作品</span><small>{workCount}</small>
           </Button>
         </div>}
       <StudioModal ref={dialogRef} fallbackFocus={titleButton} className="studio-members-dialog" showCloseButton={!saving}

@@ -1,6 +1,9 @@
 import { productionStageFor } from '../stages/production';
 import { supportsPublication } from '../stages/registry';
 import { reviewVersions } from './manuscriptReview';
+import InlineCut, { ShotQuote } from './InlineCut';
+import { withShot, type ShotReference } from './shotReference';
+import ManuscriptReviewCard from './ManuscriptReviewCard';
 import DesignPlanCard from './DesignPlanCard';
 import type { DesignChange } from './designPlanStore';
 import ChatMedia from './ChatMedia';
@@ -26,7 +29,7 @@ import VisualApprovalCard from './VisualApprovalCard';
 import { decideVisualApproval } from './visualApprovalStore';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpRight, Bookmark, BookOpen, Check, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, FileDiff, FileText, Globe, Image as ImageIcon, Music2, Paperclip, PenLine, Play, Plug, Settings2, Users, X,
+  Activity, ArrowUpRight, Bookmark, Check, ChevronDown, Clapperboard, Clock3, CodeXml, Copy, ExternalLink, Globe, Image as ImageIcon, Music2, Paperclip, Play, Plug, Settings2, Users, X,
 } from 'lucide-react';
 import AIChat from '@/components/kokonutui/ai-chat';
 import AIComposer, { composerMentions, type ComposerMessage, type ComposerSource } from '@/components/kokonutui/ai-composer';
@@ -66,8 +69,10 @@ import StudioWelcome, { WelcomeCrew } from './StudioWelcome';
 import StageCheckResult from './StageCheckResult';
 import ChatImages from './ChatImages';
 import ChatExportCard from './ChatExportCard';
-import StudioLiveSession from './StudioLiveSession';
-import { memberWorkStatus, summarizeMemberWork } from './memberWork';
+import { episodeWorks } from './episodeWorks';
+import StudioLiveSession, { type SessionView } from './StudioLiveSession';
+import CollaborationSummary from './CollaborationSummary';
+import { collaborationGroups, memberWorkStatus, summarizeMemberWork } from './memberWork';
 import StudioContextMeter, { type ContextDraft } from './StudioContextMeter';
 
 const EFFORT_HINTS: Record<ReasoningEffort, string> = {
@@ -119,6 +124,13 @@ interface Props {
   episode: StudioEpisode;
   chat: StudioChat;
   recentChats: StudioChat[];
+  episodeChats: StudioChat[];
+  visible: boolean;
+  shot?: ShotReference;
+  onPinShot(shot?: ShotReference): void;
+  workTarget?: string;
+  onWorkTargetUsed(): void;
+  onLocateWork(source: { chatId: string; messageId: string }): void;
   onSelectChat(id: string): void;
   onOpenCreatedEpisode(episodeId: string, chatId: string): void;
   onOpenPublication(episodeId: string): void;
@@ -161,33 +173,13 @@ interface Props {
   onDecision(id: string, status: CutAction, expected: NonNullable<ProjectMessage['proposal']>): Promise<unknown>;
   onSaveDesign(id: string, change: DesignChange): Promise<StudioChat>;
   onManuscriptDecision(id: string, action: DraftAction, card: NonNullable<ProjectMessage['manuscriptProposal']>): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
-  onPreview(script: string, framing?: StageFraming, throughLine?: number): void;
+  onPreview(script: string, options: { framing?: StageFraming; throughLine?: number; cutVersion?: number; positionMs?: number }): void;
   onViewScript(): void;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   previewBusy: boolean;
   projectPicker(side: 'top' | 'bottom'): ReactNode;
   authoring: ReactNode;
   dubbingCard?: ReactNode;
-}
-
-function manuscriptDiff(before: string, after: string): DiffHunk[] {
-  const old = before.split('\n'), current = after.split('\n');
-  const hunks: DiffHunk[] = [];
-  let first = 0;
-  while (first < old.length && old[first] === current[first]) first++;
-  if (old.length === current.length) {
-    for (let i = first; i < old.length; i++) if (old[i] !== current[i]) {
-      hunks.push({ start: i + 1, lines: [{ type: 'remove', text: old[i] }, { type: 'add', text: current[i] }] });
-    }
-  } else {
-    let end = 0;
-    while (end < Math.min(old.length, current.length) - first && old.at(-1 - end) === current.at(-1 - end)) end++;
-    hunks.push({ start: first + 1, lines: [
-      ...old.slice(first, old.length - end).map(text => ({ type: 'remove' as const, text })),
-      ...current.slice(first, current.length - end).map(text => ({ type: 'add' as const, text })),
-    ] });
-  }
-  return hunks;
 }
 
 function diffHunks(proposal: NonNullable<ProjectMessage['proposal']>): DiffHunk[] {
@@ -324,7 +316,7 @@ function ProposalMedia({ stageId, script }: { stageId: StudioProject['stageId'];
 }
 
 export default function DirectorConversation({
-  runs, messageQueues, project, episode, chat, charges, recentChats, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
+  runs, messageQueues, project, episode, chat, charges, recentChats, episodeChats, visible, shot, onPinShot, workTarget, onLocateWork, onWorkTargetUsed, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onBibleDecision, onSaveResearch, onChatList, onRename, onDeleteChat,
   onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring, dubbingCard,
@@ -357,6 +349,7 @@ export default function DirectorConversation({
   const starterLock = useRef(false);
   const [copiedId, setCopiedId] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
+  const [sessionView, setSessionView] = useState<SessionView>('overview');
   const [liveOpen, setLiveOpen] = useState(false);
   const [workId, setWorkId] = useState<string>();
   const [compact, setCompact] = useState(() => matchMedia('(max-width: 1120px)').matches);
@@ -389,11 +382,20 @@ export default function DirectorConversation({
   const bundled = useMemo(() => bundledAgentAssets(project), [project]);
 
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
+  const works = useMemo(() => episodeWorks(episode, [{ ...chat, messages: conversation }, ...episodeChats.filter(row => row.id !== chat.id)], resources, assets),
+    [episode, episodeChats, chat, conversation, resources, assets]);
+  const [activeCut, setActiveCut] = useState<string>();
+  useEffect(() => { if (!visible || previewBusy) setActiveCut(undefined); }, [visible, previewBusy]);
+  useEffect(() => {
+    if (!visible || !shot) return;
+    const frame = requestAnimationFrame(() => conversationRef.current?.querySelector<HTMLTextAreaElement>('.studio-composer textarea')?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [visible, shot]);
+  const [detailCutId, setDetailCutId] = useState<string>();
   const [compareCutId, setCompareCutId] = useState<string>();
   const recoveryRuns = useRecoveryRuns(project.id, chat.id, active, chat.updatedAt);
   const backgroundRuns = new Set(recoveryRuns.filter(row => row.status === 'background').map(row => row.id));
   const drafts = useMemo(() => reviewVersions(conversation, resources, episode), [conversation, resources, episode]);
-  const [draftView, setDraftView] = useState<Record<string, 'read' | 'compare' | 'closed'>>({});
   const cutVersions = useMemo(() => new Map(conversation.filter(item => item.proposal?.roughCut).map((item, i) => [item.id, i + 1])), [conversation]);
   const messages = useMemo(() => new Map(conversation.map(message => [message.id, message])), [conversation]);
   const members = useMemo(() => [...new Set([...chat.members, ...invitedMembers(liveMessages?.values() ?? [])])]
@@ -597,18 +599,46 @@ export default function DirectorConversation({
           !before && (!candidate.body.parentCandidate || !sameArtifact(candidate.body.parentCandidate, comparison.parent))) {
         throw Error('无法核对前后版本，请重新选择粗剪。');
       }
-      onPreview(candidate.body.script, candidate.body.execution.framing, before ? comparison.beforeEnd : comparison.afterEnd);
+      const source = conversation.find(row => row.proposal?.artifacts && sameArtifact(row.proposal.artifacts.candidate, ref));
+      onPreview(candidate.body.script, { framing: candidate.body.execution.framing, throughLine: before ? comparison.beforeEnd : comparison.afterEnd,
+        cutVersion: source && cutVersions.get(source.id) });
     } catch (failure) { setError(failure instanceof Error ? failure.message : '无法读取试听版本'); }
   }
 
-  function preview(message: ProjectMessage) {
+  function preview(message: ProjectMessage, positionMs?: number) {
     const proposal = message.proposal;
     if (!proposal) return;
-    onPreview(proposal.script, proposal.checkFraming);
-    if (proposal.roughCut) {
-      void onCommit(stored => ({ ...stored, previewedCutId: message.id }))
-        .catch(() => setError('未能记录观看版本，修改时请注明粗剪编号。'));
-    }
+    onPreview(proposal.script, { framing: proposal.checkFraming, cutVersion: cutVersions.get(message.id), positionMs });
+    if (proposal.roughCut) rememberCut(message.id);
+  }
+
+  function rememberCut(id: string) {
+    if (chat.previewedCutId === id) return;
+    void onCommit(stored => ({ ...stored, previewedCutId: id }))
+      .catch(() => setError('未能记录观看版本，修改时请注明粗剪编号。'));
+  }
+
+  function signalDelivery(id: string) {
+    const container = conversationRef.current;
+    if (!container || !Element.prototype.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const target = container.querySelector('.creation-works-trigger small');
+    const source = container.querySelector(`[data-message-id="${CSS.escape(id)}"] :is(.creation-paper, .creation-film, .studio-visual-approval, .studio-design-card)`);
+    if (!target || !source || !source.getClientRects().length || !target.getClientRects().length) return;
+    const from = source.getBoundingClientRect(), to = target.getBoundingClientRect();
+    const x = from.right - 22, y = Math.max(from.top + 20, to.bottom + 12);
+    if (y > innerHeight || from.bottom < to.bottom) return;
+    const dot = document.createElement('span');
+    dot.className = 'creation-delivery';
+    dot.setAttribute('aria-hidden', 'true');
+    document.body.append(dot);
+    const dx = to.left + to.width / 2 - x, dy = to.top + to.height / 2 - y;
+    const animation = dot.animate([
+      { transform: `translate(${x}px, ${y}px) scale(.3)`, opacity: 0 },
+      { transform: `translate(${x + dx * .55}px, ${y + dy * .15}px)`, opacity: 1, offset: .35 },
+      { transform: `translate(${x + dx}px, ${y + dy}px) scale(.4)`, opacity: 0 },
+    ], { duration: 490, easing: 'cubic-bezier(.25,.7,.35,1)' });
+    animation.finished.then(() => dot.remove(), () => dot.remove());
+    target.animate([{ scale: 1 }, { scale: 1.23 }, { scale: 1 }], { delay: 305, duration: 245 });
   }
 
   async function decide(message: ProjectMessage, status: CutAction | 'preview') {
@@ -618,6 +648,7 @@ export default function DirectorConversation({
     setError('');
     try {
       await onDecision(message.id, status === 'preview' ? 'applied' : status, proposal);
+      if (status !== 'rejected') signalDelivery(message.id);
       if (status === 'preview') onOpenPublication(episode.id);
     } catch (failure) { setError(failure instanceof Error ? failure.message : '无法应用剧本改动'); }
     finally { setApplying(false); }
@@ -629,6 +660,7 @@ export default function DirectorConversation({
     setError('');
     try {
       await onManuscriptDecision(message.id, action, message.manuscriptProposal);
+      if (action !== 'rejected') signalDelivery(message.id);
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
     finally { setApplying(false); }
@@ -637,13 +669,17 @@ export default function DirectorConversation({
   const isStreaming = (message?: ProjectMessage) => message?.replyStatus === 'streaming' && Boolean(active && liveMessages?.has(message.id) || message.roundId && backgroundRuns.has(message.roundId));
   const working = new Set(conversation.filter(isStreaming).map(message => message.member ?? 'director'));
   const isEmpty = !conversation.some(message => message.role !== 'system');
-  const transcript = useMemo(() => (isEmpty ? [] : conversation).map(message => {
+  const { groups, grouped } = useMemo(() => collaborationGroups(conversation, new Set([
+    ...charges.map(request => request.taskId), ...(chat.visualApprovals ?? []).map(row => row.taskId),
+  ])), [conversation, charges, chat.visualApprovals]);
+  const transcript = useMemo(() => (isEmpty ? [] : conversation).filter(row => !grouped.has(row.id)).map(message => {
     if (message.visualDecision || message.manuscriptDecision || message.designPick) return { id: message.id, role: 'system' as const, text: message.text };
     if (message.role === 'assistant' && isSpecialistRole(message.member)) return { id: message.id, role: 'assistant' as const, text: '' };
     return message;
-  }), [conversation, isEmpty]);
+  }), [conversation, grouped, isEmpty]);
 
-  function openWork(id?: string, opener?: HTMLElement) {
+  function openWork(id?: string, opener?: HTMLElement, view: SessionView = 'overview') {
+    setSessionView(view);
     if (!liveOpen) panelOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setWorkId(id);
     setLiveOpen(true);
@@ -661,6 +697,15 @@ export default function DirectorConversation({
     }
     if (compact) setLiveOpen(false);
   }
+
+  useEffect(() => {
+    if (!workTarget) return;
+    const frame = requestAnimationFrame(() => {
+      setReviewId(workTarget);
+      onWorkTargetUsed();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [workTarget, onWorkTargetUsed]);
 
   async function copyReply(id: string, text: string) {
     try {
@@ -706,10 +751,12 @@ export default function DirectorConversation({
     const running = isStreaming(item);
     const label = memberWorkStatus(item, running);
     const needsStatus = !running && !item.failure && label !== '已汇报';
-    const summary = running ? undefined : summarizeMemberWork(item);
+    const direct = item.assignedBy === 'owner' && !item.failure && Boolean(item.text);
+    const summary = running || direct ? undefined : summarizeMemberWork(item);
     return <div className="studio-member-message" data-running={running} data-failed={Boolean(item.failure)}>
       {renderByline(item, summary?.text ?? item.text)}
       {running && <span className="sr-only" role="status">{label}</span>}
+      {direct && renderReply(item, running)}
       {summary?.text && <p className="studio-member-message-body">{summary.text}</p>}
       {needsStatus && <p className="studio-member-message-progress">{label}</p>}
       <Button variant="ghost" size="xs" className="studio-member-message-link"
@@ -744,53 +791,6 @@ export default function DirectorConversation({
     return { rest: all.filter(delivery => !mediaRefs.has(delivery.ref.id)) };
   }
 
-  function renderDraft(item: ProjectMessage) {
-    const card = item.manuscriptProposal;
-    if (!card) return null;
-    const draft = resources.find((resource): resource is ManuscriptResource => resource.kind === 'manuscript' && sameArtifact(resource.artifact, card.artifact));
-    const parent = draft?.parent && resources.find((resource): resource is ManuscriptResource => resource.kind === 'manuscript' && sameArtifact(resource.artifact, draft.parent!));
-    const version = drafts.findIndex(ref => sameArtifact(ref, card.artifact)) + 1;
-    const parentVersion = parent && drafts.findIndex(ref => sameArtifact(ref, parent.artifact)) + 1;
-    const compareLabel = parentVersion ? `对比底稿 V${parentVersion}` : '对比底稿';
-    const status = card.status;
-    const stale = episode.id !== card.episodeId || (episode.selectedManuscriptId ?? null) !== card.previousId && episode.selectedManuscriptId !== card.resourceId;
-    const view = draftView[item.id] ?? (card.expanded ? 'read' : 'closed');
-    const toggle = (part: 'read' | 'compare') => setDraftView(state => ({ ...state, [item.id]: view === part ? 'closed' : part }));
-    const applied = episode.selectedManuscriptId === card.resourceId;
-    const label = applied ? '已定稿' : status === 'saved' && !stale ? '已保存' : status === 'pending' && !stale ? '待审阅' : status === 'rejected' ? '未采用' : '历史原稿';
-    return <section className="studio-finalization-card" aria-label="定稿建议">
-      <div className="studio-proposal-head">
-        <span className="studio-proposal-icon"><FileText size={16} /></span>
-        <div><p className="studio-episode-kicker">第 {episode.number} 集 · 原稿 V{version}</p><h3>{draft?.title ?? '原稿已变更或移除'}</h3></div>
-        <span className="studio-profile-state" data-connected={applied}>{label}</span>
-      </div>
-      {card.reason && !card.expanded && <p className="studio-episode-summary">{card.reason}</p>}
-      {draft && <>
-        <div className="studio-draft-links" role="group" aria-label={`原稿 V${version} 操作`}>
-          <Button variant="outline" size="sm" aria-expanded={view === 'read'} title={view === 'read' ? '收起原稿' : '阅读完整原稿'} onClick={() => toggle('read')}>
-            <BookOpen aria-hidden="true" /><span>阅读<span className="studio-draft-extra">原稿</span></span>
-          </Button>
-          {parent && <Button variant="outline" size="sm" aria-expanded={view === 'compare'} title={view === 'compare' ? '收起对比' : compareLabel} onClick={() => toggle('compare')}>
-            <FileDiff aria-hidden="true" /><span>对比{parentVersion ? ` V${parentVersion}` : '底稿'}</span>
-          </Button>}
-          <Button variant="outline" size="sm" disabled={active || applying} onClick={() => void startWithMember(`请修改第 ${version} 版原稿，`)}>
-            <PenLine aria-hidden="true" /><span><span className="studio-draft-extra">提出</span>修改</span>
-          </Button>
-        </div>
-        {view === 'read' && <div className="studio-draft-reader studio-resource-text"><MessageMarkdown text={draft.text} /></div>}
-        {view === 'compare' && parent && <div className="studio-draft-reader">
-          <AIDiffReview readOnly files={[{ path: `${parent.title} → ${draft.title}`, hunks: manuscriptDiff(parent.text, draft.text) }]} />
-        </div>}
-      </>}
-      {(status === 'pending' || status === 'saved') && !applied && !stale && <div className="studio-proposal-actions">
-        <Button size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'cut')}>确认定稿并继续制作</Button>
-        <Button variant="outline" size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'plan')}>采用并先出拍摄方案</Button>
-        {status === 'pending' && <Button variant="outline" size="sm" disabled={active || applying || !draft} onClick={() => void decideManuscript(item, 'saved')}>仅保存这版</Button>}
-        <Button variant="ghost" size="sm" disabled={active || applying} onClick={() => void decideManuscript(item, 'rejected')}>暂不采用</Button>
-      </div>}
-    </section>;
-  }
-
   function renderDetails(item: ProjectMessage, inThread = false) {
     const proposal = item.proposal;
     const historical = proposal?.status === 'applied' && (proposal.script !== episode.script || proposal.baseRevision + 1 !== episode.revision);
@@ -798,6 +798,10 @@ export default function DirectorConversation({
       : proposal?.status === 'applied' ? '本集剧本' : proposal?.roughCut ? `粗剪 v${cutVersions.get(item.id)}` : '剧本候选';
     const comparison = proposal?.comparison;
     const previous = comparison && conversation.find(row => row.proposal?.artifacts && sameArtifact(row.proposal.artifacts.candidate, comparison.parent));
+    const inline = inThread && proposal?.roughCut;
+    const detailsOpen = !inline || detailCutId === item.id;
+    const earlier = comparison ? previous : inline && cutVersions.get(item.id)! > 1
+      ? conversation.find(row => cutVersions.get(row.id) === cutVersions.get(item.id)! - 1) : undefined;
     const cutMs = proposal?.checkReport?.evidence?.steps.at(-1)?.endMs;
     const qc = proposal && (storedCandidates.find(candidate => candidate.qcReview && candidate.script === proposal.script &&
       (candidate.checkId === proposal.checkId || candidate.artifacts && proposal.artifacts &&
@@ -858,6 +862,7 @@ export default function DirectorConversation({
           if ((action === 'cut' || action === 'redo') && !model?.configured) { onSettings(); return; }
           await decideVisualApproval(approval, action, reason, model?.id);
           await onCommit(stored => stored);
+          if (action === 'select' || action === 'cut') signalDelivery(item.id);
         }} />)}
       {item.videoExport && <ChatExportCard key={item.videoExport.requestId} record={item.videoExport}
         submissionActive={isStreaming(item) || isExportSubmitting(item.videoExport.requestId)}
@@ -877,15 +882,29 @@ export default function DirectorConversation({
       {item.replyStatus === 'stopped' && <p className="studio-review-state">已停止，已保留收到的内容</p>}
       {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
       {item.designPlan && <DesignPlanCard key={item.id} plan={item.designPlan} busy={active || applying}
-        onSave={async change => (await onSaveDesign(item.id, change)).messages.find(entry => entry.id === item.id)!.designPlan!} />}
-      {proposal && <section className="studio-proposal" aria-label="剧本候选">
-        <div className="studio-proposal-head">
+        onSave={async change => {
+          const saved = await onSaveDesign(item.id, change);
+          signalDelivery(item.id);
+          return saved.messages.find(entry => entry.id === item.id)!.designPlan!;
+        }} />}
+      {proposal && <section className="studio-proposal" aria-label="剧本候选" data-inline={inline || undefined}>
+        {inline && <InlineCut project={project} assets={assets} framing={framing}
+          cut={{ id: item.id, version: cutVersions.get(item.id)!, proposal }}
+          previous={earlier?.proposal?.roughCut ? { id: earlier.id, proposal: earlier.proposal, version: cutVersions.get(earlier.id)! } : undefined}
+          active={activeCut === item.id && visible && !previewBusy} disabled={previewBusy || !visible}
+          onActivate={() => setActiveCut(item.id)} onViewed={rememberCut} onStage={(id, positionMs) => preview(messages.get(id)!, positionMs)}
+          onPin={onPinShot} canApply={!stale && !applying} onApply={() => void decide(item, 'applied')} />}
+        <div className="studio-proposal-head" data-applied={proposal.status === 'applied'}>
           <span className="studio-proposal-icon"><CodeXml size={16} /></span>
           <div>
             <strong>{proposalTitle} · {episode.scriptFile}</strong>
             <p className="studio-episode-kicker">{cutMs ? `${(cutMs / 1000).toFixed(2)} 秒 · ` : ''}{proposal.checkReport ? `${proposal.checkReport.checkedSteps} 步已试跑通过` : 'JSONL 剧本变更'} · {reviewLabel}</p>
-            <ProposalMedia stageId={project.stageId} script={proposal.script} />
+            {detailsOpen && <ProposalMedia stageId={project.stageId} script={proposal.script} />}
           </div>
+          {inline && <Button className="creation-cut-more" variant="ghost" size="sm" aria-expanded={detailsOpen}
+            onClick={() => setDetailCutId(detailsOpen ? undefined : item.id)}>
+            {detailsOpen ? '收起' : '版本详情'}<ChevronDown />
+          </Button>}
           <span className="studio-profile-state" data-connected={proposal.status === 'applied'}>
             {proposal.status === 'applied' ? '已应用' : proposal.status === 'rejected' ? '已舍弃' : proposal.kept ? '已保留' : '待审阅'}
           </span>
@@ -902,18 +921,20 @@ export default function DirectorConversation({
             </Button>
           </div>
         </div>}
-        {proposal.roughCut && <Button size="sm" variant="ghost" aria-expanded={compareCutId === item.id}
+        {detailsOpen && proposal.roughCut && <Button size="sm" variant="ghost" aria-expanded={compareCutId === item.id}
           onClick={() => setCompareCutId(compareCutId === item.id ? undefined : item.id)}>
           {compareCutId === item.id ? '收起对比' : '与正式剧本对比'}
         </Button>}
-        {(!proposal.roughCut || compareCutId === item.id) && <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />}
+        {detailsOpen && (!proposal.roughCut || compareCutId === item.id) && <AIDiffReview readOnly files={[{ path: episode.scriptFile, hunks: diffHunks(proposal) }]} />}
         {proposal.status === 'pending' ? <div className="studio-proposal-actions">
-          <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => preview(item)}><Play size={14} /> {proposal.roughCut ? `播放粗剪 v${cutVersions.get(item.id)}` : '预览改动'}</Button>
-          <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
-          <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>
-          {proposal.roughCut && <>
-            {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
-            {supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
+          {detailsOpen && <>
+            {!inline && <Button variant="outline" size="sm" disabled={previewBusy} onClick={() => preview(item)}><Play size={14} /> {proposal.roughCut ? `播放粗剪 v${cutVersions.get(item.id)}` : '预览改动'}</Button>}
+            <Button variant="ghost" size="sm" disabled={applying} onClick={() => void decide(item, 'rejected')}>舍弃</Button>
+            {!inline && <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>}
+            {proposal.roughCut && <>
+              {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
+              {supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
+            </>}
           </>}
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 {proposal.exportAfterApply.format === 'wav' ? 'WAV' : 'MP4'}。</p>}
           {stale && <p>本集定稿、剧本或画幅已更新，请按当前版本重新试跑。</p>}
@@ -936,7 +957,7 @@ export default function DirectorConversation({
     } catch (failure) { onNotice(failure instanceof Error ? failure.message : '无法邀请成员', 'error'); return false; }
     finally { starterLock.current = false; setStarterPending(undefined); }
   }
-  const contextMeter = <StudioContextMeter context={context} chat={chat} draft={contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
+  const contextMeter = <StudioContextMeter context={context} chat={chat} draft={shot ? { ...contextDraft, text: withShot(contextDraft.text, shot) } : contextDraft} model={model} models={models} settings={toolSettings} runs={runs}
     onCompact={compress} onRestore={restoreContext} onConfigureCapacity={onConfigureCapacity} />;
 
   const activeRole = [...working][0];
@@ -947,10 +968,13 @@ export default function DirectorConversation({
   });
   return <section ref={conversationRef} className="studio-conversation" data-welcome={isEmpty} data-active={active || undefined} data-working-role={activeRole} data-live-panel={liveOpen && !compact} aria-label="创作群聊">
     <StudioTeam showActions={!isEmpty} title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
-      liveOpen={liveOpen} onToggleLive={() => liveOpen ? closeWork() : openWork()}
+      liveOpen={liveOpen && sessionView !== 'works'} onToggleLive={() => liveOpen && sessionView !== 'works' ? closeWork() : openWork()}
+      worksOpen={liveOpen && sessionView === 'works'} workCount={works.length}
+      onToggleWorks={() => liveOpen && sessionView === 'works' ? closeWork() : openWork(undefined, undefined, 'works')}
       detailsOpen={teamOpen} onDetailsOpenChange={setTeamOpen}
       onInvite={invite} onRemoveMember={removeMember} onSettings={onSettings} onChatList={onChatList} onRename={onRename} onDeleteChat={onDeleteChat} />
     <AIChat
+      hideReplyActions
       messages={transcript}
       status={compacting ? 'ready' : status}
       className="studio-thread"
@@ -959,8 +983,12 @@ export default function DirectorConversation({
       beforeMessage={message => {
         const item = messages.get(message.id);
         if (item?.visualDecision || item?.manuscriptDecision || item?.designPick) return null;
-        if (item?.role === 'user') return <p className="studio-owner-name">你 <span>群主</span><MemberIcon member="owner" /></p>;
+        if (item?.role === 'user') return null;
         if (item?.role !== 'assistant') return null;
+        const group = groups.get(item.id);
+        if (group) return <CollaborationSummary items={group}>
+          {group.map(row => isSpecialistRole(row.member) && <div key={row.id}>{renderMemberMessage(row, row.member)}</div>)}
+        </CollaborationSummary>;
         return isSpecialistRole(item.member) ? renderMemberMessage(item, item.member) : renderIdentity(item);
       }}
       renderSystem={message => {
@@ -983,8 +1011,11 @@ export default function DirectorConversation({
         return item && <>
           {charges.filter(request => request.taskId === item.id).map(request => <MediaChargeCard key={request.id} request={request} />)}
           {renderMedia(item)}
-          {renderDraft(item)}
-          {!isSpecialistRole(item.member) && renderDetails(item, true)}
+          {item.manuscriptProposal && <ManuscriptReviewCard card={item.manuscriptProposal} episode={episode} resources={resources}
+            versions={drafts} busy={active || applying} onModify={version => void startWithMember(`请修改第 ${version} 版原稿，`)}
+            onDecide={action => void decideManuscript(item, action)} />}
+          {(!isSpecialistRole(item.member) || item.proposal || item.designPlan || item.videoExport ||
+            chat.visualApprovals?.some(row => row.taskId === item.id)) && renderDetails(item, true)}
         </>;
       }}
       composer={<div className="studio-conversation-footer">
@@ -1021,7 +1052,7 @@ export default function DirectorConversation({
             return messageQueues.edit(chat, id, text, mentioned);
           })} />
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
-          fieldBackdrop={fieldBackdrop} fieldOverlay={fieldOverlay}
+          fieldBackdrop={fieldBackdrop} fieldOverlay={<>{fieldOverlay}{shot && <ShotQuote shot={shot} assets={assets} onRemove={() => onPinShot()} />}</>}
           suggestion={activeSuggestion} onSuggestionUsed={() => { if (suggestion) onSuggestionUsed(); setLocalSeed(undefined); }}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources}
           mentionGroup={source => source.kind === 'chat' ? '群聊成员' : '项目资源'} renderMentionIcon={renderMentionIcon} selectedModel={model?.id ?? '选择导演模型'}
@@ -1045,7 +1076,13 @@ export default function DirectorConversation({
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
           status={status} runStartedAt={runs.current?.startedAt}
           restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}
-          onSubmit={send} onQueue={queueMessage} queuePending={Boolean(queue?.items.length)}
+          onSubmit={message => {
+            send({ ...message, text: withShot(message.text, shot) });
+            if (shot) onPinShot();
+          }} onQueue={async (message, mode) => {
+            await queueMessage({ ...message, text: withShot(message.text, shot) }, mode);
+            if (shot) onPinShot();
+          }} queuePending={Boolean(queue?.items.length)}
           onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }} />
         {isEmpty && <StudioWelcome members={members} episode={episode} projectTitle={project.title.split('（')[0]}
           busy={active} inviting={starterPending} onStart={startWithMember}
@@ -1060,7 +1097,12 @@ export default function DirectorConversation({
       skills={skills} disabledSkills={disabledSkills} toolSettings={toolSettings}
       active={active} roundId={runs.current?.roundId} compact={compact}
       selectedId={workId} onSelect={setWorkId} onClose={closeWork}
-      onJumpToMessage={jumpToMessage} onViewScript={onViewScript} onOpenResources={onOpenResources}
+      works={works} view={sessionView} setView={setSessionView} onOpenResources={onOpenResources} onOpenWork={item => {
+        if (item.source?.chatId === chat.id) jumpToMessage(item.source.messageId);
+        else if (item.source) onLocateWork(item.source);
+        else if (item.kind === 'script') { closeWork(); onViewScript(); }
+        else if (item.manuscriptId) { closeWork(); onOpenResources('manuscripts', item.manuscriptId); }
+      }}
       onStop={() => { void queueAction(() => messageQueues.stop(chat)).catch(() => {}); }}
       restoreFocus={() => panelOpener.current?.focus()}
       renderWork={item => <>{renderIdentity(item)}{item.text && renderReply(item, isStreaming(item))}{renderMedia(item)}{renderDetails(item)}</>} />}

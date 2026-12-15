@@ -758,7 +758,9 @@ try {
   assert.deepEqual(firstDraft.members, ['writer']);
   assert.equal(firstDraft.cards.length, 1);
   assert.equal(firstDraft.cards[0].status, 'pending');
-  await page.click('.studio-finalization-card .studio-proposal-actions button:last-child');
+  await page.click('[aria-label="更多原稿操作"]');
+  await page.waitForSelector('.studio-project-menu [role=menuitem]');
+  await page.evaluate(() => [...document.querySelectorAll('.studio-project-menu [role=menuitem]')].find(el => el.textContent.includes('暂不采用')).click());
   await page.waitForFunction(() => !document.querySelector('.studio-finalization-card .studio-proposal-actions'));
   await send('让编辑重写一个吧');
   const rewritten = await storyState();
@@ -798,7 +800,7 @@ try {
     const bar = await latestCard.$('.studio-draft-links');
     await page.waitForFunction(bar => {
       const buttons = [...bar.querySelectorAll('button')];
-      return buttons.length === 3 && buttons.every(button => button.querySelector('svg') &&
+      return buttons.length === 2 && buttons.every(button => button.querySelector('svg') &&
         button.offsetTop === buttons[0].offsetTop && button.scrollWidth <= button.clientWidth + 1) &&
         bar.scrollWidth <= bar.clientWidth + 1 && bar.getBoundingClientRect().right <= innerWidth;
     }, { timeout: 3000 }, bar);
@@ -807,7 +809,7 @@ try {
       await page.screenshot({ path: join(screenshots, `draft-page-${width}.png`) });
     }
   }
-  await (await latestCard.$('.studio-draft-links button:nth-child(3)')).click();
+  await (await latestCard.$('[aria-label="提修改意见"]')).click();
   await page.waitForFunction(() => document.querySelector('.studio-composer textarea').value.includes('第 3 版原稿'));
   await page.$eval('.studio-composer textarea', el => { el.focus(); el.select(); });
   await page.keyboard.press('Backspace');
@@ -1068,7 +1070,7 @@ try {
   };
   const playCut = async (version, volume) => {
     playedTrack = undefined;
-    const buttons = await page.$$('.studio-proposal > .studio-proposal-actions button:first-child');
+    const buttons = await page.$$('.studio-proposal .creation-enlarge');
     await buttons[version - 1].click();
     await page.waitForSelector('.studio-workbench-back', { visible: true });
     await checkMessageTrack(volume, `rough cut v${version}`);
@@ -1081,6 +1083,13 @@ try {
       return chat.previewedCutId === chat.messages.filter(item => item.proposal?.roughCut)[version - 1].id;
     }, {}, rough, version);
   };
+  await page.click('[aria-label="在对话中播放粗剪 V1"]');
+  await page.waitForSelector('.creation-transport [aria-label="对话回放进度"]');
+  await page.waitForSelector('.creation-film .creation-actions [title*="行"]');
+  await page.click('.creation-film .creation-actions [title*="行"]');
+  await page.waitForSelector('.creation-quote');
+  assert.match(await page.$eval('.creation-quote', el => el.textContent), /粗剪 V1.*第 \d+ 步/);
+  await page.click('[aria-label="移除修改位置"]');
   await playCut(1, 0.35);
   const runIds = () => page.evaluate(async data => {
     const { listRecoveryRuns } = await import('/src/studio/runRecovery.ts');
@@ -1176,10 +1185,12 @@ try {
   const writes = [];
   const recordWrite = req => { if (req.method() !== 'GET' && req.url().includes('/api/')) writes.push(req.url()); };
   page.on('request', recordWrite);
-  const clickSecond = label => page.evaluate(label => {
-    const card = document.querySelectorAll('.studio-proposal')[1];
-    [...card.querySelectorAll('button')].find(button => button.innerText.includes(label)).click();
-  }, label);
+  const clickSecond = async label => {
+    const card = (await page.$$('.studio-proposal'))[1];
+    const expand = await card.$('.creation-cut-more[aria-expanded="false"]');
+    if (expand) await expand.click();
+    await card.evaluate((row, text) => [...row.querySelectorAll('button')].find(button => button.innerText.includes(text)).click(), label);
+  };
   await clickSecond('保留粗剪');
   await page.waitForFunction(() => document.querySelectorAll('.studio-proposal')[1]?.innerText.includes('已保留'));
   await page.reload();
@@ -1349,7 +1360,7 @@ try {
     await send('APPROVAL_PROBE 帮我扩写本集。不要配乐。');
     const confirm = '.studio-finalization-card .studio-proposal-actions button';
     await page.waitForSelector(confirm);
-    assert.match(await page.$eval(confirm, element => element.innerText), /确认定稿并继续制作/);
+    assert.match(await page.$eval(confirm, element => element.innerText), /定稿并继续/);
     // Hold the queue until navigation releases the lock. The answer must survive page teardown.
     if (reload) await page.evaluate(async data => {
       const { STUDIO_STORAGE_NAMESPACE } = await import('/src/branding.ts');

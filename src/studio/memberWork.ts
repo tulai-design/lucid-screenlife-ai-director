@@ -54,3 +54,25 @@ export function summarizeMemberWork(message: ProjectMessage) {
   const result = message.tools?.filter(tool => tool.state === 'done' && tool.detail).at(-1)?.detail;
   return { text: result ?? '', excerpt: false };
 }
+
+/** Only coalesce consecutive internal handoffs. All user requests, decisions and failures stay in place. */
+export function collaborationGroups(messages: ProjectMessage[], reserved: ReadonlySet<string>) {
+  const groups = new Map<string, ProjectMessage[]>();
+  const grouped = new Set<string>();
+  let batch: ProjectMessage[] = [];
+  for (const row of messages) {
+    if (!row.roundId || row.role !== 'assistant' || row.assignedBy !== 'director' || !isSpecialistRole(row.member) ||
+      reserved.has(row.id) || row.replyStatus || row.failure || !row.text.trim() || row.designPlan || row.manuscriptProposal ||
+      row.proposal || row.videoExport || row.attachments?.length || row.artifactDeliveries?.length || row.citationSources?.length ||
+      row.workspaceDeletions?.length || row.createdEpisodes?.length || row.publicationLinks?.length || row.bibleProposals?.length ||
+      row.tools?.some(t => t.state !== 'done' || t.media || t.image || t.stageCheck || t.sources?.length) || memberWorkStatus(row, false) !== '已汇报') {
+      batch = [];
+      continue;
+    }
+    if (batch[0]?.roundId !== row.roundId) batch = [];
+    batch.push(row);
+    if (batch.length === 2) groups.set(batch[0].id, batch);
+    if (batch.length >= 2) grouped.add(row.id);
+  }
+  return { groups, grouped };
+}

@@ -2,10 +2,18 @@ import { sameArtifact, type ArtifactRef } from '../director/artifactProtocol.ts'
 import { ordinalNumber } from '../director/manuscriptEditing.ts';
 import type { ProjectMessage, ProjectResource, StudioEpisode, ManuscriptResource } from './projectStore.ts';
 
-function episodeDrafts(resources: ProjectResource[], episode: StudioEpisode) {
+export function episodeDrafts(resources: ProjectResource[], episode: StudioEpisode) {
   return resources.filter((item): item is ManuscriptResource => item.kind === 'manuscript' &&
     item.projectId === episode.projectId && item.artifact.episodeId === episode.id &&
     (!item.shootingSource || item.id === episode.selectedManuscriptId));
+}
+
+export function draftReviewStatus(card: NonNullable<ProjectMessage['manuscriptProposal']>, episode: StudioEpisode) {
+  const applied = episode.selectedManuscriptId === card.resourceId;
+  const stale = episode.id !== card.episodeId || (episode.selectedManuscriptId ?? null) !== card.previousId && !applied;
+  const label = applied ? '已定稿' : card.status === 'rejected' ? '未采用' : stale ? '历史原稿' :
+    card.status === 'saved' ? '已保存' : card.status === 'pending' ? '待审阅' : '历史原稿';
+  return { label, canReview: !applied && !stale && (card.status === 'saved' || card.status === 'pending') };
 }
 
 // UI labels and chat commands use the same chronological order, even after

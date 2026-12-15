@@ -66,6 +66,7 @@ export interface AIChatProps {
   isMessageStreaming?: (message: ChatMessage) => boolean;
   renderUser?: (message: ChatMessage) => React.ReactNode;
   renderReply?: (message: ChatMessage, streaming: boolean) => React.ReactNode;
+  hideReplyActions?: boolean;
   afterMessage?: (message: ChatMessage) => React.ReactNode;
 }
 
@@ -258,6 +259,7 @@ export default function AIChat({
   isMessageStreaming,
   renderUser,
   renderReply,
+  hideReplyActions,
   afterMessage,
 }: AIChatProps) {
   const isDemo = messagesProp === undefined;
@@ -380,6 +382,7 @@ export default function AIChat({
                           key={message.id}
                           message={message}
                           renderReply={renderReply}
+                          hideActions={hideReplyActions}
                           onFeedback={onFeedback}
                           onRetry={
                             responding || message.id !== lastReply?.id || !(onRetry || isDemo)
@@ -500,6 +503,7 @@ function StreamedText({
 function Reply({
   message,
   renderReply,
+  hideActions,
   streaming,
   isLatest,
   onRetry,
@@ -507,6 +511,7 @@ function Reply({
 }: {
   message: ChatMessage;
   renderReply?: AIChatProps['renderReply'];
+  hideActions?: boolean;
   streaming: boolean;
   isLatest: boolean;
   onRetry?: (id: string) => void;
@@ -519,7 +524,7 @@ function Reply({
         {renderReply ? renderReply(message, streaming) : <StreamedText streaming={streaming} text={message.text} />}
       </div>
       <AnimatePresence initial={false}>
-        {streaming ? null : (
+        {streaming || hideActions ? null : (
           <motion.div
             animate={{ opacity: 1 }}
             initial={{ opacity: 0 }}

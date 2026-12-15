@@ -26,7 +26,7 @@ try {
   const gallery = '.cinema-sidebar a[href="/simulator"]';
   await page.waitForSelector(gallery, { visible: true });
   await Promise.all([page.waitForNavigation(), page.click(gallery)]);
-  const entry = '.simulator-entry[href="/simulator/win7"]';
+  const entry = '[aria-label="可体验的舞台"] a[href="/simulator/win7"]';
   await page.waitForSelector(entry);
   assert.equal(page.url(), `${origin}/simulator`);
   assert.equal(await page.evaluate(() => !!window.__SIM_DIRECTOR__), false);

@@ -149,7 +149,7 @@ try {
     await page.waitForSelector('button[aria-label="成员工作"]');
     const expanded = await page.$eval('button[aria-label="成员工作"]', element => element.getAttribute('aria-expanded'));
     if (expanded !== 'true') await page.click('button[aria-label="成员工作"]');
-    await page.click('.studio-run-switch button:nth-child(2)');
+    await page.click('.studio-run-switch button:last-child');
     await page.waitForFunction(() => document.querySelector('.ui-ard-row__main[data-kind="model"][data-state="failed"]'), { timeout: 10_000 })
       .catch(async error => { throw new Error(`${error.message}\n${await page.$eval('.studio-main', element => element.innerText)}`); });
     const selected = await page.$eval('.ui-ard-row__main[data-kind="model"][data-state="failed"]', element => element.getAttribute('aria-pressed'));
@@ -328,7 +328,7 @@ try {
     await page.click('.studio-work-back');
     await page.waitForSelector('.studio-lane-tasks', { visible: true });
     assert.equal(await page.$eval('[data-agent-lane="art_director"]', element => element.getAttribute('aria-pressed')), 'true');
-    await page.click('.studio-run-switch button:nth-child(2)');
+    await page.click('.studio-run-switch button:last-child');
     const timeline = await page.waitForSelector('[aria-label="运行步骤"]', { visible: true });
     const axisTop = await timeline.evaluate(element => element.querySelector('.ui-ard-axis').getBoundingClientRect().top);
     assert.ok(await timeline.evaluate(element => element.clientHeight > 100 && element.scrollHeight > element.clientHeight * 2));
@@ -391,6 +391,9 @@ try {
   finishRequest?.();
   await browser?.close();
   vite.kill();
-  await new Promise(resolve => provider.close(resolve));
+  await new Promise(resolve => {
+    provider.close(resolve);
+    provider.closeAllConnections();
+  });
   await rm(temp, { recursive: true, force: true });
 }

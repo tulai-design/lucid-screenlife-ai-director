@@ -1,5 +1,7 @@
+import { clock, cutArtwork, shotCue, shotReference, stepSummary, type ShotReference } from './shotReference';
 import { reviewDubbing } from './dubbingReview';
 import StudioMediaPlayer from './StudioMediaPlayer';
+import { Menu } from '@base-ui/react/menu';
 import { Slider } from '@base-ui/react/slider';
 import { BUNDLED_STORY_STAGE, DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
 import StudioActivity from './StudioActivity';
@@ -14,7 +16,7 @@ import {
   RiCrosshair2Line, RiDownload2Line, RiErrorWarningLine,
   RiFilmLine, RiPauseFill, RiPlayFill, RiStopFill, RiUpload2Line,
 } from '@remixicon/react';
-import { AudioLines, ChevronRight, Clapperboard, FileText, Globe, Info, ListChecks, MonitorPlay, PanelRight, Scissors, Terminal, X } from 'lucide-react';
+import { AudioLines, ChevronDown, ChevronRight, Maximize, Minimize, Clapperboard, FileText, Globe, Info, ListChecks, MonitorPlay, PanelRight, Scissors, Terminal, X } from 'lucide-react';
 import { timelines } from '../stages/installed/timelines';
 import ParticleButton from '@/components/kokonutui/particle-button';
 import { Alert } from '@/components/ui/alert';
@@ -25,7 +27,7 @@ import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { productionStageFor, type ParsedDirectorStep } from '../stages/production.ts';
+import { productionStageFor } from '../stages/production.ts';
 import { sceneMarkers } from '../director/scriptScenes';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
@@ -75,6 +77,7 @@ import './ResourceLibrary.css';
 import './StudioCapabilities.css';
 import './StudioPreviews.css';
 import './StudioSound.css';
+import './Creation.css';
 
 const DirectorConversation = lazy(() => import('./DirectorConversation'));
 const SkillsPage = lazy(() => import('./SkillsPage'));
@@ -86,8 +89,7 @@ const COMPACT_WORKSPACE = '(max-width: 960px)';
 
 type View = 'conversation' | 'script' | 'stage';
 type ResourceTab = ResourceLocation;
-const clock = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${(Math.floor(ms % 60000 / 10) / 100).toFixed(2).padStart(5, '0')}`;
-type ProposalPreview = { script: string; framing: StageFraming; throughLine?: number };
+type ProposalPreview = { script: string; framing: StageFraming; throughLine?: number; cutVersion?: number };
 
 interface StudioLocation {
   projectId: string;
@@ -152,18 +154,6 @@ function sectionUrl(section: StudioSection, { projectId, episodeId, chatId, view
   return `${SECTION_PATH[section]}${params.size ? `?${params}` : ''}`;
 }
 
-function stepSummary(step: ParsedDirectorStep['step']) {
-  if ('text' in step && typeof step.text === 'string') return step.text;
-  if ('target' in step && typeof step.target === 'string') return step.target;
-  if ('appId' in step) return step.appId;
-  if ('ms' in step && typeof step.ms === 'number') return `${step.ms} ms`;
-  if ('src' in step) return step.src;
-  if ('asset' in step && typeof step.asset === 'string') return step.asset;
-  if ('actor' in step && typeof step.actor === 'string') return step.actor;
-  if ('title' in step && typeof step.title === 'string') return step.title;
-  return '';
-}
-
 function NumberField({ label, value, min, step, onChange }: {
   label: string; value: number | undefined; min: number; step: number; onChange(value: number): void;
 }) {
@@ -199,6 +189,16 @@ export default function StudioPage() {
   const chatListOpener = useRef<HTMLButtonElement | null>(null);
   const [creatingChat, setCreatingChat] = useState(false);
   const drafts = useRef(new Map<string, import('./StudioContextMeter').ContextDraft>());
+  const [shots, setShots] = useState(new Map<string, ShotReference>());
+  function pinShot(chatId: string, shot?: ShotReference) {
+    setShots(previous => {
+      const next = new Map(previous);
+      if (shot) next.set(chatId, shot);
+      else next.delete(chatId);
+      return next;
+    });
+  }
+  const [workTarget, setWorkTarget] = useState<{ chatId: string; messageId: string }>();
   const [composeSuggestion, setComposeSuggestion] = useState<{ chatId: string; text: string }>();
   const [imageLink, setImageLink] = useState<string>();
   const requestedChat = projects.chats.find(item => item.id === route.chatId);
@@ -217,6 +217,17 @@ export default function StudioPage() {
     .filter(item => !projects.library.some(project => project.id === item.id))
     .map(item => ({ ...item, stageId: BUNDLED_STORY_STAGE.id }))];
   const { view } = route;
+  const [focusMode, setFocusMode] = useState(false);
+  const [exportOpen, setExportOpen] = useState(true);
+  useEffect(() => {
+    if (section !== 'create' || view !== 'stage') setFocusMode(false);
+    if (!focusMode) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[role="dialog"], [role="listbox"]')) setFocusMode(false);
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [focusMode, section, view]);
   const [stageOpen, setStageOpen] = useState(() => readSection() === 'create' && readLocation().view === 'stage');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [deletingChat, setDeletingChat] = useState<Pick<StudioChatSummary, 'id' | 'projectId' | 'title'>>();
@@ -618,13 +629,14 @@ export default function StudioPage() {
   }
 
   const cuts = useMemo(() => (chat?.messages ?? []).flatMap(item => item.proposal?.roughCut ? [item.proposal] : []), [chat?.messages]);
-  const cutIndex = useMemo(() => cuts.map(cut => cut.script).lastIndexOf(monitor.script), [cuts, monitor.script]);
-  const cue = useMemo(() => 'describeCue' in productionStage && progress.line ? productionStage.describeCue(monitor.script, progress.line) : undefined,
-    [productionStage, monitor.script, progress.line]);
+  // Identical scripts can belong to different deliveries. Keep the selected version when moving between players.
+  const cutIndex = previewingProposal ? (previewingProposal.cutVersion ?? 0) - 1 : cuts.findIndex(cut =>
+    cut.status === 'applied' && cut.baseRevision + 1 === scriptDoc.revision && cut.script === scriptDoc.script);
+  const cue = useMemo(() => shotCue(project.stageId, monitor.script, progress.line), [project.stageId, monitor.script, progress.line]);
   function requestChange() {
     if (!chat || !cue) return;
     const version = cutIndex < 0 ? `本集剧本第 ${scriptDoc.revision} 版` : `粗剪 V${cutIndex + 1}`;
-    setComposeSuggestion({ chatId: chat.id, text: `请修改${version}的这一处，其他节拍保持不变。\n${cue} · ${clock(progress.elapsedMs ?? 0)}\n` });
+    pinShot(chat.id, shotReference(version, cue, progress, cutArtwork(project.stageId, monitor.script, projects.assets)));
     changeView('conversation');
   }
 
@@ -635,7 +647,9 @@ export default function StudioPage() {
 
   function play(throughLine?: number, proposal?: ProposalPreview, compareMs?: number) {
     if ((!valid && proposal === undefined) || (previewBusy && compareMs === undefined) || loadingProject) return;
-    if (fixedFraming && !proposal?.throughLine && proposal?.script === scriptDoc.script) proposal = undefined;
+    if (fixedFraming && !proposal?.throughLine && proposal?.script === scriptDoc.script &&
+      (!proposal.cutVersion || cuts[proposal.cutVersion - 1]?.status === 'applied' &&
+        cuts[proposal.cutVersion - 1]?.baseRevision + 1 === scriptDoc.revision)) proposal = undefined;
     const source = proposal?.script ?? scriptDoc.script;
     const nextUrls = new Map<string, string>();
     try {
@@ -864,7 +878,7 @@ export default function StudioPage() {
       action: { label: '定位', onClick: () => { changeView('script'); selectLine(parsed.errors[0].line); } } });
   }
   if (checkingScene !== undefined) activityTasks.push({ id: 'stage-check', status: 'running', label: '正在试跑场次' });
-  if (previewBusy) activityTasks.push({ id: 'stage-playback', status: progress.status === 'paused' ? 'paused' : 'running', dismissible: false,
+  if (previewBusy && !focusMode) activityTasks.push({ id: 'stage-playback', status: progress.status === 'paused' ? 'paused' : 'running', dismissible: false,
     label: startingPreview && progress.status === 'idle' ? '正在准备舞台' : progress.status === 'paused' ? '舞台已暂停' : '正在回放舞台',
     progress: progress.totalSteps > 0 ? Math.max(0, progress.stepIndex + 1) / progress.totalSteps : undefined,
     secondaryAction: { label: '停止', onClick: stopPreview } });
@@ -900,7 +914,7 @@ export default function StudioPage() {
     : section === 'create' && view !== 'conversation' ? (view === 'script' ? '剧本' : '舞台') : undefined;
   const trialPreview = scenePreview ?? (view === 'conversation' ? runs.current?.stageCheck : undefined);
   return (
-    <main className="studio">
+    <main className="studio" data-focus-stage={section === 'create' && view === 'stage' && focusMode || undefined}>
       {section === 'create' && trialPreview && <StageCheckPreview key={trialPreview.id} check={trialPreview} />}
       <StudioNavigation section={section} pageTitle={pageTitle}
         projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
@@ -943,6 +957,10 @@ export default function StudioPage() {
               disabled={loadingProject || !scriptDoc.id} title={stageOpen ? '收起分屏预览' : '打开分屏舞台预览'}
               onClick={() => stageOpen ? closeStage() : setStageOpen(true)}>
               <PanelRight size={15} /><span>分屏预览</span>
+            </Button>}
+            {view === 'stage' && <Button variant="ghost" className="creation-focus" size="sm" aria-pressed={focusMode}
+              aria-label={focusMode ? '退出专注审片' : '专注审片'} title={focusMode ? '退出专注审片 (Esc)' : '专注审片'} onClick={() => setFocusMode(!focusMode)}>
+              {focusMode ? <Minimize /> : <Maximize />}<span>{focusMode ? '退出专注' : '专注审片'}</span>
             </Button>}
             <div className="studio-workbench-segment" role="group" aria-label="切换工作区视图">
               <Button variant="ghost" size="sm" aria-pressed={view === 'script'} disabled={loadingProject || !scriptDoc.id}
@@ -995,7 +1013,12 @@ export default function StudioPage() {
               </Suspense>}
               runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}
               charges={charges.filter(item => item.projectId === project.id && item.chatId === chat.id)}
-              recentChats={recentChats}
+              recentChats={recentChats} episodeChats={projects.chats}
+              visible={section === 'create' && view === 'conversation' && !stageOpen && !trialPreview && !editingEpisode && !dubbingEpisode}
+              shot={shots.get(chat.id)} onPinShot={shot => pinShot(chat.id, shot)}
+              workTarget={workTarget?.chatId === chat.id ? workTarget.messageId : undefined}
+              onWorkTargetUsed={() => setWorkTarget(undefined)}
+              onLocateWork={target => { setWorkTarget(target); chooseChat(target.chatId); }}
               onSelectChat={chooseChat}
               onOpenCreatedEpisode={(episodeId, chatId) => chooseEpisode(episodeId, 'create', chatId)}
               onOpenPublication={setPublication}
@@ -1036,14 +1059,15 @@ export default function StudioPage() {
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status, proposal) => projects.decide(project.id, chat.id, id, status, proposal)}
               onSaveDesign={(id, change) => projects.saveDesign(project.id, chat.id, id, change)}
               onManuscriptDecision={(id, action, card) => projects.decideManuscript(project.id, chat.id, id, action, card)}
-              onPreview={(script, checked, throughLine) => play(undefined, { script, framing: checked ?? framing, throughLine })} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
+              onPreview={(script, options) => play(undefined, { script, framing: options.framing ?? framing,
+                throughLine: options.throughLine, cutVersion: options.cutVersion }, options.positionMs)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>
 
           {stageOpen && <section id="studio-viewer" className="studio-viewer" aria-label="预览与回放" ref={viewerRef} tabIndex={-1}>
             <div className="studio-preview-panel">
               <div className="studio-panel-head studio-preview-head">
                 <div className="studio-panel-title-group">
-                  <h2><MonitorPlay size={16} /><span>{previewingProposal?.throughLine ? '片段试听' : previewingProposal ? '提案预览' : '舞台监视器'}</span></h2>
+                  <h2><MonitorPlay size={16} /><span>{previewingProposal?.throughLine ? '片段试听' : previewingProposal ? cutIndex >= 0 ? `粗剪 V${cutIndex + 1}` : '提案预览' : scriptDoc.revision ? `本集剧本 · v${scriptDoc.revision}` : '本集剧本'}</span></h2>
                   <span className="studio-profile-state" data-connected={progress.status === 'playing'}>
                     {progress.status === 'playing' ? '回放中' : progress.status === 'paused' ? '已暂停' : picking ? '点选锚点' : '就绪'}
                   </span>
@@ -1093,10 +1117,10 @@ export default function StudioPage() {
                 </> : <><Progress className="studio-progress" aria-label="回放进度" value={progress.totalSteps ? (progress.stepIndex + 1) / progress.totalSteps * 100 : 0} />
                 <span className="studio-step-counter">{progress.totalSteps ? `${Math.max(0, progress.stepIndex + 1)} / ${progress.totalSteps}` : `${monitor.steps.length} 步`}</span></>}
               </div>
-              {fixedFraming && (cuts.length > 0 || Boolean(cue) || Boolean(previewingProposal)) && <div className="studio-render-actions studio-cut-actions">
-                {cuts.length > 0 && <Select value={cutIndex < 0 ? 'episode' : String(cutIndex)} onValueChange={value => {
+              {(fixedFraming ? cuts.length > 0 || Boolean(cue) || Boolean(previewingProposal) : Boolean(cue)) && <div className="studio-cut-actions">
+                {fixedFraming && cuts.length > 0 && <Select value={cutIndex < 0 ? 'episode' : String(cutIndex)} onValueChange={value => {
                   const cut = cuts[Number(value)];
-                  play(undefined, cut ? { script: cut.script, framing: cut.checkFraming ?? framing } : undefined, progress.elapsedMs ?? 0);
+                  play(undefined, cut ? { script: cut.script, framing: cut.checkFraming ?? framing, cutVersion: Number(value) + 1 } : undefined, progress.elapsedMs ?? 0);
                 }}>
                   <SelectTrigger aria-label="同一时间比较版本" size="sm"><SelectValue /></SelectTrigger>
                   <SelectContent>{valid && <SelectItem value="episode">本集剧本</SelectItem>}
@@ -1114,7 +1138,10 @@ export default function StudioPage() {
                 <p className="studio-export-blocker"><Info size={13} aria-hidden="true" />{canPublish ? '预览不会改动本集。发布和导出使用本集已保存的剧本。' : '正在预览粗剪。如需导出此版，请先将它应用到本集剧本。'}</p>
               </div>}
               {view === 'stage' && !previewingProposal && productionStage.exports.length > 0 && <div className="studio-render-actions">
-                <div className="studio-render-resolution">
+                <Button variant="ghost" size="sm" className="creation-export-toggle" aria-expanded={exportOpen} aria-controls="creation-render-options" onClick={() => setExportOpen(!exportOpen)}>
+                  <ChevronDown />{exportOpen ? '导出设置' : `${resolution} · 导出设置`}
+                </Button>
+                <div className="studio-render-resolution" id="creation-render-options" hidden={!exportOpen}>
                   <Select value={exportMethod} disabled={exportBusy || productionStage.exports.length < 2} onValueChange={value => {
                     if (value === 'browser' || value === 'server') setExportMethod(value);
                   }}>
@@ -1212,9 +1239,16 @@ export default function StudioPage() {
               </div>
               <div className="studio-script-actions" role="group" aria-label="剧本文件">
                 <Input key={episode?.id} type="file" hidden className="hidden" ref={importRef} accept=".jsonl,.json,.ndjson,.txt" onChange={event => void importScript(event)} />
-                <Button variant="outline" size="sm" disabled={loadingProject || !scriptDoc.id} onClick={() => importRef.current?.click()} title="导入 JSONL 到本集"><RiUpload2Line size={14} /> 导入</Button>
-                <Button variant="outline" size="sm" disabled={loadingProject || !scriptDoc.id} onClick={() => downloadScript()} title="下载 JSONL"><RiDownload2Line size={14} /> JSONL</Button>
-                <Button variant="outline" size="sm" disabled={!valid} onClick={() => downloadScript(true)} title="下载 JSON"><RiDownload2Line size={14} /> JSON</Button>
+                <Menu.Root>
+                  <Menu.Trigger className="creation-file-menu" disabled={loadingProject || !scriptDoc.id}>剧本文件<ChevronDown size={14} /></Menu.Trigger>
+                  <Menu.Portal><Menu.Positioner className="z-50" align="end" sideOffset={6}>
+                    <Menu.Popup className="studio-project-menu">
+                      <Menu.Item onClick={() => importRef.current?.click()}><RiUpload2Line />导入到本集</Menu.Item>
+                      <Menu.Item onClick={() => downloadScript()}><RiDownload2Line />下载 JSONL</Menu.Item>
+                      <Menu.Item disabled={!valid} onClick={() => downloadScript(true)}><RiDownload2Line />下载 JSON</Menu.Item>
+                    </Menu.Popup>
+                  </Menu.Positioner></Menu.Portal>
+                </Menu.Root>
               </div>
             </div>
             <ScriptEditor key={episode?.id} script={scriptDoc.script} selectedLine={selectedLine} activeLine={progress.status === 'idle' ? 0 : progress.line}

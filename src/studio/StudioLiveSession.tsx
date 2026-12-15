@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowLeft, BookOpen, CheckCircle2, ChevronDown, Clapperboard, CodeXml, FileText, Film, FolderOpen, Globe2, Image as ImageIcon, Layers, Wrench, X,
+  Activity, ArrowLeft, BookOpen, CheckCircle2, ChevronDown, Clapperboard, FolderOpen, Globe2, Layers, Wrench, X,
 } from 'lucide-react';
 import AIAgentLanes, { type AgentLane, type AgentStep, type ToolKind } from '@/components/kokonutui/ai-agent-lanes';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,8 @@ import { isSpecialistRole, SPECIALIST_ROLES, STUDIO_ROLES, type StudioRole } fro
 import { connectionReady, DIRECTOR_TOOLS, isDirectorTool, type DirectorSkill, type ToolSettings } from '../director/capabilities';
 import { groupMemberTasks, memberTaskStatus, memberWorkStatus } from './memberWork';
 import type { ProjectAsset, ProjectMessage, ProjectResource, StudioEpisode } from './projectStore';
+import type { EpisodeWork } from './episodeWorks';
+import EpisodeWorksList from './EpisodeWorksList';
 import StudioRunDetail from './StudioRunDetail';
 import StudioLaneTasks from './StudioLaneTasks';
 import { MemberIcon } from './StudioTeam';
@@ -28,18 +30,11 @@ function laneSummary(message: ProjectMessage) {
   return '已交付';
 }
 
-interface SessionOutput {
-  id: string;
-  kind: 'manuscript' | 'script' | 'image' | 'video';
-  title: string;
-  meta: string;
-  status?: string;
-  messageId: string;
-}
+export type SessionView = 'works' | 'overview' | 'run';
 
 export default function StudioLiveSession({
   messages, episode, resources, assets, skills, disabledSkills, toolSettings, active, roundId, compact,
-  selectedId, onSelect, onClose, onJumpToMessage, onViewScript, onOpenResources, onStop, restoreFocus, renderWork,
+  selectedId, onSelect, onClose, view, setView, works, onOpenWork, onOpenResources, onStop, restoreFocus, renderWork,
 }: {
   messages: ProjectMessage[];
   episode: StudioEpisode;
@@ -54,14 +49,15 @@ export default function StudioLiveSession({
   selectedId?: string;
   onSelect(id?: string): void;
   onClose(): void;
-  onJumpToMessage(messageId: string): void;
-  onViewScript(): void;
+  view: SessionView;
+  setView(view: SessionView): void;
+  works: EpisodeWork[];
+  onOpenWork(item: EpisodeWork): void;
   onOpenResources(tab?: 'manuscripts' | 'research' | 'media'): void;
   onStop(): void;
   restoreFocus(): void;
   renderWork(message: ProjectMessage): ReactNode;
 }) {
-  const [view, setView] = useState<'overview' | 'run'>('overview');
   const [selectedLane, setSelectedLane] = useState('director');
   const [now, setNow] = useState(Date.now);
   const details = useRef<HTMLElement>(null);
@@ -92,73 +88,14 @@ export default function StudioLiveSession({
   }, [active]);
 
   useEffect(() => {
-    if (selectedId) setView('overview');
-    else if (scrollArea.current) scrollArea.current.scrollTop = 0;
-  }, [selectedId]);
+    if (!selectedId && scrollArea.current) scrollArea.current.scrollTop = 0;
+  }, [selectedId, view]);
 
   useEffect(() => {
     if (!selectedId || view !== 'overview') return;
     details.current?.focus({ preventScroll: true });
     details.current?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, compact, view]);
-
-  const outputs = useMemo<SessionOutput[]>(() => {
-    const items: SessionOutput[] = [];
-    const seen = new Set<string>();
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (msg.proposal && !seen.has(`script:${msg.id}`)) {
-        seen.add(`script:${msg.id}`);
-        items.push({
-          id: `script:${msg.id}`,
-          kind: 'script',
-          title: episode.scriptFile,
-          meta: msg.proposal.checkReport ? `${msg.proposal.checkReport.checkedSteps} 步已试跑` : 'JSONL 提案',
-          status: msg.proposal.status === 'applied' ? '已应用' : msg.proposal.status === 'rejected' ? '已舍弃' : '待审阅',
-          messageId: msg.id,
-        });
-      }
-      if (msg.manuscriptProposal && !seen.has(`ms:${msg.manuscriptProposal.resourceId}`)) {
-        seen.add(`ms:${msg.manuscriptProposal.resourceId}`);
-        const res = resources.find(item => item.id === msg.manuscriptProposal?.resourceId);
-        items.push({
-          id: `ms:${msg.manuscriptProposal.resourceId}`,
-          kind: 'manuscript',
-          title: res?.title ?? '故事原稿',
-          meta: '定稿建议',
-          status: msg.manuscriptProposal.status === 'saved' ? '已保存' : msg.manuscriptProposal.status === 'applied' ? '已定稿' : msg.manuscriptProposal.status === 'rejected' ? '未采用' : msg.manuscriptProposal.status === 'superseded' ? '历史原稿' : '待审阅',
-          messageId: msg.id,
-        });
-      }
-      if (msg.videoExport && !seen.has(`video:${msg.videoExport.requestId}`)) {
-        seen.add(`video:${msg.videoExport.requestId}`);
-        items.push({
-          id: `video:${msg.videoExport.requestId}`,
-          kind: 'video',
-          title: `成片导出 · ${msg.videoExport.options.preset}`,
-          meta: msg.videoExport.options.resolution,
-          status: msg.videoExport.job?.status === 'completed' ? '已完成' : msg.videoExport.status === 'approval' ? '待确认' : '导出任务',
-          messageId: msg.id,
-        });
-      }
-      for (const tool of msg.tools ?? []) {
-        const ref = tool.image?.assetRef;
-        if (tool.name === 'generate_image' && tool.state === 'done' && ref && !seen.has(`img:${ref}`)) {
-          seen.add(`img:${ref}`);
-          const asset = assets.find(item => `asset:${item.id}` === ref);
-          items.push({
-            id: `img:${ref}`,
-            kind: 'image',
-            title: asset?.name ?? '生成图片',
-            meta: 'AI 配图',
-            status: '已存入素材库',
-            messageId: msg.id,
-          });
-        }
-      }
-    }
-    return items.slice(0, 8);
-  }, [messages, episode.scriptFile, resources, assets]);
 
   const lanes = new Map<StudioRole, AgentLane>();
   lanes.set('director', { id: 'director', name: STUDIO_ROLES.director.name, avatar: <MemberIcon member="director" />, steps: [] });
@@ -210,17 +147,18 @@ export default function StudioLiveSession({
   const heading = <header className="studio-live-heading">
     <div className="studio-live-heading-title">
       <Activity size={15} aria-hidden="true" />
-      {compact ? <DialogTitle>会话工作台</DialogTitle> : <h2>会话工作台</h2>}
+      {compact ? <DialogTitle>第 {episode.number} 集工作台</DialogTitle> : <h2>第 {episode.number} 集工作台</h2>}
     </div>
     <Button variant="ghost" size="icon-sm" aria-label="关闭会话工作台" onClick={() => { onClose(); if (!compact) restoreFocus(); }}><X size={16} /></Button>
   </header>;
 
   const body = <div className="studio-live-scroll" data-view={view} ref={scrollArea}>
     <div className="studio-run-switch" role="group" aria-label="会话工作台视图">
-      <Button size="xs" variant="ghost" aria-pressed={view === 'overview'} onClick={() => setView('overview')}><Layers size={13} />概览</Button>
+      <Button size="xs" variant="ghost" aria-pressed={view === 'works'} onClick={() => { onSelect(); setView('works'); }}><FolderOpen size={13} />作品 {works.length}</Button>
+      <Button size="xs" variant="ghost" aria-pressed={view === 'overview'} onClick={() => setView('overview')}><Layers size={13} />协作</Button>
       <Button size="xs" variant="ghost" aria-pressed={view === 'run'} onClick={() => { if (selectedId) onSelect(); setView('run'); }}><Activity size={13} />运行详情</Button>
     </div>
-    {view === 'run' ? <StudioRunDetail messages={messages} activeRoundId={roundId} active={active} now={now} onStop={onStop} /> : <>
+    {view === 'works' ? <EpisodeWorksList works={works} onOpen={onOpenWork} /> : view === 'run' ? <StudioRunDetail messages={messages} activeRoundId={roundId} active={active} now={now} onStop={onStop} /> : <>
     <details className="studio-inspector-group" open>
       <summary><ChevronDown size={14} /><span>协作进度</span>{runningRound && <small className="studio-inspector-live-tag">进行中</small>}</summary>
       <div className="studio-inspector-body">
@@ -245,30 +183,6 @@ export default function StudioLiveSession({
             </>;
           }} /> :
             <p className="studio-live-empty" role="status">{active ? '正在连接导演…' : '群聊派工或工具调用后，会在这里展示实时进度。'}</p>}
-      </div>
-    </details>
-
-    <details className="studio-inspector-group" open>
-      <summary><ChevronDown size={14} /><span>本轮产出</span><small>{outputs.length}</small></summary>
-      <div className="studio-inspector-body">
-        {outputs.length > 0 ? <ul className="studio-inspector-outputs">
-          {outputs.map(item => {
-            const Icon = item.kind === 'script' ? CodeXml : item.kind === 'manuscript' ? FileText : item.kind === 'image' ? ImageIcon : Film;
-            return <li key={item.id}>
-              <Button variant="ghost" className="studio-inspector-output-row" onClick={() => {
-                if (item.kind === 'script' && item.status === '已应用') onViewScript();
-                else onJumpToMessage(item.messageId);
-              }}>
-                <span className="studio-inspector-output-icon" data-kind={item.kind}><Icon size={15} /></span>
-                <span className="studio-inspector-output-copy">
-                  <strong title={item.title}>{item.title}</strong>
-                  <small>{item.meta}</small>
-                </span>
-                {item.status && <span className="studio-inspector-output-state">{item.status}</span>}
-              </Button>
-            </li>;
-          })}
-        </ul> : <p className="studio-live-empty">本对话生成的原稿、剧本提案和图片会集中收纳在这里。</p>}
       </div>
     </details>
 
