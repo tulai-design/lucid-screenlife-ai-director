@@ -77,9 +77,20 @@ body:has(.cinema-root) {
   background-size: cover;
   filter: blur(88px) saturate(1.25) brightness(0.36);
   opacity: 0.72;
-  transition: background-image 600ms ease, opacity 500ms ease;
   pointer-events: none;
 }
+
+.cinema-ambient-aura img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+  opacity: 0;
+}
+
+.cinema-ambient-aura img.is-ready { animation: cinema-cover-in .64s ease both; }
+
+@keyframes cinema-cover-in { to { opacity: 1; } }
 
 .cinema-ambient-aura::after {
   content: '';
@@ -151,10 +162,11 @@ body:has(.cinema-root) {
   background: rgba(255, 255, 255, 0.05);
   color: var(--cinema-ink-muted);
   font-size: 13px;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow .26s;
 }
 
-.cinema-sidebar-search:hover {
+.cinema-sidebar-search:is(:hover, :focus-visible) {
+  box-shadow: inset 0 -8px 18px -12px #7acaff70, 0 4px 16px -10px #78cfff54;
   background: rgba(255, 255, 255, 0.09);
   border-color: var(--cinema-border-strong);
   color: var(--cinema-ink);
@@ -216,11 +228,18 @@ body:has(.cinema-root) {
   color: var(--cinema-white);
 }
 
-.cinema-nav-group > button.is-active {
-  background: rgba(255, 255, 255, 0.12);
+.cinema-nav-group > :is(button, a).is-active {
+  background:
+    radial-gradient(ellipse 54% 160% at 8% 117%, #58d9ff3d, transparent),
+    linear-gradient(100deg, #657ffc35, #9d9afe12);
   color: var(--cinema-white);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.cinema-nav-group .is-active svg,
+.cinema-mobile-pill .is-active svg {
+  color: #a2f5ff;
+  filter: drop-shadow(0 0 6px #58e6ff77);
 }
 
 .cinema-nav-count {
@@ -302,15 +321,16 @@ body:has(.cinema-root) {
   font-size: 14px;
   font-weight: 700;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
-  transition: transform 160ms ease, background-color 160ms ease;
+  transition: transform 160ms ease, background-color 160ms ease, box-shadow .25s;
 }
 
 .cinema-btn-primary svg {
   color: var(--cinema-white-ink);
 }
 
-.cinema-btn-primary:hover {
-  background: #ebebef;
+.cinema-btn-primary:is(:hover, :focus-visible) {
+  background: #f1fbff;
+  box-shadow: 0 3px 22px #80cdff47, 0 8px 28px #0003;
   transform: translateY(-1px);
 }
 
@@ -582,6 +602,7 @@ body:has(.cinema-root) {
 }
 
 .cinema-hero-dots button.is-active {
+  box-shadow: 0 0 6px #dbfaffaa, 0 0 14px #88d7ff88;
   background: var(--cinema-white);
   transform: scale(1.3);
 }
@@ -776,6 +797,7 @@ body:has(.cinema-root) {
 }
 
 .cinema-genre-pills button.is-active {
+  box-shadow: 0 1px 14px #a0dfff26;
   background: var(--cinema-white);
   border-color: var(--cinema-white);
   color: var(--cinema-white-ink);
@@ -1592,12 +1614,69 @@ body:has(.cinema-root) {
   height: 66px;
   padding: 8px 16px 8px 10px;
   border-radius: 22px;
-  background: rgba(24, 25, 31, 0.80);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 22px 60px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background:
+    radial-gradient(ellipse 34% 130% at 37% 127%, #42d9fe60, transparent 80%),
+    radial-gradient(ellipse 27% 130% at 67% 121%, #b680ff56, transparent 82%),
+    linear-gradient(100deg, #111923ef, #12152be8 52%, #1c1521ed);
+  border: 1px solid transparent;
+  background-origin: border-box;
+  box-shadow: 0 18px 48px #0009;
   backdrop-filter: blur(34px) saturate(165%);
+}
+
+/* Light pools on the underside and fades out before reaching the top edge. */
+.cinema-dock-light {
+  position: absolute;
+  inset: -21px;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: .86;
+  transition: opacity .32s;
+  mask-image: linear-gradient(0deg, transparent, black 18% 32%, #000a 46%, transparent 78%);
+}
+
+.cinema-dock-light::before {
+  content: '';
+  position: absolute;
+  inset: 20px;
+  border-radius: inherit;
+  border: 2px solid transparent;
+  border-left-color: #78adff;
+  border-right-color: #ff9dcd;
+  box-shadow:
+    -8px 4px 14px -6px #5c99ff85, 8px 4px 14px -6px #f272c760,
+    inset 0 -2px 6px #94bbff38;
+  filter: blur(1.6px);
+}
+
+.cinema-dock-light::after {
+  content: '';
+  position: absolute;
+  inset: auto 28px 18px;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, #659bff99 3%, #77edff 32%, #b1baff 51%, #c893ff 67%, #ff87bf88 96%, transparent);
+  filter: blur(1.6px) drop-shadow(0 0 6px #97affffc);
+}
+
+.cinema-dock-light canvas {
+  position: absolute;
+  width: 74%;
+  height: 68px;
+  left: 13%;
+  bottom: -2px;
+  mask-image: radial-gradient(ellipse 61% 67% at 50% 84%, black 48%, transparent 100%);
+}
+
+.cinema-floating-dock:is(:hover, :focus-within) .cinema-dock-light { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cinema-floating-dock .cinema-dock-light { animation: cinema-glow-in .95s ease-out; }
+  @keyframes cinema-glow-in {
+    0% { opacity: .22; }
+    28% { opacity: 1; filter: brightness(1.6); }
+    100% { filter: brightness(1); }
+  }
 }
 
 .cinema-dock-info {
@@ -1658,8 +1737,8 @@ body:has(.cinema-root) {
   border-radius: 50%;
   background: var(--cinema-white);
   color: var(--cinema-white-ink);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  transition: transform 150ms ease, background-color 150ms ease;
+  box-shadow: 0 4px 16px #0003, 0 2px 16px #79e9ef40;
+  transition: transform 150ms ease, box-shadow .24s;
 }
 
 .cinema-dock-play svg {
@@ -1667,7 +1746,8 @@ body:has(.cinema-root) {
   transform: translateX(1px);
 }
 
-.cinema-dock-play:hover {
+.cinema-dock-play:is(:hover, :focus-visible) {
+  box-shadow: 0 3px 22px #84f4ff77;
   transform: scale(1.06);
 }
 
@@ -2498,6 +2578,9 @@ html:has(.cinema-player) { overflow: hidden; }
     padding: 12px;
   }
 
+  .cinema-sidebar { min-width: 0; }
+  .cinema-sidebar-search { min-width: 0; padding-inline: 9px; }
+
   .cinema-spotlight-grid {
     grid-template-columns: minmax(0, 1.8fr) minmax(150px, 0.85fr);
   }
@@ -2787,6 +2870,7 @@ html:has(.cinema-player) { overflow: hidden; }
   }
 
   .cinema-mobile-pill {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 2px;
@@ -2794,13 +2878,15 @@ html:has(.cinema-player) { overflow: hidden; }
     max-width: 340px;
     padding: 5px;
     border-radius: 999px;
-    background: rgba(28, 30, 38, 0.76);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow:
-      0 14px 40px rgba(0, 0, 0, 0.62),
-      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    background: radial-gradient(ellipse 55% 107% at 34% 134%, #57cfff55, transparent),
+      radial-gradient(ellipse 48% 106% at 75% 137%, #d38cff4a, transparent), #131723ef;
+    background-origin: border-box;
+    border: 1px solid transparent;
+    box-shadow: 0 14px 40px #0009;
     backdrop-filter: blur(30px) saturate(185%);
   }
+
+  .cinema-mobile-pill .cinema-dock-light { opacity: .74; }
 
   .cinema-mobile-pill > :is(button, a) {
     display: grid;
@@ -2818,11 +2904,10 @@ html:has(.cinema-player) { overflow: hidden; }
     transition: background-color 150ms ease, color 150ms ease;
   }
 
-  .cinema-mobile-pill > button.is-active {
-    background: rgba(255, 255, 255, 0.18);
+  .cinema-mobile-pill > :is(button, a).is-active {
+    background: linear-gradient(#a1c1ff12, #95abff2e);
     color: var(--cinema-white);
     font-weight: 600;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .cinema-mobile-search {
@@ -2833,12 +2918,10 @@ html:has(.cinema-player) { overflow: hidden; }
     height: 60px;
     padding: 0;
     border-radius: 50%;
-    background: rgba(28, 30, 38, 0.76);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: radial-gradient(ellipse at bottom, #41345b, #171b28 76%);
+    border: none;
     color: var(--cinema-white);
-    box-shadow:
-      0 14px 40px rgba(0, 0, 0, 0.62),
-      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    box-shadow: 0 14px 40px #0009, inset 0 -2px 4px -1px #e5a9ff88;
     backdrop-filter: blur(30px) saturate(185%);
   }
 

@@ -1,80 +1,97 @@
+import { ArrowRight, BookOpen, Monitor, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import LucidLogo from '../components/LucidLogo';
-import { useEffect, useState } from 'react';
-import { ArrowRight, Clapperboard, Compass, Heart, Monitor } from 'lucide-react';
-import { PRODUCT_NAME, SUPPORT_PATH } from '../branding';
-import { STUDIO_PATH } from '../director/stageApi';
-import { simulatorPath, STAGES } from './registry';
+import type { PublishedEpisode, PublishedWork } from '../portfolio/publication';
+import { simulatorPath, STAGES, type StageId } from './registry';
 import './simulators.css';
 
-export default function SimulatorList({ unavailable }: { unavailable: boolean }) {
-  const [aura, setAura] = useState<string>(STAGES[0]?.cover ?? '');
-  useEffect(() => { document.title = `模拟器 · ${PRODUCT_NAME}`; }, []);
+interface Showcase {
+  example: string;
+  intro: string;
+  backdrop: string;
+  enter: string;
+}
 
+// Art direction belongs to the gallery. New stages can launch with just a listing.
+const showcases: Partial<Record<StageId, Showcase>> = {
+  win7: {
+    example: 'autumn-camera-2010',
+    intro: '回到 2010 年，给 QQ 好友发个窗口抖动，再打开 QQ 音乐听一首老歌。',
+    backdrop: '/wallpapers/win7-default.webp',
+    enter: '进入桌面',
+  },
+  galgame: {
+    example: 'summer-sky',
+    intro: '明天就要重新分班了。趁夏澄还坐在身边，要把那封改了八遍的信递给她吗？',
+    backdrop: '/galgame/last-train/classroom.webp',
+    enter: '开始故事',
+  },
+};
+
+interface SimulatorListProps {
+  unavailable: boolean;
+  works: PublishedWork[];
+  onPreview: (cover: string) => void;
+  onPlay: (work: PublishedWork, episode: PublishedEpisode) => void;
+}
+
+export default function SimulatorList({ unavailable, works, onPreview, onPlay }: SimulatorListProps) {
   return (
-    <div className="simulators">
-      <div className="simulators-aura" style={aura ? { backgroundImage: `url(${aura})` } : undefined} aria-hidden="true" />
-      <div className="simulators-shell">
-        <aside className="simulators-sidebar" aria-label="主导航">
-          <LucidLogo className="simulators-logo" label={`${PRODUCT_NAME} 首页`} />
-          <nav className="simulators-nav">
-            <div className="simulators-nav-group">
-              <span className="simulators-nav-label">探索</span>
-              <a href="/"><Compass size={17} aria-hidden="true" /><span>首页发现</span></a>
-              <a href="/simulator" className="is-active" aria-current="page"><Monitor size={17} aria-hidden="true" /><span>模拟器</span></a>
-            </div>
-            <div className="simulators-nav-group">
-              <span className="simulators-nav-label">创作</span>
-              <a href={STUDIO_PATH}><Clapperboard size={17} aria-hidden="true" /><span>AI 导演台</span></a>
-              <Button asChild variant="ghost">
-                <a href={SUPPORT_PATH}><Heart size={17} aria-hidden="true" /><span>支持与交流</span></a>
-              </Button>
-            </div>
-          </nav>
-        </aside>
-
-        <div className="simulators-content">
-          <header className="simulators-mobile-header">
-            <LucidLogo className="simulators-logo" label={`${PRODUCT_NAME} 首页`} />
-            <Button asChild variant="ghost" className="simulators-mobile-support">
-              <a href={SUPPORT_PATH} aria-label="支持入戏与加入交流群"><Heart size={17} aria-hidden="true" /></a>
-            </Button>
-            <a href={STUDIO_PATH} className="simulators-mobile-cta">
-              <Clapperboard size={15} aria-hidden="true" /><span>导演台</span>
-            </a>
-          </header>
-
-          <main>
-            <div className="simulators-heading">
-              <h1>模拟器</h1>
-              {unavailable && <p role="status">找不到这个舞台，请从下方选择。</p>}
-            </div>
-            <ul aria-label="可体验的舞台">
-              {STAGES.map(stage => (
-                <li key={stage.id}>
-                  <a
-                    href={simulatorPath(stage.id)}
-                    className="simulator-card"
-                    aria-label={`进入 ${stage.name} 舞台`}
-                    onMouseEnter={() => setAura(stage.cover)}
-                    onFocus={() => setAura(stage.cover)}
-                  >
-                    <div className="simulator-art">
-                      <img src={stage.cover} alt="" width="1280" height="800" />
-                    </div>
-                    <div className="simulator-info">
-                      <span className="simulator-category">{stage.category}</span>
-                      <h2>{stage.name}</h2>
-                      <p>{stage.description}</p>
-                      <span className="simulator-enter">进入舞台<ArrowRight size={16} aria-hidden="true" /></span>
-                    </div>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </main>
-        </div>
-      </div>
-    </div>
+    <section className="simulators" aria-labelledby="simulator-title">
+      <h1 id="simulator-title">模拟器</h1>
+      {unavailable && <p role="status">找不到这个舞台，请从下方选择。</p>}
+      <ul aria-label="可体验的舞台">
+        {STAGES.map(stage => {
+          const showcase = showcases[stage.id];
+          const example = works.find(work => work.id === showcase?.example);
+          const backdrop = showcase?.backdrop ?? stage.cover;
+          const Icon = stage.id === 'galgame' ? BookOpen : Monitor;
+          return (
+            <li
+              key={stage.id}
+              className="simulator-scene"
+              data-stage={stage.id}
+              onPointerEnter={event => { if (event.pointerType === 'mouse') onPreview(backdrop); }}
+              onFocus={() => onPreview(backdrop)}
+            >
+              <div className="simulator-art" aria-hidden="true">
+                <img className="simulator-backdrop" src={backdrop} alt="" />
+                {stage.id === 'win7' && (
+                  <div className="simulator-monitor">
+                    <img src={stage.cover} alt="" width="1280" height="800" />
+                  </div>
+                )}
+                {stage.id === 'galgame' && (
+                  <img className="simulator-actor" src="/galgame/last-train/smile.webp" alt="" />
+                )}
+              </div>
+              <div className="simulator-info">
+                <span className="simulator-category"><Icon size={16} aria-hidden="true" />{stage.category}</span>
+                <h2>{stage.name}</h2>
+                <p>{showcase?.intro ?? stage.description}</p>
+                <div className="simulator-actions">
+                  <Button asChild variant="ghost">
+                    <a className="simulator-enter" href={simulatorPath(stage.id)} aria-label={`进入 ${stage.name} 舞台`}>
+                      {showcase?.enter ?? '进入舞台'}<ArrowRight size={17} aria-hidden="true" />
+                    </a>
+                  </Button>
+                  {example?.episodes[0] && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="simulator-play"
+                      onClick={() => onPlay(example, example.episodes[0])}
+                      aria-label={`播放示例《${example.title}》`}
+                      title={`《${example.title}》`}
+                    >
+                      <Play size={15} fill="currentColor" aria-hidden="true" />播放示例
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

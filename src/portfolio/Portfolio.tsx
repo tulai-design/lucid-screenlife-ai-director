@@ -64,12 +64,17 @@ import {
   type WatchProgress,
 } from './storage';
 import { CinemaPlayer } from './CinemaPlayer';
+import { DockLight } from './DockLight';
 import { SearchModal } from './SearchModal';
+import { STAGES } from '../stages/registry';
+import SimulatorList from '../stages/SimulatorList';
 import './portfolio.css';
 
-type NavTab = 'home' | 'catalog' | 'watchlist' | 'history';
+type NavTab = 'home' | 'catalog' | 'watchlist' | 'history' | 'simulator';
 
 interface RouteState {
+  tab: NavTab;
+  unavailable?: boolean;
   workId?: string;
   episodeId?: string;
   autoPlay: boolean;
@@ -81,15 +86,24 @@ function parseRoute(): RouteState {
   const workId = path.startsWith(`${WORK_PATH}/`)
     ? decodeURIComponent(path.slice(WORK_PATH.length + 1))
     : undefined;
+  if (path && path !== WORK_PATH && !workId) {
+    return { tab: 'simulator', autoPlay: false, unavailable: path !== SIMULATOR_PATH };
+  }
+  const tab = workId ? window.history.state?.tab : params.get('tab');
   return {
+    tab: tab === 'catalog' || tab === 'watchlist' || tab === 'history' || (workId && tab === 'simulator') ? tab : 'home',
     workId,
     episodeId: params.get('episode') ?? undefined,
     autoPlay: params.get('play') === '1',
   };
 }
 
-function buildRouteUrl(workId?: string, episodeId?: string, play?: boolean): string {
-  if (!workId) return '/';
+function tabHref(tab: NavTab) {
+  if (tab === 'simulator') return SIMULATOR_PATH;
+  return tab === 'home' ? '/' : `/?tab=${tab}`;
+}
+
+function buildRouteUrl(workId: string, episodeId?: string, play?: boolean): string {
   const base = workHref(workId, episodeId);
   if (!play) return base;
   return base.includes('?') ? `${base}&play=1` : `${base}?play=1`;
@@ -645,7 +659,7 @@ function WorkDetailView({
             type="button"
             className="cinema-glass-icon-btn"
             onClick={onBack}
-            aria-label="返回作品集首页"
+            aria-label="返回上一页"
           >
             <ChevronLeft size={22} />
           </button>
@@ -831,13 +845,33 @@ function WorkDetailView({
   );
 }
 
+// Keep the previous tint until the incoming cover has loaded and faded in.
+function CinemaAura({ cover }: { cover: string }) {
+  const [backdrop, setBackdrop] = useState(cover);
+  return (
+    <div className="cinema-ambient-aura" aria-hidden="true" style={{ backgroundImage: `url(${JSON.stringify(backdrop)})` }}>
+      {cover !== backdrop && (
+        <img
+          key={cover}
+          src={cover}
+          alt=""
+          onLoad={event => event.currentTarget.classList.add('is-ready')}
+          onAnimationEnd={() => setBackdrop(cover)}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function Portfolio() {
   const [works, setWorks] = useState<PublishedWork[]>(FEATURED_EXAMPLES);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState(false);
 
   const [route, setRoute] = useState<RouteState>(() => parseRoute());
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const activeTab = route.tab;
+  const inSimulator = !route.workId && activeTab === 'simulator';
+  const [stageCover, setStageCover] = useState<string>(STAGES[0]?.cover ?? '');
   const [spotlightIndex, setSpotlightIndex] = useState(0);
   const [selectedGenre, setSelectedGenre] = useState<string>('全部');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -927,30 +961,39 @@ export default function Portfolio() {
   useEffect(() => {
     document.title = activeWork
       ? `${activeWork.title} · ${PRODUCT_NAME}`
-      : `${PRODUCT_NAME} · 沉浸式屏幕剧集`;
-  }, [activeWork]);
+      : inSimulator ? `模拟器 · ${PRODUCT_NAME}` : `${PRODUCT_NAME} · 沉浸式屏幕剧集`;
+  }, [activeWork, inSimulator]);
 
-  const navigate = useCallback((workId?: string, episodeId?: string, play = false) => {
-    const nextUrl = buildRouteUrl(workId, episodeId, play);
+  const navigate = useCallback(({ workId, episodeId, autoPlay = false, tab = activeTab }: Partial<RouteState> = {}) => {
+    const nextUrl = workId ? buildRouteUrl(workId, episodeId, autoPlay) : tabHref(tab);
     if (window.location.pathname + window.location.search !== nextUrl) {
-      window.history.pushState(null, '', nextUrl);
+      window.history.pushState({ tab }, '', nextUrl);
     }
-    setRoute({ workId, episodeId, autoPlay: play });
-    if (!play) {
+    setRoute({ tab, workId, episodeId, autoPlay });
+    if (!autoPlay) {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
-  }, []);
+  }, [activeTab]);
 
-  function goHome(event: MouseEvent<HTMLAnchorElement>) {
-    event.preventDefault();
-    setActiveTab('home');
-    navigate();
+  function selectTab(tab: NavTab) {
+    navigate({ tab });
   }
+
+  function followTab(tab: NavTab) {
+    return (event: MouseEvent<HTMLAnchorElement>) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      selectTab(tab);
+    };
+  }
+
+  const goHome = followTab('home');
+  const openGallery = followTab('simulator');
 
   const handleOpenWork = useCallback(
     (work: PublishedWork, episode?: PublishedEpisode) => {
       setPlayingSession(null);
-      navigate(work.id, episode?.id, false);
+      navigate({ workId: work.id, episodeId: episode?.id });
     },
     [navigate]
   );
@@ -958,7 +1001,7 @@ export default function Portfolio() {
   const handlePlayEpisode = useCallback(
     (work: PublishedWork, episode: PublishedEpisode) => {
       setPlayingSession({ workId: work.id, episodeId: episode.id });
-      navigate(work.id, episode.id, true);
+      navigate({ workId: work.id, episodeId: episode.id, autoPlay: true });
     },
     [navigate]
   );
@@ -966,9 +1009,9 @@ export default function Portfolio() {
   const handleClosePlayer = useCallback(() => {
     setPlayingSession(null);
     if (route.workId) {
-      navigate(route.workId, route.episodeId, false);
+      navigate(activeTab === 'simulator' ? {} : { workId: route.workId, episodeId: route.episodeId });
     }
-  }, [navigate, route.episodeId, route.workId]);
+  }, [navigate, activeTab, route.episodeId, route.workId]);
 
   const handleSaveProgress = useCallback(
     (work: PublishedWork, episode: PublishedEpisode, position: number, duration: number) => {
@@ -1015,9 +1058,10 @@ export default function Portfolio() {
   // Ambient glow image follows current work / spotlight
   const ambientCover = useMemo(() => {
     if (activeWork) return activeWork.coverUrl;
+    if (inSimulator) return stageCover;
     const picks = playableWorks.slice(0, 6);
     return picks[spotlightIndex % Math.max(1, picks.length)]?.coverUrl ?? '';
-  }, [activeWork, playableWorks, spotlightIndex]);
+  }, [activeWork, inSimulator, stageCover, playableWorks, spotlightIndex]);
 
   // Floating Spatial Bottom Mini-Player / Quick-Resume Dock target (Ref 2!)
   const dockTarget = useMemo(() => {
@@ -1053,15 +1097,9 @@ export default function Portfolio() {
       : undefined;
 
   return (
-    <div className="cinema-root" data-view={route.workId ? 'detail' : 'home'}>
+    <div className="cinema-root" data-view={route.workId ? 'detail' : inSimulator ? 'simulator' : 'home'}>
       {/* Ambient cinematic color aura behind spatial glass shell */}
-      {ambientCover && (
-        <div
-          className="cinema-ambient-aura"
-          aria-hidden="true"
-          style={{ backgroundImage: `url(${JSON.stringify(ambientCover)})` }}
-        />
-      )}
+      {ambientCover && <CinemaAura cover={ambientCover} />}
 
       {/* Main Spatial Glass App Shell */}
       <div className="cinema-shell">
@@ -1087,10 +1125,7 @@ export default function Portfolio() {
               <button
                 type="button"
                 className={!route.workId && activeTab === 'home' ? 'is-active' : undefined}
-                onClick={() => {
-                  setActiveTab('home');
-                  navigate();
-                }}
+                onClick={() => selectTab('home')}
               >
                 <Compass size={17} aria-hidden="true" />
                 <span>首页发现</span>
@@ -1098,10 +1133,7 @@ export default function Portfolio() {
               <button
                 type="button"
                 className={!route.workId && activeTab === 'catalog' ? 'is-active' : undefined}
-                onClick={() => {
-                  setActiveTab('catalog');
-                  navigate();
-                }}
+                onClick={() => selectTab('catalog')}
               >
                 <Layers size={17} aria-hidden="true" />
                 <span>全部片库</span>
@@ -1110,10 +1142,7 @@ export default function Portfolio() {
               <button
                 type="button"
                 className={!route.workId && activeTab === 'watchlist' ? 'is-active' : undefined}
-                onClick={() => {
-                  setActiveTab('watchlist');
-                  navigate();
-                }}
+                onClick={() => selectTab('watchlist')}
               >
                 <Bookmark size={17} aria-hidden="true" />
                 <span>我的片单</span>
@@ -1128,10 +1157,7 @@ export default function Portfolio() {
               <button
                 type="button"
                 className={!route.workId && activeTab === 'history' ? 'is-active' : undefined}
-                onClick={() => {
-                  setActiveTab('history');
-                  navigate();
-                }}
+                onClick={() => selectTab('history')}
               >
                 <Clock size={17} aria-hidden="true" />
                 <span>继续观看</span>
@@ -1139,10 +1165,12 @@ export default function Portfolio() {
                   <span className="cinema-nav-count">{watchEntries.length}</span>
                 )}
               </button>
-              <a href={SIMULATOR_PATH}>
-                <Monitor size={17} aria-hidden="true" />
-                <span>模拟器</span>
-              </a>
+              <Button asChild variant="ghost">
+                <a href={SIMULATOR_PATH} onClick={openGallery} className={inSimulator ? 'is-active' : undefined} aria-current={inSimulator ? 'page' : undefined}>
+                  <Monitor size={17} aria-hidden="true" />
+                  <span>模拟器</span>
+                </a>
+              </Button>
               <a href={STUDIO_PATH}>
                 <Clapperboard size={17} aria-hidden="true" />
                 <span>AI 导演台</span>
@@ -1205,13 +1233,20 @@ export default function Portfolio() {
                 <button
                   type="button"
                   className="cinema-btn-glass"
-                  onClick={() => navigate()}
+                  onClick={() => selectTab('home')}
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
                   <span>返回作品集首页</span>
                 </button>
               </section>
             )
+          ) : inSimulator ? (
+            <SimulatorList
+              unavailable={!!route.unavailable}
+              onPreview={setStageCover}
+              onPlay={handlePlayEpisode}
+              works={playableWorks}
+            />
           ) : activeTab === 'home' ? (
             <div className="cinema-home-stack">
               <HeroSpotlight
@@ -1365,7 +1400,7 @@ export default function Portfolio() {
                   <button
                     type="button"
                     className="cinema-btn-primary"
-                    onClick={() => setActiveTab('home')}
+                    onClick={() => selectTab('home')}
                   >
                     去发现好片
                   </button>
@@ -1402,7 +1437,7 @@ export default function Portfolio() {
                   <button
                     type="button"
                     className="cinema-btn-primary"
-                    onClick={() => setActiveTab('home')}
+                    onClick={() => selectTab('home')}
                   >
                     浏览精选推荐
                   </button>
@@ -1412,7 +1447,7 @@ export default function Portfolio() {
           )}
 
           {/* Cinema Editorial Footer — Tulai Design Studio */}
-          <footer className="cinema-footer" aria-label="网站页脚">
+          {!inSimulator && <footer className="cinema-footer" aria-label="网站页脚">
             <div className="cinema-footer-main">
               <div className="cinema-footer-brand">
                 <LucidLogo className="cinema-footer-logo" onClick={goHome} />
@@ -1432,37 +1467,25 @@ export default function Portfolio() {
                   <h3>放映厅</h3>
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveTab('home');
-                      navigate();
-                    }}
+                    onClick={() => selectTab('home')}
                   >
                     首页发现
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveTab('catalog');
-                      navigate();
-                    }}
+                    onClick={() => selectTab('catalog')}
                   >
                     全部片库
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveTab('watchlist');
-                      navigate();
-                    }}
+                    onClick={() => selectTab('watchlist')}
                   >
                     我的片单
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveTab('history');
-                      navigate();
-                    }}
+                    onClick={() => selectTab('history')}
                   >
                     继续观看
                   </button>
@@ -1470,7 +1493,7 @@ export default function Portfolio() {
 
                 <div className="cinema-footer-col">
                   <h3>创作工具</h3>
-                  <a href={SIMULATOR_PATH}>模拟器</a>
+                  <a href={SIMULATOR_PATH} onClick={openGallery}>模拟器</a>
                   <a href={STUDIO_PATH}>AI 导演台</a>
                   {studioDemoEnabled && <Button asChild variant="link"><a href={demoStudioPath}>免登录体验导演台</a></Button>}
                   <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
@@ -1501,13 +1524,14 @@ export default function Portfolio() {
                 © {new Date().getFullYear()} {PUBLISHER_NAME} · {SITE_DOMAIN}
               </p>
             </div>
-          </footer>
+          </footer>}
         </main>
       </div>
 
       {/* Desktop Floating Spatial Mini-Player / Quick-Resume Dock (Ref 2 Signature!) */}
-      {dockTarget && !playingSession && (
+      {dockTarget && !playingSession && !inSimulator && (
         <aside className="cinema-floating-dock" aria-label="快速播放控制条">
+          <DockLight key={dockTarget.work.id} />
           <button
             type="button"
             className="cinema-dock-info"
@@ -1577,10 +1601,11 @@ export default function Portfolio() {
       {!route.workId && !playingSession && (
         <div className="cinema-mobile-dock" role="navigation" aria-label="底部导航">
           <nav className="cinema-mobile-pill">
+            <DockLight />
             <button
               type="button"
               className={activeTab === 'home' ? 'is-active' : undefined}
-              onClick={() => setActiveTab('home')}
+              onClick={() => selectTab('home')}
             >
               <Compass size={20} aria-hidden="true" />
               <span>发现</span>
@@ -1588,7 +1613,7 @@ export default function Portfolio() {
             <button
               type="button"
               className={activeTab === 'catalog' ? 'is-active' : undefined}
-              onClick={() => setActiveTab('catalog')}
+              onClick={() => selectTab('catalog')}
             >
               <Layers size={20} aria-hidden="true" />
               <span>片库</span>
@@ -1596,15 +1621,17 @@ export default function Portfolio() {
             <button
               type="button"
               className={activeTab === 'watchlist' ? 'is-active' : undefined}
-              onClick={() => setActiveTab('watchlist')}
+              onClick={() => selectTab('watchlist')}
             >
               <Bookmark size={20} aria-hidden="true" />
               <span>片单</span>
             </button>
-            <a href={SIMULATOR_PATH}>
-              <Monitor size={20} aria-hidden="true" />
-              <span>模拟器</span>
-            </a>
+            <Button asChild variant="ghost">
+              <a href={SIMULATOR_PATH} onClick={openGallery} className={inSimulator ? 'is-active' : undefined} aria-current={inSimulator ? 'page' : undefined}>
+                <Monitor size={20} aria-hidden="true" />
+                <span>模拟器</span>
+              </a>
+            </Button>
           </nav>
 
           <button
