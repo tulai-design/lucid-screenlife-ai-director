@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
 import { APP_NAME } from '../src/branding';
 import { AGENT_PATH } from '../src/director/agentProtocol';
-import { EXPORT_PATH, STUDIO_PATH } from '../src/director/stageApi';
+import { EXPORT_PATH, STUDIO_DEMO_PATH, STUDIO_PATH } from '../src/director/stageApi';
 import { STUDIO_AUTH_PATH, STUDIO_LOGIN_PATH, STUDIO_SESSION_PATH, STUDIO_SESSION_REQUIRED, studioLoginUrl, studioReturnPath } from '../src/director/studioAuth';
 import { createDirectorAgentHandler } from './directorAgent';
 import { createDirectorExportService } from './directorExport';
@@ -61,7 +61,8 @@ function redirect(response: ServerResponse, location: string) {
 const publicEnvironment = Object.fromEntries(
   ['UMAMI_SCRIPT_URL', 'UMAMI_WEBSITE_ID', 'UMAMI_DOMAINS', 'UMAMI_HOST_URL', 'METING_API_URL'].map(key => [key, process.env[key] ?? '']),
 );
-const envScript = `window.__ENV__ = ${JSON.stringify({ ...publicEnvironment, STUDIO_AUTH_REQUIRED: Boolean(studioAuth) })};\n`;
+const demoEnabled = process.env.DIRECTOR_STUDIO_DEMO_ENABLED === 'true';
+const envScript = `window.__ENV__ = ${JSON.stringify({ ...publicEnvironment, STUDIO_AUTH_REQUIRED: Boolean(studioAuth), STUDIO_DEMO_ENABLED: demoEnabled })};\n`;
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -147,6 +148,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.end(request.method === 'HEAD' ? undefined : path === '/healthz' ? 'ok\n' : envScript);
     return;
   }
+  if (!demoEnabled && path.replace(/\/+$/, '') === STUDIO_DEMO_PATH) { redirect(response, '/'); return; }
   if (studioAuth && inRoute(path, STUDIO_PATH)) {
     response.setHeader('Cache-Control', 'no-store');
     const origin = requestOrigin(request);

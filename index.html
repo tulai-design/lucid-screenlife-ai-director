@@ -8,8 +8,9 @@
     <title>入戏 · Lucid</title>
     <script>
       try {
-        if (location.pathname.startsWith('/studio')) {
-          var t = localStorage.getItem('studio.theme') || 'system';
+        var demo = /^\/demo\/*$/.test(location.pathname);
+        if (demo || location.pathname.startsWith('/studio')) {
+          var t = demo ? 'system' : localStorage.getItem('studio.theme') || 'system';
           var d = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
           document.documentElement.classList.toggle('dark', d);
           document.documentElement.dataset.theme = d ? 'dark' : 'light';

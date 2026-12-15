@@ -43,7 +43,8 @@ import {
   SUPPORT_PATH,
   TULAI_LOGO_DARK,
 } from '../branding';
-import { SIMULATOR_PATH, STUDIO_PATH } from '../director/stageApi';
+import { SIMULATOR_PATH, STUDIO_DEMO_PATH, STUDIO_PATH } from '../director/stageApi';
+import { studioDemoEnabled } from '../studio/demoConfig';
 import {
   PORTFOLIO_API,
   WORK_PATH,
@@ -1465,6 +1466,7 @@ export default function Portfolio() {
                   <h3>创作工具</h3>
                   <a href={SIMULATOR_PATH}>模拟器</a>
                   <a href={STUDIO_PATH}>AI 导演台</a>
+                  {studioDemoEnabled && <Button asChild variant="link"><a href={STUDIO_DEMO_PATH}>免登录体验导演台</a></Button>}
                   <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
                     {PUBLISHER_NAME}
                   </a>

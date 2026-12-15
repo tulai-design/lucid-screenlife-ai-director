@@ -1,7 +1,8 @@
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { SUPPORT_PATH } from './branding';
-import { STUDIO_PATH } from './director/stageApi';
+import { studioDemoEnabled } from './studio/demoConfig';
+import { STUDIO_DEMO_PATH, STUDIO_PATH } from './director/stageApi';
 import { STUDIO_LOGIN_PATH } from './director/studioAuth';
 import { REPLAY_PATH, WORK_PATH } from './portfolio/publication';
 import { BUNDLED_STORY_STAGE, isStoryPlayback, resolveStage, SIMULATOR_PATH } from './stages/registry';
@@ -14,12 +15,14 @@ const stage = resolveStage(path, params);
 const standaloneStory = stage?.mode === 'simulator' && stage.id === BUNDLED_STORY_STAGE.id && window.parent === window && isStoryPlayback(params);
 const SimulatorList = lazy(() => import('./stages/SimulatorList'));
 const Login = lazy(() => import('./studio/StudioLogin'));
+const Demo = lazy(() => import('./studio/StudioDemo'));
 const Studio = lazy(() => import('./studio/StudioPage'));
 const Replay = lazy(() => import('./portfolio/ReplayPlayer'));
 const SupportPage = lazy(() => import('./support/SupportPage'));
 const Portfolio = lazy(() => import('./portfolio/Portfolio'));
 
 function Root() {
+  if (path === STUDIO_DEMO_PATH && studioDemoEnabled) return <Demo />;
   if (path === SUPPORT_PATH) return <SupportPage />;
   if (path === STUDIO_LOGIN_PATH) return <Login />;
   if (path === STUDIO_PATH || path.startsWith(`${STUDIO_PATH}/`)) return <Studio />;
@@ -32,7 +35,7 @@ function Root() {
   return <SimulatorList unavailable={path !== SIMULATOR_PATH} />;
 }
 
-if ((!stage || stage.mode === 'simulator') && path !== STUDIO_LOGIN_PATH) initUmamiAnalytics();
+if ((!stage || stage.mode === 'simulator') && path !== STUDIO_LOGIN_PATH && path !== STUDIO_DEMO_PATH) initUmamiAnalytics();
 
 async function mount() {
   const root = document.getElementById('root')!;
@@ -47,4 +50,5 @@ async function mount() {
     </React.StrictMode>,
   );
 }
-void mount();
+if (path === STUDIO_DEMO_PATH && !studioDemoEnabled) location.replace('/');
+else void mount();

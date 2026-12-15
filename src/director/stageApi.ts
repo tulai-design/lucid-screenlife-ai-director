@@ -5,6 +5,7 @@ import { APP_NAME } from '../branding.ts';
 
 export { SIMULATOR_PATH } from '../stages/registry.ts';
 export const STUDIO_PATH = '/studio';
+export const STUDIO_DEMO_PATH = '/demo';
 export const STAGE_READY = `${APP_NAME}:ready`;
 export const EXPORT_PATH = '/api/director/export';
 export const EXPORT_REQUEST_HEADER = 'x-lucid-export-request';

@@ -1,6 +1,6 @@
 import LucidLogo from '../components/LucidLogo';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CirclePlay, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,8 +14,11 @@ import {
 } from '../branding';
 import { STUDIO_PASSWORD_LIMIT, STUDIO_SESSION_PATH, STUDIO_USERNAME, studioReturnPath } from '../director/studioAuth';
 import { studioAuthClient, studioAuthenticationRequired } from './studioAuthClient';
+import { STUDIO_DEMO_PATH } from '../director/stageApi';
+import { studioDemoEnabled } from './demoConfig';
+import LoginWave from './LoginWave';
 import './theme.css';
-import './studio.css';
+import './StudioLogin.css';
 
 export default function StudioLogin() {
   const [password, setPassword] = useState('');
@@ -56,21 +59,28 @@ export default function StudioLogin() {
   }
 
   return (
-    <main className="studio studio-login">
-      <header className="studio-login-brand">
-        <LucidLogo className="studio-brand-link" />
-      </header>
-      <section className="studio-login-area" aria-labelledby="studio-login-title">
-        <form className="studio-login-form" onSubmit={event => void signIn(event)}>
-          <div className="studio-login-heading">
-            <h1 id="studio-login-title">登录导演台</h1>
-            <p>输入部署时设置的访问密码。</p>
+    <main className="studio-login">
+      <LoginWave />
+      <div className="studio-login-area">
+        <header className="studio-login-brand">
+          <div className="studio-login-wordmark">
+            <LucidLogo className="studio-login-logo" />
+            <span>AI 导演台</span>
           </div>
+          <h1>写下故事，<br /><span>让屏幕入戏。</span></h1>
+          <p>和你的 AI 剧组一起，从一句灵感出发，<br />把桌面故事和视觉小说拍成短片。</p>
+          {studioDemoEnabled && <Button asChild variant="ghost" className="studio-login-demo">
+            <a href={STUDIO_DEMO_PATH}><CirclePlay aria-hidden="true" />免登录体验导演台</a>
+          </Button>}
+        </header>
+        <form className="studio-login-form" onSubmit={event => void signIn(event)} aria-labelledby="studio-login-title">
+          <div className="studio-login-still" aria-hidden="true" />
+          <h2 id="studio-login-title">登录导演台</h2>
           <input className="sr-only" name="username" autoComplete="username" value={STUDIO_USERNAME} readOnly tabIndex={-1} aria-label="账号" />
           <Label htmlFor="studio-access-password">访问密码</Label>
           <div className="studio-login-password">
             <Input id="studio-access-password" name="password" type={visible ? 'text' : 'password'} autoComplete="current-password"
-              required maxLength={STUDIO_PASSWORD_LIMIT} value={password} onChange={event => { setPassword(event.target.value); setFailure(''); }}
+              placeholder="输入导演台访问密码" required maxLength={STUDIO_PASSWORD_LIMIT} value={password} onChange={event => { setPassword(event.target.value); setFailure(''); }}
               aria-invalid={Boolean(failure)} aria-describedby={failure ? 'studio-login-error' : undefined} disabled={pending} />
             <Button type="button" variant="ghost" size="icon" aria-label={visible ? '隐藏密码' : '显示密码'}
               onClick={() => setVisible(value => !value)}>
@@ -83,14 +93,14 @@ export default function StudioLogin() {
             {!pending && <ArrowRight size={16} aria-hidden="true" />}
           </Button>
         </form>
-        <Button asChild variant="ghost" className="studio-login-back"><a href="/"><ArrowLeft size={15} aria-hidden="true" />返回作品集</a></Button>
-      </section>
+      </div>
       <footer className="studio-login-footer">
-        <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer" className="studio-tulai-credit">
+        <Button asChild variant="ghost" className="studio-login-back"><a href="/"><ArrowLeft size={15} aria-hidden="true" />返回作品集</a></Button>
+        <Button asChild variant="ghost" className="studio-tulai-credit"><a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
           <img src={TULAI_LOGO_LIGHT} alt={PUBLISHER_NAME} className="studio-brand-logo-light" />
           <img src={TULAI_LOGO_DARK} alt={PUBLISHER_NAME} className="studio-brand-logo-dark" />
-          <span>{PUBLISHER_NAME}出品 · {SITE_DOMAIN}</span>
-        </a>
+          <span>{PUBLISHER_NAME}出品<span className="studio-login-domain"> · {SITE_DOMAIN}</span></span>
+        </a></Button>
       </footer>
     </main>
   );

@@ -240,9 +240,6 @@
 .studio-support-link:is(:hover, :focus-visible) { background: color-mix(in srgb, #ff609a 10%, transparent); color: var(--studio-ink); }
 .studio-support-link:is(:hover, :focus-visible) svg { color: #ec5289; fill: currentColor; }
 .studio-navigation-drawer .studio-support-link { min-height: 42px; font-size: 14px; }
-.studio-brand-logo-dark { display: none; }
-:is(.dark, [data-theme='dark']) .studio-brand-logo-light { display: none; }
-:is(.dark, [data-theme='dark']) .studio-brand-logo-dark { display: block; }
 .studio-brand-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--studio-paper); color: var(--studio-ink); box-shadow: 0 1px 3px rgb(0 0 0 / 7%); flex: none; }
 .studio-create-actions { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; }
 .studio-sidebar :is(.studio-new-chat, .studio-nav-link, .studio-desktop-link) {
@@ -324,24 +321,6 @@
 .studio-chat-running-dot { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--studio-blue); }
 .studio-sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-top: auto; }
 .studio-sign-out { color: var(--studio-muted); }
-
-.studio-login { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 100dvh; height: auto; padding: 0; }
-.studio-login-brand { display: flex; align-items: center; gap: 8px; padding: 15px var(--studio-padding); color: var(--studio-ink); font-size: 14px; font-weight: 650; }
-.studio-login-footer { display: flex; justify-content: center; padding: 0 16px 22px; }
-.studio-tulai-credit { display: inline-flex; align-items: center; gap: 10px; color: var(--studio-muted); font-size: 12px; text-decoration: none; opacity: .82; transition: opacity 150ms ease; }
-.studio-tulai-credit:hover { opacity: 1; }
-.studio-tulai-credit img { height: 19px; width: auto; object-fit: contain; }
-.studio-login-area { display: grid; align-content: center; justify-items: center; gap: 15px; padding: 12px 16px max(50px, 12dvh); }
-.studio-login-form { display: grid; width: min(100%, 390px); padding: clamp(19px, 4.5vw, 28px); gap: 10px; background: var(--studio-paper); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-card); box-shadow: var(--studio-shadow-float); }
-.studio-login-heading { margin-bottom: 8px; }
-.studio-login-heading h1 { margin: 0 0 5px; font-size: 25px; font-weight: 660; letter-spacing: -.035em; }
-.studio-login-heading p { margin: 0; color: var(--studio-muted); }
-.studio-login-password { position: relative; }
-.studio-login-password > [data-slot='input'] { height: 38px; padding-inline-end: 43px; }
-.studio-login-password > [data-slot='button'] { position: absolute; inset: 3px 3px auto auto; color: var(--studio-muted); }
-.studio-login-submit { justify-content: space-between; min-height: 37px; margin-top: 5px; padding-inline: 12px; }
-.studio-login-error { margin: 0; color: var(--studio-danger); font-size: 12px; overflow-wrap: anywhere; }
-.studio-login-back { color: var(--studio-muted); }
 
 .studio-main {
   position: relative;
@@ -1668,7 +1647,7 @@
 }
 
 @media (max-width: 810px) {
-  .studio:not(.studio-login) {
+  .studio {
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
     min-height: 0;
     padding: 0 6px max(6px, env(safe-area-inset-bottom));

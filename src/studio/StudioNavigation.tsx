@@ -4,12 +4,13 @@ import {
   RiCloseLine, RiComputerLine, RiEditBoxLine, RiFolder3Line, RiFolderAddLine,
   RiImage2Line, RiMenuLine, RiSettings3Line, RiSpeakAiLine,
 } from '@remixicon/react';
-import { BookOpen, Heart, Layers, LogOut, Monitor, Moon, Sun, Wrench } from 'lucide-react';
+import { BookOpen, Heart, Layers, LogOut, Monitor, Moon, PlayCircle, Sun, Wrench } from 'lucide-react';
 import { useStudioTheme } from './useStudioTheme';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { STUDIO_NAME, SUPPORT_PATH } from '../branding';
-import { SIMULATOR_PATH } from '../director/stageApi';
+import { studioDemoEnabled } from './demoConfig';
+import { SIMULATOR_PATH, STUDIO_DEMO_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
 
@@ -120,6 +121,11 @@ export default function StudioNavigation({
               <a href={href(item)} aria-current={current} onClick={event => choose(item, event)}>{iconLabel}</a>
             </Button>;
         })}
+        {studioDemoEnabled && <Button asChild size="sm" variant="ghost" className="studio-nav-link">
+          <a href={STUDIO_DEMO_PATH} target="_blank" rel="noopener noreferrer" title="在新标签页体验示例项目">
+            <PlayCircle size={17} aria-hidden="true" /><span>体验示例项目</span>
+          </a>
+        </Button>}
       </nav>
       <StudioProjectTree projectId={projectId} chatId={chatId} projects={projects} chats={chats} episodes={episodes} loading={loading} expanded={expanded}
         activeChats={activeChats}
