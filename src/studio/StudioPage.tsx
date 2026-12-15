@@ -49,6 +49,7 @@ import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import { byLastEdit, latestProjectChats } from './projectGallery';
 import EpisodeLibrary, { episodeLabel } from './EpisodeLibrary';
+import PublicationsPage from './PublicationsPage';
 import PublishEpisodeDialog from './PublishEpisodeDialog';
 import ResourceLibrary, { type ResourceLocation } from './ResourceLibrary';
 import WorkspaceDeleteDialog from './WorkspaceDeleteDialog';
@@ -124,11 +125,13 @@ function readVideoSettings(): VideoExportOptions {
 
 const SECTION_PATH = {
   projects: `${studioBasePath}/projects`, create: studioBasePath, episodes: `${studioBasePath}/episodes`, resources: `${studioBasePath}/resources`,
+  publications: `${studioBasePath}/publications`,
   skills: `${studioBasePath}/skills`, tools: `${studioBasePath}/tools`, settings: `${studioBasePath}/settings`,
 } satisfies Record<StudioSection, string>;
 
 function readSection(): StudioSection {
   const path = location.pathname.replace(/\/$/, '');
+  if (demoWorkspace && path === SECTION_PATH.publications) return 'create';
   if (path === `${studioBasePath}/assets`) return 'resources';
   return (Object.keys(SECTION_PATH) as StudioSection[]).find(section => SECTION_PATH[section] === path) ?? 'create';
 }
@@ -1002,6 +1005,7 @@ export default function StudioPage() {
           }}
           onUpload={uploadProjectFiles} onSaveResearch={source => projects.saveResearch(project.id, source)}
           onDeleteResource={deleteResource} onDeleteAsset={deleteAsset} onNotice={notify} />}
+        {section === 'publications' && !demoWorkspace && <PublicationsPage />}
         {section === 'settings' && <ModelsPage models={models} capabilities={capabilities} />}
         {section === 'skills' && <Suspense fallback={<p className="studio-empty">正在打开技能库…</p>}><SkillsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
         {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} onSpeech={episode && !loadingProject ? () => setDubbingEpisode(episode.id) : undefined} /></Suspense>}

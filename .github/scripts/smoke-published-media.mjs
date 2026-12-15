@@ -17,7 +17,7 @@ await new Promise(resolve => portServer.close(resolve));
 const origin = 'http://127.0.0.1:' + port;
 const browserPath = process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge';
 const server = spawn(process.execPath, ['dist-ssr/production.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: String(port),
-  TMPDIR: temp, DIRECTOR_AI_CONFIG_DIR: join(temp, 'config'), DIRECTOR_STUDIO_PASSWORD: 'fixture-password', CHROME_BIN: browserPath },
+  TMPDIR: temp, DIRECTOR_PUBLISH_DIR: join(temp, 'published'), DIRECTOR_AI_CONFIG_DIR: join(temp, 'config'), DIRECTOR_STUDIO_PASSWORD: 'fixture-password', CHROME_BIN: browserPath },
   stdio: ['ignore', 'pipe', 'pipe'] });
 let logs = '';
 server.stdout.on('data', chunk => logs += chunk); server.stderr.on('data', chunk => logs += chunk);
@@ -123,6 +123,39 @@ try {
   assert.ok(rms(1.05, 1.45) < .001, 'Master silence absent from exported AAC');
   assert.ok(rms(2.1, 2.5) > .01, 'Video audio did not return after silence');
   console.log('PASS: published video playback/pause/resume and server H.264/AAC export with all-channel silence');
+
+  browser = await launch({ executablePath: browserPath, headless: true, pipe: true });
+  const studio = await browser.newPage();
+  await studio.setViewport({ width: 1280, height: 800 });
+  await studio.goto(origin);
+  await studio.evaluate(async () => {
+    const auth = await fetch('/api/auth/sign-in/username', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'studio', password: 'fixture-password' }) });
+    if (!auth.ok) throw Error('Studio sign-in failed');
+  });
+  await studio.goto(origin + '/studio/publications');
+  await studio.waitForSelector('.pub-work');
+  assert.doesNotMatch(await studio.$eval('.studio-sidebar', node => node.innerText), /自由体验导演台|体验模拟器/);
+  await studio.click('.pub-summary .studio-danger-ghost');
+  await studio.waitForSelector('[role="dialog"]');
+  await studio.keyboard.press('Escape');
+  await studio.waitForSelector('[role="dialog"]', { hidden: true });
+  assert.ok(await studio.$('.pub-work'));
+  await studio.setViewport({ width: 375, height: 800 });
+  assert.ok(await studio.$eval('.studio-page-scroll', node => node.scrollWidth <= node.clientWidth));
+  await studio.click('.pub-setting [role="switch"]');
+  await studio.waitForSelector('.pub-setting [data-state="unchecked"]');
+  await studio.click('.pub-summary .studio-danger-ghost');
+  await studio.waitForSelector('[role="dialog"] [data-variant="destructive"]');
+  await studio.click('[role="dialog"] [data-variant="destructive"]');
+  await studio.waitForSelector('.pub-empty');
+  await studio.goto(origin);
+  await studio.waitForFunction(() => document.body.innerText.includes('放映厅暂时没有作品'));
+  await studio.goto(origin + '/simulator');
+  await studio.waitForSelector('.simulator-play');
+  await studio.click('.simulator-play[aria-label*="夏末晴空"]');
+  await studio.waitForSelector('.published-replay [aria-label="播放"]:not(:disabled)');
+  console.log('PASS: publication management, cancel, mobile withdrawal, hidden examples and simulator access');
 } catch (error) { console.error(logs.slice(-3000)); throw error; }
 finally {
   await browser?.close();

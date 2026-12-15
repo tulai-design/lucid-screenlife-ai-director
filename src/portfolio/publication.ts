@@ -4,6 +4,8 @@ import type { PublicationTitleFont } from './publicationArtwork';
 
 export const PORTFOLIO_API = '/api/works';
 export const PUBLISH_API = '/api/director/publish';
+export const EXAMPLES_HEADER = 'X-Lucid-Examples';
+export const REVISION_HEADER = 'X-Lucid-Revision';
 export const WORK_PATH = '/works';
 export const REPLAY_PATH = '/replay';
 export const REPLAY_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;

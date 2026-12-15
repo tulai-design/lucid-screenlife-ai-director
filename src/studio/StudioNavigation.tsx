@@ -4,12 +4,12 @@ import {
   RiCloseLine, RiComputerLine, RiEditBoxLine, RiFolder3Line, RiFolderAddLine,
   RiImage2Line, RiMenuLine, RiSettings3Line, RiSpeakAiLine,
 } from '@remixicon/react';
-import { BookOpen, Heart, Layers, LogOut, Monitor, Moon, PlayCircle, Sun, Wrench } from 'lucide-react';
+import { BookOpen, Globe, Heart, Layers, LogOut, Monitor, Moon, PlayCircle, Sun, Wrench } from 'lucide-react';
 import { useStudioTheme } from './useStudioTheme';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { STUDIO_NAME, SUPPORT_PATH } from '../branding';
-import { demoStudioPath, demoWorkspace, studioDemoEnabled } from './demoConfig';
+import { demoWorkspace } from './demoConfig';
 import { SIMULATOR_PATH, STUDIO_PATH, STUDIO_DEMO_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
@@ -20,6 +20,7 @@ const NAVIGATION = [
   { section: 'create', label: '创作', Icon: RiSpeakAiLine },
   { section: 'projects', label: '项目', Icon: RiFolder3Line },
   { section: 'episodes', label: '剧集', Icon: Layers },
+  { section: 'publications', label: '发布管理', Icon: Globe },
   { section: 'resources', label: '资源库', Icon: RiImage2Line },
   { section: 'skills', label: '技能', Icon: BookOpen },
   { section: 'tools', label: '工具', Icon: Wrench },
@@ -117,6 +118,7 @@ export default function StudioNavigation({
       </div>
       <nav className="studio-main-nav" aria-label="导演台导航">
         {NAVIGATION.map(({ section: item, label, Icon }) => {
+          if (demoWorkspace && item === 'publications') return null;
           const iconLabel = <><Icon size={17} aria-hidden="true" /><span>{label}</span></>;
           const current = section === item ? 'page' : undefined;
           return loading
@@ -125,9 +127,9 @@ export default function StudioNavigation({
               <a href={href(item)} aria-current={current} onClick={event => choose(item, event)}>{iconLabel}</a>
             </Button>;
         })}
-        {studioDemoEnabled && <Button asChild size="sm" variant="ghost" className="studio-nav-link">
-          <a href={demoWorkspace ? STUDIO_DEMO_PATH : demoStudioPath} target="_blank" rel="noopener noreferrer">
-            <PlayCircle size={17} aria-hidden="true" /><span>{demoWorkspace ? '15 秒引导' : '自由体验导演台'}</span>
+        {demoWorkspace && <Button asChild size="sm" variant="ghost" className="studio-nav-link">
+          <a href={STUDIO_DEMO_PATH} target="_blank" rel="noopener noreferrer">
+            <PlayCircle size={17} aria-hidden="true" /><span>15 秒引导</span>
           </a>
         </Button>}
       </nav>
@@ -138,9 +140,9 @@ export default function StudioNavigation({
         onDeleteChat={chat => { setOpen(false); onDeleteChat(chat); }} />
     </div>
     <div className="studio-sidebar-footer">
-      <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="选择模拟器">
+      {demoWorkspace && <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="选择模拟器">
         <RiComputerLine size={17} aria-hidden="true" /> <span>体验模拟器</span>
-      </a></Button>
+      </a></Button>}
       <div className="studio-sidebar-footer-actions">
         <Button variant="ghost" size="icon-sm" className="studio-theme-toggle" title={`外观：${themeLabel}（点击切换）`} aria-label={`切换外观，当前${themeLabel}`}
           onClick={cycleTheme}><ThemeIcon size={16} aria-hidden="true" /></Button>

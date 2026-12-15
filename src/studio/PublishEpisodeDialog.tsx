@@ -141,7 +141,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
       const response = await directorFetch(PUBLISH_API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(wholeWork
           ? { projectId: project.id, scope: 'work', updatedAt: work.updatedAt }
-          : { projectId: project.id, episodeId: episode.id }) });
+          : { projectId: project.id, episodeId: episode.id, updatedAt: work.updatedAt }) });
       const result = await response.json();
       if (response.status === 401 && result.code === STUDIO_SESSION_REQUIRED) window.dispatchEvent(new Event(STUDIO_SESSION_EXPIRED));
       if (!response.ok) throw new Error(result.message || '下架失败');

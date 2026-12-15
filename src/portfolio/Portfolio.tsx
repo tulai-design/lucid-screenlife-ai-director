@@ -46,6 +46,7 @@ import {
 import { SIMULATOR_PATH, STUDIO_PATH } from '../director/stageApi';
 import { demoStudioPath, studioDemoEnabled } from '../studio/demoConfig';
 import {
+  EXAMPLES_HEADER,
   PORTFOLIO_API,
   WORK_PATH,
   workHref,
@@ -864,7 +865,8 @@ function CinemaAura({ cover }: { cover: string }) {
 }
 
 export default function Portfolio() {
-  const [works, setWorks] = useState<PublishedWork[]>(FEATURED_EXAMPLES);
+  const [published, setPublished] = useState<PublishedWork[]>([]);
+  const [showExamples, setShowExamples] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState(false);
 
@@ -893,12 +895,8 @@ export default function Portfolio() {
         if (!response.ok) throw new Error();
         const live: PublishedWork[] = await response.json();
         if (!Array.isArray(live)) throw new Error();
-        setWorks([
-          ...live,
-          ...FEATURED_EXAMPLES.filter(
-            (item) => !live.some((published) => published.id === item.id)
-          ),
-        ]);
+        setPublished(live);
+        setShowExamples(response.headers.get(EXAMPLES_HEADER) === 'visible');
       })
       .catch(() => {
         if (!abort.signal.aborted) setFailure(true);
@@ -934,9 +932,14 @@ export default function Portfolio() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Simulator examples stay playable even when hidden from the cinema.
+  const works = useMemo(() => [
+    ...published,
+    ...FEATURED_EXAMPLES.filter(example => !published.some(work => work.id === example.id)),
+  ], [published]);
   const playableWorks = useMemo(
-    () => works.filter((item) => item.episodes.length > 0),
-    [works]
+    () => (showExamples ? works : published).filter(item => item.episodes.length > 0),
+    [showExamples, works, published]
   );
 
   const activeWork = useMemo(() => {
@@ -1245,8 +1248,13 @@ export default function Portfolio() {
               unavailable={!!route.unavailable}
               onPreview={setStageCover}
               onPlay={handlePlayEpisode}
-              works={playableWorks}
+              works={works}
             />
+          ) : !playableWorks.length ? (
+            <section className="cinema-empty-state">
+              <Film size={36} aria-hidden="true" />
+              <h1>{loading ? '正在加载作品…' : failure ? '暂时无法读取作品列表' : '放映厅暂时没有作品'}</h1>
+            </section>
           ) : activeTab === 'home' ? (
             <div className="cinema-home-stack">
               <HeroSpotlight

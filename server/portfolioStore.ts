@@ -1,6 +1,6 @@
 import { supportsPublication, productionManifest, type StageBinding } from '../src/stages/registry.ts';
 import { stageBindingSchema } from '../src/director/productionContract.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { isStageFraming, sameStageFraming } from '../src/director/stageApi.ts';
 import { ASSET_ID, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../src/director/projectAssets.ts';
 import { prepareReplayScript } from '../src/portfolio/replayScript.ts';
-import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, REPLAY_ID, REPLAY_MEDIA_TYPES, REPLAY_PATH, type PublicationImage, type PublishedEpisode, type PublishedReplay, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
+import { EXAMPLES_HEADER, REVISION_HEADER, PORTFOLIO_API, PUBLICATION_ID, PUBLISH_LIMITS, REPLAY_ID, REPLAY_MEDIA_TYPES, REPLAY_PATH, type PublicationImage, type PublishedEpisode, type PublishedReplay, type PublishedWork, type PublishEpisodeInput } from '../src/portfolio/publication.ts';
 import { isPublicationTitleFont } from '../src/portfolio/publicationArtwork.ts';
 import { BodyError, json, parseJson, readBody, readJson } from './localHttp.ts';
 import { directorConfigDirectory } from './directorConfigDirectory.ts';
@@ -104,6 +104,7 @@ export function mediaRange(value: string, size: number) {
 export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PUBLISH_DIR?.trim() || join(directorConfigDirectory(), 'published'))) {
   const media = join(directory, 'media');
   const manifests = join(directory, 'works');
+  const hiddenExamples = join(directory, 'hide-examples');
   let writes: Promise<unknown> = Promise.resolve();
 
   function manifest(id: string) { return join(manifests, `${id.replaceAll(':', '_')}.json`); }
@@ -236,14 +237,28 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     }));
   }
 
-  function unpublish(projectId: string, target: { episodeId: string } | { updatedAt: number }) {
+  async function examplesVisible() {
+    try { await readFile(hiddenExamples); return false; }
+    catch (error) { if (!missing(error)) throw error; return true; }
+  }
+
+  function revision(works: StoredWork[]) {
+    const versions = works.map(work => [work.id, work.updatedAt]).sort();
+    return createHash('sha256').update(JSON.stringify(versions)).digest('hex');
+  }
+
+  async function removeWork(work: StoredWork) {
+    await rm(manifest(work.id));
+    await removeMedia([work.coverUrl, ...work.episodes.flatMap(episodeMedia)]);
+  }
+
+  function unpublish(projectId: string, target: { episodeId: string; updatedAt?: number } | { updatedAt: number }) {
     return write(async () => {
       const previous = await get(projectId);
       if (!previous) throw new BodyError('作品尚未发布', 404);
-      if ('updatedAt' in target) {
-        if (previous.updatedAt !== target.updatedAt) throw new BodyError('作品已更新，请重新打开发布窗口确认下架范围', 409);
-        await rm(manifest(projectId));
-        await removeMedia([previous.coverUrl, ...previous.episodes.flatMap(episodeMedia)]);
+      if (target.updatedAt !== undefined && previous.updatedAt !== target.updatedAt) throw new BodyError('作品已更新，请刷新后重新确认', 409);
+      if (!('episodeId' in target)) {
+        await removeWork(previous);
         return null;
       }
       const { episodeId } = target;
@@ -283,7 +298,13 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
   async function read(request: IncomingMessage, response: ServerResponse, subpath: string) {
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.setHeader('Allow', 'GET, HEAD'); json(response, 405, { message: '作品集只提供读取' }); return; }
     if (subpath.startsWith('/media/') && await serveMedia(request, response, subpath.slice(7))) return;
-    if (subpath === '' || subpath === '/') { json(response, 200, (await list()).map(publicWork)); return; }
+    if (subpath === '' || subpath === '/') {
+      const works = await list();
+      response.setHeader(EXAMPLES_HEADER, await examplesVisible() ? 'visible' : 'hidden');
+      response.setHeader(REVISION_HEADER, revision(works));
+      json(response, 200, works.map(publicWork));
+      return;
+    }
     let id = '';
     try { id = decodeURIComponent(subpath.slice(1)); } catch { /* A malformed work path has no matching record. */ }
     const work = await get(id);
@@ -292,16 +313,37 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
   }
 
   async function submit(request: IncomingMessage, response: ServerResponse) {
+    if (request.method === 'PATCH') {
+      const input = await readJson(request, 2000) as { showExamples?: boolean } | null;
+      const visible = input?.showExamples;
+      if (typeof visible !== 'boolean') throw new BodyError('请选择是否展示示例');
+      await write(async () => {
+        if (visible) await rm(hiddenExamples, { force: true });
+        else {
+          await mkdir(directory, { recursive: true, mode: 0o700 });
+          await writeFile(hiddenExamples, '', { mode: 0o600 });
+        }
+      });
+      return json(response, 200, { showExamples: visible });
+    }
     if (request.method === 'DELETE') {
-      const value = await readJson(request, 2000) as { projectId?: string; episodeId?: string; scope?: string; updatedAt?: number } | null;
+      const value = await readJson(request, 2000) as { projectId?: string; episodeId?: string; scope?: string; revision?: string; updatedAt?: number } | null;
+      if (value?.scope === 'all' && !('projectId' in value) && !('episodeId' in value) && typeof value.revision === 'string') {
+        await write(async () => {
+          const works = await list();
+          if (value.revision !== revision(works)) throw new BodyError('发布列表已变化，请刷新后重新确认', 409);
+          for (const work of works) await removeWork(work);
+        });
+        return json(response, 200, null);
+      }
       if (typeof value?.projectId !== 'string' || !PUBLICATION_ID.test(value.projectId)) throw new BodyError('请选择要下架的作品');
       if (value.scope === 'work' && value.episodeId === undefined && typeof value.updatedAt === 'number') {
         return json(response, 200, await unpublish(value.projectId, { updatedAt: value.updatedAt }));
       }
       if (value.scope !== undefined || typeof value.episodeId !== 'string' || !PUBLICATION_ID.test(value.episodeId)) throw new BodyError('请选择要下架的剧集');
-      return json(response, 200, await unpublish(value.projectId, { episodeId: value.episodeId }));
+      return json(response, 200, await unpublish(value.projectId, { episodeId: value.episodeId, updatedAt: value.updatedAt }));
     }
-    if (request.method !== 'POST') { response.setHeader('Allow', 'POST, DELETE'); json(response, 405, { message: '发布接口只接受发布或下架请求' }); return; }
+    if (request.method !== 'POST') { response.setHeader('Allow', 'POST, PATCH, DELETE'); json(response, 405, { message: '不支持此发布操作' }); return; }
     const { input, files } = await readPackage(request);
     return json(response, 201, await publish(input, files));
   }

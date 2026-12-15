@@ -165,4 +165,31 @@ test('publish snapshots the script and referenced assets, replaces a legacy MP4,
     assert.deepEqual(await (await fetch(origin + '/api/works')).json(), []);
     assert.deepEqual(await readdir(join(root, 'media')), []);
   });
+
+  await t.test('mass withdrawal uses the confirmed catalog and keeps the simulator setting independent', async () => {
+    const change = (method, body) => fetch(origin + '/publish', { method,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const catalog = () => fetch(origin + '/api/works');
+    const removeAll = revision => change('DELETE', { scope: 'all', revision });
+    assert.equal((await catalog()).headers.get('X-Lucid-Examples'), 'visible');
+    assert.equal((await change('PATCH', { showExamples: false })).status, 200);
+    store = createPortfolioStore(root);
+    assert.equal((await catalog()).headers.get('X-Lucid-Examples'), 'hidden');
+
+    const first = await (await submit(request('one', 1))).json();
+    const stale = (await catalog()).headers.get('X-Lucid-Revision');
+    await submit(request('two', 2));
+    assert.equal((await change('DELETE', { projectId: workId, episodeId: 'one', updatedAt: first.updatedAt })).status, 409);
+    assert.equal((await removeAll(stale)).status, 409);
+    await submit(request('other', 1, { projectId: 'series-b' }));
+    assert.equal((await removeAll()).status, 400);
+    const current = await catalog();
+    assert.deepEqual((await current.json()).map(w => w.episodes.length).sort(), [1, 2]);
+    assert.equal((await removeAll(current.headers.get('X-Lucid-Revision'))).status, 200);
+    assert.deepEqual(await (await catalog()).json(), []);
+    assert.deepEqual(await readdir(join(root, 'media')), []);
+    assert.equal((await catalog()).headers.get('X-Lucid-Examples'), 'hidden');
+    assert.equal((await change('PATCH', { showExamples: true })).status, 200);
+    assert.equal((await catalog()).headers.get('X-Lucid-Examples'), 'visible');
+  });
 });
