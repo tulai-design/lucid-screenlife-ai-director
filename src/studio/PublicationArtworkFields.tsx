@@ -8,7 +8,7 @@ import CoverCropEditor from './CoverCropEditor';
 import { useObjectUrl } from './MediaPreviewDialog';
 import type { ArtworkSource } from './publicationImages';
 
-type ArtworkKind = 'cover' | 'titleImage';
+export type ArtworkKind = 'cover' | 'titleImage';
 const LABELS = { cover: '封面', titleImage: '图片标题' } as const;
 
 function ArtworkThumbnail({ source }: { source: ArtworkSource }) {
@@ -41,7 +41,9 @@ function CoverPreview({ source, crop, disabled, onCrop }: {
     : <div className="studio-publication-cover-retained" role="status">{url && failed === url ? '图片无法预览' : '正在读取图片…'}</div>;
 }
 
-export default function PublicationArtworkFields({ defaultCover, artwork, images, publishedCover, publishedTitle, title, titleFont, disabled, onChange, onUpload }: {
+export default function PublicationArtworkFields({ picker, setPicker, defaultCover, artwork, images, publishedCover, publishedTitle, title, titleFont, disabled, onChange, onUpload }: {
+  picker?: ArtworkKind;
+  setPicker(kind?: ArtworkKind): void;
   defaultCover: string;
   artwork: PublicationArtwork;
   images: ArtworkSource[];
@@ -53,12 +55,25 @@ export default function PublicationArtworkFields({ defaultCover, artwork, images
   onChange(patch: PublicationArtwork): void;
   onUpload(file: File): Promise<ArtworkSource>;
 }) {
-  const [picker, setPicker] = useState<ArtworkKind>();
   const [query, setQuery] = useState('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const coverPicker = useRef<HTMLButtonElement>(null);
   const titlePicker = useRef<HTMLButtonElement>(null);
+  const pickerPanel = useRef<HTMLDivElement>(null);
+  const lastPicker = useRef<ArtworkKind | undefined>(undefined);
+  useEffect(() => {
+    if (picker) {
+      const panel = pickerPanel.current;
+      if (!matchMedia('(pointer: coarse), (max-width: 600px)').matches) {
+        panel?.querySelector('input')?.focus({ preventScroll: true });
+      }
+      panel?.scrollIntoView({ block: 'nearest' });
+    } else if (lastPicker.current) {
+      (lastPicker.current === 'cover' ? coverPicker : titlePicker).current?.focus();
+    }
+    lastPicker.current = picker;
+  }, [picker]);
   const cover = artwork.cover;
   const matches = images.filter(source => source.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 
@@ -67,7 +82,6 @@ export default function PublicationArtworkFields({ defaultCover, artwork, images
     if (kind === 'titleImage' && ref !== artwork.titleImage) onChange({ titleImage: ref });
     setPicker(undefined);
     setError('');
-    requestAnimationFrame(() => (kind === 'cover' ? coverPicker : titlePicker).current?.focus({ preventScroll: true }));
   }
 
   async function upload(kind: ArtworkKind, file: File) {
@@ -98,7 +112,7 @@ export default function PublicationArtworkFields({ defaultCover, artwork, images
       <div><strong>{LABELS[kind]}</strong><small title={name}>{name}</small></div>
       <Button ref={kind === 'cover' ? coverPicker : titlePicker} type="button" variant="ghost" size="sm" disabled={disabled || uploading} aria-expanded={picker === kind}
         aria-label={`从素材库选择${LABELS[kind]}`} onClick={() => togglePicker(kind)}>
-        选图 <ChevronDown size={13} />
+        {picker === kind ? '收起' : '选图'} <ChevronDown size={13} />
       </Button>
       {canClear && <Button type="button" variant="ghost" size="icon-xs" disabled={disabled || uploading}
         aria-label={`移除${LABELS[kind]}`} onClick={() => {
@@ -111,9 +125,9 @@ export default function PublicationArtworkFields({ defaultCover, artwork, images
   return <div className="studio-publication-artwork">
     {artworkHeader('cover', coverSource?.name ?? (cover ? '素材已移除' : retainedCover ? '沿用已发布封面' : '默认封面'), Boolean(cover || retainedCover))}
     <div className="studio-publication-artwork-slot">
-      {picker ? <div className="studio-publication-picker" role="region" aria-label={`${LABELS[picker]}素材`}>
+      {picker ? <div ref={pickerPanel} className="studio-publication-picker" role="region" aria-label={`${LABELS[picker]}素材`}>
         <div className="studio-publication-picker-tools">
-          <Input type="search" autoFocus aria-label={`搜索${LABELS[picker]}素材`} placeholder="搜索图片" value={query}
+          <Input type="search" aria-label={`搜索${LABELS[picker]}素材`} placeholder="搜索图片" value={query}
             onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
           <Label className="studio-publication-upload">
             <Upload size={14} aria-hidden="true" />{uploading ? '正在上传…' : '上传图片'}

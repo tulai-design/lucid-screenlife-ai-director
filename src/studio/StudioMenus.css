@@ -42,8 +42,6 @@
 :is(.studio-send-options, .studio-project-menu) kbd { margin-left: auto; color: var(--menu-muted); }
 :is(.studio-send-options, .studio-project-menu) [data-highlighted], .studio-composer [data-model-selector-panel] [role='radio']:hover,
 .studio-project-options[data-slot] [data-slot='select-item'][data-highlighted] { background: var(--menu-hover); }
-.studio-composer :is([data-model-selector-panel], [data-context-panel]) :is(button, [role='slider']):focus-visible,
-.studio-project-options [role='option']:focus-visible:not([data-state='checked']) { outline: 2px solid var(--menu-accent); outline-offset: -2px; }
 
 /* Project and episode selectors */
 [data-slot='select-content'].studio-project-options {

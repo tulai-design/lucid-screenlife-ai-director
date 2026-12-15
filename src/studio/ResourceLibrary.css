@@ -91,7 +91,6 @@
   border: 0; background: transparent; border-radius: 50%; cursor: pointer; color: var(--studio-muted);
 }
 .studio-library-tile:hover strong, .studio-library-tile:focus-within strong { color: var(--page-accent); }
-.studio-library button:focus-visible { outline: 2px solid var(--page-accent); outline-offset: 2px; }
 .studio-library[data-mode='list'] .studio-library-section ul { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .studio-library[data-mode='list'] .studio-library-open { flex-direction: row; align-items: center; gap: 16px; padding: 8px 54px 8px 8px; }
 .studio-library[data-mode='list'] .studio-library-caption { flex: 1; padding: 0; }

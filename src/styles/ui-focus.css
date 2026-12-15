@@ -1,0 +1,21 @@
+/* Portaled controls live outside the page root. Keep the stage documents independent. */
+body:has(#root :is(.studio, .studio-demo, .studio-login, .cinema-root, .published-replay-page, .support-page)) {
+  --focus-light: inset 0 -9px 18px -6px rgb(71 151 255 / 44%),
+    inset 0 0 24px rgb(116 148 255 / 18%), 0 3px 16px -4px rgb(76 139 255 / 50%);
+  --focus-wash: radial-gradient(ellipse 58% 155% at 9% 115%, rgb(62 174 255 / 21%), transparent 84%),
+    radial-gradient(ellipse 52% 130% at 54% 125%, rgb(147 110 255 / 15%), transparent 90%);
+
+  :is(button, a[href], summary, [role='option'], [role='menuitem'], [role='menuitemradio'],
+    [role='slider'], [role='button'], [tabindex='0'], [data-message-id]):focus-visible:not(input, textarea),
+  .cinema-volume-control input:focus-visible {
+    @media (forced-colors: none) { outline: none; }
+    box-shadow: var(--focus-light);
+  }
+
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}

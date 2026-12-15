@@ -26,17 +26,28 @@ export function SearchModal({
       setQuery('');
       return;
     }
+    const opener = document.activeElement;
     const raf = requestAnimationFrame(() => inputRef.current?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
+      } else if (event.key === 'Tab') {
+        const field = inputRef.current;
+        const buttons = field?.closest('[role="dialog"]')?.querySelectorAll<HTMLButtonElement>('button:enabled');
+        const last = buttons?.[buttons.length - 1];
+        if (field && last && event.target === (event.shiftKey ? field : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : field).focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKeyDown);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, [open, onClose]);
 
@@ -92,7 +103,7 @@ export function SearchModal({
             <button
               type="button"
               className="cinema-search-clear"
-              onClick={() => setQuery('')}
+              onClick={() => { setQuery(''); inputRef.current?.focus(); }}
               aria-label="清空搜索"
             >
               <X size={15} />

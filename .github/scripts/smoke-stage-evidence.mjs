@@ -25,6 +25,25 @@ try {
   await page.goto(origin);
   const gallery = '.cinema-sidebar a[href="/simulator"]';
   await page.waitForSelector(gallery, { visible: true });
+  await page.setViewport({ width: 1280, height: 500 });
+  await page.waitForSelector('.cinema-home-stack');
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => {
+    const main = document.querySelector('.cinema-main');
+    return main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 1;
+  });
+  assert.deepEqual(await page.evaluate(() => {
+    const sidebar = document.querySelector('.cinema-sidebar');
+    const main = document.querySelector('.cinema-main');
+    const positions = () => [window.scrollY, sidebar.scrollTop, main.scrollTop];
+    main.scrollTop = 132;
+    const right = positions();
+    sidebar.scrollTop = 65;
+    const left = positions();
+    sidebar.scrollTop = main.scrollTop = 0;
+    return [right, left];
+  }), [[0, 0, 132], [0, 65, 132]], 'Each side of the cinema must scroll independently');
+  await page.setViewport({ width: 1440, height: 960 });
   const sidebar = () => page.$$eval('.cinema-nav-groups :is(button, a)', items =>
     items.map(item => [item.querySelector('span')?.textContent, item.offsetLeft, item.offsetTop, item.offsetWidth]));
   const homeNav = await sidebar();
@@ -35,9 +54,20 @@ try {
   assert.deepEqual(await sidebar(), homeNav);
   assert.equal(await page.$eval(gallery, link => link.getAttribute('aria-current')), 'page');
   await page.click('.cinema-sidebar-search');
-  await page.waitForSelector('.cinema-search-dialog input', { visible: true });
+  await page.waitForSelector('.cinema-search-dialog input:focus', { visible: true });
+  assert.equal(await page.$eval('.cinema-search-dialog input', el => getComputedStyle(el).outlineStyle), 'none');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Tab');
+  await page.keyboard.up('Shift');
+  await page.waitForSelector('.cinema-search-dialog button:focus-visible');
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('.cinema-search-dialog input:focus');
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('.cinema-search-close:focus-visible');
+  assert.notEqual(await page.$eval('.cinema-search-close', el => getComputedStyle(el).boxShadow), 'none');
   await page.keyboard.press('Escape');
   await page.waitForSelector('.cinema-search-dialog', { hidden: true });
+  await page.waitForSelector('.cinema-sidebar-search:focus');
   await page.click('.cinema-nav-group:first-child button:nth-of-type(2)');
   await page.waitForSelector('.cinema-root[data-view="home"]');
   assert.equal(new URL(page.url()).searchParams.get('tab'), 'catalog');

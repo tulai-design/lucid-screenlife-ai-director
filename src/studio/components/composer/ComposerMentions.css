@@ -54,9 +54,6 @@
 }
 .studio-composer [data-context-chip] > button:focus-visible {
   border-radius: 999px;
-  outline: 2px solid var(--mention-accent-ink);
-  outline-offset: -2px;
-  box-shadow: none;
 }
 
 /* Preserve the exact metrics of the transparent textarea above this text. */

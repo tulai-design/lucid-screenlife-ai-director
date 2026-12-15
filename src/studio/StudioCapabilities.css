@@ -1,12 +1,11 @@
 /* The switch changes availability. A service can still need configuration. */
-:is(.studio-skills-page, .studio-tools-page) [data-slot='switch'] {
+:is(.studio-skills-page, .studio-tools-page, .pub-setting) [data-slot='switch'] {
   position: relative; height: 24px; width: 42px; border: 0; background: light-dark(#abb4c4, #465165); cursor: pointer;
 }
-:is(.studio-skills-page, .studio-tools-page) [data-slot='switch']::before { content: ''; position: absolute; inset: -8px -2px; }
-:is(.studio-skills-page, .studio-tools-page) [data-slot='switch-thumb'] { width: 18px; height: 18px; box-shadow: none; translate: 3px 0; }
-:is(.studio-skills-page, .studio-tools-page) [data-slot='switch'][data-state='checked'] { background: var(--page-accent); }
-:is(.studio-skills-page, .studio-tools-page) [data-slot='switch-thumb'][data-state='checked'] { translate: 21px 0; background: light-dark(white, #123466); }
-:is(.studio-skills-page, .studio-tools-page) button:focus-visible { outline: 2px solid var(--page-accent); outline-offset: 1px; }
+:is(.studio-skills-page, .studio-tools-page, .pub-setting) [data-slot='switch']::before { content: ''; position: absolute; inset: -8px -2px; }
+:is(.studio-skills-page, .studio-tools-page, .pub-setting) [data-slot='switch-thumb'] { width: 18px; height: 18px; box-shadow: none; translate: 3px 0; }
+:is(.studio-skills-page, .studio-tools-page, .pub-setting) [data-slot='switch'][data-state='checked'] { background: var(--page-accent); }
+:is(.studio-skills-page, .studio-tools-page, .pub-setting) [data-slot='switch-thumb'][data-state='checked'] { translate: 21px 0; background: light-dark(white, #123466); }
 :is(.studio-skills-page, .studio-tools-page) .studio-dialog-error { margin: 0 0 14px; }
 .studio-dialog.studio-skill-editor-dialog { --modal-width: 660px; }
 .studio-skill-editor-dialog .studio-details-form .studio-skill-editor { min-height: 180px; max-height: 36dvh; font: 13px/1.7 var(--studio-mono); }

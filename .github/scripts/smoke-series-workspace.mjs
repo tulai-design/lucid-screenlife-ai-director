@@ -343,8 +343,16 @@ try {
   assert.equal(await page.$eval('.studio-publication-title-preview', element => element.dataset.titleFont), 'serif');
   await page.click('button[aria-label="从素材库选择封面"]');
   await page.waitForSelector('.studio-publication-picker button[title="夜景封面.jpg"]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('button[aria-label="从素材库选择封面"]:focus');
   const desktop = page.viewport();
   await page.setViewport({ width: 320, height: 690 });
+  await page.click('button[aria-label="从素材库选择封面"]');
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.studio-publication-picker')?.getBoundingClientRect();
+    const form = document.querySelector('.studio-publish-form').getBoundingClientRect();
+    return panel && panel.top >= form.top && panel.bottom <= form.bottom;
+  });
   await page.waitForFunction(() => document.querySelector('.studio-publish-form').clientWidth <= 320);
   assert.ok(await page.$eval('.studio-publish-form', form => form.scrollWidth <= form.clientWidth + 1), 'Cover picker overflows on mobile');
   await page.setViewport(desktop);

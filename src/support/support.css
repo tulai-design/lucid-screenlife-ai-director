@@ -1,4 +1,5 @@
 @import '../styles/ui-fonts.css';
+@import '../styles/ui-focus.css';
 
 html:has(.support-page), body:has(.support-page) {
   margin: 0;
@@ -28,7 +29,6 @@ html:has(.support-page), body:has(.support-page) {
   -webkit-tap-highlight-color: transparent;
   transition: color 160ms, background-color 160ms, box-shadow 200ms;
 }
-:is(.support-page, .support-dialog) :is(a, button):focus-visible { outline: 2px solid #a3c9ff; outline-offset: 4px; }
 .support-page {
   display: flex;
   flex-direction: column;

@@ -18,7 +18,6 @@
 .studio-episode-layout [data-slot='button'], .studio-episode-empty [data-slot='button'] {
   border: none; border-radius: 22px; box-shadow: none; gap: 8px; color: var(--studio-ink); height: 38px; padding: 0 14px; font-size: 13px;
 }
-.studio-episode-page :is(button, [role='tab']):focus-visible { outline: 2px solid var(--episode-accent); outline-offset: 2px; }
 .studio-episode-hero {
   --picture-radius: 0;
   grid-area: still; display: flex; flex-direction: column; align-items: flex-start; justify-content: end;
@@ -54,12 +53,11 @@
   gap: 12px; margin-right: 5px; padding-inline: 20px 16px; font-size: 14px; color: #122239; background: #fff; font-weight: 600;
 }
 .studio-episode-actions [data-slot='button'].studio-episode-continue:hover { background: #e4f0ff; }
-.studio-episode-hero button:focus-visible { outline-color: white; }
 
 @container (min-width: 844px) {
   .studio-episode-layout[data-single] .studio-episode-hero { min-height: clamp(296px, 30cqw, 380px); padding-right: 40%; }
-  .studio-episode-layout[data-single] .studio-project-frame { left: 25%; mask-image: linear-gradient(90deg, transparent, #000 40%); }
-  .studio-episode-layout[data-single] .studio-project-light { display: block; opacity: .95; filter: blur(38px) saturate(1.4); transform: scale(1.22); }
+  .studio-episode-layout[data-single] .studio-episode-still .studio-project-frame { left: 25%; mask-image: linear-gradient(90deg, transparent, #000 40%); }
+  .studio-episode-layout[data-single] .studio-episode-still .studio-project-light { display: block; opacity: .95; filter: blur(38px) saturate(1.4); transform: scale(1.22); }
   .studio-episode-layout[data-single] .studio-episode-hero::after {
     background: linear-gradient(90deg, #070e1acc, #070e1a66 48%, transparent 82%), linear-gradient(0deg, #070e1a80, transparent 70%);
   }
@@ -77,7 +75,6 @@
   background: var(--episode-soft); border-radius: 22px; height: 36px; color: var(--studio-muted); padding: 0 3px 0 13px;
 }
 .studio-episode-search > svg { flex: none; }
-.studio-episode-search:focus-within { outline: 2px solid var(--episode-accent); outline-offset: 1px; }
 .studio .studio-episode-search input[data-slot='input'] {
   padding: 0; min-width: 0; height: 100%; border: 0; outline: none; box-shadow: none; background: none; color: var(--studio-ink); font-size: 13px;
 }

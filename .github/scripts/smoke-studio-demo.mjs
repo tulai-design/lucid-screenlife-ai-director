@@ -59,7 +59,32 @@ try {
     await visible('.tl-editor');
     await visible('.tl-number input');
     await click('[aria-label=关闭剪辑]');
-    for (const name of ['/projects', '/episodes', '/resources', '/skills', '/tools', '/settings', '']) await section(name);
+    for (const name of ['/projects', '/episodes', '/resources', '/skills', '/tools']) await section(name);
+    // Wait for the lazy page, not just the route. The demo has no real service endpoints.
+    const imageTool = '.studio-service-card[data-tool="generate_image"]';
+    const mediaTool = '.studio-service-card[data-tool="generate_media"]';
+    const toolSearch = '.studio-tools-page input[aria-label="搜索工具或角色"]';
+    await visible(`${imageTool} [role="switch"]:enabled`);
+    await visible(mediaTool);
+    assert.equal(await page.$eval(`${imageTool} .studio-service-fields small`, el => el.textContent), 'APIMart');
+    assert.ok(await page.$(`${imageTool} [aria-label^="配置"]:disabled`));
+    await click(toolSearch);
+    assert.ok(await page.$eval(toolSearch, input => {
+      const field = getComputedStyle(input);
+      const surface = getComputedStyle(input.closest('.studio-page-search'));
+      return field.outlineStyle === 'none' && field.boxShadow === 'none' && surface.backgroundImage.includes('radial-gradient');
+    }), 'Search should light the whole field without a second focus ring');
+    await page.keyboard.type('generate_image');
+    await page.waitForSelector(mediaTool, { hidden: true });
+    await visible(imageTool);
+    await page.keyboard.press('Escape');
+    await visible(mediaTool);
+    await click(`${imageTool} [role="switch"]`);
+    await visible(`${imageTool} [role="switch"][aria-checked="false"]`);
+    await click(`${imageTool} [role="switch"]`);
+    await visible(`${imageTool} [role="switch"][aria-checked="true"]`);
+    await section('/settings');
+    await section('');
     await click('[aria-label=剧本]');
     await visible(editor);
     assert.match(await page.$eval(editor, el => el.value), /晚霞染红/);

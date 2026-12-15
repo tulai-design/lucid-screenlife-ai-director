@@ -72,9 +72,6 @@
   background: color-mix(in srgb, var(--studio-ink) 5%, var(--sheet)); color: var(--studio-ink); font: inherit;
 }
 .studio-modal [data-slot='input'] { height: 44px; }
-.studio-modal :is([data-slot='input'], [data-slot='textarea']):focus {
-  background: var(--sheet); border-color: var(--accent); box-shadow: 0 0 0 3px var(--studio-blue-wash); outline: none;
-}
 .studio-modal .studio-dialog-error { font-size: 13px; overflow-wrap: anywhere; max-height: 20dvh; overflow-y: auto; padding: 4px var(--gutter); }
 
 /* Invite directly from the same portraits as on the welcome screen. */

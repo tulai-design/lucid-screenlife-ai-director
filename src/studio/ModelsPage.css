@@ -51,7 +51,6 @@
 .studio-model-crew:has([data-role='director'] [data-state='open']) [data-follows='true'] .studio-role-select {
   background: color-mix(in srgb, var(--model-accent) 16%, transparent);
 }
-.studio-role-select:focus-visible { outline: 2px solid var(--model-accent); }
 .studio-model-services { display: flex; flex-direction: column; gap: 36px; min-width: 0; }
 .studio-model-entry { display: flex; align-items: center; gap: 2px; min-height: 72px; margin-right: -8px; }
 .studio-model-entry button:first-child { flex: 1; }
@@ -200,11 +199,9 @@
   background: light-dark(white, #222b3c); box-shadow: 0 10px 42px light-dark(rgb(18 32 64 / 16%), rgb(0 7 20 / 40%));
 }
 .studio-settings-options [data-slot='select-item'] { min-height: 39px; padding-left: 11px; border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }
-.studio-settings-options [role='option']:focus-visible { outline-offset: -2px; }
 .studio-settings-options [data-slot='select-item'][data-highlighted] { background: var(--studio-divider); }
 .studio-settings-options [data-slot='select-item'][data-state='checked'] { color: light-dark(#245ec6, #b5d1ff); background: var(--studio-blue-wash); }
 .studio-settings-options .studio-model-choice { white-space: normal; }
-.studio-role-tabs [role='tab']:focus-visible, .studio-model-fields [data-slot='select-trigger']:focus-visible { outline: 2px solid var(--accent); }
 @media (max-width: 520px) {
   .studio-role-dialog [data-slot='dialog-header'] { padding-bottom: 13px; }
   .studio-role-dialog .studio-crew-portrait .studio-member-icon { width: 40px; height: 40px; }

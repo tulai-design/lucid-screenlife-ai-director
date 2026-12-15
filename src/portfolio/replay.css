@@ -1,4 +1,5 @@
 @import '../styles/ui-fonts.css';
+@import '../styles/ui-focus.css';
 
 body:has(.published-replay-page) { margin: 0; }
 .published-replay-page { height: 100dvh; position: relative; overflow: clip; background: #101216; }

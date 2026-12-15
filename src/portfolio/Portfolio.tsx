@@ -878,7 +878,9 @@ export default function Portfolio() {
   const [stageCover, setStageCover] = useState<string>(STAGES[0]?.cover ?? '');
   const [spotlightIndex, setSpotlightIndex] = useState(0);
   const [selectedGenre, setSelectedGenre] = useState<string>('全部');
+  const mainRef = useRef<HTMLElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   const [progressMap, setProgressMap] = useState<WatchProgress[]>(() => readProgress());
   const [watchlist, setWatchlist] = useState<string[]>(() => readWatchlist());
@@ -911,8 +913,10 @@ export default function Portfolio() {
 
   // Browser back/forward sync
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       const next = parseRoute();
+      const top = event.state?.contentTop ?? 0;
+      requestAnimationFrame(() => mainRef.current?.scrollTo({ top }));
       setRoute(next);
       if (!next.autoPlay) {
         setPlayingSession(null);
@@ -922,17 +926,21 @@ export default function Portfolio() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Cmd/Ctrl + K search shortcut
+  // With the document fixed, page scrolling keys need a target before the first click.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || playingSession) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setSearchOpen((open) => !open);
+      } else if (event.target === document.body && !searchOpen && !event.altKey && !event.metaKey && !event.ctrlKey
+        && ['PageDown', 'PageUp', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) {
+        mainRef.current?.focus({ preventScroll: true });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [playingSession, searchOpen]);
 
   // Simulator examples stay playable even when hidden from the cinema.
   const works = useMemo(() => [
@@ -972,11 +980,12 @@ export default function Portfolio() {
   const navigate = useCallback(({ workId, episodeId, autoPlay = false, tab = activeTab }: Partial<RouteState> = {}) => {
     const nextUrl = workId ? buildRouteUrl(workId, episodeId, autoPlay) : tabHref(tab);
     if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.replaceState({ ...window.history.state, contentTop: mainRef.current?.scrollTop ?? 0 }, '');
       window.history.pushState({ tab }, '', nextUrl);
     }
     setRoute({ tab, workId, episodeId, autoPlay });
     if (!autoPlay) {
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      mainRef.current?.scrollTo({ top: 0 });
     }
   }, [activeTab]);
 
@@ -1195,22 +1204,21 @@ export default function Portfolio() {
           </nav>
         </aside>
 
-        {/* Mobile Floating Top Header (Home View) */}
-        {!route.workId && (
-          <header className="cinema-mobile-header">
-            <LucidLogo className="cinema-logo" onClick={goHome} />
-            <Button asChild variant="ghost" className="cinema-mobile-support">
-              <a href={SUPPORT_PATH} aria-label="支持入戏与加入交流群"><Heart size={17} aria-hidden="true" /></a>
-            </Button>
-            <a href={STUDIO_PATH} className="cinema-mobile-studio">
-              <Clapperboard size={15} aria-hidden="true" />
-              <span>导演台</span>
-            </a>
-          </header>
-        )}
+        <main ref={mainRef} tabIndex={-1} className="cinema-main">
+          {/* Mobile Floating Top Header (Home View) */}
+          {!route.workId && (
+            <header className="cinema-mobile-header">
+              <LucidLogo className="cinema-logo" onClick={goHome} />
+              <Button asChild variant="ghost" className="cinema-mobile-support">
+                <a href={SUPPORT_PATH} aria-label="支持入戏与加入交流群"><Heart size={17} aria-hidden="true" /></a>
+              </Button>
+              <a href={STUDIO_PATH} className="cinema-mobile-studio">
+                <Clapperboard size={15} aria-hidden="true" />
+                <span>导演台</span>
+              </a>
+            </header>
+          )}
 
-        {/* Main Scrollable Viewport */}
-        <main className="cinema-main">
           {route.workId ? (
             activeWork ? (
               <WorkDetailView
@@ -1658,7 +1666,7 @@ export default function Portfolio() {
       {/* Spotlight Search Modal */}
       <SearchModal
         open={searchOpen}
-        onClose={() => setSearchOpen(false)}
+        onClose={closeSearch}
         works={playableWorks}
         onOpenWork={handleOpenWork}
         onPlayWork={handlePlayEpisode}

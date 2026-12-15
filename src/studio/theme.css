@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "../styles/ui-fonts.css";
+@import "../styles/ui-focus.css";
 @import "streamdown/styles.css";
 
 @source "../../node_modules/streamdown/dist";
@@ -132,4 +133,27 @@
   html {
     @apply font-sans;
     }
+}
+
+/* Search owns one focus surface, including its icon. The composer has its own lighting. */
+:is(.studio, .studio-dialog, .studio-login, .studio-demo) :is(input[data-slot='input'], textarea[data-slot='textarea']):focus:not(.sr-only) {
+  caret-color: light-dark(#1e59be, #a4d6ff);
+  &:not([aria-invalid='true']) {
+    background-image: var(--focus-wash);
+    box-shadow: 0 4px 16px -6px rgb(86 141 255 / 35%);
+  }
+}
+:is(.studio-page-search, .studio-project-search, .studio-episode-search, .tl-input-wrap):has(input:focus) {
+  background-image: var(--focus-wash);
+  box-shadow: 0 4px 14px -7px rgb(74 140 255 / 42%);
+}
+:is(.studio, .studio-dialog, .studio-demo) :is(.studio-page-search, .studio-project-search, .studio-episode-search, .tl-input-wrap) input[data-slot='input']:focus:not(.sr-only) {
+  background-image: none;
+  box-shadow: none;
+}
+:is(.studio-page-search, .studio-project-search, .studio-episode-search, .studio-permission-filter, .studio-catalog-search):has(input:focus) > svg {
+  color: light-dark(#1e59be, #a4d6ff);
+}
+:is(.studio-publication-upload, [data-composer-toolbar] label, .dub-wave):has(input:focus-visible) {
+  box-shadow: var(--focus-light);
 }

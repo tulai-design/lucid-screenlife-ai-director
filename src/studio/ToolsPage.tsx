@@ -25,6 +25,13 @@ const services = ['web_search', 'generate_image', 'generate_media', 'generate_sp
 type ExternalTool = typeof services[number];
 const filters = ['全部', '外部服务', '项目工具', '团队协作', '已停用'] as const;
 
+// Offline demos have no endpoint. A missing host must not prevent the tool list from rendering.
+function serviceHost(baseUrl?: string) {
+  if (!baseUrl) return '';
+  try { return new URL(baseUrl).host; }
+  catch { return ''; }
+}
+
 function ServiceIcon({ id }: { id: ExternalTool }) {
   const gradient = useId();
   if (id !== 'web_search') return <StarterIcon role={id === 'generate_image' ? 'art_director' : id === 'generate_speech' ? 'sound_designer' : 'cinematographer'} />;
@@ -142,6 +149,7 @@ function ServiceDialog({ tool, settings, update, onClose }: {
 
 export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?(): void; capabilities: ReturnType<typeof useCapabilities>; roles: RoleSettings }) {
   const { settings, updateTools, toolError } = capabilities;
+  const imageHost = serviceHost(settings?.image.baseUrl);
   const [editing, setEditing] = useState<ExternalTool>();
   const [voicesOpen, setVoicesOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -203,7 +211,7 @@ export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?
               return <section key={id} className="studio-service-card" data-tool={id} aria-label={info.name}>
                 <div className="studio-service-head">
                   <ServiceIcon id={id} />
-                  <span data-ready={enabled && ready}>{!settings ? '未读取' : !enabled ? '已停用' : ready ? '已配置' : '待配置'}</span>
+                  <span data-ready={enabled && ready}>{!settings ? '未读取' : !enabled ? '已停用' : demoWorkspace ? '示例' : ready ? '已配置' : '待配置'}</span>
                   {toggle(id)}
                 </div>
                 <h3>{info.name}</h3>
@@ -218,7 +226,7 @@ export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?
                       <SelectContent className="studio-project-options" position="popper">{SEARCH_SERVICES.map(key => <SelectItem key={key} value={key}>{SEARCH_NAMES[key]}</SelectItem>)}</SelectContent>
                     </Select>
                   </> : <>
-                    <small>APIMart{settings && ` · ${new URL(settings.image.baseUrl).host}`}</small>
+                    <small>APIMart{imageHost && ` · ${imageHost}`}</small>
                     <strong>{id === 'generate_media' ? 'Suno · Seed Audio · 视频' : IMAGE_MODELS[settings?.image.model ?? 'gpt-image-2.6-ext']}</strong>
                   </>}
                 </div>
@@ -247,7 +255,9 @@ export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?
         {!external.length && groups.every(group => !group.ids.length) && <p role="status" className="studio-index-empty">
           {filter === '已停用' && !term ? '没有已停用的工具' : '没有匹配的工具'}
         </p>}
-        <p className="studio-tools-note">工具配置和 API Key 保存在导演服务的配置目录。每位成员的工具权限可在「角色与模型」中调整。</p>
+        <p className="studio-tools-note">{demoWorkspace
+          ? '自由体验使用示例数据，不会调用外部服务。工具开关和搜索服务的选择仅在本次体验中生效。'
+          : '工具配置和 API Key 保存在导演服务的配置目录。每位成员的工具权限可在「角色与模型」中调整。'}</p>
       </div>
     </StudioPageFrame>
     {voicesOpen && <CustomVoiceManager onClose={() => setVoicesOpen(false)} />}

@@ -1,4 +1,5 @@
 @import '../styles/ui-fonts.css';
+@import '../styles/ui-focus.css';
 
 /* ==========================================================================
    入戏 · Lucid — 作品集
@@ -9,7 +10,7 @@ body:has(.cinema-root) {
   margin: 0;
   background: #07080a;
   color: #f5f5f7;
-  overflow-x: clip;
+  overflow: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -37,7 +38,8 @@ body:has(.cinema-root) {
   --cinema-sidebar-w: 236px;
 
   position: relative;
-  min-height: 100dvh;
+  box-sizing: border-box;
+  height: 100dvh;
   padding: clamp(16px, 2.2vw, 32px);
   color: var(--cinema-ink);
   font-family: var(--font-ui);
@@ -61,11 +63,6 @@ body:has(.cinema-root) {
   font: inherit;
   color: inherit;
   cursor: pointer;
-}
-
-.cinema-root :is(a, button, input, [tabindex]):focus-visible {
-  outline: 2px solid var(--cinema-white);
-  outline-offset: 2px;
 }
 
 /* Ambient Cinematic Aura behind spatial window */
@@ -104,7 +101,8 @@ body:has(.cinema-root) {
   display: grid;
   grid-template-columns: var(--cinema-sidebar-w) minmax(0, 1fr);
   width: min(100%, 1520px);
-  min-height: calc(100dvh - clamp(32px, 4.4vw, 64px));
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
   margin-inline: auto;
   border-radius: var(--cinema-radius-shell);
   background: var(--cinema-shell-bg);
@@ -114,6 +112,24 @@ body:has(.cinema-root) {
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(42px) saturate(145%);
   overflow: clip;
+}
+
+/* Each pane owns its scroll position, even on short laptop screens. */
+.cinema-sidebar, .cinema-main {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(193, 210, 242, .30) transparent;
+  scroll-padding-block: 18px 100px;
+}
+.cinema-sidebar > * { flex: none; }
+@media (max-width: 1260px) {
+  .cinema-root:has(.cinema-floating-dock) .cinema-sidebar { padding-bottom: 96px; }
+}
+.cinema-root:has(.cinema-search-dialog, .cinema-player) :is(.cinema-sidebar, .cinema-main) { overflow-y: hidden; }
+@media (hover: hover) {
+  :is(.cinema-sidebar, .cinema-main):not(:hover, :focus-within) { scrollbar-color: transparent transparent; }
 }
 
 /* Left Sidebar */
@@ -258,6 +274,7 @@ body:has(.cinema-root) {
 }
 
 /* Main Content Viewport */
+.cinema-main:focus { outline: none; }
 .cinema-main {
   min-width: 0;
   padding: 26px clamp(20px, 2.8vw, 38px) 108px;
@@ -1831,6 +1848,13 @@ body:has(.cinema-root) {
   border-bottom: 1px solid var(--cinema-border);
 }
 
+.cinema-search-input-row:has(input:focus) {
+  background-image: var(--focus-wash);
+  border-bottom-color: transparent;
+}
+.cinema-search-input-row:has(input:focus) .cinema-search-icon { color: #a4d6ff; }
+.cinema-search-input-row input { caret-color: #a4d6ff; }
+
 .cinema-search-icon {
   color: var(--cinema-ink-muted);
   flex: none;
@@ -2605,7 +2629,6 @@ html:has(.cinema-player) { overflow: hidden; }
   .cinema-shell {
     display: block;
     width: 100%;
-    min-height: 100dvh;
     border-radius: 0;
     border: 0;
     background: transparent;
@@ -2653,6 +2676,9 @@ html:has(.cinema-player) { overflow: hidden; }
   }
 
   .cinema-main {
+    position: relative;
+    height: 100%;
+    scrollbar-width: none;
     padding: 0 0 calc(108px + env(safe-area-inset-bottom));
   }
 

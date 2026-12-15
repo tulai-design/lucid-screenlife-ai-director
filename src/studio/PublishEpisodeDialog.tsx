@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import type { StageFraming } from '../director/stageApi';
-import PublicationArtworkFields from './PublicationArtworkFields';
+import PublicationArtworkFields, { type ArtworkKind } from './PublicationArtworkFields';
 import { encodePublicationImage, publicationImages, type ArtworkSource } from './publicationImages';
 import { isPublicationTitleFont, PUBLICATION_TITLE_FONTS, type PublicationArtwork } from '../portfolio/publicationArtwork';
 import { publicationReplay } from './publicationReplay';
@@ -53,6 +53,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   const dirty = hasArtworkPatch || title !== baseline.title || description !== baseline.description || genre !== baseline.genre;
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
+  const [picker, setPicker] = useState<ArtworkKind>();
   const [confirmRemoval, setConfirmRemoval] = useState<'episode' | 'work'>();
   const wholeWork = confirmRemoval === 'work';
   const removalLabel = wholeWork ? '整部作品' : '本集';
@@ -154,7 +155,13 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending && !imageUploading) onClose(); }}>
-    <StudioModal className={`studio-publish-dialog${confirmRemoval || saved ? '' : ' studio-publish-details'}`} showCloseButton={!pending && !imageUploading}>
+    <StudioModal className={`studio-publish-dialog${confirmRemoval ? ' studio-delete-dialog' : saved ? '' : ' studio-publish-details'}`}
+      showCloseButton={!pending && !imageUploading} onEscapeKeyDown={event => {
+        if (picker && !confirmRemoval && !saved) {
+          event.preventDefault();
+          if (!imageUploading && !event.isComposing) setPicker(undefined);
+        }
+      }}>
       <DialogHeader>
         <DialogTitle>{confirmRemoval ? '下架' + removalLabel : saved ? '本集已发布' : published ? '更新已发布的剧集' : '发布本集'}</DialogTitle>
         <DialogDescription>{wholeWork ? `《${work?.title}》` : episodeLabel(episode)}</DialogDescription>
@@ -175,11 +182,14 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
             <div className="studio-publish-fields">
               <Label htmlFor="publish-title">作品名称</Label>
               <Input id="publish-title" disabled={pending || loading} value={title} onChange={event => changeDetails({ title: event.target.value })} required maxLength={PUBLISH_LIMITS.title} />
-              <Label htmlFor="publish-description">作品简介</Label>
-              <Textarea id="publish-description" disabled={pending || loading} value={description} onChange={event => changeDetails({ description: event.target.value })} rows={4} maxLength={PUBLISH_LIMITS.description} />
+              <div className="studio-publish-label">
+                <Label htmlFor="publish-description">作品简介</Label>
+                <span>{description.length} / {PUBLISH_LIMITS.description}</span>
+              </div>
+              <Textarea id="publish-description" placeholder="写几句放映厅里展示的故事简介" disabled={pending || loading} value={description} onChange={event => changeDetails({ description: event.target.value })} rows={4} maxLength={PUBLISH_LIMITS.description} />
               <Label htmlFor="publish-genre">类型（选填）</Label>
               <Input id="publish-genre" disabled={pending || loading} value={genre} onChange={event => changeDetails({ genre: event.target.value })} placeholder="例如悬疑、青春" maxLength={PUBLISH_LIMITS.genre} />
-              <Label htmlFor="publish-title-font">文字标题字体</Label>
+              <Label htmlFor="publish-title-font">标题字体</Label>
               <Select value={titleFont} disabled={pending || loading} onValueChange={value => {
                 if (isPublicationTitleFont(value)) { setArtworkPatch(previous => ({ ...previous, titleFont: value })); setDraftSaved(false); }
               }}>
@@ -189,7 +199,8 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
                 </SelectContent>
               </Select>
             </div>
-            <PublicationArtworkFields defaultCover={productionManifest(episode.stageId).defaultPublicationCover} artwork={artwork} images={availableImages} publishedCover={published?.coverUrl} publishedTitle={published?.titleImageUrl}
+            <PublicationArtworkFields picker={picker} setPicker={setPicker}
+              defaultCover={productionManifest(episode.stageId).defaultPublicationCover} artwork={artwork} images={availableImages} publishedCover={published?.coverUrl} publishedTitle={published?.titleImageUrl}
               title={title.trim() || project.title} titleFont={titleFont}
               disabled={pending || loading} onChange={patch => { setArtworkPatch(previous => ({ ...previous, ...patch })); setDraftSaved(false); }}
               onUpload={async file => {
@@ -207,7 +218,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
             <div className="studio-publish-status" data-error={Boolean(replay.error)}>
               <Info size={14} aria-hidden="true" />
               <div>
-                <p>{replay.error ?? `发布到首页 · ${productionManifest(episode.stageId).shortName} 剧本及 ${replay.files?.length ?? 0} 项素材（${framing.preset} 播放）`}</p>
+                <p>{replay.error ?? `放映厅 · ${productionManifest(episode.stageId).shortName} · ${framing.preset} · ${replay.files?.length ?? 0} 项素材`}</p>
                 {draftSaved && <p role="status">草稿已保存</p>}
                 {published?.videoUrl && <p>更新后将以浏览器回放替换旧 MP4。</p>}
               </div>

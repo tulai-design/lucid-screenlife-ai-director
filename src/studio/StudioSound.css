@@ -13,7 +13,6 @@
 .dub-desk .dub-recording > a[data-size^='icon'] { width: 37px; height: 37px; flex: none; }
 .dub-desk :is(.dub-main,.dub-rail,footer) [data-slot='button']:not(.dub-line,.dub-audit) { border-radius: 24px; border: 0; box-shadow: none; font-size: 13px; }
 .dub-desk :is(.dub-main,.dub-rail) [data-variant='outline'] { background: color-mix(in srgb, var(--studio-ink) 7%, transparent); }
-.dub-desk .dub-line:focus-visible { outline-offset: -2px; box-shadow: none; }
 .dub-desk [data-variant='outline']:hover:enabled { background: var(--studio-blue-wash); color: var(--accent); }
 .dub-split { display: grid; grid-template-columns: minmax(255px, 31%) minmax(0,1fr); gap: 20px; min-height: 0; flex: 1; margin-inline: var(--gutter); }
 .dub-main,.dub-rail { min-width: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--studio-border-strong) transparent; overscroll-behavior: contain; }
