@@ -65,6 +65,30 @@ try {
   assert.ok(Math.abs(await stage.$eval('[data-director-video]', video => video.currentTime) - paused) < .1);
   await page.click('[aria-label="继续播放"]');
   await page.waitForSelector('[aria-label="重播"]');
+  const galgame = await fetch(origin + '/api/director/publish', { method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({
+      stageBinding: { stageId: 'galgame', engineVersion: 'galgame-stage/1', capabilityVersion: 'galgame-capabilities/1' },
+      projectId: 'galgame-verification', episodeId: 'pilot', episodeNumber: 1, projectTitle: '放学以后', episodeTitle: '站台',
+      projectDescription: '', episodeDescription: '', baseUrl: null, framing: { preset: '16:9', stageScale: 'large' },
+      script: [{ op: 'work', title: '放学以后' }, { op: 'bg.show', id: 'bg', asset: 'station.night' },
+        { op: 'say', id: 'line', text: '末班车到了。' }, { op: 'end', id: 'done', text: '完' }].map(item => JSON.stringify(item)).join('\n'),
+    }) });
+  const novel = await galgame.json();
+  assert.equal(galgame.status, 201, JSON.stringify(novel));
+  await page.goto(origin);
+  const card = '[aria-label="查看《放学以后》详情与选集"]';
+  await page.waitForSelector(card);
+  await page.goto(origin + novel.episodes[0].replayUrl);
+  await page.waitForSelector('[aria-label="播放"]:not(:disabled)');
+  await page.click('[aria-label="播放"]');
+  await page.waitForSelector('[aria-label="重播"]');
+  const withdrawal = await fetch(origin + '/api/director/publish', { method: 'DELETE',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId: novel.id, scope: 'work', updatedAt: novel.updatedAt }) });
+  assert.equal(withdrawal.status, 200);
+  await page.goto(origin);
+  await page.waitForSelector('[aria-label="查看《媒体验收》详情与选集"]');
+  assert.equal(await page.$(card), null);
   await browser.close(); browser = undefined;
   const exportUrl = origin + '/api/director/export';
   const retryHeaders = { ...headers, 'x-lucid-export-request': crypto.randomUUID() };

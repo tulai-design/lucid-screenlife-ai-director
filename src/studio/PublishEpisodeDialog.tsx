@@ -53,7 +53,9 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   const dirty = hasArtworkPatch || title !== baseline.title || description !== baseline.description || genre !== baseline.genre;
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
-  const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const [confirmRemoval, setConfirmRemoval] = useState<'episode' | 'work'>();
+  const wholeWork = confirmRemoval === 'work';
+  const removalLabel = wholeWork ? '整部作品' : '本集';
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<PublishedWork>();
   const replay = useMemo(() => publicationReplay(episode.stageId, episode.script, project.baseUrl, assets), [assets, episode.stageId, episode.script, project.baseUrl]);
@@ -131,18 +133,21 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   }
 
   async function remove() {
-    const end = onStartTask('正在下架本集');
+    if (!work || !confirmRemoval) return;
+    const end = onStartTask('正在下架' + removalLabel);
     setPending(true);
     setError('');
     try {
       const response = await directorFetch(PUBLISH_API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: project.id, episodeId: episode.id }) });
+        body: JSON.stringify(wholeWork
+          ? { projectId: project.id, scope: 'work', updatedAt: work.updatedAt }
+          : { projectId: project.id, episodeId: episode.id }) });
       const result = await response.json();
       if (response.status === 401 && result.code === STUDIO_SESSION_REQUIRED) window.dispatchEvent(new Event(STUDIO_SESSION_EXPIRED));
       if (!response.ok) throw new Error(result.message || '下架失败');
       setWork(result ?? undefined);
-      setConfirmRemoval(false);
-      onNotice('已下架本集');
+      setConfirmRemoval(undefined);
+      onNotice('已下架' + removalLabel);
       onClose();
     } catch (failure) { setError(failure instanceof Error ? failure.message : '下架失败'); }
     finally { setPending(false); end(); }
@@ -151,15 +156,19 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
   return <Dialog open onOpenChange={open => { if (!open && !pending && !imageUploading) onClose(); }}>
     <StudioModal className={`studio-publish-dialog${confirmRemoval || saved ? '' : ' studio-publish-details'}`} showCloseButton={!pending && !imageUploading}>
       <DialogHeader>
-        <DialogTitle>{saved ? '本集已发布' : published ? '更新已发布的剧集' : '发布本集'}</DialogTitle>
-        <DialogDescription>{episodeLabel(episode)}</DialogDescription>
+        <DialogTitle>{confirmRemoval ? '下架' + removalLabel : saved ? '本集已发布' : published ? '更新已发布的剧集' : '发布本集'}</DialogTitle>
+        <DialogDescription>{wholeWork ? `《${work?.title}》` : episodeLabel(episode)}</DialogDescription>
       </DialogHeader>
       {confirmRemoval ? <>
-        <p className="studio-modal-body">下架后，观众将无法在作品集中播放本集。</p>
+        <p className="studio-modal-body">{wholeWork
+          ? `全部 ${work?.episodes.length} 集将从首页移除，所有公开回放链接将失效。`
+          : work?.episodes.length === 1
+            ? '这是唯一已发布的剧集。下架后作品将从首页移除，本集公开回放链接将失效。'
+            : '本集公开回放链接将失效，其他已发布剧集仍可观看。'}导演台中的剧本和素材会保留，可重新发布。</p>
         {error && <p className="studio-dialog-error" role="alert">{error}</p>}
-        <DialogFooter><Button variant="ghost" disabled={pending} onClick={() => setConfirmRemoval(false)}><ArrowLeft size={14} /> 返回</Button>
-          <Button variant="destructive" disabled={pending} onClick={() => void remove()}><Trash2 size={14} /> {pending ? '正在下架…' : '确认下架本集'}</Button></DialogFooter>
-      </> : saved ? <><p className="studio-modal-body" role="status">《{saved.title}》的观众现在可以在浏览器里回放本集。</p>
+        <DialogFooter><Button variant="ghost" disabled={pending} onClick={() => setConfirmRemoval(undefined)}><ArrowLeft size={14} /> 返回</Button>
+          <Button variant="destructive" disabled={pending} onClick={() => void remove()}><Trash2 size={14} /> {pending ? '正在下架…' : '确认下架' + removalLabel}</Button></DialogFooter>
+      </> : saved ? <><p className="studio-modal-body" role="status">《{saved.title}》已在首页放映厅公开，观众可以在浏览器里回放本集。</p>
         <DialogFooter><Button variant="ghost" onClick={onClose}>完成</Button><Button asChild><a href={workHref(saved.id, episode.id)} target="_blank" rel="noreferrer">查看发布页面 <ArrowUpRight size={15} /></a></Button></DialogFooter></> :
         <form className="studio-publish-form" onSubmit={event => void publish(event)}>
           <div className="studio-publish-columns">
@@ -198,13 +207,14 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
             <div className="studio-publish-status" data-error={Boolean(replay.error)}>
               <Info size={14} aria-hidden="true" />
               <div>
-                <p>{replay.error ?? `公开本集剧本及 ${replay.files?.length ?? 0} 项素材（${framing.preset} 播放）`}</p>
+                <p>{replay.error ?? `发布到首页 · ${productionManifest(episode.stageId).shortName} 剧本及 ${replay.files?.length ?? 0} 项素材（${framing.preset} 播放）`}</p>
                 {draftSaved && <p role="status">草稿已保存</p>}
                 {published?.videoUrl && <p>更新后将以浏览器回放替换旧 MP4。</p>}
               </div>
             </div>
             <div className="studio-publish-actions">
-              {published && <Button type="button" variant="ghost" className="studio-danger-ghost" disabled={pending || imageUploading} onClick={() => { setError(''); setConfirmRemoval(true); }}><Trash2 size={14} /> 下架本集</Button>}
+              {work && <Button type="button" variant="ghost" className="studio-danger-ghost" disabled={pending || imageUploading} onClick={() => { setError(''); setConfirmRemoval('work'); }}>下架整部作品</Button>}
+              {published && <Button type="button" variant="ghost" className="studio-danger-ghost" disabled={pending || imageUploading} onClick={() => { setError(''); setConfirmRemoval('episode'); }}><Trash2 size={14} /> 下架本集</Button>}
               <Button type="button" variant="outline" disabled={pending || imageUploading} onClick={onClose}>取消</Button>
               <Button type="button" variant="outline" disabled={!dirty || pending || imageUploading || loading}
                 onClick={() => void saveDraft()}>保存草稿</Button>

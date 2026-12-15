@@ -149,7 +149,20 @@ test('publish snapshots the script and referenced assets, replaces a legacy MP4,
     assert.deepEqual(Buffer.from(await (await fetch(origin + info.assets.pic.src)).arrayBuffer()), bytes);
     assert.ok(readProduction(reel.script, 'local').errors.length);
     assert.ok(readProduction(reel.script.replace('.png', '.mp3'), 'replay').errors.length);
-    assert.equal((await unpublish('pilot')).status, 200);
+    const second = await (await submit({ ...input, episodeId: 'next', episodeNumber: 2 }, [assetId])).json();
+    const withdraw = body => fetch(origin + '/publish', { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId: workId, ...body }) });
+    assert.equal((await withdraw({})).status, 400);
+    assert.equal((await withdraw({ scope: 'work', updatedAt: result.updatedAt })).status, 409);
+    assert.deepEqual(await (await fetch(origin + '/api/works')).json(), [second]);
+    const remaining = await (await unpublish('pilot')).json();
+    assert.deepEqual(remaining.episodes.map(item => item.id), ['next']);
+    assert.equal((await fetch(origin + info.assets.pic.src)).status, 404);
+    const restored = await (await submit(input, [assetId])).json();
+    assert.equal(restored.episodes.length, 2);
+    assert.equal((await withdraw({ scope: 'work', updatedAt: restored.updatedAt })).status, 200);
+    assert.equal((await fetch(origin + '/api/works/' + workId)).status, 404);
+    assert.deepEqual(await (await fetch(origin + '/api/works')).json(), []);
     assert.deepEqual(await readdir(join(root, 'media')), []);
   });
 });

@@ -236,11 +236,19 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     }));
   }
 
-  function unpublish(projectId: string, episodeId: string) {
+  function unpublish(projectId: string, target: { episodeId: string } | { updatedAt: number }) {
     return write(async () => {
       const previous = await get(projectId);
-      const removed = previous?.episodes.find(episode => episode.id === episodeId);
-      if (!previous || !removed) throw new BodyError('本集尚未发布', 404);
+      if (!previous) throw new BodyError('作品尚未发布', 404);
+      if ('updatedAt' in target) {
+        if (previous.updatedAt !== target.updatedAt) throw new BodyError('作品已更新，请重新打开发布窗口确认下架范围', 409);
+        await rm(manifest(projectId));
+        await removeMedia([previous.coverUrl, ...previous.episodes.flatMap(episodeMedia)]);
+        return null;
+      }
+      const { episodeId } = target;
+      const removed = previous.episodes.find(episode => episode.id === episodeId);
+      if (!removed) throw new BodyError('本集尚未发布', 404);
       const episodes = previous.episodes.filter(episode => episode.id !== episodeId);
       const coverUrl = previous.coverUrl === removed.coverUrl ? episodes[0]?.coverUrl : previous.coverUrl;
       const updated = coverUrl && episodes.length ? { ...previous, coverUrl, episodes, updatedAt: Math.max(Date.now(), previous.updatedAt + 1) } : undefined;
@@ -285,10 +293,13 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
 
   async function submit(request: IncomingMessage, response: ServerResponse) {
     if (request.method === 'DELETE') {
-      const value = await readJson(request, 2000) as { projectId?: string; episodeId?: string } | null;
-      if (typeof value?.projectId !== 'string' || !PUBLICATION_ID.test(value.projectId) ||
-          typeof value.episodeId !== 'string' || !PUBLICATION_ID.test(value.episodeId)) throw new BodyError('请选择要下架的剧集');
-      return json(response, 200, await unpublish(value.projectId, value.episodeId));
+      const value = await readJson(request, 2000) as { projectId?: string; episodeId?: string; scope?: string; updatedAt?: number } | null;
+      if (typeof value?.projectId !== 'string' || !PUBLICATION_ID.test(value.projectId)) throw new BodyError('请选择要下架的作品');
+      if (value.scope === 'work' && value.episodeId === undefined && typeof value.updatedAt === 'number') {
+        return json(response, 200, await unpublish(value.projectId, { updatedAt: value.updatedAt }));
+      }
+      if (value.scope !== undefined || typeof value.episodeId !== 'string' || !PUBLICATION_ID.test(value.episodeId)) throw new BodyError('请选择要下架的剧集');
+      return json(response, 200, await unpublish(value.projectId, { episodeId: value.episodeId }));
     }
     if (request.method !== 'POST') { response.setHeader('Allow', 'POST, DELETE'); json(response, 405, { message: '发布接口只接受发布或下架请求' }); return; }
     const { input, files } = await readPackage(request);

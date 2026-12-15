@@ -127,6 +127,7 @@
 .studio-publish-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
 .studio-publish-actions [data-variant='outline'] { border: none; box-shadow: none; background: var(--studio-divider); }
 .studio-publish-dialog :is(.studio-publication-artwork-slot,.studio-publication-cover-crop,.studio-publication-cover-retained) { border-radius: 17px; }
+.studio-publication-image-heading [data-slot='button'][data-size^='icon'] { width: 36px; flex: none; padding: 0; border-radius: 50%; }
 .studio-publication-image-heading [data-slot='button'],.studio-publication-picker .studio-publication-upload { background: var(--studio-blue-wash); color: var(--accent); height: 36px; border-radius: 22px; }
 .studio-publish-dialog .studio-publication-picker { background: color-mix(in srgb, var(--studio-ink) 5%, var(--sheet)); padding: 12px; }
 .studio-publication-picker .studio-publication-picker-tools input { background: var(--sheet); height: 36px; }
