@@ -4,7 +4,7 @@
 
 ```text
 public/stories/
-├── index.json               # 注册所有可用剧本文件夹 ID
+├── index.json               # 导演台的内置示例项目列表
 └── <story-id>/
     ├── story.json           # 剧本元信息（标题、描述、入口脚本名）
     ├── story.jsonl          # JSONL 编排主剧本
@@ -16,7 +16,9 @@ public/stories/
         └── bgm.mp3
 ```
 
-`story.json` 的 `stageId` 指定舞台，省略时使用 `win7`。`summer-sky` 使用 `galgame` 和线性剧本，互动版单独维护在 `public/galgame/last-train/`。`index.json` 只列出推荐示例。工程测试与《1400 块的二手本》保留在原目录，已有项目不受影响。
+`story.json` 的 `stageId` 指定舞台，省略时使用 `win7`。[相机卡里的最后一张](autumn-camera-2010/story.jsonl)和[七天包换](seven-day-warranty-2010/story.jsonl)使用 Windows 7。[夏末晴空](summer-sky/story.jsonl)和[循环第 17 次的告白](loop-17-confession/story.jsonl)使用 Galgame 线性剧本。《夏末晴空》的互动版单独维护在 [public/galgame/last-train](../galgame/last-train/)。
+
+第一次写剧本，可以直接导入《骑车去看日落吧》的[桌面片段](../../docs/examples/sunset-win7.jsonl)或[视觉小说片段](../../docs/examples/sunset-galgame.jsonl)。两个片段使用各自的舞台，只依赖内置素材，操作步骤见[拍第一场戏](../../README.md#拍第一场戏)。
 
 ## 在 Windows 7 的 `story.jsonl` 中引用本地资源
 
@@ -34,20 +36,22 @@ public/stories/
 
 1. 新建文件夹 `public/stories/<new-id>/` 及 `story.json`、`story.jsonl`、`assets/`。
 2. 将 `"<new-id>"` 加入 `public/stories/index.json` 的 `"stories"` 数组。
-3. 打开 `/studio`，在左侧选择剧本。浏览器编辑会保存为本地草稿，可以下载 JSONL 并保存回剧本文件夹。
+3. 打开 `/studio/projects`，在「示例剧本」中选择项目。浏览器里的编辑保存在本地。要更新仓库中的剧本，请在「剧本 → 剧本文件」下载 JSONL 并保存回对应目录。
+
+放映厅的内置片目由 [works.ts](../../src/portfolio/works.ts) 中的 `FEATURED_EXAMPLES` 单独维护。新增 Galgame 内置回放时还需注册 `BUNDLED_REPLAYS`。如果只想分享自己创作的剧集，可以直接在正式导演台发布，无需修改这两份清单。
 
 ## 预览和导出
 
 - 在 `/simulator` 选择 Windows 7 后，桌面右上角的「导演台」和 `Ctrl/⌘ + Shift + D` 都可进入 `/studio`。对话输入框右下方可以打开剧本或舞台。剧本页提供 JSONL 导入和下载，舞台页提供播放和 MP4 导出。场次列表识别 `// ===== 场次名称 =====` 注释，点击场次可定位，播放按钮会从头回放到该场结束。
-- 「舞台」支持导出 H.264/AAC MP4。GHCR 镜像包含渲染所需的浏览器和 FFmpeg，登录导演台即可使用。本机从源码启动时，需要安装支持 `Page.record()` 的 Chromium（例如 Chrome 或 Edge）和 FFmpeg 套件（含 ffprobe）。可用 `CHROME_BIN`、`FFMPEG_BIN` 和 `FFPROBE_BIN` 指定路径。
-- 导出任务在独立浏览器播放提交时的剧本，输出横屏 `1920×1080` 或竖屏 `1080×1920`、30 fps、H.264 + AAC 的 MP4。完成后在导演台下载。静态部署提供预览及 JSONL 编辑与下载。
+- 在正式导演台的「舞台 → 导出设置」中，两个舞台都可选择本机或服务器导出 1080p、1440p MP4。支持本机逐帧渲染的浏览器直接将结果写入所选文件，导出时请保持页面可见。Windows 7 可选横竖画幅，Galgame 固定 16:9，还能通过服务器单独导出 WAV。
+- 从源码运行服务器导出时，需要 Chromium、FFmpeg 和 ffprobe，可用 `CHROME_BIN`、`FFMPEG_BIN` 和 `FFPROBE_BIN` 指定路径。Windows 7 的服务器录制需要浏览器支持 `Page.record()`。GHCR 镜像已包含所需工具。详见[画幅与服务器导出](../../docs/deployment.md#画幅与服务器导出)。
 
 ## 本地项目与创作群聊
 
-- `/studio/projects` 新建和打开本地项目。`/studio/assets` 可将图片或音频拖入当前项目。项目、对话和文件保存在当前浏览器的 IndexedDB 中。
-- 一个项目可以开多条对话，各自保存消息和群成员，共享项目剧本和素材。左侧目录按项目展开对话，支持置顶常用会话。输入框左下角可以切换项目。旧项目的聊天会迁入「项目对话」。
-- 每条对话中用户是群主，导演是管理员。可以从会话的成员栏邀请编剧、视觉或脚本，也可以用 `@` 点名。导演可以在接到需求后邀请和派工。
-- `/studio/settings` 可添加多个兼容 Chat Completions 的模型，分别为导演、编剧、视觉和脚本选模型，并补充技能和约束。调用工具的角色需要支持工具调用。子 Agent 默认跟随导演的模型。新安装的本机默认模型目录是 `~/.config/lucid-screenlife-ai-director/models/`。已有本机配置可继续读取，也可用 `DIRECTOR_AI_CONFIG_DIR` 指定目录。Docker Compose 将模型和工具配置保存在持久卷中。
+- `/studio/projects` 新建和打开本地项目。`/studio/resources` 可将图片或音频拖入当前项目。项目、对话和文件保存在当前浏览器的 IndexedDB 中。
+- 一个项目可以有多集。每集的多条对话共享本集剧本，各自保存消息和群成员。各集共用项目资源库。左侧目录按项目展开对话，支持置顶常用会话。输入框左下角可以切换项目。
+- 每条对话中用户是群主，导演是管理员。可以从会话的成员栏邀请编剧、美术、摄影、音效、脚本和审片，也可以用 `@` 点名。导演可以在接到需求后邀请和派工。
+- `/studio/settings` 可添加多个兼容 Chat Completions 的模型，为七个角色分别选模型，并补充技能和约束。调用工具的角色需要支持工具调用。子 Agent 默认跟随导演的模型。新安装的本机默认模型目录是 `~/.config/lucid-screenlife-ai-director/models/`。已有本机配置可继续读取，也可用 `DIRECTOR_AI_CONFIG_DIR` 指定目录。Docker Compose 将模型和工具配置保存在持久卷中。
 - 用 `@` 选择素材库上传的文件、剧本自带的图片和音频，或直接添加附件。发送后会记录素材引用。引用图片以缩略图发给视觉模型，音频随消息提供可用于剧本的引用。上传的原件保存在浏览器中。
 - 专项成员在群聊中流式交付草案，支持 Markdown 和模型接口返回的思考文本。成员、消息、思考和工具记录保存在本地。导演用工具提交经过校验的 JSONL 提案，由群主预览和应用。导出使用已应用的剧本和它引用的本地素材。单独下载 JSONL 时，本地素材以 `asset:<UUID>` 引用保存。
 

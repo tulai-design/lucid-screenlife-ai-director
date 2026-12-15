@@ -1,0 +1,8 @@
+{"op":"work","title":"骑车去看日落吧","actors":{"xia":{"name":"夏澄","default":"quiet","expressions":{"quiet":"xia.quiet","smile":"xia.smile"}}}}
+{"op":"bg.show","id":"room","asset":"classroom.sunset"}
+{"op":"audio.play","id":"music","track":"bgm","asset":"piano"}
+{"op":"say","id":"pump","text":"我从机房跑回教室。夏澄坐在我的课桌上，手里拎着一个打气筒。","direction":{"camera":"pan","particle":"dust"},"holdMs":700}
+{"op":"actor.show","id":"enter","actor":"xia","slot":"right"}
+{"op":"say","id":"tyre","actor":"xia","text":"报告张宁同学，我的车胎，气很足。","holdMs":500}
+{"op":"say","id":"courage","actor":"xia","text":"倒是你，还要我给你打几次气，才敢约我去看日落呀？","direction":{"camera":"push","cues":[{"phrase":"打几次气","expression":"smile","pause":260}]},"holdMs":1200}
+{"op":"end","id":"finish","text":"骑车去看日落吧"}

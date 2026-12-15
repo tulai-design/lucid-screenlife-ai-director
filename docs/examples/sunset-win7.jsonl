@@ -1,0 +1,14 @@
+{"op":"os.config","autoStartQQ":false,"autoLoginQQ":false,"clockTime":"17:26","clockDate":"2010/09/17"}
+{"op":"scene","phase":"desktop","wallpaper":"win7-default","clearWindows":true,"resetCamera":true}
+{"op":"qq.profile","nickname":"张宁"}
+{"op":"qq.friends","mode":"replace","friends":[{"id":"xia","nickname":"夏澄","status":"online"}]}
+{"op":"qq.login"}
+{"op":"os.open","appId":"qq-chat","payload":{"targetId":"xia"}}
+{"op":"camera.fit","target":"qq.chat.left:xia","fill":0.96,"maxZoom":3,"duration":500,"free":true}
+{"op":"qq.incoming","from":"xia","text":"机房的值日还没做完呀？","cps":7,"readMs":650}
+{"op":"camera.fit","target":"qq.chat.input:xia","fill":0.78,"maxZoom":2.8,"duration":440,"free":true}
+{"op":"type","target":"qq.chat.input:xia","draft":"放学一起骑车去看日落吧？","hesitateMs":1800,"eraseCps":12,"afterErasePauseMs":450,"text":"你自行车胎还有气吗？","cps":6,"submit":true}
+{"op":"camera.fit","target":"qq.chat.left:xia","fill":0.96,"maxZoom":3,"duration":400,"free":true}
+{"op":"qq.incoming","from":"xia","text":"张宁，这是你这周第三次问了。","cps":8,"readMs":1400}
+{"op":"qq.incoming","from":"xia","text":"回教室来。","cps":5,"readMs":1000}
+{"op":"wait","ms":1400}
