@@ -16,7 +16,9 @@ public/stories/
         └── bgm.mp3
 ```
 
-## 在 `story.jsonl` 中引用本地资源
+`story.json` 的 `stageId` 指定舞台，省略时使用 `win7`。`summer-sky` 使用 `galgame` 和线性剧本，互动版单独维护在 `public/galgame/last-train/`。`index.json` 只列出推荐示例。工程测试与《1400 块的二手本》保留在原目录，已有项目不受影响。
+
+## 在 Windows 7 的 `story.jsonl` 中引用本地资源
 
 指令字段、默认值及嵌套参数见 [JSONL 舞台指令参考](jsonl-reference.md)。导演与脚本成员可用 `inspect_stage({op:"type"})` 查询单条指令，用 `inspect_stage({app:"qq"})` 查窗口、锚点和示例。
 

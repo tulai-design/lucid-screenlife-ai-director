@@ -148,7 +148,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.end(request.method === 'HEAD' ? undefined : path === '/healthz' ? 'ok\n' : envScript);
     return;
   }
-  if (!demoEnabled && path.replace(/\/+$/, '') === STUDIO_DEMO_PATH) { redirect(response, '/'); return; }
+  if (!demoEnabled && inRoute(path, STUDIO_DEMO_PATH)) { redirect(response, '/'); return; }
   if (studioAuth && inRoute(path, STUDIO_PATH)) {
     response.setHeader('Cache-Control', 'no-store');
     const origin = requestOrigin(request);

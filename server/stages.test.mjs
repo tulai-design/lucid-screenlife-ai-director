@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { STAGES, DEFAULT_STAGE, simulatorPath, resolveStage, studioStagePath } from '../src/stages/registry.ts';
 import { productionStageFor } from '../src/stages/production.ts';
 import { agentStageFor } from '../src/stages/agents.ts';
-import { FEATURED_EXAMPLES } from '../src/portfolio/works.ts';
+import { BUNDLED_REPLAYS, FEATURED_EXAMPLES } from '../src/portfolio/works.ts';
 import { inspectStage } from './stageCatalog.ts';
 
 function route(href) {
@@ -27,7 +27,12 @@ test('simulator list and unknown paths never load a desktop implicitly', async (
 
 test('examples and studio modes open the intended stage without the chooser', () => {
   for (const { episodes } of FEATURED_EXAMPLES) {
-    for (const episode of episodes) assert.deepEqual(route(episode.replayUrl), { id: 'win7', mode: 'simulator' });
+    for (const episode of episodes) {
+      if (episode.replayId) {
+        assert.equal(episode.replayUrl, `/replay/${episode.replayId}`);
+        assert.deepEqual(BUNDLED_REPLAYS.get(episode.replayId)?.stageBinding, episode.stageBinding);
+      } else assert.deepEqual(route(episode.replayUrl), { id: 'win7', mode: 'simulator' });
+    }
   }
   assert.deepEqual(route('/simulator?story=demo-test&autoplay=1&hud=0'), { id: 'win7', mode: 'simulator' });
   for (const mode of ['preview', 'check', 'replay', 'offline-export']) {
@@ -60,7 +65,7 @@ test('production stages have consistent authoring, renderer and Agent versions a
   assert.deepEqual(ids(PRODUCTION_MANIFESTS), ['galgame', 'win7']);
   assert.deepEqual(route('/simulator/galgame'), { id: 'galgame', mode: 'simulator' });
   assert.deepEqual(route('/stage/galgame'), { id: 'galgame', mode: 'preview' });
-  assert.equal(route('/stage/galgame?mode=replay'), undefined);
+  assert.deepEqual(route('/stage/galgame?mode=replay'), { id: 'galgame', mode: 'replay' });
   assert.deepEqual(route('/stage/galgame?mode=offline-export'), { id: 'galgame', mode: 'offline-export' });
   for (const entries of [stageContracts, agentProfiles, productionAdapters]) assert.deepEqual(ids(entries), ids(PRODUCTION_MANIFESTS));
   for (const stage of PRODUCTION_MANIFESTS) {

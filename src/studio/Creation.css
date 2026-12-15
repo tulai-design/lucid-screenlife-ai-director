@@ -206,7 +206,6 @@
 .studio-thread .studio-design-card [role='tab'][aria-selected='true'] { background: light-dark(white,#33435d); color: var(--creation-accent); }
 .studio-thread .studio-design-card [role='tabpanel'] { scrollbar-width: thin; scrollbar-color: var(--studio-border-strong) transparent; }
 .studio-thread .studio-chat-image-frame { border-radius: 18px; border: none; overflow: hidden; }
-.studio-thread .studio-media-card[data-kind='audio'] { border: none; background: linear-gradient(110deg,#33bbaa15,transparent), var(--creation-sheet); }
 .studio-thread .studio-tool-trace { color: var(--studio-muted); font-size: 13px; }
 
 /* Workbench panels sit on one quiet canvas. Limit the darker viewport to the monitor. */

@@ -33,10 +33,11 @@ export default function MediaGenerationState({ kind, detail, aspectRatio, starte
   const { label, Icon } = media[kind];
   const phase = detail?.split(' · ')[0];
   const stage = phase?.startsWith('正在保存') || phase?.startsWith('正在下载') ? 'saving' : phase?.includes('排队') ? 'queued' : 'running';
-  const title = phase?.startsWith('正在重查') ? '正在重查进度' : phase?.startsWith('正在下载') ? `正在下载${label}`
+  const simulated = kind === 'image' && phase === '模拟生图';
+  const title = simulated ? phase : phase?.startsWith('正在重查') ? '正在重查进度' : phase?.startsWith('正在下载') ? `正在下载${label}`
     : phase?.includes('参考素材') ? '正在准备素材' : detail?.includes('正在提交媒体任务') ? `正在提交${label}`
     : stage === 'saving' ? `正在保存${label}` : stage === 'queued' ? `${label}生成排队中` : `正在生成${label}`;
-  const secondary = phase && stage === 'running' && !phase.startsWith('正在生成') ? phase : undefined;
+  const secondary = simulated ? detail?.split(' · ').slice(1).join(' · ') : phase && stage === 'running' && !phase.startsWith('正在生成') ? phase : undefined;
   const stageText = { queued: '排队中，轮到时自动开始', running: kind === 'music' ? '正在创作，通常需要 1–3 分钟' : '正在生成', saving: '正在保存到项目' }[stage];
   const width = aspectRatio ? Math.min(440, aspectRatio * 285) : undefined;
 

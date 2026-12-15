@@ -1,3 +1,4 @@
+import { demoWorkspace } from './demoConfig';
 import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
 import { CatalogSearch } from './StudioCatalog';
@@ -234,6 +235,7 @@ const imageExtensions: Record<string, string> = {
 
 async function downloadImage(value: string) {
   const url = sourceUrl(value);
+  if (demoWorkspace) throw new Error('体验版可添加本机图片，请在正式导演台导入网络图片');
   if (new URL(url).protocol !== 'https:') throw new Error('请输入 HTTPS 图片直链');
   let response: Response;
   try {

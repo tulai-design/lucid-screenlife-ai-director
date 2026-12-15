@@ -1,3 +1,4 @@
+import { directorFetch } from './demoConfig.ts';
 import StudioModal from './StudioModal';
 import { productionManifest, stageBinding } from '../stages/registry.ts';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -61,7 +62,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(`${PORTFOLIO_API}/${encodeURIComponent(project.id)}`, { cache: 'no-store', signal: controller.signal }).then(async response => {
+    void directorFetch(`${PORTFOLIO_API}/${encodeURIComponent(project.id)}`, { cache: 'no-store', signal: controller.signal }).then(async response => {
       if (response.status === 404) return;
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('当前部署没有连接作品发布服务');
       const item: PublishedWork = await response.json();
@@ -118,7 +119,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
         setArtworkPatch({});
         setDraftSaved(true);
       }
-      const response = await fetch(PUBLISH_API, { method: 'POST', body: form });
+      const response = await directorFetch(PUBLISH_API, { method: 'POST', body: form });
       if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('当前部署没有连接作品发布服务');
       const result = await response.json();
       if (response.status === 401 && result.code === STUDIO_SESSION_REQUIRED) window.dispatchEvent(new Event(STUDIO_SESSION_EXPIRED));
@@ -134,7 +135,7 @@ export default function PublishEpisodeDialog({ project, episode, assets, framing
     setPending(true);
     setError('');
     try {
-      const response = await fetch(PUBLISH_API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+      const response = await directorFetch(PUBLISH_API, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ projectId: project.id, episodeId: episode.id }) });
       const result = await response.json();
       if (response.status === 401 && result.code === STUDIO_SESSION_REQUIRED) window.dispatchEvent(new Event(STUDIO_SESSION_EXPIRED));

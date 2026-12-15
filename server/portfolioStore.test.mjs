@@ -1,3 +1,4 @@
+import { readProduction } from '../src/stages/galgame/production.ts';
 import { stageBinding } from '../src/stages/registry.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
@@ -119,4 +120,36 @@ test('publish snapshots the script and referenced assets, replaces a legacy MP4,
   assert.equal(await (await unpublish('second')).json(), null);
   assert.deepEqual(await readdir(join(root, 'media')), []);
   assert.deepEqual(await (await fetch(origin + '/api/works')).json(), []);
+
+  await t.test('Galgame publishes only performed media and the anonymous player reads it', async () => {
+    const input = request('pilot', 1, {
+      stageBinding: stageBinding('galgame'), baseUrl: null, framing: { preset: '16:9', stageScale: 'large' },
+      script: '# 私人笔记\n' + [
+        { op: 'work', title: '放学后', actors: { xia: { name: '夏澄', default: 'spare', expressions: { spare: 'extra', smile: 'pic' } } },
+          assets: { pic: { type: 'image', src: `asset:${assetId}` }, extra: { type: 'image', src: `asset:${unusedId}` } } },
+        { op: 'bg.show', id: 'bg', asset: 'station.night' },
+        { op: 'actor.show', id: 'entry', actor: 'xia', expression: 'smile', slot: 'right' },
+        { op: 'say', id: 'line', actor: 'xia', text: '好久不见。' },
+        { op: 'end', id: 'done', text: '完' },
+      ].map(item => JSON.stringify(item)).join('\n'),
+    });
+    assert.equal((await submit({ ...input, framing: { preset: '4:3', stageScale: 'large' } }, [assetId])).status, 400);
+    assert.equal((await submit(input)).status, 400);
+    assert.equal((await submit({ ...input, script: input.script.replace('"say"', '"choice"') }, [assetId])).status, 400);
+    const response = await submit(input, [assetId]);
+    const result = await response.json();
+    assert.equal(response.status, 201, result.message);
+    const reel = await (await fetch(`${origin}/api/works/media/${result.episodes[0].replayId}.json`)).json();
+    assert.deepEqual(reel.stageBinding, input.stageBinding);
+    assert.deepEqual(reel.framing, input.framing);
+    assert.doesNotMatch(reel.script, /私人笔记|extra|spare|asset:/);
+    const { info, errors } = readProduction(reel.script, 'replay');
+    assert.deepEqual(errors, []);
+    assert.equal(info.actors.xia.default, 'smile');
+    assert.deepEqual(Buffer.from(await (await fetch(origin + info.assets.pic.src)).arrayBuffer()), bytes);
+    assert.ok(readProduction(reel.script, 'local').errors.length);
+    assert.ok(readProduction(reel.script.replace('.png', '.mp3'), 'replay').errors.length);
+    assert.equal((await unpublish('pilot')).status, 200);
+    assert.deepEqual(await readdir(join(root, 'media')), []);
+  });
 });

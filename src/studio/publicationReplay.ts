@@ -7,9 +7,10 @@ export function publicationReplay(stageId: ProductionStageId, script: string, ba
   const byId = new Map(assets.map(asset => [asset.id, asset]));
   const referenced = new Map<string, ProjectAsset>();
   try {
-    prepareReplayScript(stageId, script, baseUrl, id => {
+    prepareReplayScript(stageId, script, baseUrl, (id, kind) => {
       const asset = byId.get(id);
       if (!asset) throw new Error(`找不到本集引用的素材 ${id}`);
+      if (!asset.file.type.startsWith(`${kind}/`)) throw new Error(`素材 ${asset.name} 与剧本声明的类型 ${kind} 不符`);
       referenced.set(id, asset);
       return `asset:${id}`;
     });

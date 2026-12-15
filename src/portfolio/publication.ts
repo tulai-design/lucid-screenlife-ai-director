@@ -7,11 +7,24 @@ export const PUBLISH_API = '/api/director/publish';
 export const WORK_PATH = '/works';
 export const REPLAY_PATH = '/replay';
 export const REPLAY_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+export const REPLAY_MEDIA_TYPES = {
+  jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+  mp3: 'audio/mpeg', wav: 'audio/wav', wave: 'audio/x-wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
+  mp4: 'video/mp4',
+} as const;
+export function isReplayMedia(path: string, kind: 'image' | 'audio' | 'video') {
+  const prefix = `${PORTFOLIO_API}/media/`;
+  if (!path.startsWith(prefix)) return false;
+  const [id, ext, ...suffix] = path.slice(prefix.length).split('.');
+  return REPLAY_ID.test(id) && !suffix.length && Object.prototype.hasOwnProperty.call(REPLAY_MEDIA_TYPES, ext) &&
+    REPLAY_MEDIA_TYPES[ext as keyof typeof REPLAY_MEDIA_TYPES].startsWith(`${kind}/`);
+}
 export const PUBLICATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9:-]{0,119}$/;
 
 export const PUBLISH_LIMITS = { title: 120, description: 2000, genre: 40, coverBytes: 4 * 1024 * 1024 } as const;
 
 export interface PublishedEpisode {
+  stageBinding?: StageBinding;
   id: string;
   number: number;
   title: string;

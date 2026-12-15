@@ -1,3 +1,4 @@
+import { demoWorkspace } from './demoConfig';
 import CustomVoiceManager from './CustomVoiceManager';
 import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
@@ -225,7 +226,7 @@ export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?
                 <div className="studio-capability-footer">
                   {id === 'generate_speech' && <Button variant="ghost" disabled={!onSpeech || !enabled || !ready} onClick={onSpeech}><AudioLines />自由合成</Button>}
                   {id === 'generate_media' && <Button variant="ghost" disabled={!settings?.image.configured} onClick={() => setVoicesOpen(true)}><Users />声音管理</Button>}
-                  <Button variant="ghost" disabled={!settings || updating} onClick={() => setEditing(id)} aria-label={`配置${info.name}`}><Settings2 />配置</Button>
+                  <Button variant="ghost" disabled={demoWorkspace || !settings || updating} onClick={() => setEditing(id)} aria-label={`配置${info.name}`}><Settings2 />配置</Button>
                 </div>
               </section>;
             })}

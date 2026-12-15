@@ -17,7 +17,7 @@ import './cut/review.css';
 
 type Picture = Position & Pick<ProductionCut, 'work'>;
 const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-function createApi(display: (p?: Picture) => void): DirectorStageApi {
+function createApi(display: (p?: Picture) => void, mode: StageProps['mode']): DirectorStageApi {
   const listeners = new Set<(state: StageProgress) => void>();
   let progress = INITIAL_STAGE_PROGRESS;
   let player: Playback | undefined, request: AbortController | undefined;
@@ -47,7 +47,7 @@ function createApi(display: (p?: Picture) => void): DirectorStageApi {
       try {
         const lines = source.split(/\r?\n/);
         const partial = options.evidence?.coverage === 'partial' || !!options.throughLine && options.throughLine < lines.length;
-        const production = await loadProductionCut(lines.slice(0, options.throughLine).join('\n'), signal, partial);
+        const production = await loadProductionCut(lines.slice(0, options.throughLine).join('\n'), signal, partial, mode === 'replay' ? 'replay' : 'local');
         signal.throwIfAborted();
         const { steps, cut, work } = production;
         const indexById = new Map(steps.flatMap(({step}, i) => 'id' in step ? [[step.id, i] as const] : []));
@@ -127,7 +127,7 @@ function createApi(display: (p?: Picture) => void): DirectorStageApi {
 export default function DirectorStage({ mode }: StageProps) {
   const [picture, setPicture] = useState<Picture>();
   useEffect(() => {
-    const api = createApi(setPicture);
+    const api = createApi(setPicture, mode);
     window.__SIM_DIRECTOR__ = api;
     const close = mode === 'check' ? startStageCheckFrame(api, { outputMuted: true, muted: true, async preparePlayback() {} }) : undefined;
     if (!close) window.parent.postMessage(STAGE_READY, location.origin);

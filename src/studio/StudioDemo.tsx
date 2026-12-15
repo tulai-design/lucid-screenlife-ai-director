@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import LucidLogo from '../components/LucidLogo';
 import { PRODUCT_NAME } from '../branding';
-import { INITIAL_STAGE_PROGRESS, STUDIO_PATH, type DirectorStageApi } from '../director/stageApi';
+import { demoStudioPath } from './demoConfig';
+import { INITIAL_STAGE_PROGRESS, type DirectorStageApi } from '../director/stageApi';
 import { CrewPortrait } from './CrewPortrait';
 import StageMonitor from './StageMonitor';
 import { brief, demoCut, endings, lines, title, type Ending } from './demoStory';
@@ -75,7 +76,7 @@ export default function StudioDemo() {
       <LucidLogo className="studio-brand-link" />
       <span>导演台体验</span>
       <Button variant="ghost" disabled={!step} onClick={() => { setStep(0); setEnding('promise'); }}><RotateCcw />重新体验</Button>
-      <Button asChild variant="secondary"><a href={STUDIO_PATH}>正式导演台 <ArrowRight /></a></Button>
+      <Button asChild variant="secondary"><a href={step ? `${demoStudioPath}?ending=${ending}` : demoStudioPath}>自由体验 <ArrowRight /></a></Button>
     </header>
     <div className="demo-workspace">
       <section className="demo-conversation" ref={prompt} aria-label="示例对话">

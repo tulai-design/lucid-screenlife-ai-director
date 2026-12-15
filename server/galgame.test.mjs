@@ -22,7 +22,7 @@ const at = (node, route = routes[0]) => {
   assert.ok(pos >= 0);
   return replay(train, run.inputs.slice(0, pos));
 };
-const tinyManifest = { ...manifest };
+const tinyManifest = { ...manifest, variables: { hasTicket: true } };
 delete tinyManifest.afterEnding;
 const tiny = (...steps) => compileStory({ ...tinyManifest, entry: steps[0].id }, steps.map(step => JSON.stringify(step)).join('\n'));
 const end = { op: 'end', id: 'end', text: '完' };
@@ -36,21 +36,21 @@ test('routes are explicit and independent of edge and ending coverage', () => {
   assert.deepEqual(part.missingRoutes, ['C']);
   const all = coverage(train, routes);
   assert.deepEqual(all.passed, ['A', 'B', 'C']);
-  assert.deepEqual(all.runs.map(run => run.variables.hasTicket), [false, true, true]);
-  assert.deepEqual(all.runs.map(run => run.ending), ['remain', 'away', 'remain']);
+  assert.deepEqual(all.runs.map(run => run.variables.gaveLetter), [false, true, true]);
+  assert.deepEqual(all.runs.map(run => run.ending), ['sweet_end', 'true_end', 'sweet_end']);
   assert.equal(checkRoute(train, routes[0], 3).status, 'unverified');
   assert.equal(checkRoute(train, { ...routes[0], choices: [] }).status, 'failed');
-  assert.equal(checkRoute(train, { ...routes[0], ending: 'away' }).status, 'failed');
-  assert.equal(checkRoute(train, { ...routes[0], choices: [routes[0].choices[0], routes[1].choices[1]] }).at.node, 'departure');
+  assert.equal(checkRoute(train, { ...routes[0], ending: 'true_end' }).status, 'failed');
+  assert.equal(checkRoute(train, { ...routes[0], choices: [routes[0].choices[0], routes[1].choices[1]] }).at.node, 'final_choice');
 });
 
-test('a route-local dialogue revision changes only the invitation on C and preserves its inline cues', async () => {
-  const invitation = train.steps.find(step => step.id === 'invite');
+test('a route-local dialogue revision changes only the pencil reply on C and preserves its inline cues', async () => {
+  const invitation = train.steps.find(step => step.id === 'pencil_reply');
   const revise = text => compileStory(manifest, source.replace(JSON.stringify(invitation.text), JSON.stringify(text)));
   await assert.rejects(revise('明天要不要去挑个风铃？'), error =>
-    error.issues.some(issue => issue.code === 'CUE' && issue.node === 'invite' && issue.file === manifest.script));
+    error.issues.some(issue => issue.code === 'CUE' && issue.node === 'pencil_reply' && issue.file === manifest.script));
 
-  const text = '明天一起去挑个风铃吧。我们家门口，还空着呢。';
+  const text = '五点见。明天我还要找你借橡皮。';
   const revised = await revise(text);
   assert.notEqual(revised.digest, train.digest);
   const changes = [];
@@ -61,7 +61,7 @@ test('a route-local dialogue revision changes only the invitation on C and prese
     let original = startRun(train), current = startRun(revised);
     for (const input of after.inputs) {
       const expected = structuredClone(original.frame);
-      if (expected.node === 'invite') {
+      if (expected.node === 'pencil_reply') {
         changes.push(route.name);
         assert.notEqual(expected.prompt.text, text);
         expected.prompt.text = text;
@@ -75,24 +75,24 @@ test('a route-local dialogue revision changes only the invitation on C and prese
   assert.deepEqual(changes, ['C']);
 });
 
-test('merging routes preserve ticket state, locks, loop tracks and a single bell event', () => {
-  const a = at('departure'), b = at('departure', routes[1]);
+test('merging routes preserve letter state, locks, loop tracks and a single bell event', () => {
+  const a = at('final_choice'), b = at('final_choice', routes[1]);
   assert.ok(a.frame.prompt.options[0].locked);
-  assert.throws(() => next(train, a, 'board'), code('OPTION'));
-  assert.equal(next(train, b, 'board').frame.node, 'bye');
-  assert.equal(a.frame.world.background, 'platform.night');
+  assert.throws(() => next(train, a, 'promise_forever'), code('OPTION'));
+  assert.equal(next(train, b, 'promise_forever').frame.node, 'reply');
+  assert.equal(a.frame.world.background, 'station.night');
   assert.deepEqual(Object.keys(a.frame.world.loops), ['bgs', 'bgm']);
   assert.deepEqual(a.frame.sounds, []);
   assert.deepEqual(rollback(train, a).frame.sounds, ['bell']);
-  assert.throws(() => advance(train, a, { node: 'office', elapsed: 1, option: 'give' }), code('INPUT'));
+  assert.throws(() => advance(train, a, { node: 'choice_room', elapsed: 1, option: 'go_together' }), code('INPUT'));
 });
 
 test('rollback truncates the old route and loading verifies both the package and the legal state', async () => {
-  let run = at('departure');
+  let run = at('final_choice');
   for (let i = 0; i < 4; i++) run = rollback(train, run);
-  assert.equal(run.frame.node, 'office');
-  assert.equal(run.frame.world.variables.hasTicket, true);
-  assert.equal(next(train, run, 'keep').frame.node, 'keep');
+  assert.equal(run.frame.node, 'choice_room');
+  assert.equal(run.frame.world.variables.gaveLetter, false);
+  assert.equal(next(train, run, 'hand_letter').frame.node, 'letter_react');
   const raw = JSON.parse(JSON.stringify(snapshot(train, run, 507)));
   assert.deepEqual(restore(train, raw), { run, elapsed: 507 });
   assert.throws(() => restore(postcard, raw), /版本/);
@@ -100,13 +100,13 @@ test('rollback truncates the old route and loading verifies both the package and
   assert.throws(() => rollback(postcard, run), /版本/);
   assert.throws(() => next(postcard, run), /版本/);
   assert.throws(() => snapshot(train, run, -1), /时间/);
-  const changed = await compileStory(manifest, source.replace('你还留着', '你可还留着'));
+  const changed = await compileStory(manifest, source.replace('借我一下橡皮', '借我用下橡皮'));
   assert.throws(() => restore(changed, raw), /版本/);
   const changedAssets = structuredClone(manifest);
   changedAssets.assets.piano.sha256 = 'f'.repeat(64);
   const revised = await compileStory(changedAssets, source);
   assert.throws(() => restore(revised, raw), /版本/);
-  raw.world.variables.hasTicket = false;
+  raw.world.variables.gaveLetter = true;
   assert.throws(() => restore(train, raw), /路线/);
 });
 
@@ -170,7 +170,7 @@ test('all demo dialogue is available for isolated playback with validated effect
   const clips = showcase(train);
   assert.deepEqual(clips.map(run => run.frame.node), train.steps.filter(step => step.op === 'say').map(step => step.id));
   assert.deepEqual(showcase(postcard), []);
-  assert.equal(clips.find(run => run.frame.node === 'intro').frame.prompt.direction.layout, 'novel');
+  assert.equal(clips.find(run => run.frame.node === 'breeze').frame.prompt.direction.layout, 'novel');
   const say = { op: 'say', id: 'a', text: '风停了。' };
   await assert.rejects(tiny({ ...say, direction: { cues: [{ phrase: '雨', style: 'gold' }] } }, end), code('CUE'));
   await assert.rejects(tiny({ ...say, direction: { camera: 'other' } }, end), code('INSTRUCTION'));
@@ -181,9 +181,9 @@ test('history preserves exact inputs and the route map distinguishes branches wi
   const { history, milestone, pathLabels } = await import('../src/stages/galgame/progress.ts');
   const [a, b, c] = routes.map(route => replay(train, checkRoute(train, route).inputs));
   assert.equal(new Set([a,b,c].map(milestone)).size, 3);
-  assert.deepEqual(pathLabels(train, c.inputs), ['把车票留在手心', '留下']);
+  assert.deepEqual(pathLabels(train, c.inputs), ['把信推过那条线', '问她明天几点放学']);
   const lines = history(train, a);
-  assert.equal(lines.find(line => line.frame.node === 'office').selected, '把车票交给夏澄');
+  assert.equal(lines.find(line => line.frame.node === 'choice_room').selected, '把信塞进书包，替她撑伞');
   for (const { frame, index } of lines) assert.deepEqual(replay(train, a.inputs.slice(0, index)).frame, frame);
 });
 
@@ -225,7 +225,7 @@ test('effect references, masks, ending variants and ordered cues fail at their s
     [{ transition: 'rule' }, 'MASK'], [{ mask: 'mask.ripple' }, 'MASK'],
     [{ transition: 'rule', mask: 'rain' }, 'ASSET'], [{ particle: 'absent' }, 'INSTRUCTION'],
   ]) await assert.rejects(tiny({ ...line, direction }, end), e => e.issues.some(item => item.line === 1 && item.code === issue));
-  await assert.rejects(compileStory({ ...manifest, afterEnding: { ...manifest.afterEnding, ending: 'intro' } }, source), code('ENDING'));
+  await assert.rejects(compileStory({ ...manifest, afterEnding: { ...manifest.afterEnding, ending: 'breeze' } }, source), code('ENDING'));
 });
 
 test('timed choices enforce a legal fallback on the logical clock and retain saved time', async () => {
@@ -326,7 +326,7 @@ test('linear timing reports invalid edits and cannot silently choose or reuse an
   await assert.rejects(compileTimeline(story, { hello: { durationMs: 200 } }), code('BEAT_TOO_SHORT'));
   await assert.rejects(compileTimeline(story, { hello: { holdMs: -10 } }), code('TIMING'));
   await assert.rejects(compileTimeline(story, { missing: { holdMs: 100 } }), code('TIMING_TARGET'));
-  await assert.rejects(compileTimeline(train), e => e.issues[0].node === 'office' && code('CHOICE')(e));
+  await assert.rejects(compileTimeline(train), e => e.issues[0].node === 'choice_room' && code('CHOICE')(e));
   await assert.rejects(compileTimeline(postcard), code('REPEATED_BEAT'));
   await assert.rejects(compileTimeline(await tiny(end)), code('EMPTY_CUT'));
 });

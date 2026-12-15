@@ -214,3 +214,7 @@
   .studio-login-brand h1 span { color: CanvasText; }
 }
 .studio-login :where(button:not(:disabled), a) { cursor: pointer; }
+.studio-login-demos { display: flex; align-items: center; gap: clamp(16px, 2vw, 32px); flex-wrap: wrap; }
+.studio-login-demos > .studio-login-demo:last-child { color: var(--quiet); font-size: 13px; gap: 6px; }
+.studio-login-demos > .studio-login-demo:last-child svg { width: 17px; height: 17px; }
+@media (max-width: 810px) { .studio-login-demos { justify-content: center; row-gap: 0; } }

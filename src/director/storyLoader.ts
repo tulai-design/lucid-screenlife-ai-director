@@ -1,4 +1,7 @@
+import { BUNDLED_STORY_STAGE, productionManifest, type ProductionStageId } from '../stages/registry.ts';
+
 export interface StoryProjectManifest {
+  stageId: ProductionStageId;
   id: string;
   title: string;
   description: string;
@@ -43,6 +46,7 @@ interface RawRegistryIndex {
 }
 
 interface RawStoryMeta {
+  stageId?: string;
   id?: string;
   title?: string;
   description?: string;
@@ -75,6 +79,7 @@ export async function loadStoryRegistry(): Promise<StoryProjectManifest[]> {
           if (!metaRes.ok) {
             return {
               id,
+              stageId: BUNDLED_STORY_STAGE.id,
               title: id,
               description: '',
               scriptFile: 'story.jsonl',
@@ -84,6 +89,7 @@ export async function loadStoryRegistry(): Promise<StoryProjectManifest[]> {
           }
           const meta = (await metaRes.json()) as RawStoryMeta;
           return {
+            stageId: productionManifest(meta.stageId ?? BUNDLED_STORY_STAGE.id).id,
             id: meta.id || id,
             title: meta.title || id,
             description: meta.description || '',
@@ -123,6 +129,7 @@ export async function loadStoryProject(id: string): Promise<LoadedStoryProject |
     if (!scriptRes.ok) return null;
     const script = await scriptRes.text();
     return {
+      stageId: productionManifest(meta.stageId ?? BUNDLED_STORY_STAGE.id).id,
       id: meta.id || id,
       title: meta.title || id,
       description: meta.description || '',

@@ -1,3 +1,4 @@
+import { demoWorkspace } from './demoConfig';
 import { useEffect, useState } from 'react';
 import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
 import { getEpisodeForExport, type ProjectAsset } from './projectStore';
@@ -8,6 +9,7 @@ type Format = 'mp4' | 'wav';
 
 function rememberJob(key: string, id?: string) {
   try {
+    if (demoWorkspace) return;
     if (id) sessionStorage.setItem(key, id);
     else sessionStorage.removeItem(key);
   } catch { /* Export also works with browser storage disabled. */ }
@@ -15,6 +17,7 @@ function rememberJob(key: string, id?: string) {
 
 function restoreJob(key: string, format: Format): ExportJobState | null {
   try {
+    if (demoWorkspace) return null;
     const id = sessionStorage.getItem(key);
     return id ? { id, format, title: '', status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0 } : null;
   } catch {
@@ -25,6 +28,7 @@ function restoreJob(key: string, format: Format): ExportJobState | null {
 export function useMediaExports() {
   const [availability, setAvailability] = useState<ExportAvailability | null>(null);
   useEffect(() => {
+    if (demoWorkspace) { setAvailability({ available: false, message: '自由体验不连接导出服务' }); return; }
     const controller = new AbortController();
     void apiRequest<ExportAvailability>(EXPORT_PATH, { signal: controller.signal }).then(setAvailability, (failure: unknown) => {
       if (!controller.signal.aborted) setAvailability({ available: false, message: failure instanceof Error ? failure.message : '导出服务未连接' });

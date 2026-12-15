@@ -1,3 +1,4 @@
+import { studioPreferences } from './demoConfig';
 import { agentStageFor } from '../stages/agents.ts';
 import type { ProductionStageId } from '../stages/registry.ts';
 import { CREW_SKILLS } from '../director/crewProtocol.ts';
@@ -11,7 +12,7 @@ const KEY = `${PRODUCTION_STORAGE_PREFIX}skills`;
 
 function loadSkills() {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { custom?: DirectorSkill[]; disabled?: string[] };
+    const saved = JSON.parse(studioPreferences.getItem(KEY) ?? '{}') as { custom?: DirectorSkill[]; disabled?: string[] };
     const custom = (Array.isArray(saved?.custom) ? saved.custom : []).filter(item => item && LOCAL_SKILL_ID.test(item.id) &&
       typeof item.name === 'string' && item.name.trim() && item.name.length <= 64 &&
       typeof item.description === 'string' && item.description.trim() && item.description.length <= 240 &&
@@ -38,7 +39,7 @@ export function useCapabilities(stageId: ProductionStageId) {
   }, []);
 
   function persist(next: typeof library) {
-    try { localStorage.setItem(KEY, JSON.stringify(next)); }
+    try { studioPreferences.setItem(KEY, JSON.stringify(next)); }
     catch { throw new Error('当前浏览器无法保存技能'); }
     current.current = next;
     setLibrary(next);

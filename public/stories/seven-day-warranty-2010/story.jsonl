@@ -274,10 +274,10 @@
 {"op":"os.focus","appId":"qq-chat","targetId":"warranty"}
 {"op":"camera.cut","target":"qq.chat.left:warranty","fill":0.98,"free":true}
 {"op":"camera.creep","deltaZoom":0.25,"duration":7500}
-{"op":"qq.incoming","from":"warranty","text":"赵凯没来得及卖出去，他超时了。","cps":3.8}
-{"op":"qq.incoming","from":"warranty","text":"不过没关系，换完以后，他替我把机子交给你了。","cps":3.8}
-{"op":"qq.incoming","from":"warranty","text":"你的保修期从今天开始算。","cps":3.8}
-{"op":"qq.incoming","from":"warranty","text":"11月12日夜里十二点之前，拿去三楼拐角，原价1400，找下一个人，让他亲手写下名字和住址。不然，我就进来帮你换。","cps":3.6}
+{"op":"qq.incoming","from":"warranty","text":"赵凯晚了七分钟。","cps":3.8}
+{"op":"qq.incoming","from":"warranty","text":"所以今天下午，是我替他去摆的摊。","cps":3.8}
+{"op":"qq.incoming","from":"warranty","text":"你签字的时候，没看单子背面吧？","cps":3.8}
+{"op":"qq.incoming","from":"warranty","text":"11月12日零点前，把电脑带回三楼拐角。还是1400。让下一个人亲手写下名字和住址。","cps":3.6}
 {"op":"camera.fit","target":"qq.chat.lastMsg:warranty","fill":0.8,"maxZoom":3.0,"duration":420}
 {"op":"wait","ms":2600}
 
@@ -291,13 +291,13 @@
 {"op":"wait","ms":2000}
 
 // ==================== 尾声：保修单落款「赵凯」与门外亮起的声控灯 ====================
-{"op":"camera.fade","opacity":1,"duration":1200,"text":"我连滚带爬缩回床角，手里死死攥着那张淡黄色的复写保修单。","subtext":"网线扔在脚边，屏幕右下角明晃晃挂着红叉，可那个窗口刚才自己又抖了一下。"}
+{"op":"camera.fade","opacity":1,"duration":1200,"text":"我把保修单翻了过来。","subtext":"背面印着一排小字。七天包换，逾期由本店上门取件。"}
 {"op":"wait","ms":4200}
-{"op":"camera.fade","opacity":1,"duration":950,"text":"借着书桌微弱的屏幕反光，我头一次看清了保修单右下角的蓝复写落款——","subtext":"今天下午那个瘦高个摊主亲手签下的两个歪歪扭扭的字：赵凯。"}
+{"op":"camera.fade","opacity":1,"duration":950,"text":"卖方签名那一栏，蓝色的复写字洇开了。","subtext":"赵凯。"}
 {"op":"wait","ms":4400}
-{"op":"camera.fade","opacity":1,"duration":950,"text":"防盗门外漆黑死寂的楼道里，明明没有半点脚步声。","subtext":"“啪”的一声轻响，门外的声控灯，自己亮了。"}
+{"op":"camera.fade","opacity":1,"duration":950,"text":"楼道里没人走动，声控灯却亮了。","subtext":"门缝底下，慢慢塞进来一张白纸。"}
 {"op":"wait","ms":4200}
-{"op":"camera.fade","opacity":1,"duration":1000,"text":"一缕惨黄的灯光，顺着门底下的缝隙，悄无声息地渗进了屋里。","subtext":"《七天包换》 · 2010年11月5日"}
+{"op":"camera.fade","opacity":1,"duration":1000,"text":"同一张保修单。白色那联。","subtext":"取件地址，红旗路 3 号院 4 栋 402。取件日期，11 月 12 日。"}
 {"op":"wait","ms":3800}
 {"op":"os.network","connected":true}
 {"op":"os.desktop.reset"}

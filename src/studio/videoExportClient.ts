@@ -1,3 +1,4 @@
+import { directorFetch } from './demoConfig.ts';
 import { EXPORT_PATH, EXPORT_REQUEST_HEADER, type ExportJobState, type ExportRequest } from '../director/stageApi';
 import { MAX_RENDER_ASSET_BYTES } from '../director/projectAssets';
 import type { ProjectAsset } from './projectStore';
@@ -5,7 +6,7 @@ import type { ProjectAsset } from './projectStore';
 export interface ExportAvailability { available: boolean; message?: string }
 
 export async function exportApiRequest<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, { cache: 'no-store', ...options });
+  const response = await directorFetch(path, { cache: 'no-store', ...options });
   if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error('导出服务未连接');
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.message || '导出请求失败'), { status: response.status });

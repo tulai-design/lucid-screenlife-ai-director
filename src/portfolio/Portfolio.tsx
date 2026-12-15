@@ -43,8 +43,8 @@ import {
   SUPPORT_PATH,
   TULAI_LOGO_DARK,
 } from '../branding';
-import { SIMULATOR_PATH, STUDIO_DEMO_PATH, STUDIO_PATH } from '../director/stageApi';
-import { studioDemoEnabled } from '../studio/demoConfig';
+import { SIMULATOR_PATH, STUDIO_PATH } from '../director/stageApi';
+import { demoStudioPath, studioDemoEnabled } from '../studio/demoConfig';
 import {
   PORTFOLIO_API,
   WORK_PATH,
@@ -262,7 +262,7 @@ function PosterCard({
   onPlay: (work: PublishedWork, episode: PublishedEpisode) => void;
 }) {
   const firstEpisode = work.episodes[0];
-  const isSeries = work.episodes.length > 1;
+
   return (
     <article className="cinema-poster-card">
       <div className="cinema-poster-frame">
@@ -277,7 +277,7 @@ function PosterCard({
           <div className="cinema-poster-content">
             <span className="cinema-brand-tag">
               <LucidMark className="cinema-brand-mark-mini" />
-              {isSeries ? '剧集' : '短片'}
+              {workKind(work)}
             </span>
             <h3>{work.title}</h3>
             <p className="cinema-poster-meta">
@@ -432,7 +432,7 @@ function HeroSpotlight({
             <div className="cinema-hero-kicker">
               <span className="cinema-brand-tag">
                 <LucidMark className="cinema-brand-mark-mini" />
-                {heroWork.episodes.length > 1 ? '原创剧集' : '屏幕电影'}
+                {workKind(heroWork, true)}
               </span>
               <span className="cinema-quality-badge">
                 {resumeEpisode?.videoUrl ? 'HD' : '浏览器回放'}
@@ -525,7 +525,7 @@ function HeroSpotlight({
                 <div className="cinema-side-copy">
                   <span className="cinema-brand-tag">
                     <LucidMark className="cinema-brand-mark-mini" />
-                    {item.episodes.length > 1 ? '剧集' : '短片'}
+                    {workKind(item)}
                   </span>
                   <h3>{item.title}</h3>
                   <p>
@@ -550,6 +550,12 @@ function HeroSpotlight({
       </div>
     </section>
   );
+}
+
+function workKind(work: PublishedWork, full = false) {
+  if (work.episodes[0]?.stageBinding?.stageId === 'galgame') return '视觉小说';
+  if (work.episodes.length > 1) return full ? '原创剧集' : '剧集';
+  return full ? '屏幕电影' : '短片';
 }
 
 function WorkDetailView({
@@ -659,7 +665,7 @@ function WorkDetailView({
           <div className="cinema-detail-kicker">
             <span className="cinema-brand-tag">
               <LucidMark className="cinema-brand-mark-mini" />
-              {work.episodes.length > 1 ? '原创剧集' : '屏幕电影'}
+              {workKind(work, true)}
             </span>
             <span className="cinema-quality-badge">
               {activeEpisode?.videoUrl ? '视频' : '浏览器回放'}
@@ -1466,7 +1472,7 @@ export default function Portfolio() {
                   <h3>创作工具</h3>
                   <a href={SIMULATOR_PATH}>模拟器</a>
                   <a href={STUDIO_PATH}>AI 导演台</a>
-                  {studioDemoEnabled && <Button asChild variant="link"><a href={STUDIO_DEMO_PATH}>免登录体验导演台</a></Button>}
+                  {studioDemoEnabled && <Button asChild variant="link"><a href={demoStudioPath}>免登录体验导演台</a></Button>}
                   <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
                     {PUBLISHER_NAME}
                   </a>

@@ -35,7 +35,7 @@ test('episode artwork follows the first background used, including bundled scene
 });
 
 test('Galgame crew gets only the selected stage tools, script, skills and schemas', () => {
-  assert.equal(supportsPublication('galgame'), false);
+  assert.equal(supportsPublication('galgame'), true);
   for (const role of CREW_ROLES) {
     const access = capabilitiesFor(role, input);
     const prompt = role === 'director' ? directorMessages(input, access)[0] : memberSystemPrompt(role, input, access);
@@ -49,7 +49,7 @@ test('Galgame crew gets only the selected stage tools, script, skills and schema
       assert.deepEqual(Object.keys(tool.function.parameters.properties).sort(), ['quality', 'resolution']);
       assert.equal(capabilitiesFor(role, { ...input, videoExport: undefined }).names.has('export_mp4'), false);
     }
-    for (const name of ['prepare_episode_publication', 'set_publication_artwork']) assert.equal(access.names.has(name), false);
+    for (const name of ['prepare_episode_publication', 'set_publication_artwork']) assert.equal(access.names.has(name), role === 'director');
     assert.ok(galgameAgent.roles[role]);
   }
   const detail = inspectStage({ ops: galgameAgent.operations }, new Set(), false, galgameAgent).output.operations;
@@ -77,7 +77,7 @@ test('project media refs round trip only through the work header', () => {
   assert.throws(() => validateDeliveredScript(stage.id, source, []));
   validateDeliveredScript(stage.id, source, [{ ref: `asset:${id}` }]);
   const resolved = stage.resolveProjectAssets(source, key => key === id ? `blob:http://localhost/${id}` : undefined);
-  assert.equal(readProduction(resolved, true).errors.length, 0);
+  assert.equal(readProduction(resolved, 'local').errors.length, 0);
   for (const unsafe of [resolved, source.replace(`asset:${id}`, 'https://example.org/image.png'), source.replace(`asset:${id}`, '/files/test.webp')]) {
     assert.equal(stage.parseDirectorScript(unsafe).errors[0].line, 3);
   }
@@ -93,7 +93,7 @@ test('production validation keeps physical lines, rejects invalid anchors, missi
     const parsed = stage.parseDirectorScript(source);
     assert.ok(parsed.errors.some(e => e.line === line), JSON.stringify(parsed.errors));
   }
-  assert.equal(readProduction(lines.slice(0, 6).join('\n'), true, true).errors.length, 0);
+  assert.equal(readProduction(lines.slice(0, 6).join('\n'), 'local', true).errors.length, 0);
 });
 
 test('a selected line may gain 500 ms, never change a neighbouring line or the confirmed speaker', () => {
@@ -164,7 +164,7 @@ test('an episode switch changes only the work line, never the manuscript or voic
   assert.equal(stage.audioSummary(on.replace('那就明天见。', '「……」')).hasSound, false);
   assert.equal(stage.audioSummary(on.replace('"id":"line"', '"id":"line","direction":{"muteTyping":true}')).hasSound, false);
   assert.equal(stage.audioSummary(on.replace('"id":"line"', '"id":"line","direction":{"cues":[{"phrase":"那就明天见。","speed":"instant"}]}')).hasSound, false);
-  assert.equal(readProduction(stage.resolveProjectAssets(on, () => null), true).manifest.typingSound, true);
+  assert.equal(readProduction(stage.resolveProjectAssets(on, () => null), 'local').manifest.typingSound, true);
   assert.equal(stage.parseDirectorScript(on.replace('true', '"yes"')).errors[0].line, 3);
 });
 

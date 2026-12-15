@@ -317,7 +317,15 @@ function Player({ work, initial, review, initialGallery, onReview }: {
       <header className="vn-header">
         {clip !== undefined ? <Button className="vn-ghost-nav" onClick={exitReplay} aria-label="返回鉴赏"><ArrowLeft /><span>{group ? '特效图鉴' : '演出鉴赏'}</span></Button> : !session ? <Back /> :
           <Button className="vn-ghost-nav vn-home" onClick={title}><ArrowLeft /><span>标题</span></Button>}
-        {(!session || ended) && <div className="vn-title-utils">{themeButton}{sound}{settings}</div>}
+        {(!session || ended || prompt.kind === 'choice' && clip === undefined) && <div className="vn-title-utils">
+          {session && <>
+            <Button variant="ghost" onClick={() => navigate('history')} aria-label="回退"><BookOpenText /></Button>
+            {!ended && <Button variant="ghost" onClick={() => navigate('routes')} aria-label="路线图"><GitFork /></Button>}
+            {!ended && <Button variant="ghost" onClick={() => navigate('save')} aria-label="存档"><Save /></Button>}
+            <Button variant="ghost" onClick={() => navigate('load')} aria-label="读档"><FolderOpen /></Button>
+          </>}
+          {(!session || ended) && themeButton}{sound}{settings}
+        </div>}
         {clip !== undefined && <div className="vn-title-utils"><Button variant="ghost" onClick={() => watch(clip)} aria-label="重播"><RotateCcw /></Button>{themeButton}{sound}{settings}</div>}
       </header>
       {(!session || ended) && <section className="vn-title">

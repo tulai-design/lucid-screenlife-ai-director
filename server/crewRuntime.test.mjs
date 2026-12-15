@@ -135,8 +135,10 @@ test('every field used by bundled JSONL scripts is in the published reference', 
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue;
       throw error;
     }
-    const parsed = parseDirectorScript(script);
+    const stageId = JSON.parse(readFileSync(new URL(`${name}/story.json`, root), 'utf8')).stageId ?? 'win7';
+    const parsed = productionStageFor(stageId).parseDirectorScript(script);
     assert.deepEqual(parsed.errors, [], name);
+    if (stageId !== 'win7') continue; // The field-by-field reference below belongs to the desktop adapter.
     function check(step) {
       const entry = describeScriptOperation(step.op);
       assert.ok(entry, `${name}: ${step.op}`);

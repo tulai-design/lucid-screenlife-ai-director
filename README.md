@@ -11,11 +11,11 @@
 
 如果你喜欢用入戏讲故事，欢迎在 [GitHub 仓库](https://github.com/tulai-design/lucid-screenlife-ai-director)右上角点一颗 **Star**，让更多人发现它。
 
-首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 可在 `/simulator/win7` 自由操作桌面，选择 Galgame 可在 `/simulator/galgame` 游玩[原创互动短篇《末班车》](docs/galgame.md)。当前导演台的公开发布功能面向 Windows 7。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
+首页 `/` 展示公开作品。点击「模拟器」进入 `/simulator`，选择 Windows 7 可在 `/simulator/win7` 自由操作桌面，选择 Galgame 可在 `/simulator/galgame` 游玩[原创互动短篇《夏末晴空》](docs/galgame.md)。Windows 7 和 Galgame 都支持发布线性剧集。桌面右上角可以返回列表或进入导演台。舞台注册、作品发布和多设备设想见 [作品发布与多设备舞台](docs/publishing-and-stages.md)。
 
 **工作区版本**　创作协议已切换至 `lucid-production/8`。浏览器会打开独立的新工作区，旧数据留在原位置。新版不读取旧项目或缺少舞台身份的回放。前后端请同步更新。详见[创作系统与舞台解耦记录](docs/plans/stage-independent-production.md)。
 
-在「剧集 → 发布本集」填写公开的作品信息，可从素材库选择并裁剪封面、设置图片标题，然后发布当前剧本。也可在群聊请导演先设置发布图片。观众打开作品集后，由浏览器运行 Win7 舞台播放本集。公开剧本、引用的项目素材、封面和剧集清单放在 `director-config` 持久卷的 `published/` 下。可用 `DIRECTOR_PUBLISH_DIR` 指定另一个持久目录。旧 MP4 作品仍可播放，逐集重新发布后会替换并清理旧 MP4。
+在「剧集 → 发布本集」填写公开的作品信息，可从素材库选择并裁剪封面、设置图片标题，然后发布当前剧本。也可在群聊请导演先设置发布图片。观众打开作品集后，由浏览器运行对应舞台播放本集。公开剧本、引用的项目素材、封面和剧集清单放在 `director-config` 持久卷的 `published/` 下。可用 `DIRECTOR_PUBLISH_DIR` 指定另一个持久目录。旧 MP4 作品仍可播放，逐集重新发布后会替换并清理旧 MP4。
 
 ## 开始创作
 
@@ -66,7 +66,12 @@ GHCR 镜像内置 Chromium、FFmpeg 和中文后备字体。在「舞台」可�
 
 体验入口默认关闭。Docker 或 Node 部署时，将 `DIRECTOR_STUDIO_DEMO_ENABLED` 设为 `true` 并重启服务。已有 Coolify 服务需要先同步 [Compose 配置](docker-compose.coolify.yml) 的同名环境变量。Vite 本地开发或纯静态构建可设置 `VITE_STUDIO_DEMO_ENABLED=true`，随后重启开发服务或重新构建。Node 服务始终以运行时开关为准。
 
-开启后，访客可以从登录页或作品集页脚进入 `/demo`，已登录的创作者也能从导演台侧栏打开示例。体验页使用预设对话和站内素材，可选择两种结尾并播放 15 秒的视觉小说。所有选择只保留在当前页面，刷新即重置。体验页不读取个人项目，不调用 AI、生成或导出服务。关闭后直接访问 `/demo` 会返回作品集。正式导演台的访问权限仍由 `DIRECTOR_STUDIO_PASSWORD` 控制。
+开启后，访客可以从登录页进入两种体验，已登录的创作者也能从导演台侧栏打开示例。
+
+- **自由体验** `/demo/studio` 打开带有示例项目的导演台。点输入框上方的「跟着拍一部短片」，逐步发送五条预填消息。可以展开原稿、查看分镜、观看模拟生图、试听声音、播放两版粗剪，再把新结尾应用到本集。也可以直接发送「帮我生图」来演示两张预置素材的生成过程。随时可退出引导，自行改剧本、切换剧集和预览舞台。
+- **快速体验** `/demo` 用 15 秒的视觉小说展示两种结尾。选定结尾后可以进入自由体验继续编辑。
+
+两种体验都使用预设回复和站内素材，修改仅保留在当前页面，刷新即重置。体验页不读取个人项目，不调用 AI、生成、导出或发布服务。关闭开关后，直接访问两个入口都会返回作品集。正式导演台的访问权限仍由 `DIRECTOR_STUDIO_PASSWORD` 控制。
 
 ### Coolify 从 GHCR 部署
 

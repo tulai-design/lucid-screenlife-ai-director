@@ -5,11 +5,7 @@ import StudioMediaPlayer, { MusicPlayer, VoicePlayer } from './StudioMediaPlayer
 import MediaGenerationState, { generationRatio } from './MediaGenerationState';
 import ArtifactLibrary from './ArtifactLibrary';
 import type { ArtifactRef } from '../director/artifactProtocol';
-
-export function chatMediaFiles(message: ProjectMessage, assets: ProjectAsset[]) {
-  const refs = new Set(message.attachments?.flatMap(item => typeof item === 'string' ? [item] : [item.ref]) ?? []);
-  return assets.filter(asset => refs.has('asset:' + asset.id) && /^(audio|video)\//.test(asset.type));
-}
+import { chatMediaFiles } from './chatMediaAttachments';
 
 function Media({ asset, title, delivery, projectId, music: musicTask }: {
   asset: ProjectAsset; music: boolean; title: string; delivery?: { ref: ArtifactRef; summary: string }; projectId: string;
@@ -26,8 +22,8 @@ function Media({ asset, title, delivery, projectId, music: musicTask }: {
     {artifact}
   </figure>;
   if (!video) return <figure className="studio-media-card" data-kind="audio">
-    <div className="studio-voice-row"><VoicePlayer src={src} name={asset.name} seed={asset.id} />{artifact}</div>
-    <figcaption title={asset.name}>{title}</figcaption>
+    <VoicePlayer src={src} name={asset.name} title={title} file={asset.file} />
+    {artifact}
   </figure>;
   return <figure className="studio-chat-media" data-kind="video">
     <figcaption>

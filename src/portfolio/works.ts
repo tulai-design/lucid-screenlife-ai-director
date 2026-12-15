@@ -1,5 +1,11 @@
-import { simulatorPath, BUNDLED_STORY_STAGE } from '../stages/registry.ts';
-import type { PublishedWork } from './publication';
+import { simulatorPath, BUNDLED_STORY_STAGE, stageBinding } from '../stages/registry.ts';
+import { REPLAY_PATH, type PublishedWork } from './publication.ts';
+import { galgame } from '../stages/galgame/manifest.ts';
+
+const SUMMER_REPLAY = 'summer-sky';
+export const BUNDLED_REPLAYS = new Map([[SUMMER_REPLAY, {
+  src: `/stories/${SUMMER_REPLAY}/story.jsonl`, stageBinding: stageBinding(galgame.id), framing: galgame.fixedFraming,
+}]]);
 
 // Public works are explicit. Studio drafts and the engineering fixture are separate from this list.
 export const FEATURED_EXAMPLES: PublishedWork[] = [
@@ -14,11 +20,17 @@ export const FEATURED_EXAMPLES: PublishedWork[] = [
     coverUrl: '/stories/seven-day-warranty-2010/assets/door-402.svg',
   },
   {
-    id: 'secondhand-laptop-2010', title: '1400 块的二手本', genre: '推理悬疑',
-    description: '一台 1400 元的笔记本，一封躺在桌面上的卖家留字。线索散落在窗口、文件和聊天记录里。',
-    coverUrl: '/posters/secondhand-laptop-2010.webp',
+    id: SUMMER_REPLAY, title: '夏末晴空', genre: '校园青春',
+    description: '分班前一天，夏澄擦掉了同桌之间的三八线。我把一封只有七个字的信推了过去。',
+    coverUrl: '/galgame/last-train/classroom.webp',
   },
-].map(work => ({ ...work, updatedAt: 0, episodes: [{
-  id: '1', number: 1, title: work.title, description: work.description, coverUrl: work.coverUrl, updatedAt: 0,
-  replayUrl: `${simulatorPath(BUNDLED_STORY_STAGE.id)}?${new URLSearchParams({ story: work.id, autoplay: '1', hud: '0' })}`,
-}] }));
+].map(work => {
+  const replay = BUNDLED_REPLAYS.get(work.id);
+  const updatedAt = work.id === SUMMER_REPLAY ? Date.UTC(2026, 11, 15) : 0;
+  return { ...work, updatedAt, episodes: [{
+    id: '1', number: 1, title: work.title, description: work.description, coverUrl: work.coverUrl, updatedAt,
+    ...(replay ? {
+      stageBinding: replay.stageBinding, replayId: work.id, replayUrl: `${REPLAY_PATH}/${work.id}`,
+    } : { replayUrl: `${simulatorPath(BUNDLED_STORY_STAGE.id)}?${new URLSearchParams({ story: work.id, autoplay: '1', hud: '0' })}` }),
+  }] };
+});

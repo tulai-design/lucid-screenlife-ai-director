@@ -1,9 +1,10 @@
+import { studioPreferences } from './demoConfig';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import StudioLibraryMenu from './StudioLibraryMenu';
 import { ArrowRight, ArrowUpRight, Check, FolderOpen, Layers, LayoutGrid, List, Plus, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { BUNDLED_STORY_STAGE, PRODUCTION_MANIFESTS, DEFAULT_STAGE, productionManifest, supportsPublication, type ProductionStageId } from '../stages/registry';
+import { PRODUCTION_MANIFESTS, DEFAULT_STAGE, productionManifest, supportsPublication, type ProductionStageId } from '../stages/registry';
 import { isLocalProject } from '../director/workspaceTools';
 import type { StoryProjectManifest } from '../director/storyLoader';
 import type { ProjectAsset, ProjectSummary, StudioChatSummary, StudioEpisode, StudioProject } from './projectStore';
@@ -75,7 +76,7 @@ export default function ProjectLibrary({
   const [dialog, setDialog] = useState<{ action: ProjectAction; entry: GalleryEntry }>();
   const [query, setQuery] = useState('');
   const [compact, setCompact] = useState(() => {
-    try { return localStorage.getItem('studio.projectView') === 'list'; } catch { return false; }
+    try { return studioPreferences.getItem('studio.projectView') === 'list'; } catch { return false; }
   });
   const [groups, setGroups] = useState<Awaited<ReturnType<typeof readGalleryEpisodes>>>();
   const search = useRef<HTMLInputElement>(null);
@@ -100,7 +101,7 @@ export default function ProjectLibrary({
     const local = library.filter(item => isLocalProject(item.id)).map(item => build(item))
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const samples = builtIns.map(sample => build(catalog.get(sample.id) ?? {
-      id: sample.id, title: sample.title, description: '', stageId: BUNDLED_STORY_STAGE.id, updatedAt: 0,
+      id: sample.id, title: sample.title, description: '', stageId: sample.stageId, updatedAt: 0,
     }, sample));
     const current = [...local, ...samples].find(item => item.id === project.id);
     return { current, local, samples };
@@ -117,7 +118,7 @@ export default function ProjectLibrary({
   const ready = !loading && !!groups;
   const viewSwitch = <Button variant="ghost" size="icon" className="studio-project-view" onClick={() => {
     setCompact(!compact);
-    try { localStorage.setItem('studio.projectView', compact ? 'covers' : 'list'); } catch { /* Keep the in-memory preference. */ }
+    try { studioPreferences.setItem('studio.projectView', compact ? 'covers' : 'list'); } catch { /* Keep the in-memory preference. */ }
   }}
     aria-label={compact ? '切换到封面视图' : '切换到列表视图'} title={compact ? '封面视图' : '列表视图'}>
     {compact ? <LayoutGrid /> : <List />}

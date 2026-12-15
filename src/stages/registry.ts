@@ -42,7 +42,7 @@ export function supportsExport(id: ProductionStageId, mode: 'browser' | 'server'
 
 export function supportsPublication(id: ProductionStageId) {
   const stage = productionManifest(id);
-  return !('publication' in stage) || stage.publication !== false;
+  return !('publication' in stage) || Boolean(stage.publication);
 }
 
 export function matchesStage(value: Partial<StageBinding> | undefined, expected: StageBinding) {

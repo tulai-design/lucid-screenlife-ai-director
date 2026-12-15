@@ -1,20 +1,22 @@
 import { Slider } from '@base-ui/react/slider';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Music2, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 
 // Decode only short takes. Longer material still gets a seek bar without a second full audio buffer.
-function TakeWaveform({ file, time, duration, onSeek }: { file: Blob; time: number; duration: number; onSeek(time: number): void }) {
+function TakeWaveform({ file, time, duration, onSeek, compact = false }: {
+  file: Blob; time: number; duration: number; onSeek(time: number): void; compact?: boolean;
+}) {
   const [peaks, setPeaks] = useState<number[]>([]);
   useEffect(() => {
-    if (!duration || duration > 120 || typeof OfflineAudioContext === 'undefined') return;
+    if (!duration || duration > 120 || file.size > 16 * 1024 * 1024 || typeof OfflineAudioContext === 'undefined') return;
     let live = true;
     void file.arrayBuffer().then(async bytes => {
       if (!live) return;
       const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes);
       if (!live) return;
-      const values = Array<number>(112).fill(0);
+      const values = Array<number>(compact ? 64 : 112).fill(0);
       for (let channel = 0; channel < audio.numberOfChannels; channel++) {
         const data = audio.getChannelData(channel);
         for (let i = 0; i < data.length; i++) {
@@ -26,7 +28,7 @@ function TakeWaveform({ file, time, duration, onSeek }: { file: Blob; time: numb
       setPeaks(values.map(peak => Math.sqrt(peak / max)));
     }).catch(() => { /* The media player remains usable without waveform decoding. */ });
     return () => { live = false; };
-  }, [file, duration]);
+  }, [file, duration, compact]);
   if (!duration) return null;
   return <Slider.Root className="dub-wave" value={time} step={0.01} largeStep={0.5} max={duration} onValueChange={onSeek}>
     <Slider.Control><Slider.Track className="dub-wave-track">
@@ -97,24 +99,17 @@ function seekRatio(event: React.MouseEvent<HTMLElement>) {
   return box.width ? (event.clientX - box.left) / box.width : 0;
 }
 
-/** 语音条风格：胶囊 + 圆形播放键 + 波形 + 时长，用于音效、对白等音频。 */
-export function VoicePlayer({ src, name, seed: key = name }: { src: string; name: string; seed?: string }) {
+export function VoicePlayer({ src, name, title, file }: { src: string; name: string; title: string; file: Blob }) {
   const player = useAudio(src);
-  const bars = useMemo(() => {
-    let seed = [...key].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
-    return Array.from({ length: 36 }, () => { seed = (seed * 1664525 + 1013904223) >>> 0; return 18 + (seed >>> 8) % 82; });
-  }, [key]);
-  const active = Math.round(player.progress * bars.length);
-  return <div className="studio-voice-player" data-playing={player.playing ? '' : undefined} aria-label={name}>
+  return <div className="studio-voice-player" data-playing={player.playing || undefined} aria-label={name}>
     {player.element}
     <Button variant="ghost" size="icon" className="studio-voice-play" aria-label={player.playing ? '暂停音频' : '播放音频'} onClick={player.toggle}>
       {player.playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
     </Button>
-    <Button variant="ghost" className="studio-voice-wave" aria-label="拖动播放进度" disabled={!player.duration} onClick={event => player.seekTo(seekRatio(event))}>
-      {bars.map((height, index) => <i key={index} data-on={index < active ? '' : undefined} style={{ height: `${height}%` }} />)}
-    </Button>
-    <span className="studio-voice-time">{clock(player.playing || player.time ? player.time : player.duration)}</span>
-    {player.error && <p role="alert">{player.error}</p>}
+    <span className="studio-voice-name" title={name}>{title}</span>
+    <span className="studio-voice-time">{player.time > 0 && `${clock(player.time)} / `}{clock(player.duration)}</span>
+    {player.error ? <p role="alert">{player.error}</p> :
+      <TakeWaveform compact file={file} time={player.time} duration={player.duration} onSeek={time => player.seekTo(time / player.duration)} />}
   </div>;
 }
 

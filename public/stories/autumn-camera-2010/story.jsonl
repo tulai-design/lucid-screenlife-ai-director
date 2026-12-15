@@ -232,12 +232,24 @@
 {"op":"qq.incoming","from":"zhixia","text":"那你寒假要是路过青岛，提前跟我说一声","cps":5.0,"readMs":480}
 {"op":"qq.incoming","from":"zhixia","text":"请你吃夏天那次没排上队的烤鱿鱼","cps":5.0,"readMs":320}
 
-// 定格最后一条消息，然后缓缓拉回完整 2010 宿舍桌面（聊天窗 + 亮起的海边照 + QQ音乐歌词）
+// 他把“路过”删掉，第一次把这趟行程说清楚。
+{"op":"camera.macro","target":"qq.chat.input:zhixia","zoom":4.2,"trackCaret":true,"anchorX":0.56,"anchorY":0.45,"fillBg":true,"duration":420}
+{"op":"type","target":"qq.chat.input:zhixia","draft":"嗯，路过就找你","hesitateMs":960,"eraseCps":11,"afterErasePauseMs":430,"text":"我查了下，回家的车不路过青岛","cps":6.2,"submit":true}
+{"op":"wait","ms":1000}
+{"op":"type","target":"qq.chat.input:zhixia","text":"所以我打算专门去一趟。你哪天放假？","cps":5.2,"submit":true}
+{"op":"camera.fit","target":"qq.chat.left:zhixia","fill":0.98,"maxZoom":3,"duration":400,"free":true}
+{"op":"qq.typing","friendId":"zhixia","active":true}
+{"op":"wait","ms":1250}
+{"op":"qq.typing","friendId":"zhixia","active":false}
+{"op":"qq.incoming","from":"zhixia","text":"一月十五。出站往左看，我举张纸等你。","cps":5.4,"readMs":580}
+{"op":"qq.incoming","from":"zhixia","text":"这回我站路灯底下。","cps":4.8,"readMs":450}
+
+// 定格最后一条消息，拉回宿舍桌面。
 {"op":"camera.fit","target":"qq.chat.lastMsg:zhixia","fill":0.76,"maxZoom":3.1,"duration":540,"easing":"gentle","free":true}
 {"op":"wait","ms":1650}
 {"op":"camera.reset","duration":1250,"easing":"gentle"}
 {"op":"wait","ms":2400}
 
 // 温柔落幕
-{"op":"camera.fade","opacity":1,"duration":1400,"text":"有些话，在2010年的暗处等了两个月。","subtext":"《2010年秋，相机卡里的最后一张》 · 完"}
+{"op":"camera.fade","opacity":1,"duration":1400,"text":"2011 年 1 月 15 日 · 青岛站，出站口左侧。","subtext":"《2010年秋，相机卡里的最后一张》 · 完"}
 {"op":"wait","ms":2800}

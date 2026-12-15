@@ -1,7 +1,7 @@
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { SUPPORT_PATH } from './branding';
-import { studioDemoEnabled } from './studio/demoConfig';
+import { demoWorkspace, studioDemoEnabled } from './studio/demoConfig';
 import { STUDIO_DEMO_PATH, STUDIO_PATH } from './director/stageApi';
 import { STUDIO_LOGIN_PATH } from './director/studioAuth';
 import { REPLAY_PATH, WORK_PATH } from './portfolio/publication';
@@ -11,6 +11,7 @@ import { initUmamiAnalytics } from './utils/umami';
 
 const path = window.location.pathname.replace(/\/+$/, '');
 const params = new URLSearchParams(location.search);
+const demoRoute = path === STUDIO_DEMO_PATH || path.startsWith(`${STUDIO_DEMO_PATH}/`);
 const stage = resolveStage(path, params);
 const standaloneStory = stage?.mode === 'simulator' && stage.id === BUNDLED_STORY_STAGE.id && window.parent === window && isStoryPlayback(params);
 const SimulatorList = lazy(() => import('./stages/SimulatorList'));
@@ -22,7 +23,8 @@ const SupportPage = lazy(() => import('./support/SupportPage'));
 const Portfolio = lazy(() => import('./portfolio/Portfolio'));
 
 function Root() {
-  if (path === STUDIO_DEMO_PATH && studioDemoEnabled) return <Demo />;
+  if (demoWorkspace) return <Studio />;
+  if (demoRoute && studioDemoEnabled) return <Demo />;
   if (path === SUPPORT_PATH) return <SupportPage />;
   if (path === STUDIO_LOGIN_PATH) return <Login />;
   if (path === STUDIO_PATH || path.startsWith(`${STUDIO_PATH}/`)) return <Studio />;
@@ -35,7 +37,7 @@ function Root() {
   return <SimulatorList unavailable={path !== SIMULATOR_PATH} />;
 }
 
-if ((!stage || stage.mode === 'simulator') && path !== STUDIO_LOGIN_PATH && path !== STUDIO_DEMO_PATH) initUmamiAnalytics();
+if ((!stage || stage.mode === 'simulator') && path !== STUDIO_LOGIN_PATH && !demoRoute) initUmamiAnalytics();
 
 async function mount() {
   const root = document.getElementById('root')!;
@@ -50,5 +52,5 @@ async function mount() {
     </React.StrictMode>,
   );
 }
-if (path === STUDIO_DEMO_PATH && !studioDemoEnabled) location.replace('/');
+if (demoRoute && !studioDemoEnabled) location.replace('/');
 else void mount();

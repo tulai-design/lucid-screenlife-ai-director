@@ -15,7 +15,7 @@ import {
 import { STUDIO_PASSWORD_LIMIT, STUDIO_SESSION_PATH, STUDIO_USERNAME, studioReturnPath } from '../director/studioAuth';
 import { studioAuthClient, studioAuthenticationRequired } from './studioAuthClient';
 import { STUDIO_DEMO_PATH } from '../director/stageApi';
-import { studioDemoEnabled } from './demoConfig';
+import { demoStudioPath, studioDemoEnabled } from './demoConfig';
 import LoginWave from './LoginWave';
 import './theme.css';
 import './StudioLogin.css';
@@ -69,9 +69,14 @@ export default function StudioLogin() {
           </div>
           <h1>写下故事，<br /><span>让屏幕入戏。</span></h1>
           <p>和你的 AI 剧组一起，从一句灵感出发，<br />把桌面故事和视觉小说拍成短片。</p>
-          {studioDemoEnabled && <Button asChild variant="ghost" className="studio-login-demo">
-            <a href={STUDIO_DEMO_PATH}><CirclePlay aria-hidden="true" />免登录体验导演台</a>
-          </Button>}
+          {studioDemoEnabled && <div className="studio-login-demos">
+            <Button asChild variant="ghost" className="studio-login-demo">
+              <a href={demoStudioPath}>免登录体验导演台 <ArrowRight aria-hidden="true" /></a>
+            </Button>
+            <Button asChild variant="ghost" className="studio-login-demo">
+              <a href={STUDIO_DEMO_PATH}><CirclePlay aria-hidden="true" />15 秒引导</a>
+            </Button>
+          </div>}
         </header>
         <form className="studio-login-form" onSubmit={event => void signIn(event)} aria-labelledby="studio-login-title">
           <div className="studio-login-still" aria-hidden="true" />

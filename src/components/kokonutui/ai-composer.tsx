@@ -99,6 +99,8 @@ interface AIComposerProps {
   onDraftChange?(draft: { text: string; files: File[]; sources?: ComposerSource[] }): void;
   restoreDraft?: { text: string; files: File[] };
   onDraftRestored?(): void;
+  /** Optional editable walkthrough text. Never replace a draft typed by the author. */
+  example?: string;
   suggestion?: string;
   onSuggestionUsed?(): void;
   placeholder?: string;
@@ -1301,6 +1303,7 @@ export default function AIComposer({
   onDraftChange,
   restoreDraft,
   onDraftRestored,
+  example,
   suggestion,
   onSuggestionUsed,
   placeholder = "Ask anything. Type @ to add context",
@@ -1391,6 +1394,14 @@ export default function AIComposer({
     addFiles(restoreDraft.files);
     onDraftRestored?.();
   }, [restoreDraft]);
+
+  const lastExample = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const previous = lastExample.current;
+    lastExample.current = example;
+    if (example === previous) return;
+    setValue(draft => !draft.trim() || draft === previous ? example ?? "" : draft);
+  }, [example]);
 
   useEffect(() => {
     if (!suggestion) return;

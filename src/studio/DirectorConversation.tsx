@@ -1,3 +1,6 @@
+import { demoWorkspace, studioPreferences } from './demoConfig';
+import { demoScripts, guide, sampleProject } from './demoFlow';
+import DemoGuide from './DemoGuide';
 import { productionStageFor } from '../stages/production';
 import { supportsPublication } from '../stages/registry';
 import { reviewVersions } from './manuscriptReview';
@@ -176,6 +179,7 @@ interface Props {
   onManuscriptDecision(id: string, action: DraftAction, card: NonNullable<ProjectMessage['manuscriptProposal']>): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
   onPreview(script: string, options: { framing?: StageFraming; throughLine?: number; cutVersion?: number; positionMs?: number }): void;
   onViewScript(): void;
+  onSaveExample?(base: StudioEpisode, script: string): Promise<StudioEpisode>;
   onOpenCheckLine(check: StageCheckSnapshot, line: number): void;
   previewBusy: boolean;
   projectPicker(side: 'top' | 'bottom'): ReactNode;
@@ -320,7 +324,7 @@ export default function DirectorConversation({
   runs, messageQueues, project, episode, chat, charges, recentChats, episodeChats, visible, shot, onPinShot, workTarget, onLocateWork, onWorkTargetUsed, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onBibleDecision, onSaveResearch, onChatList, onRename, onDeleteChat,
-  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onOpenCheckLine, previewBusy, projectPicker, authoring, dubbingCard,
+  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onSaveExample, onOpenCheckLine, previewBusy, projectPicker, authoring, dubbingCard,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
   const liveMessages = runs.current?.liveMessages;
@@ -385,6 +389,19 @@ export default function DirectorConversation({
   const conversation = useMemo(() => liveMessages ? mergeMessages(chat.messages, liveMessages) : chat.messages, [chat.messages, liveMessages]);
   const works = useMemo(() => episodeWorks(episode, [{ ...chat, messages: conversation }, ...episodeChats.filter(row => row.id !== chat.id)], resources, assets),
     [episode, episodeChats, chat, conversation, resources, assets]);
+  const sample = demoWorkspace && project.id === sampleProject && project.stageId === 'galgame';
+  const guideKey = `guide:${chat.id}`;
+  const [guiding, setGuiding] = useState(() => sample && studioPreferences.getItem(guideKey) === 'open');
+  const guideStep = useMemo(() => {
+    if (!sample) return 0;
+    const completed = new Set(chat.messages.map(item => item.demo?.step));
+    const next = guide.findIndex(row => !completed.has(row.id));
+    return next < 0 ? guide.length : next;
+  }, [sample, chat.messages]);
+  const examples = useMemo(() => sample ? conversation.flatMap(item => {
+    const ending = item.demo?.ending;
+    return ending ? [{ id: item.id, script: demoScripts[ending], step: item.demo?.step }] : [];
+  }) : [], [sample, conversation]);
   const [activeCut, setActiveCut] = useState<string>();
   useEffect(() => { if (!visible || previewBusy) setActiveCut(undefined); }, [visible, previewBusy]);
   useEffect(() => {
@@ -776,6 +793,35 @@ export default function DirectorConversation({
       sources={item.citationSources ?? item.tools?.flatMap(tool => tool.sources ?? []) ?? []} />;
   }
 
+  function renderExample(item: ProjectMessage) {
+    if (!sample || !item.demo?.ending) return null;
+    const index = examples.findIndex(row => row.id === item.id);
+    const cut = (i: number) => {
+      const { id, script } = examples[i];
+      return { id, version: i + 1, proposal: { script, status: episode.script === script ? 'applied' as const : 'pending' as const } };
+    };
+    const editable = Object.values(demoScripts).includes(episode.script);
+    return <section className="studio-proposal" aria-label="示例粗剪" data-inline="true">
+      <InlineCut project={project} assets={assets} framing={framing} cut={cut(index)} previous={index > 0 ? cut(index - 1) : undefined}
+        active={activeCut === item.id && visible && !previewBusy} disabled={previewBusy || !visible}
+        onActivate={() => setActiveCut(item.id)}
+        onStage={(id, positionMs) => {
+          const selected = examples.find(row => row.id === id);
+          if (selected) onPreview(selected.script, { positionMs });
+        }} onPin={onPinShot} canApply={editable && !active && !applying && !!onSaveExample}
+        onApply={async () => {
+          if (!onSaveExample || !editable || applying) return;
+          setApplying(true);
+          try {
+            await onSaveExample(episode, examples[index].script);
+            onNotice('已更新本集的示例剧本');
+          } catch (error) { onNotice(error instanceof Error ? error.message : '示例保存失败', 'error'); }
+          finally { setApplying(false); }
+        }} />
+      {!editable && <p className="studio-review-state">你已手动修改剧本。两版示例仍可播放，保留你的编辑。</p>}
+    </section>;
+  }
+
   function renderMedia(item: ProjectMessage) {
     const streaming = isStreaming(item);
     const preview = mediaPreviewMessage(item, assets);
@@ -935,7 +981,7 @@ export default function DirectorConversation({
             {!inline && <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>}
             {proposal.roughCut && <>
               {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
-              {supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
+              {!demoWorkspace && supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
             </>}
           </>}
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 {proposal.exportAfterApply.format === 'wav' ? 'WAV' : 'MP4'}。</p>}
@@ -1017,6 +1063,7 @@ export default function DirectorConversation({
         return item && <>
           {charges.filter(request => request.taskId === item.id).map(request => <MediaChargeCard key={request.id} request={request} />)}
           {renderMedia(item)}
+          {renderExample(item)}
           {item.manuscriptProposal && <ManuscriptReviewCard card={item.manuscriptProposal} episode={episode} resources={resources}
             versions={drafts} busy={active || applying} onModify={version => void startWithMember(`请修改第 ${version} 版原稿，`)}
             onDecide={action => void decideManuscript(item, action)} />}
@@ -1051,12 +1098,21 @@ export default function DirectorConversation({
           })} />
         <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
           fieldBackdrop={fieldBackdrop} fieldOverlay={<>{fieldOverlay}{shot && <ShotQuote shot={shot} assets={assets} onRemove={() => onPinShot()} />}</>}
+          example={guiding && !active && !queue?.items.length ? guide[guideStep]?.prompt : undefined}
           suggestion={activeSuggestion} onSuggestionUsed={() => { if (suggestion) onSuggestionUsed(); setLocalSeed(undefined); }}
           inputLabel="群聊消息" mentionLabel="点名成员或引用资源" sources={sources}
           mentionGroup={source => source.kind === 'chat' ? '群聊成员' : '项目资源'} renderMentionIcon={renderMentionIcon} selectedModel={model?.id ?? '选择导演模型'}
           contextHint=""
           contextLead={<>
-            {dubbingCard}
+            {sample && <DemoGuide step={guideStep} open={guiding} busy={active} draft={contextDraft.text}
+              onToggle={() => {
+                studioPreferences.setItem(guideKey, guiding ? 'closed' : 'open');
+                setGuiding(!guiding);
+              }} onFill={setLocalSeed} onWatch={() => {
+                const cut = examples.find(row => row.step === 'revise');
+                if (cut) { jumpToMessage(cut.id); setActiveCut(cut.id); }
+              }} />}
+            {!guiding && dubbingCard}
             <RunRecovery record={recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status))} active={active} messages={conversation} onResume={resumeRun} />
             {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
               {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip"
@@ -1081,7 +1137,7 @@ export default function DirectorConversation({
           footer={<div className="studio-composer-footer-actions">
             {projectPicker(isEmpty ? 'bottom' : 'top')}<div className="studio-composer-utilities">{authoring}{contextMeter}</div>
           </div>}
-          placeholder={conversation.length ? '发消息给创作群…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
+          placeholder={conversation.length ? '发消息给创作群…' : demoWorkspace ? '试试「换个悬疑结尾」，或点「舞台」播放示例…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
           status={status} runStartedAt={runs.current?.startedAt} activityLabel={activityLabel}
           restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}

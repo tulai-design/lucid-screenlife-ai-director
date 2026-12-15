@@ -1,0 +1,8 @@
+{
+  "id": "summer-sky",
+  "stageId": "galgame",
+  "title": "夏末晴空",
+  "description": "分班前一天，夏澄擦掉了同桌之间的三八线。我把一封只有七个字的信推了过去。",
+  "script": "story.jsonl",
+  "tags": ["校园青春", "视觉小说"]
+}

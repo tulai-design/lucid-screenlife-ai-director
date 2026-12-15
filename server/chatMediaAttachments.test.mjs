@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mediaPreviewMessage } from '../src/studio/chatMediaAttachments.ts';
+import { chatMediaFiles, mediaPreviewMessage } from '../src/studio/chatMediaAttachments.ts';
 
 const assets = ['original', 'copy', 'second'].map(id => ({ id, name: '同名素材' }));
 const attachments = assets.map(asset => ({ ref: `asset:${asset.id}`, name: asset.name }));
@@ -24,4 +24,10 @@ test('same names, missing sources, failed writes and truncated diagnostics do no
     const reply = { ...message, tools };
     assert.equal(mediaPreviewMessage(reply, assets), reply);
   }
+});
+
+test('audio previews follow the reply order even when the asset library sorts newest first', () => {
+  const files = ['bell', 'piano'].map(id => ({ id, type: 'audio/mpeg' }));
+  const message = { attachments: [{ ref: 'asset:piano' }, 'asset:bell', 'asset:missing', 'asset:piano'] };
+  assert.deepEqual(chatMediaFiles(message, files).map(file => file.id), ['piano', 'bell']);
 });

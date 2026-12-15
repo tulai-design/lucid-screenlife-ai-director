@@ -1,3 +1,4 @@
+import { directorFetch, demoWorkspace } from './demoConfig.ts';
 import type { ReceiptBinding } from '../director/recoveryProtocol.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import type { WorkspaceResult } from '../director/workspaceTools';
@@ -14,13 +15,13 @@ import type { CompactionInput, CompactionResult } from '../director/contextProto
 
 export const DEFAULT_MODEL_URL = 'https://api.openai.com/v1';
 export async function generateSpeech(request: import('../director/speech').Speech, signal: AbortSignal): Promise<Blob> {
-  const response = await fetch(`${AGENT_PATH}/speech`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
+  const response = await directorFetch(`${AGENT_PATH}/speech`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
   if (!response.ok || !response.headers.get('content-type')?.includes('audio/mpeg')) return readResponse<never>(response);
   return response.blob();
 }
 
 export async function manageCustomVoice(request: { action: 'list'; page: number; page_size: number } | { action: 'get' | 'delete'; id: string }, signal?: AbortSignal) {
-  return readResponse<unknown>(await fetch(`${AGENT_PATH}/voices`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal }));
+  return readResponse<unknown>(await directorFetch(`${AGENT_PATH}/voices`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal }));
 }
 
 async function readResponse<T>(response: Response): Promise<T> {
@@ -35,14 +36,15 @@ async function readResponse<T>(response: Response): Promise<T> {
   return data as T;
 }
 
-export async function getModelSettings(signal?: AbortSignal) {
-  const settings = await readResponse<ModelSettings>(await fetch(`${AGENT_PATH}/config`, { signal, cache: 'no-store' }));
+export async function getModelSettings(signal?: AbortSignal): Promise<ModelSettings> {
+  if (demoWorkspace) return (await import('./demoServices')).models;
+  const settings = await readResponse<ModelSettings>(await directorFetch(`${AGENT_PATH}/config`, { signal, cache: 'no-store' }));
   if (settings.protocolVersion !== PRODUCTION_PROTOCOL || !Array.isArray(settings.profiles)) throw new Error('导演服务版本与当前页面不一致。请更新服务后刷新页面。');
   return settings;
 }
 
 export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label' | 'model' | 'contextWindow' | 'reasoningEffort'> & ModelCatalogRequest) {
-  const profile = await readResponse<ModelProfile>(await fetch(`${AGENT_PATH}/config`, {
+  const profile = await readResponse<ModelProfile>(await directorFetch(`${AGENT_PATH}/config`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config),
   }));
   if (profile.id !== config.id) throw new Error('导演服务版本与当前页面不一致。请更新服务后刷新页面。');
@@ -50,22 +52,24 @@ export async function setModelSettings(config: Pick<ModelProfile, 'id' | 'label'
 }
 
 export async function clearModelSettings(id: string) {
-  return readResponse<ModelSettings>(await fetch(`${AGENT_PATH}/config?id=${encodeURIComponent(id)}`, { method: 'DELETE' }));
+  return readResponse<ModelSettings>(await directorFetch(`${AGENT_PATH}/config?id=${encodeURIComponent(id)}`, { method: 'DELETE' }));
 }
 
 export async function fetchAvailableModels(config: ModelCatalogRequest, signal: AbortSignal) {
-  const { models } = await readResponse<{ models: ListedModel[] }>(await fetch(`${AGENT_PATH}/models`, {
+  const { models } = await readResponse<{ models: ListedModel[] }>(await directorFetch(`${AGENT_PATH}/models`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config), signal,
   }));
   return models;
 }
 
 export async function getToolSettings(signal?: AbortSignal) {
-  return readResponse<ToolSettings>(await fetch(`${AGENT_PATH}/tools`, { cache: 'no-store', signal }));
+  if (demoWorkspace) return (await import('./demoServices')).tools;
+  return readResponse<ToolSettings>(await directorFetch(`${AGENT_PATH}/tools`, { cache: 'no-store', signal }));
 }
 
 export async function saveToolSettings(change: ToolSettingChange) {
-  return readResponse<ToolSettings>(await fetch(`${AGENT_PATH}/tools`, {
+  if (demoWorkspace) return (await import('./demoServices')).updateTools(change);
+  return readResponse<ToolSettings>(await directorFetch(`${AGENT_PATH}/tools`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
   }));
 }
@@ -116,7 +120,7 @@ export async function prepareAgentAsset(metadata: Omit<AgentAsset, 'image'>, fil
 export type DirectorUpdate = Exclude<AgentEvent, { type: 'done' | 'error' }>;
 
 export async function submitStageCheck(checkId: string, report: StageCheckReport, signal: AbortSignal, binding?: ReceiptBinding) {
-  const response = await fetch(`${AGENT_PATH}/stage-check/${encodeURIComponent(checkId)}`, {
+  const response = await directorFetch(`${AGENT_PATH}/stage-check/${encodeURIComponent(checkId)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:report}), signal,
   });
   if (response.status === 410) return;
@@ -124,14 +128,14 @@ export async function submitStageCheck(checkId: string, report: StageCheckReport
 }
 
 export async function submitWorkspaceReceipt(id: string, result: WorkspaceResult, signal: AbortSignal, binding?: ReceiptBinding) {
-  const response = await fetch(`${AGENT_PATH}/workspace-receipt/${encodeURIComponent(id)}`, {
+  const response = await directorFetch(`${AGENT_PATH}/workspace-receipt/${encodeURIComponent(id)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:result}), signal,
   });
   if (response.status !== 410) await readResponse(response);
 }
 
 export async function submitManuscriptSave(saveId: string, result: ManuscriptSaveResult, signal: AbortSignal, binding?: ReceiptBinding) {
-  const response = await fetch(`${AGENT_PATH}/manuscript-save/${encodeURIComponent(saveId)}`, {
+  const response = await directorFetch(`${AGENT_PATH}/manuscript-save/${encodeURIComponent(saveId)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:result}), signal,
   });
   if (response.status === 410) return;
@@ -139,14 +143,14 @@ export async function submitManuscriptSave(saveId: string, result: ManuscriptSav
 }
 
 export async function submitVideoExportReceipt(requestId: string, result: VideoExportReceipt, signal: AbortSignal, binding?: ReceiptBinding) {
-  const response = await fetch(`${AGENT_PATH}/video-export/${encodeURIComponent(requestId)}`, {
+  const response = await directorFetch(`${AGENT_PATH}/video-export/${encodeURIComponent(requestId)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({binding,result:result}), signal,
   });
   if (response.status !== 410) await readResponse(response);
 }
 
 export async function recoverImage(taskId: string, signal: AbortSignal) {
-  const { image } = await readResponse<{ image: GeneratedImage }>(await fetch(`${AGENT_PATH}/image-recovery`, {
+  const { image } = await readResponse<{ image: GeneratedImage }>(await directorFetch(`${AGENT_PATH}/image-recovery`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId }), signal,
   }));
   return image;
@@ -166,7 +170,7 @@ export async function requestDirector(input: AgentInput, signal: AbortSignal, on
 }
 
 async function requestAgentEvents(path: string, input: AgentInput | CompactionInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {
-  const response = await fetch(`${AGENT_PATH}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
+  const response = await directorFetch(`${AGENT_PATH}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
   if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
     await readResponse(response);
     throw new Error('导演服务返回了未知格式');

@@ -1,3 +1,4 @@
+import { demoWorkspace } from './demoConfig';
 import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { checkBeatResult, locateBeat, targetsBeat, type BeatRange } from '../director/beatRevision';
 import { reviewState, reviewTarget } from './manuscriptReview';
@@ -194,6 +195,15 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       manuscriptId: base.selectedManuscriptId ?? null, status: 'pending' };
   }
 
+  function attachManuscript(id: string, resource: ManuscriptResource) {
+    const reply = run.get(id)!;
+    run.set(id, { ...reply, manuscriptProposal: {
+      resourceId: resource.id, artifact: resource.artifact, automatic: true, reason: '', creativeBrief: selectedBrief,
+      model: message.model, reasoningEffort: context.reasoningEffort, episodeId: base.id,
+      previousId: base.selectedManuscriptId ?? null, status: 'pending',
+    } });
+  }
+
   function receive(update: DirectorUpdate) {
     const current = run.get(update.id);
     if('binding'in update&&update.binding&&fence&&(update.binding.runId!==fence.runId||update.binding.token!==fence.token||update.binding.attempt!==fence.attempt||update.binding.taskId!==update.id))throw new Error('拒绝其他运行或旧 attempt 的请求');
@@ -361,12 +371,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
             await persist();
             signal.throwIfAborted();
             const resource = await durableReceipt(update.binding!,update.draft,()=>onSaveManuscript(update.id, update.saveId, update.draft));
-            const reply = run.get(update.id)!;
-            run.set(update.id, { ...reply, manuscriptProposal: {
-              resourceId: resource.id, artifact: resource.artifact, automatic: true, reason: '', creativeBrief: selectedBrief,
-              model: message.model, reasoningEffort: context.reasoningEffort, episodeId: base.id,
-              previousId: base.selectedManuscriptId ?? null, status: 'pending',
-            } });
+            attachManuscript(update.id, resource);
             await persist();
             outcome = { saved: true, id: resource.id, title: resource.title, artifact: resource.artifact, excerpt: resource.text.slice(0, MANUSCRIPT_REASON_LIMIT), episodeNumber: base.number };
           } catch (failure) {
@@ -588,6 +593,32 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const history = snapshot ? snapshot.manuscriptDecision ? snapshot.messages : snapshot.messages.slice(-1) : contextHistory(saved);
     // Current attachments already travel in the dedicated assets/research fields.
     if(!context.resumeId)history[history.length - 1] = { role: 'user', text: user.text };
+    if (demoWorkspace) {
+      const { respond } = await import('./demoServices');
+      const input = prepareContextInput(context, saved, message.model, history, preparedAssets, research, mentions, []);
+      selectedBrief = input.creativeBrief;
+      await respond(input, signal, async event => {
+        if (event.type === 'message-end' && event.manuscript) {
+          await persist();
+          signal.throwIfAborted();
+          const resource = await onSaveManuscript(event.id, crypto.randomUUID(), {
+            idempotencyKey: crypto.randomUUID(), title: project.title, markdown: event.manuscript, scenes: [],
+          });
+          signal.throwIfAborted();
+          attachManuscript(event.id, resource);
+        }
+        const current = run.get(event.id);
+        if (current && (event.media || event.demo)) {
+          run.set(event.id, { ...current, demo: event.demo, attachments: event.media });
+        }
+        return receive(event);
+      });
+      signal.throwIfAborted();
+      cancelTimers();
+      await persist();
+      finished = true;
+      return { sent: true, status: 'completed' };
+    }
     const cuts = saved.messages.filter(item => item.proposal?.roughCut);
     const rejected = new Set(cuts.filter(item => item.proposal?.status === 'rejected').map(item => item.proposal?.artifacts?.candidate.id));
     const version = /(?:^|按|改|在|用|基于|粗剪|导出|\s)v\s*(\d+)(?![\d.])/i.exec(history.at(-1)?.text ?? '');

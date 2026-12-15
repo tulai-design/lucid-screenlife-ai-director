@@ -23,7 +23,7 @@ export function ShotQuote({ shot, assets, onRemove }: { shot: ShotReference; ass
 interface Cut {
   id: string;
   version: number;
-  proposal: NonNullable<ProjectMessage['proposal']>;
+  proposal: Pick<NonNullable<ProjectMessage['proposal']>, 'script' | 'checkFraming' | 'status' | 'kept'>;
 }
 interface Props {
   project: StudioProject;
@@ -36,7 +36,7 @@ interface Props {
   canApply: boolean;
   onApply(): void;
   onActivate(): void;
-  onViewed(id: string): void;
+  onViewed?(id: string): void;
   onStage(id: string, positionMs?: number): void;
   onPin(shot: ShotReference): void;
 }
@@ -78,7 +78,7 @@ function CutView({ project, assets, framing, cut, current, other, active, disabl
     const urls = new Map<string, string>();
     const unsubscribe = api.subscribe(value => {
       setProgress(value);
-      if (!viewed && value.line) { viewed = true; remember.current(id); }
+      if (!viewed && value.line) { viewed = true; remember.current?.(id); }
     });
     async function run(player: DirectorStageApi) {
       try {

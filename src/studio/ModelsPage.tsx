@@ -1,3 +1,4 @@
+import { demoWorkspace } from './demoConfig';
 import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
 import { CREW_ROLES, MODEL_TIER_LABELS, ROLE_PRESETS } from '../director/crewProtocol';
@@ -195,7 +196,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
   return <>
     <StudioPageFrame className="studio-models-page" title={MODELS_PAGE_TITLE}
       tools={<small className="studio-model-overview" aria-live="polite">{followHint}</small>}
-      action={<Button className="studio-page-action" variant="secondary" onClick={() => setEditing({})} disabled={!models.available}><Plus />添加模型</Button>}>
+      action={<Button className="studio-page-action" variant="secondary" onClick={() => setEditing({})} disabled={demoWorkspace || !models.available}><Plus />添加模型</Button>}>
       <div className="studio-model-layout" data-empty={!models.profiles.length}>
         <section className="studio-model-crew" aria-label="制作团队">
           <h2 className="studio-page-subheading">制作团队 <small aria-live="polite">{followHint}</small></h2>
@@ -253,22 +254,22 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
               const description = [profile.baseUrl, capacity, profile.contextWindowSource,
                 profile.reasoningEffort && supportedEffort(profile, profile.reasoningEffort) && `思考${REASONING_LABELS[profile.reasoningEffort]}`].filter(Boolean).join(' · ');
               return <div className="studio-model-entry" key={profile.id}>
-                <Button variant="ghost" disabled={!models.available} title={description} aria-label={`${profile.configured ? '编辑' : '连接'} ${profile.label}`} onClick={() => setEditing({ profile })}>
+                <Button variant="ghost" disabled={demoWorkspace || !models.available} title={description} aria-label={`${profile.configured ? '编辑' : '连接'} ${profile.label}`} onClick={() => setEditing({ profile })}>
                   <StudioModelIcon model={profile.model} size={24} />
                   <span><strong>{profile.label}</strong><small>{profile.model}</small></span>
                   {profile.configured ? <Pencil size={15} /> : <span className="studio-model-pending"><Plug size={14} />待连接</span>}
                 </Button>
-                <Button size="icon" variant="ghost" className="studio-danger-ghost" onClick={() => { setError(''); setRemoving(profile); }} title={`移除 ${profile.label}`} aria-label={`移除 ${profile.label}`}><Trash2 size={15} /></Button>
+                <Button size="icon" variant="ghost" className="studio-danger-ghost" disabled={demoWorkspace} onClick={() => { setError(''); setRemoving(profile); }} title={`移除 ${profile.label}`} aria-label={`移除 ${profile.label}`}><Trash2 size={15} /></Button>
               </div>;
             })}
           </section>
           <section aria-label="快捷配置供应商">
             <h2 className="studio-page-subheading">快捷添加</h2>
             <div className="studio-provider-presets">
-              {MODEL_PROVIDER_IDS.map(provider => <Button key={provider} variant="ghost" disabled={!models.available}
+              {MODEL_PROVIDER_IDS.map(provider => <Button key={provider} variant="ghost" disabled={demoWorkspace || !models.available}
                 onClick={() => setEditing({ provider })}><StudioProviderIcon provider={provider} />{MODEL_PROVIDERS[provider].name}</Button>)}
             </div>
-            <p className="studio-model-note">模型和 API Key 由导演服务保存。</p>
+            <p className="studio-model-note">{demoWorkspace ? '可试用角色分工和模型切换。连接自己的模型请进入正式导演台。' : '模型和 API Key 由导演服务保存。'}</p>
           </section>
           <section aria-label="运行时限">
             <Button variant="ghost" className="studio-timing-button" disabled={!timing} onClick={() => { setTimingSaved(false); setEditingTiming(true); }}>

@@ -1,4 +1,5 @@
-import { BUNDLED_STORY_STAGE, DEFAULT_STAGE, type ProductionStageId } from '../stages/registry.ts';
+import { demoWorkspace } from './demoConfig';
+import { DEFAULT_STAGE, type ProductionStageId } from '../stages/registry.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork';
 import { saveDesignPlan, type DesignChange } from './designPlanStore';
 import { useEffect, useRef, useState } from 'react';
@@ -32,7 +33,7 @@ async function loadProject(id: string): Promise<StudioProject> {
   const builtIn = await loadStoryProject(id);
   if (!builtIn) throw new Error('无法读取内置剧本');
   return createProject({
-    ...BLANK, stageId: BUNDLED_STORY_STAGE.id, id, title: builtIn.title, baseUrl: builtIn.baseUrl, bundledAssets: builtIn.assets ?? [], updatedAt: Date.now(),
+    ...BLANK, stageId: builtIn.stageId, id, title: builtIn.title, description: builtIn.description, baseUrl: builtIn.baseUrl, bundledAssets: builtIn.assets ?? [], updatedAt: Date.now(),
   }, { scriptFile: builtIn.scriptFile, script: builtIn.script });
 }
 
@@ -96,6 +97,7 @@ export function useStudioProjects(report: (message: string) => void) {
     let live = true;
     void (async () => {
       try {
+        if (demoWorkspace) await (await import('./demoWorkspace')).prepareDemo();
         const [built, stored] = await Promise.all([loadStoryRegistry(), listProjects()]);
         const shared = new URLSearchParams(location.search).get('story');
         const preferred = shared && (shared === 'draft' || stored.some(item => item.id === shared) || built.some(item => item.id === shared)) ? shared : undefined;

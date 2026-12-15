@@ -5,8 +5,8 @@ import { readProduction } from '../production.ts';
 import { bundledUrl } from '../catalog.ts';
 import { measure } from '../../../utils/measureAudio.ts';
 
-export async function loadProductionCut(source: string, signal: AbortSignal, partial = false) {
-  const { manifest, info, edits, script, steps, errors } = readProduction(source, true, partial);
+export async function loadProductionCut(source: string, signal: AbortSignal, partial = false, mode: 'local' | 'replay' = 'local') {
+  const { manifest, info, edits, script, steps, errors } = readProduction(source, mode, partial);
   if (!manifest || !info || errors.length) throw new StoryError(errors.map(e => ({ ...e, severity: 'error', file: 'cut.jsonl', code: 'SOURCE' })));
   const url = (id: string) => info.assets[id]?.src ?? bundledUrl(manifest.assets[id].file);
   const used = new Set<string>(Object.keys(info.assets));
@@ -24,7 +24,7 @@ export async function loadProductionCut(source: string, signal: AbortSignal, par
   for (let i = 0; i < ids.length; i += 6) await Promise.all(ids.slice(i, i + 6).map(async key => {
     signal.throwIfAborted();
     const path = url(key), asset = manifest.assets[key];
-    if (info.assets[key] && new URL(path).origin !== location.origin) throw Error(`素材 ${key} 不属于当前站点`);
+    if (info.assets[key] && new URL(path, location.origin).origin !== location.origin) throw Error(`素材 ${key} 不属于当前站点`);
     const response = await fetch(path, { signal, mode: 'same-origin', redirect: 'error' });
     if (!response.ok || !response.headers.get('content-type')?.startsWith(asset.type + '/')) throw Error(`无法读取 ${key} 的 ${asset.type} 文件`);
     const hash = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());

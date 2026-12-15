@@ -59,6 +59,7 @@ export interface MessageThought {
 }
 
 export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
+  demo?: import('./demoFlow.ts').DemoDelivery;
   id: string;
   role: AgentMessage['role'] | 'system';
   tools?: ProjectToolCall[];

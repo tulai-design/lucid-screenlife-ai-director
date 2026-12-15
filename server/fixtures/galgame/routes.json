@@ -1,5 +1,5 @@
 [
-  {"name":"A","choices":[{"node":"office","option":"give"},{"node":"departure","option":"stay"}],"ending":"remain"},
-  {"name":"B","choices":[{"node":"office","option":"keep"},{"node":"departure","option":"board"}],"ending":"away"},
-  {"name":"C","choices":[{"node":"office","option":"keep"},{"node":"departure","option":"stay"}],"ending":"remain"}
+  {"name":"A","choices":[{"node":"choice_room","option":"go_together"},{"node":"final_choice","option":"promise_tomorrow"}],"ending":"sweet_end"},
+  {"name":"B","choices":[{"node":"choice_room","option":"hand_letter"},{"node":"final_choice","option":"promise_forever"}],"ending":"true_end"},
+  {"name":"C","choices":[{"node":"choice_room","option":"hand_letter"},{"node":"final_choice","option":"promise_tomorrow"}],"ending":"sweet_end"}
 ]

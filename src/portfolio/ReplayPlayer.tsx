@@ -2,9 +2,10 @@ import { stageBindingSchema } from '../director/productionContract.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { DEFAULT_VIDEO_OPTIONS, INITIAL_STAGE_PROGRESS, isStageFraming, STAGE_READY, type DirectorStageApi } from '../director/stageApi';
-import { resolveStage, simulatorPath, matchesStage, studioStagePath } from '../stages/registry';
+import { resolveStage, simulatorPath, matchesStage, studioStagePath, productionManifest } from '../stages/registry';
 import { useStageFit } from '../director/useStageFit';
 import { PORTFOLIO_API, REPLAY_ID, REPLAY_PATH, type PublishedReplay } from './publication';
+import { BUNDLED_REPLAYS } from './works';
 import './replay.css';
 
 // Bundled stories autoplay inside the simulator and have no published framing.
@@ -48,6 +49,14 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
+      const bundled = BUNDLED_REPLAYS.get(id);
+      if (bundled) {
+        const response = await fetch(bundled.src, { signal: controller.signal });
+        if (!response.ok) throw new Error('无法加载内置剧本');
+        const script = await response.text();
+        if (!controller.signal.aborted) setReplay({ script, stageBinding: bundled.stageBinding, framing: bundled.framing });
+        return;
+      }
       if (!REPLAY_ID.test(id)) throw new Error('回放不存在');
       const response = await fetch(`${PORTFOLIO_API}/media/${id}.json`, { cache: 'no-store', signal: controller.signal });
       if (response.status === 404) throw new Error('这个版本已下架或更新，请从作品页重新打开');
@@ -149,7 +158,7 @@ export function ReplayPlayer({ id, coverUrl }: { id: string; coverUrl?: string }
     <section className="published-replay" data-stage-orientation={replay && orientation} aria-label="浏览器回放">
       <div className="published-replay-surface" ref={surface}>
         {replay && <div className="published-replay-frame" style={frameStyle}>
-          <iframe key={attempt} ref={frame} src={studioStagePath('replay', replay.stageBinding.stageId)} title="屏幕电影舞台" allow="autoplay"
+          <iframe key={attempt} ref={frame} src={studioStagePath('replay', replay.stageBinding.stageId)} title={`${productionManifest(replay.stageBinding.stageId).name} 舞台`} allow="autoplay"
             tabIndex={-1} style={iframeStyle} />
         </div>}
         {(showCover || error) && <div className="published-replay-overlay">

@@ -1,11 +1,16 @@
 import { PRODUCTION_WORKSPACE } from '../director/productionContract.ts';
 
-const DB_NAME = PRODUCTION_WORKSPACE.name;
+import { demoWorkspace } from './demoConfig.ts';
+
+async function openWorkspace() {
+  // Only this module sees the temporary factory. Do not replace window.indexedDB.
+  const factory = demoWorkspace ? new (await import('fake-indexeddb')).IDBFactory() : indexedDB;
+  return factory.open(PRODUCTION_WORKSPACE.name, PRODUCTION_WORKSPACE.version);
+}
 let opening: Promise<IDBDatabase> | undefined;
 
 export function database(): Promise<IDBDatabase> {
-  if (!opening) opening = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, PRODUCTION_WORKSPACE.version);
+  if (!opening) opening = openWorkspace().then(request => new Promise<IDBDatabase>((resolve, reject) => {
     let blocked = false;
     request.onblocked = () => {
       blocked = true;
@@ -34,7 +39,7 @@ export function database(): Promise<IDBDatabase> {
     request.onerror = () => {
       if (!blocked) { opening = undefined; reject(request.error); }
     };
-  });
+  }));
   return opening;
 }
 

@@ -1,3 +1,4 @@
+import { studioPreferences } from './demoConfig';
 import { useEffect, useRef, useState } from 'react';
 import type { ModelProfile, RoleSettings, StudioRole } from '../director/agentProtocol';
 import { isContextWindow } from '../director/contextProtocol';
@@ -10,7 +11,7 @@ const PROFILES_KEY = `${PRODUCTION_STORAGE_PREFIX}model-profiles`;
 const ROLES_KEY = ROLE_SETTINGS_KEY;
 
 function read<T>(key: string, fallback: T): T {
-  try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
+  try { return JSON.parse(studioPreferences.getItem(key) ?? 'null') ?? fallback; }
   catch { return fallback; }
 }
 
@@ -52,7 +53,7 @@ export function useDirectorModels(report: (message: string) => void) {
 
   function persist(next: ModelProfile[]) {
     setProfiles(next);
-    try { localStorage.setItem(PROFILES_KEY, JSON.stringify(next.map(({ id, label, baseUrl, model, contextWindow, contextWindowSource, protocol, reasoningEffort }) => ({
+    try { studioPreferences.setItem(PROFILES_KEY, JSON.stringify(next.map(({ id, label, baseUrl, model, contextWindow, contextWindowSource, protocol, reasoningEffort }) => ({
       id, label, baseUrl, model, contextWindow: contextWindowSource ? undefined : contextWindow, protocol, reasoningEffort,
     })))); }
     catch { report('当前浏览器无法记住模型配置'); }
@@ -65,7 +66,7 @@ export function useDirectorModels(report: (message: string) => void) {
 
   function saveRoles(next: RoleSettings) {
     next = parseRoleSettings(next);
-    try { localStorage.setItem(ROLES_KEY, JSON.stringify(next)); }
+    try { studioPreferences.setItem(ROLES_KEY, JSON.stringify(next)); }
     catch { report('当前浏览器无法记住角色配置'); }
     currentRoles.current = next;
     setRoles(next);

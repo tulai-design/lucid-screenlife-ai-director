@@ -9,6 +9,7 @@ import { parseStory } from './engine/compile.ts';
 import { id, instruction, manifestSchema, StoryError, type Manifest } from './engine/protocol.ts';
 import { revealTimes, typeset, typingCues } from './engine/typeset.ts';
 import { timingFields } from './engine/timeline.ts';
+import { isReplayMedia } from '../../portfolio/publication.ts';
 import { galgame } from './manifest.ts';
 
 const projectSource = z.string().regex(new RegExp('^asset:' + ASSET_ID.source.slice(1)), '请使用项目素材 asset:UUID');
@@ -19,6 +20,8 @@ const header = (src: z.ZodString) => z.strictObject({
 });
 const work = header(projectSource);
 const playbackWork = header(z.string().startsWith('blob:'));
+const publishedWork = header(z.string()).refine(info =>
+  Object.values(info.assets).every(asset => isReplayMedia(asset.src, asset.type)), '回放素材地址或类型无效');
 const linear = ['bg.show', 'actor.show', 'actor.hide', 'audio.play', 'audio.stop', 'say', 'wait', 'end'] as const;
 const commands = instruction.options.filter(option => linear.some(op => op === option.shape.op.value));
 const say = instruction.options.find(option => option.shape.op.value === 'say')!.extend(timingFields);
@@ -29,7 +32,7 @@ type Command = Extract<z.infer<typeof instruction>, { op: typeof linear[number] 
 type Row = { line: number; raw: string; step: Header | Command };
 
 /** Preserve physical line numbers across editing, validation and the VM. */
-export function readProduction(script: string, resolved = false, partial = false) {
+export function readProduction(script: string, source: 'draft' | 'local' | 'replay' = 'draft', partial = false) {
   const steps: Row[] = [], errors: { line: number; message: string }[] = [];
   const edits: Record<string, z.infer<typeof timing>> = Object.create(null);
   let info: Header | undefined;
@@ -40,7 +43,7 @@ export function readProduction(script: string, resolved = false, partial = false
     let value;
     try { value = JSON.parse(raw); } catch { return fail(line, '这一行不是有效的 JSON'); }
     if (!info) {
-      const parsed = (resolved ? playbackWork : work).safeParse(value);
+      const parsed = ({ draft: work, local: playbackWork, replay: publishedWork }[source]).safeParse(value);
       if (!parsed.success) return fail(line, `首条指令需要 work 清单，${parsed.error.issues.map(e => `${e.path.join('.')} ${e.message}`).join('，')}`);
       info = parsed.data;
       for (const key of Object.keys(info.assets)) if (Object.prototype.hasOwnProperty.call(builtins, key)) fail(line, `资源 ${key} 与内置素材重名`);
@@ -203,6 +206,28 @@ function parseDirectorScript(script: string) {
   const note = info && !errors.length && assetNote(info, steps);
   return { steps, errors, ...(note && { productionNote: note }) };
 }
+// Keep the public package independent of unused takes, alternative art and off-screen cast.
+function parsePublicationScript(script: string) {
+  const { info, steps, errors } = readProduction(script);
+  if (!info || errors.length) return { steps, errors };
+  const used = new Set(mediaUsage(info, steps).filter(item => item.lines.length).map(item => item.id));
+  const cast = new Set<string>();
+  for (const { step } of steps) {
+    if ('actor' in step && step.actor) cast.add(step.actor);
+    if (step.op === 'say' && step.direction?.target) cast.add(step.direction.target);
+  }
+  for (const [id, actor] of Object.entries(info.actors)) {
+    if (!cast.has(id)) { delete info.actors[id]; continue; }
+    const rendered = Object.entries(actor.expressions).filter(([, image]) => used.has(image));
+    // A speaker without an on-screen portrait still requires a valid default in the VM.
+    if (!rendered.length) rendered.push([actor.default, actor.expressions[actor.default]]);
+    actor.expressions = Object.fromEntries(rendered);
+    if (!Object.prototype.hasOwnProperty.call(actor.expressions, actor.default)) actor.default = rendered[0][0];
+    used.add(actor.expressions[actor.default]);
+  }
+  for (const id of Object.keys(info.assets)) if (!used.has(id)) delete info.assets[id];
+  return { steps, errors };
+}
 function visitMedia(step: unknown, _reject: (issue: { target: string; message: string }) => void,
   visit: (record: Record<string, unknown>, key: string, ref: string, kind: 'image' | 'audio' | 'video') => void) {
   if (step && typeof step === 'object' && 'op' in step && step.op === 'work') {
@@ -333,7 +358,7 @@ export const galgameProduction = {
     lines[i] = lines[i].replace(lines[i].trim(), () => JSON.stringify(header));
     return lines.join('\n');
   },
-  ...galgame, parseDirectorScript, visitMedia, resolveProjectAssets, candidateIssues, SOUND_URLS,
+  ...galgame, parseDirectorScript, parsePublicationScript, visitMedia, resolveProjectAssets, candidateIssues, SOUND_URLS,
   dialoguePause: { op: 'say', field: 'holdMs' } as const,
   describeCue(script: string, line: number) {
     const { info, steps } = readProduction(script);

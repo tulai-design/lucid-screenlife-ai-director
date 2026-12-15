@@ -60,7 +60,7 @@ export default function ManuscriptReviewCard({ card, episode, resources, version
   const status = card.status;
   const { label, canReview } = draftReviewStatus(card, episode);
   const showDocumentTitle = view === 'read' && draft && /^#[ \t]+([^\r\n]+)/.exec(draft.text.trimStart())?.[1].trim() === draft.title.trim();
-  const excerpt = draft?.text.split(/\r?\n/).map(line => line.replace(/^#{1,6}\s+/, '').trim())
+  const excerpt = draft?.text.split(/\r?\n/).map(line => line.trim().replace(/^(?:#{1,6}\s+|>\s*)/, '').replace(/\*\*(.+?)\*\*/g, '$1'))
     .filter(line => line && line !== draft.title).slice(0, 4).join('\n');
   return <section className="studio-finalization-card creation-paper" aria-label="定稿建议">
     <div className="creation-paper-line"><BookOpen size={16} />第 {episode.number} 集　·　原稿 V{version}

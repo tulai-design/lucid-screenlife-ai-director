@@ -1,9 +1,10 @@
+import { studioPreferences, demoWorkspace, studioBasePath } from './demoConfig';
 import { clock, cutArtwork, shotCue, shotReference, stepSummary, type ShotReference } from './shotReference';
 import { reviewDubbing } from './dubbingReview';
 import StudioMediaPlayer from './StudioMediaPlayer';
 import { Menu } from '@base-ui/react/menu';
 import { Slider } from '@base-ui/react/slider';
-import { BUNDLED_STORY_STAGE, DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
+import { DEFAULT_STAGE, stageBinding, supportsPublication, supportsExport, type ProductionStageId } from '../stages/registry.ts';
 import StudioActivity from './StudioActivity';
 import { useStudioNotices } from './useStudioNotices';
 import type { IslandTask } from '@/components/kokonutui/status-island';
@@ -31,7 +32,7 @@ import { productionStageFor } from '../stages/production.ts';
 import { sceneMarkers } from '../director/scriptScenes';
 import type { StageCheckReport } from '../director/stageCheckProtocol';
 import {
-  DEFAULT_VIDEO_OPTIONS, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, INITIAL_STAGE_PROGRESS, STAGE_SCALE_LABELS, STUDIO_PATH,
+  DEFAULT_VIDEO_OPTIONS, EXPORT_PATH, EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, INITIAL_STAGE_PROGRESS, STAGE_SCALE_LABELS,
   exportFrame, isExportQuality, isExportResolution, isFramePreset, isStageScale,
   type DirectorStageApi, type StageFraming, type StageRunOptions, type VideoExportOptions,
 } from '../director/stageApi';
@@ -111,7 +112,7 @@ const VIDEO_SETTINGS_KEY = `${STUDIO_STORAGE_NAMESPACE}:studio:video-settings`;
 function readVideoSettings(): VideoExportOptions {
   const defaults = DEFAULT_VIDEO_OPTIONS;
   try {
-    const saved = JSON.parse(localStorage.getItem(VIDEO_SETTINGS_KEY) ?? 'null') as Partial<VideoExportOptions> | null;
+    const saved = JSON.parse(studioPreferences.getItem(VIDEO_SETTINGS_KEY) ?? 'null') as Partial<VideoExportOptions> | null;
     return {
       preset: isFramePreset(saved?.preset) ? saved.preset : defaults.preset,
       resolution: isExportResolution(saved?.resolution) ? saved.resolution : defaults.resolution,
@@ -122,13 +123,13 @@ function readVideoSettings(): VideoExportOptions {
 }
 
 const SECTION_PATH = {
-  projects: `${STUDIO_PATH}/projects`, create: STUDIO_PATH, episodes: `${STUDIO_PATH}/episodes`, resources: `${STUDIO_PATH}/resources`,
-  skills: `${STUDIO_PATH}/skills`, tools: `${STUDIO_PATH}/tools`, settings: `${STUDIO_PATH}/settings`,
+  projects: `${studioBasePath}/projects`, create: studioBasePath, episodes: `${studioBasePath}/episodes`, resources: `${studioBasePath}/resources`,
+  skills: `${studioBasePath}/skills`, tools: `${studioBasePath}/tools`, settings: `${studioBasePath}/settings`,
 } satisfies Record<StudioSection, string>;
 
 function readSection(): StudioSection {
   const path = location.pathname.replace(/\/$/, '');
-  if (path === `${STUDIO_PATH}/assets`) return 'resources';
+  if (path === `${studioBasePath}/assets`) return 'resources';
   return (Object.keys(SECTION_PATH) as StudioSection[]).find(section => SECTION_PATH[section] === path) ?? 'create';
 }
 
@@ -141,7 +142,7 @@ function readLocation(): StudioLocation {
     episodeId: params.get('episode') ?? undefined, chatId: params.get('chat') ?? undefined,
     view: view === 'script' || view === 'stage' ? view : 'conversation',
     resourceTab: tab === 'projects' || tab === 'scripts' || tab === 'research' || tab === 'media' || tab === 'manuscripts' ? tab
-      : location.pathname.replace(/\/$/, '') === `${STUDIO_PATH}/assets` ? 'media' : undefined,
+      : location.pathname.replace(/\/$/, '') === `${studioBasePath}/assets` ? 'media' : undefined,
   };
 }
 
@@ -215,8 +216,7 @@ export default function StudioPage() {
   const runs = useDirectorRuns(chat?.id);
   const manuscripts = projects.resources.filter(item => item.kind === 'manuscript');
   const projectOptions = [...projects.library, ...projects.builtIns
-    .filter(item => !projects.library.some(project => project.id === item.id))
-    .map(item => ({ ...item, stageId: BUNDLED_STORY_STAGE.id }))];
+    .filter(item => !projects.library.some(project => project.id === item.id))];
   const { view } = route;
   const [focusMode, setFocusMode] = useState(false);
   const [exportOpen, setExportOpen] = useState(true);
@@ -239,7 +239,7 @@ export default function StudioPage() {
   const capacityModel = models.profiles.find(profile => profile.id === capacityModelId);
   const capabilities = useCapabilities(project.stageId);
   useEffect(() => {
-    if (!studioAuthenticationRequired) return;
+    if (demoWorkspace || !studioAuthenticationRequired) return;
     let redirecting = false;
     function expired() {
       if (redirecting) return;
@@ -269,7 +269,7 @@ export default function StudioPage() {
   const productionStage = productionStageFor(project.stageId);
   const exportMethod = supportsExport(project.stageId, preferredExportMethod) ? preferredExportMethod : productionStage.exports[0];
   const fixedFraming = 'fixedFraming' in productionStage ? productionStage.fixedFraming : undefined;
-  const canPublish = supportsPublication(project.stageId);
+  const canPublish = !demoWorkspace && supportsPublication(project.stageId);
   const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing, ...fixedFraming }), [videoDefaults, episode?.framing, fixedFraming]);
   const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
   const framing = useMemo(() => ({ preset, stageScale }), [preset, stageScale]);
@@ -401,7 +401,7 @@ export default function StudioPage() {
   const frame = exportFrame(preset, resolution);
 
   useEffect(() => {
-    try { localStorage.setItem(VIDEO_SETTINGS_KEY, JSON.stringify(videoDefaults)); } catch { /* Playback also works without storage. */ }
+    try { studioPreferences.setItem(VIDEO_SETTINGS_KEY, JSON.stringify(videoDefaults)); } catch { /* Playback also works without storage. */ }
   }, [videoDefaults]);
 
   function changeFraming(change: Partial<StageFraming>) {
@@ -733,6 +733,7 @@ export default function StudioPage() {
   }
 
   async function exportEpisode(format: 'mp4' | 'wav') {
+    if (demoWorkspace) return;
     if (!episode || localExportRef.current || video.busy || mix.busy) return;
     try {
       const payload = { ...videoSettings, stageBinding: stageBinding(scriptDoc.stageId), script: scriptDoc.script, baseUrl: project.baseUrl, title: exportTitle,
@@ -853,7 +854,7 @@ export default function StudioPage() {
     : exportMethod === 'browser' ? 'idle'
     : video.error || episodeJob?.status === 'failed' ? 'error'
       : episodeJob?.status === 'completed' ? 'success' : 'idle';
-  const sharedBlocker = loadingProject ? '正在读取本集剧本' :
+  const sharedBlocker = demoWorkspace ? '进入正式导演台后可发布和导出成片' : loadingProject ? '正在读取本集剧本' :
     parsed.errors.length ? '修正 JSONL 错误后才能导出' :
     !parsed.steps.length ? '本集需要先有可播放的 JSONL' :
     review?.blocker ? review.blocker :
@@ -924,7 +925,7 @@ export default function StudioPage() {
         href={item => sectionUrl(item, navigationTarget(item))} onNavigate={navigate}
         onOpenProject={(id, threadId) => void chooseProject(id, 'create', threadId)} onPin={item => void pinChat(item)}
         onDeleteChat={item => setDeletingChat(item)}
-        onNewChat={() => void createConversation()} onNewProject={() => setNewProjectOpen(true)} onSignOut={studioAuthenticationRequired ? () => void signOut() : undefined} />
+        onNewChat={() => void createConversation()} onNewProject={() => setNewProjectOpen(true)} onSignOut={!demoWorkspace && studioAuthenticationRequired ? () => void signOut() : undefined} />
 
       {editingEpisode && editingEpisode.id === episode?.id && openTimeline && <Suspense fallback={null}>
         <TimelineEditor key={editingEpisode.id} episode={editingEpisode} assets={projects.assets} open={openTimeline} title={exportTitle}
@@ -1023,6 +1024,7 @@ export default function StudioPage() {
               onSelectChat={chooseChat}
               onOpenCreatedEpisode={(episodeId, chatId) => chooseEpisode(episodeId, 'create', chatId)}
               onOpenPublication={setPublication}
+              onSaveExample={demoWorkspace ? projects.saveTimeline : undefined}
               onBibleDecision={(messageId, proposalId, approved) => projects.decideBible(project.id, chat.id, messageId, proposalId, approved)}
               onOpenResources={(tab = 'manuscripts', initialManuscriptId) => navigate('resources', { resourceTab: tab, initialManuscriptId })}
               manuscriptEpisodes={new Map(projects.chats.flatMap(thread => {
@@ -1054,7 +1056,7 @@ export default function StudioPage() {
                 <EpisodePicker side={side} projectTitle={project.title} episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
               onSettings={() => navigate('settings')} onAddFiles={uploadProjectFiles}
               onConfigureCapacity={profileId => {
-                if (models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);
+                if (!demoWorkspace && models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);
                 else navigate('settings');
               }}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status, proposal) => projects.decide(project.id, chat.id, id, status, proposal)}
@@ -1291,7 +1293,7 @@ export default function StudioPage() {
       {deletingChat && <WorkspaceDeleteDialog label={deletingChat.title} kind="chat" onDelete={() => deleteChat(deletingChat)} onClose={() => setDeletingChat(undefined)} />}
       {newProjectOpen && <NewProjectDialog onCreate={createProject} onClose={() => setNewProjectOpen(false)} />}
       {canPublish && publicationEpisode && <PublishEpisodeDialog key={publicationEpisode.id} project={project} episode={publicationEpisode}
-        assets={projects.assets} framing={publicationEpisode.framing ?? (publicationEpisode.id === episode?.id ? framing : DEFAULT_VIDEO_OPTIONS)} onNotice={notify} onStartTask={beginTask}
+        assets={projects.assets} framing={fixedFraming ?? publicationEpisode.framing ?? (publicationEpisode.id === episode?.id ? framing : DEFAULT_VIDEO_OPTIONS)} onNotice={notify} onStartTask={beginTask}
         onSaveDraft={(patch, draft) => projects.updatePublicationArtwork(project.id, publicationEpisode.id, patch, draft)}
         onUploadArtwork={async file => {
           if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');

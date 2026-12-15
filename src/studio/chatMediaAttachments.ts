@@ -1,5 +1,14 @@
 import type { ProjectAsset, ProjectMessage } from './projectStore';
 
+// A reply may describe the tracks in order. Library insertion order is unrelated to that sequence.
+export function chatMediaFiles(message: ProjectMessage, assets: ProjectAsset[]) {
+  const refs = new Set(message.attachments?.map(item => typeof item === 'string' ? item : item.ref));
+  if (!refs.size) return [];
+  const files = new Map(assets.filter(asset => refs.has(`asset:${asset.id}`) && /^(audio|video)\//.test(asset.type))
+    .map(asset => [`asset:${asset.id}`, asset]));
+  return [...refs].flatMap(ref => files.get(ref) ?? []);
+}
+
 /** A saved reference to a result already shown in this reply is not another take. */
 export function mediaPreviewMessage(message: ProjectMessage, assets: ProjectAsset[]): ProjectMessage {
   const { attachments, tools } = message;

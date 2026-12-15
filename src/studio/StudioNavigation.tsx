@@ -9,8 +9,8 @@ import { useStudioTheme } from './useStudioTheme';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { STUDIO_NAME, SUPPORT_PATH } from '../branding';
-import { studioDemoEnabled } from './demoConfig';
-import { SIMULATOR_PATH, STUDIO_DEMO_PATH } from '../director/stageApi';
+import { demoStudioPath, demoWorkspace, studioDemoEnabled } from './demoConfig';
+import { SIMULATOR_PATH, STUDIO_PATH, STUDIO_DEMO_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
 
@@ -104,7 +104,11 @@ export default function StudioNavigation({
   </Button>;
   const content = <>
     <div className="studio-sidebar-body">
-      <div className="studio-create-actions">
+      {demoWorkspace && <aside className="studio-visitor">
+      <strong>自由体验</strong><Button asChild size="sm" variant="ghost"><a href={STUDIO_PATH}>正式导演台 ↗</a></Button>
+      <span>预设回复 · 刷新后重置</span>
+    </aside>}
+    <div className="studio-create-actions">
         <Button variant="ghost" className="studio-new-chat" disabled={!canCreateChat} onClick={() => { setOpen(false); onNewChat(); }}>
           <RiEditBoxLine size={17} aria-hidden="true" /> 新建对话
         </Button>
@@ -122,8 +126,8 @@ export default function StudioNavigation({
             </Button>;
         })}
         {studioDemoEnabled && <Button asChild size="sm" variant="ghost" className="studio-nav-link">
-          <a href={STUDIO_DEMO_PATH} target="_blank" rel="noopener noreferrer" title="在新标签页体验示例项目">
-            <PlayCircle size={17} aria-hidden="true" /><span>体验示例项目</span>
+          <a href={demoWorkspace ? STUDIO_DEMO_PATH : demoStudioPath} target="_blank" rel="noopener noreferrer">
+            <PlayCircle size={17} aria-hidden="true" /><span>{demoWorkspace ? '15 秒引导' : '自由体验导演台'}</span>
           </a>
         </Button>}
       </nav>
@@ -157,6 +161,7 @@ export default function StudioNavigation({
         <Button variant="ghost" size="icon-lg" className="studio-mobile-menu" aria-label="打开工作区菜单"><RiMenuLine size={21} aria-hidden="true" /></Button>
       </DialogTrigger>
       <span className="studio-mobile-title">{title}</span>
+      {demoWorkspace && <span className="studio-visitor-label">体验版 · 刷新重置</span>}
       <div ref={activityAnchor} className="studio-mobile-activity" />
     </header>
     <DialogContent className="studio-sidebar studio-navigation-drawer" overlayClassName="studio-navigation-overlay" showCloseButton={false} aria-describedby={undefined}
