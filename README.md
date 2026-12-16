@@ -165,7 +165,7 @@ docker compose up -d
 - **写剧本**　[剧本工程与素材路径](public/stories/README.md) · [Windows 7 指令](public/stories/jsonl-reference.md) · [Galgame 制作与配音](docs/galgame.md)
 - **拍镜头**　[怎样拍出一句没发出去的话](docs/research/screenlife/stage-tests.md) · [横竖屏镜头设计调研](docs/research/screenlife/README.md) · [演出特效](docs/galgame-effects.md)
 - **做舞台**　[项目与剧集](docs/studio-project-structure.md) · [增加一个舞台](docs/publishing-and-stages.md#如何增加一个舞台) · [创作协议](src/director/productionContract.ts)
-- **看设计**　[光退去以后，作品留下来](docs/google-ai-era-design.md) · [自发光图标的设计规则](docs/google-ai-era-icons.md) · [入戏标志的演变](docs/lucid-mark-study.md)
+- **看设计**　[Studio 设计规范](docs/google-ai-era-design.md#studio-设计规范) · [光退去以后，作品留下来](docs/google-ai-era-design.md) · [自发光图标的设计规则](docs/google-ai-era-icons.md) · [入戏标志的演变](docs/lucid-mark-study.md)
 
 ## 支持与交流
 
