@@ -257,7 +257,42 @@ try {
   assert.ok(await page.$('[data-director-id="qqplayer.playlist"]'), 'Expected qqplayer.playlist open');
   assert.ok(await page.$('[data-director-id="qqplayer.toolbox"]'), 'Expected qqplayer.toolbox open');
   if (shotDir) await page.screenshot({ path: `${shotDir}/06-qqplayer-playlist-toolbox.png` });
-  console.log('PASS [5/5]: 1:1 QQPlayer (炫黑时尚) idle + playlist + toolbox');
+  console.log('PASS [5/6]: 1:1 QQPlayer (炫黑时尚) idle + playlist + toolbox');
+
+  // === 6. 2010 Classic Websites (hao123, Baidu, Tieba, Discuz! X1.5, A-Island) ===
+  await runSteps([
+    { op: 'scene', phase: 'desktop', clearWindows: true },
+    { op: 'os.open', appId: 'ie6', payload: { pageId: 'hao123', tabId: 't-web', instant: true } },
+    { op: 'wait', ms: 200 },
+  ]);
+  await page.$eval('[data-director-id="window:ie6"]', (el) => {
+    const html = el;
+    html.style.left = '80px';
+    html.style.top = '20px';
+    html.style.width = '1060px';
+    html.style.height = '640px';
+  });
+  await new Promise((r) => setTimeout(r, 150));
+  if (shotDir) await page.screenshot({ path: `${shotDir}/08a-web-hao123.png` });
+
+  for (const [pageId, file] of [
+    ['baidu', '08b-web-baidu.png'],
+    ['tieba', '08c-web-tieba.png'],
+    ['discuz', '08d-web-discuz.png'],
+    ['aisland', '08e-web-aisland.png'],
+    ['qzone', '08f-web-qzone.png'],
+    ['qq', '08g-web-qq.png'],
+    ['sohu', '08h-web-sohu.png'],
+  ]) {
+    await runSteps([
+      { op: 'ie.tab', action: 'navigate', tabId: 't-web', pageId },
+      { op: 'wait', ms: 180 },
+    ]);
+    if (shotDir) await page.screenshot({ path: `${shotDir}/${file}` });
+  }
+  const shText = await page.$eval('[data-director-id="ie.viewport"]', (el) => el.textContent);
+  assert.ok(shText?.includes('嫦娥二号') && shText?.includes('搜狐'), 'Expected Sohu News content');
+  console.log('PASS [6/6]: 2010 Websites (8 classic sites)');
 
   assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join('; ')}`);
   console.log('ALL BROWSER E2E VERIFICATIONS PASSED!');

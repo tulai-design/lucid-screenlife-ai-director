@@ -34,7 +34,7 @@
     - `initialPath` — 打开时显示的文档路径。
   - `ie6`
     - `url` — 编排搜索时省略此字段。从模拟首页向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。
-    - `pageId` — 可选。打开已注册的自定义模拟网页 ID，或内置站点 hao123、baidu、qq、qzone、bing。
+    - `pageId` — 可选。打开已注册的自定义模拟网页 ID，或内置站点 hao123、baidu、tieba、discuz、aisland、qq、qzone、sohu、bing。
     - `tabId` — 可选。初始标签页的稳定 ID，供 ie.tab 后续切换。
   - `notepad`
     - `title` — 窗口标题。
@@ -460,7 +460,7 @@
 
 - `action` — 必填。open 新建标签、switch 切换标签、close 关闭标签、navigate 在当前或指定标签内跳转。
 - `tabId` — 稳定标签页 ID，如 tab-qzone。open/switch/close 建议提供，navigate 省略则操作当前活动标签。
-- `pageId` — 目标页面 ID：已注册的自定义网页 ID，或内置站点 hao123、baidu、qq、qzone、bing。
+- `pageId` — 目标页面 ID：已注册的自定义网页 ID，或内置站点 hao123、baidu、tieba、discuz、aisland、qq、qzone、sohu、bing。
 - `query` — 可选。打开或跳转至搜索页时预填的搜索关键词。
 
 ## `os.fs.mount`

@@ -1,0 +1,1501 @@
+/* ============================================================================
+ *  2010 Classic Chinese Web Sites (Wayback Machine 2010-08 / 2010-10 faithful)
+ *  Scoped strictly inside IE6 viewport — never imported by Studio.
+ * ============================================================================ */
+
+/* ---------- 1. 百度搜索 2010 (www.baidu.com, 2010-08-15) ---------- */
+.w10-bd {
+  min-height: 100%;
+  background: #ffffff;
+  font-family: Arial, 'SimSun', sans-serif;
+  font-size: 12px;
+  color: #000000;
+  text-align: center;
+}
+
+.w10-bd a,
+.w10-bd-link {
+  color: #0000cc;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-bd a:active,
+.w10-bd-link:active {
+  color: #ff6600;
+}
+
+.w10-bd-u {
+  padding: 7px 14px 3px 0;
+  text-align: right;
+  font-size: 12px;
+}
+
+.w10-bd-m {
+  max-width: 650px;
+  margin: 0 auto;
+  padding: 24px 12px 28px;
+}
+
+.w10-bd-lg {
+  margin: 0 0 9px;
+  display: flex;
+  justify-content: center;
+}
+
+.w10-bd-nv {
+  font-size: 14px;
+  margin: 0 0 8px;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.w10-bd-nv b {
+  font-size: 14px;
+  color: #000000;
+}
+
+.w10-bd-fm {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.w10-bd-kw {
+  width: min(391px, 68vw);
+  height: 28px;
+  padding: 3px 6px;
+  font: 16px Arial, 'SimSun', sans-serif;
+  border: 1px solid #9a9a9a;
+  border-top-color: #707070;
+  border-left-color: #707070;
+  background: #ffffff;
+  color: #000000;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.w10-bd-kw:focus {
+  border-color: #3888ff;
+}
+
+.w10-bd-su {
+  width: 78px;
+  height: 28px;
+  font-family: Arial, 'SimSun', sans-serif;
+  font-size: 14px;
+  color: #000000;
+  background: linear-gradient(180deg, #f8f8f8 0%, #e1e1e1 100%);
+  border: 1px solid #8e8e8e;
+  cursor: var(--w7-cur-pointer, pointer);
+  flex-shrink: 0;
+}
+
+.w10-bd-su:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #ebebeb 100%);
+}
+
+.w10-bd-su:active {
+  background: #dcdcdc;
+}
+
+.w10-bd-hp {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  font-size: 12px;
+  line-height: 15px;
+}
+
+.w10-bd-lk {
+  margin: 34px 0 64px;
+  font-size: 14px;
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
+
+.w10-bd-lh {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  color: #0000cc;
+}
+
+.w10-bd-cp {
+  font-size: 12px;
+  color: #7777cc;
+}
+
+.w10-bd-cp a,
+.w10-bd-cp .w10-bd-link {
+  color: #7777cc;
+}
+
+/* Baidu SERP (2010) */
+.w10-bd-serp {
+  min-height: 100%;
+  background: #ffffff;
+  text-align: left;
+  font-family: Arial, 'SimSun', sans-serif;
+  font-size: 12px;
+  color: #000000;
+}
+
+.w10-bd-serp-hd {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 10px 14px 8px;
+}
+
+.w10-bd-serp-bar {
+  background: #e5ecf9;
+  border-top: 1px solid #3366cc;
+  padding: 3px 14px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #000000;
+}
+
+.w10-bd-serp-body {
+  display: flex;
+  gap: 24px;
+  padding: 14px 16px 24px;
+}
+
+.w10-bd-serp-main {
+  flex: 1;
+  min-width: 0;
+  max-width: 580px;
+}
+
+.w10-bd-serp-side {
+  width: 220px;
+  flex-shrink: 0;
+  border-left: 1px solid #e1e1e1;
+  padding-left: 14px;
+  font-size: 12px;
+}
+
+.w10-bd-res {
+  margin-bottom: 18px;
+}
+
+.w10-bd-res-title {
+  font-size: 15px;
+  line-height: 22px;
+  color: #0000cc;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-bd-res-title em {
+  font-style: normal;
+  color: #cc0000;
+}
+
+.w10-bd-res-desc {
+  font-size: 13px;
+  line-height: 20px;
+  color: #000000;
+  margin-top: 2px;
+}
+
+.w10-bd-res-url {
+  font-size: 12px;
+  color: #008000;
+  margin-top: 2px;
+}
+
+.w10-bd-res-url span {
+  color: #666666;
+  margin-left: 6px;
+}
+
+.w10-bd-page {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 22px;
+}
+
+.w10-bd-page-btn {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #e7ecf0;
+  background: #ffffff;
+  color: #0000cc;
+  font-size: 13px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-bd-page-btn.active {
+  border-color: transparent;
+  font-weight: 700;
+  color: #000000;
+}
+
+/* ---------- 2. hao123 网址之家 2010 (2010-08-15) ---------- */
+.w10-hao {
+  min-height: 100%;
+  background: #ffffff;
+  font-family: Arial, 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  color: #000000;
+  padding-bottom: 20px;
+}
+
+.w10-hao a,
+.w10-hao-link {
+  color: #000000;
+  text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-hao a:hover,
+.w10-hao-link:hover {
+  color: #ff0000;
+  text-decoration: underline;
+}
+
+.w10-hao-usrbar {
+  height: 24px;
+  line-height: 24px;
+  border-bottom: 1px solid #dee7f2;
+  background: #fafafa;
+  color: #666666;
+}
+
+.w10-hao-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+
+.w10-hao-usrbar-in {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+
+.w10-hao-mail {
+  min-height: 68px;
+  border-bottom: 3px solid #6dba2b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.w10-hao-date {
+  text-align: center;
+  color: #444444;
+  line-height: 18px;
+  font-size: 12px;
+}
+
+.w10-hao-mailform {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px 4px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.w10-hao-mailform input,
+.w10-hao-mailform select {
+  height: 20px;
+  border: 1px solid #b0bec7;
+  font-size: 11px;
+  padding: 0 3px;
+  background: #ffffff;
+}
+
+.w10-hao-sch-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  padding-left: 88px;
+  margin-top: 8px;
+}
+
+.w10-hao-sch-tab {
+  width: 52px;
+  height: 22px;
+  line-height: 22px;
+  border: 1px solid #d4dfd4;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: #e8ece8;
+  color: #556060;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer, pointer);
+  padding: 0;
+}
+
+.w10-hao-sch-tab.active {
+  background: #69b527;
+  border-color: #5aa11e;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.w10-hao-sch-bar {
+  background: linear-gradient(180deg, #f3fae9 0%, #e4f3ce 100%);
+  border: 1px solid #6dba2b;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.w10-hao-grid {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.w10-hao-aside {
+  width: 204px;
+  flex-shrink: 0;
+  border: 1px solid #6dba2b;
+  padding: 2px;
+  background: #e6f4d0;
+  box-sizing: border-box;
+}
+
+.w10-hao-aside-in {
+  background: #fafff3;
+  padding: 6px 10px 10px;
+}
+
+.w10-hao-aside-h {
+  color: #58a119;
+  font-weight: 700;
+  font-size: 13px;
+  margin: 8px 0 4px;
+  border-bottom: 1px solid #dcecc9;
+  padding-bottom: 2px;
+}
+
+.w10-hao-aside-h:first-child {
+  margin-top: 0;
+}
+
+.w10-hao-aside-links {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 2px;
+  font-size: 12px;
+}
+
+.w10-hao-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.w10-hao-hot {
+  border: 2px solid #6dba2b;
+  background: #fefefb;
+  padding: 6px 8px;
+}
+
+.w10-hao-hot-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+  font-size: 13px;
+}
+
+.w10-hao-hot-cell {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.w10-hao-hot-cell.accent .w10-hao-link {
+  color: #108410;
+  font-weight: 700;
+}
+
+.w10-hao-hot-cell.hot .w10-hao-link {
+  color: #cc0000;
+  font-weight: 700;
+}
+
+.w10-hao-mid {
+  text-align: center;
+  font-size: 12px;
+  padding: 2px 0;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.w10-hao-mid .w10-hao-link {
+  color: #3b5998;
+}
+
+.w10-hao-sort {
+  border: 1px solid #6dba2b;
+  background: #fefefb;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.w10-hao-sort tr:nth-child(odd) {
+  background: #f5fceb;
+}
+
+.w10-hao-sort th {
+  width: 58px;
+  color: #58a119;
+  font-weight: 700;
+  text-align: center;
+  padding: 6px 4px;
+  border-bottom: 1px solid #e3f0d2;
+  white-space: nowrap;
+}
+
+.w10-hao-sort td {
+  padding: 6px 4px;
+  text-align: center;
+  border-bottom: 1px solid #e3f0d2;
+  white-space: nowrap;
+}
+
+.w10-hao-sort td.more {
+  width: 44px;
+  font-size: 11px;
+}
+
+.w10-hao-sort td.more .w10-hao-link {
+  color: #666666;
+}
+
+/* ---------- 3. 百度贴吧 2010 (tieba.baidu.com) ---------- */
+.w10-tb {
+  min-height: 100%;
+  background: #ffffff;
+  font-family: Arial, 'SimSun', sans-serif;
+  font-size: 12px;
+  color: #000000;
+  padding-bottom: 24px;
+}
+
+.w10-tb-link {
+  color: #0000cc;
+  text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: var(--w7-cur-pointer, pointer);
+  text-align: left;
+}
+
+.w10-tb-link:hover {
+  text-decoration: underline;
+  color: #ff6600;
+}
+
+.w10-tb-top {
+  height: 24px;
+  padding: 0 14px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  border-bottom: 1px solid #ebebeb;
+}
+
+.w10-tb-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 10px;
+}
+
+.w10-tb-hd {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0 8px;
+}
+
+.w10-tb-logo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-tb-logo-tag {
+  font-size: 20px;
+  font-weight: 700;
+  color: #2b5cb8;
+  letter-spacing: 1px;
+  font-family: 'SimHei', 'Microsoft YaHei', sans-serif;
+}
+
+.w10-tb-search-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.w10-tb-search-tabs {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.w10-tb-bar-banner {
+  background: linear-gradient(180deg, #eff5fc 0%, #dbe8f8 100%);
+  border: 1px solid #b5cde8;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.w10-tb-bar-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: #1d4c9c;
+  font-family: 'SimHei', 'Microsoft YaHei', sans-serif;
+}
+
+.w10-tb-navtabs {
+  display: flex;
+  background: #e9f1fb;
+  border: 1px solid #b5cde8;
+  border-bottom: 2px solid #2b66c3;
+}
+
+.w10-tb-navtab {
+  padding: 6px 16px;
+  border: none;
+  background: transparent;
+  color: #1f4c94;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-tb-navtab.active {
+  background: #2b66c3;
+  color: #ffffff;
+}
+
+.w10-tb-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #d5e2f2;
+  border-top: none;
+  font-size: 13px;
+}
+
+.w10-tb-table th {
+  background: #f4f8fd;
+  color: #555555;
+  font-weight: 400;
+  font-size: 12px;
+  padding: 5px 8px;
+  border-bottom: 1px solid #d5e2f2;
+  text-align: left;
+}
+
+.w10-tb-table td {
+  padding: 7px 8px;
+  border-bottom: 1px dotted #d9e2ec;
+  vertical-align: middle;
+}
+
+.w10-tb-table tr:hover td {
+  background: #f6faff;
+}
+
+.w10-tb-rep {
+  width: 50px;
+  text-align: center;
+  color: #333333;
+  font-size: 12px;
+}
+
+.w10-tb-tag {
+  display: inline-block;
+  padding: 0 3px;
+  font-size: 11px;
+  border-radius: 2px;
+  margin-right: 4px;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.w10-tb-tag.top {
+  background: #d94336;
+}
+
+.w10-tb-tag.good {
+  background: #2f7bd1;
+}
+
+.w10-tb-post {
+  display: flex;
+  border: 1px solid #d5e2f2;
+  border-top: none;
+  background: #ffffff;
+}
+
+.w10-tb-post-author {
+  width: 138px;
+  flex-shrink: 0;
+  background: #f5f7fa;
+  border-right: 1px solid #e1e8f2;
+  padding: 12px 10px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.w10-tb-post-body {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 112px;
+}
+
+.w10-tb-post-text {
+  font-size: 14px;
+  line-height: 22px;
+  color: #222222;
+  white-space: pre-wrap;
+}
+
+.w10-tb-post-foot {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: #888888;
+}
+
+.w10-tb-lzl {
+  margin-top: 8px;
+  background: #f7f8fa;
+  border: 1px solid #e6ebf2;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.w10-tb-lzl-item {
+  padding: 4px 0;
+  border-bottom: 1px dotted #d7e0eb;
+  line-height: 18px;
+}
+
+/* ---------- 4. Discuz! X1.5 2010 (Default Blue) ---------- */
+.w10-dz {
+  min-height: 100%;
+  background: #f3f6f9;
+  font-family: Tahoma, 'Microsoft YaHei', 'SimSun', sans-serif;
+  font-size: 12px;
+  color: #444444;
+  padding-bottom: 24px;
+}
+
+.w10-dz-toptb {
+  height: 24px;
+  line-height: 24px;
+  background: #f2f2f2;
+  border-bottom: 1px solid #cdcdcd;
+  color: #666666;
+}
+
+.w10-dz-wp {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 8px;
+}
+
+.w10-dz-hd {
+  background: #ffffff;
+  border-bottom: 1px solid #c2d5e3;
+  margin-bottom: 8px;
+}
+
+.w10-dz-hd-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+
+.w10-dz-nv {
+  height: 33px;
+  background: linear-gradient(180deg, #3c8be0 0%, #246bb8 100%);
+  border-radius: 3px 3px 0 0;
+  display: flex;
+  align-items: stretch;
+  padding: 0 6px;
+}
+
+.w10-dz-nv-item {
+  padding: 0 15px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: var(--w7-cur-pointer, pointer);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.w10-dz-nv-item.active,
+.w10-dz-nv-item:hover {
+  background: linear-gradient(180deg, #1b5699 0%, #164882 100%);
+}
+
+.w10-dz-scbar {
+  background: #e8eff5;
+  border: 1px solid #c2d5e3;
+  border-top: none;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.w10-dz-bm {
+  background: #ffffff;
+  border: 1px solid #cdcdcd;
+  margin-bottom: 10px;
+}
+
+.w10-dz-bm-h {
+  height: 31px;
+  line-height: 31px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, #f2f7fb 0%, #e1ebf3 100%);
+  border-bottom: 1px solid #c2d5e3;
+  color: #336699;
+  font-weight: 700;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.w10-dz-fl-row {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px dashed #cdcdcd;
+  gap: 12px;
+}
+
+.w10-dz-fl-row:last-child {
+  border-bottom: none;
+}
+
+.w10-dz-post {
+  display: flex;
+  border-bottom: 4px solid #c2d5e3;
+}
+
+.w10-dz-pls {
+  width: 158px;
+  flex-shrink: 0;
+  background: #e5edf2;
+  border-right: 1px solid #c2d5e3;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.w10-dz-plc {
+  flex: 1;
+  min-width: 0;
+  background: #ffffff;
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.w10-dz-pi {
+  border-bottom: 1px dashed #cdcdcd;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #666666;
+}
+
+.w10-dz-btn {
+  height: 24px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, #3c8be0 0%, #246bb8 100%);
+  border: 1px solid #1d5ca1;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 2px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-dz-link {
+  color: #336699;
+  text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: var(--w7-cur-pointer, pointer);
+  text-align: left;
+}
+
+.w10-dz-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 5. A岛匿名版 / kukuku (仿 4chan Futaba / Yotsuba) ---------- */
+.w10-ad {
+  min-height: 100%;
+  background: #ffffee;
+  color: #800000;
+  font-family: 'SimSun', 'MS PGothic', Arial, sans-serif;
+  font-size: 13px;
+  padding-bottom: 28px;
+}
+
+.w10-ad.yotsuba-b {
+  background: #eef2ff;
+  color: #000000;
+}
+
+.w10-ad-boardbar {
+  padding: 4px 8px;
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid #d9bfb7;
+}
+
+.w10-ad.yotsuba-b .w10-ad-boardbar {
+  border-bottom-color: #b7c5d9;
+}
+
+.w10-ad-link {
+  color: #0000ee;
+  text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-ad-link:hover {
+  color: #dd0000;
+  text-decoration: underline;
+}
+
+.w10-ad-title {
+  text-align: center;
+  font-size: 24px;
+  font-weight: 700;
+  color: #800000;
+  margin: 10px 0 4px;
+  letter-spacing: 1px;
+}
+
+.w10-ad.yotsuba-b .w10-ad-title {
+  color: #af0a0f;
+}
+
+.w10-ad-subtitle {
+  text-align: center;
+  font-size: 12px;
+  color: #800000;
+  margin-bottom: 10px;
+}
+
+.w10-ad.yotsuba-b .w10-ad-subtitle {
+  color: #0f0c5d;
+}
+
+.w10-ad-modebar {
+  background: #e04000;
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  padding: 3px 0;
+  margin: 4px 0 10px;
+  font-size: 14px;
+}
+
+.w10-ad.yotsuba-b .w10-ad-modebar {
+  background: #0f0c5d;
+}
+
+.w10-ad-form {
+  margin: 0 auto 14px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.w10-ad-form th {
+  background: #eeaa88;
+  color: #800000;
+  border: 1px solid #800000;
+  padding: 2px 8px;
+  text-align: left;
+  font-weight: 700;
+}
+
+.w10-ad.yotsuba-b .w10-ad-form th {
+  background: #9988ee;
+  color: #000000;
+  border-color: #000000;
+}
+
+.w10-ad-form td {
+  padding: 2px 4px;
+}
+
+.w10-ad-form input,
+.w10-ad-form textarea,
+.w10-ad-form select {
+  border: 1px solid #aaaaaa;
+  background: #ffffff;
+  font-family: 'SimSun', Arial, sans-serif;
+  font-size: 12px;
+  padding: 2px 4px;
+  color: #000000;
+}
+
+.w10-ad-thread {
+  padding: 8px 16px 12px;
+  border-top: 1px solid #d9bfb7;
+}
+
+.w10-ad.yotsuba-b .w10-ad-thread {
+  border-top-color: #b7c5d9;
+}
+
+.w10-ad-op {
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.w10-ad-thumb {
+  float: left;
+  margin: 4px 14px 8px 0;
+  border: 1px solid #b89f96;
+  cursor: var(--w7-cur-pointer, pointer);
+  display: block;
+}
+
+.w10-ad-reply {
+  display: table;
+  margin: 4px 0 4px 20px;
+  background: #f0e0d6;
+  border: 1px solid #d9bfb7;
+  border-left: none;
+  border-top: none;
+  padding: 6px 14px 8px 12px;
+  max-width: 90%;
+}
+
+.w10-ad.yotsuba-b .w10-ad-reply {
+  background: #d6daf0;
+  border-color: #b7c5d9;
+}
+
+.w10-ad-hdr {
+  font-size: 12px;
+  margin-bottom: 4px;
+  line-height: 18px;
+}
+
+.w10-ad-subj {
+  color: #cc1105;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.w10-ad.yotsuba-b .w10-ad-subj {
+  color: #0f0c5d;
+}
+
+.w10-ad-name {
+  color: #117743;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.w10-ad-po {
+  display: inline-block;
+  background: #800000;
+  color: #ffffee;
+  font-size: 10px;
+  padding: 0 3px;
+  margin: 0 4px;
+  border-radius: 2px;
+  font-weight: 700;
+}
+
+.w10-ad-sage {
+  color: #ff0000;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.w10-ad-body {
+  padding-left: 10px;
+  line-height: 20px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.w10-ad-quote {
+  color: #789922;
+}
+
+.w10-ad-ref {
+  color: #dd0000;
+  text-decoration: underline;
+  cursor: var(--w7-cur-pointer, pointer);
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+}
+
+.w10-ad-omitted {
+  color: #707070;
+  font-size: 12px;
+  margin: 4px 0 4px 20px;
+}
+
+.w10-ad-preview {
+  position: fixed;
+  z-index: 9999;
+  background: #f0e0d6;
+  border: 1px solid #800000;
+  box-shadow: 2px 3px 10px rgba(0, 0, 0, 0.3);
+  padding: 6px 10px;
+  max-width: 380px;
+  pointer-events: none;
+  color: #800000;
+  font-size: 12px;
+}
+
+/* ---------- 6. QQ空间 2010 (QZone 5.0/6.0) ---------- */
+.w10-qz {
+  min-height: 100%;
+  font-family: Tahoma, 'SimSun', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  padding-bottom: 24px;
+}
+
+.w10-qz.theme-night {
+  background: linear-gradient(180deg, #1b142e 0%, #2d1f4d 260px, #120d1f 100%);
+  color: #eae4ff;
+}
+
+.w10-qz.theme-blue {
+  background: linear-gradient(180deg, #a8d4f5 0%, #d8ecfa 220px, #edf5fc 100%);
+  color: #1f334a;
+}
+
+.w10-qz.theme-black {
+  background: #0e0e11;
+  color: #dcdcdc;
+}
+
+.w10-qz-topbar {
+  height: 28px;
+  background: rgba(12, 16, 28, 0.82);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  color: #d8e4f5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.w10-qz-wrap {
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 10px;
+  box-sizing: border-box;
+}
+
+.w10-qz-banner {
+  margin-top: 12px;
+  border-radius: 4px 4px 0 0;
+  padding: 20px 22px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom: none;
+}
+
+.w10-qz.theme-night .w10-qz-banner {
+  background: linear-gradient(135deg, #3c2569 0%, #21143d 60%, #4b2459 100%);
+}
+
+.w10-qz.theme-blue .w10-qz-banner {
+  background: linear-gradient(135deg, #4b9ce2 0%, #7ec2f5 60%, #b5e0ff 100%);
+  color: #ffffff;
+  border-color: #7eb6e6;
+}
+
+.w10-qz.theme-black .w10-qz-banner {
+  background: linear-gradient(135deg, #1f1f24 0%, #101014 100%);
+  border-color: #33333a;
+}
+
+.w10-qz-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px;
+  height: 32px;
+  border-radius: 0 0 4px 4px;
+  margin-bottom: 12px;
+}
+
+.w10-qz.theme-night .w10-qz-nav {
+  background: rgba(24, 15, 44, 0.92);
+  border: 1px solid #63469c;
+}
+
+.w10-qz.theme-blue .w10-qz-nav {
+  background: #ffffff;
+  border: 1px solid #8fc0e8;
+}
+
+.w10-qz.theme-black .w10-qz-nav {
+  background: #1a1a20;
+  border: 1px solid #35353e;
+}
+
+.w10-qz-navbtn {
+  height: 26px;
+  padding: 0 14px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 3px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-qz-navbtn.active {
+  background: rgba(255, 210, 80, 0.22);
+  color: #ffd866;
+}
+
+.w10-qz.theme-blue .w10-qz-navbtn.active {
+  background: #2f82cc;
+  color: #ffffff;
+}
+
+.w10-qz-card {
+  border-radius: 3px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.w10-qz.theme-night .w10-qz-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #523b82;
+}
+
+.w10-qz.theme-blue .w10-qz-card {
+  background: #ffffff;
+  border: 1px solid #b5d5ef;
+}
+
+.w10-qz.theme-black .w10-qz-card {
+  background: #18181d;
+  border: 1px solid #2e2e36;
+}
+
+.w10-qz-card-h {
+  font-weight: 700;
+  font-size: 13px;
+  padding-bottom: 5px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed rgba(150, 150, 180, 0.35);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.w10-qz-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: #9fd3ff;
+  cursor: var(--w7-cur-pointer, pointer);
+  text-align: left;
+}
+
+.w10-qz.theme-blue .w10-qz-link {
+  color: #1964a8;
+}
+
+.w10-qz-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 7. 腾讯网 2010 (www.qq.com) ---------- */
+.w10-qq {
+  min-height: 100%;
+  background: #ffffff;
+  font-family: 'SimSun', Arial, Tahoma, sans-serif;
+  font-size: 12px;
+  color: #222222;
+  padding-bottom: 24px;
+}
+
+.w10-qq-top {
+  height: 26px;
+  background: #f6f6f6;
+  border-bottom: 1px solid #e3e3e3;
+  color: #666666;
+}
+
+.w10-qq-wp {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+
+.w10-qq-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0 8px;
+  gap: 12px;
+}
+
+.w10-qq-nav {
+  background: linear-gradient(180deg, #3288d8 0%, #1d62b0 100%);
+  border-radius: 3px;
+  padding: 6px 10px;
+  color: #ffffff;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px 12px;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.w10-qq-nav-grp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  padding-right: 8px;
+}
+
+.w10-qq-nav-grp:last-child {
+  border-right: none;
+}
+
+.w10-qq-navbtn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #ffffff;
+  font: inherit;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-qq-navbtn:hover {
+  text-decoration: underline;
+}
+
+.w10-qq-grid {
+  display: grid;
+  grid-template-columns: 280px 1fr 220px;
+  gap: 12px;
+  align-items: start;
+}
+
+.w10-qq-box {
+  border: 1px solid #c9ddef;
+  margin-bottom: 10px;
+}
+
+.w10-qq-box-h {
+  height: 26px;
+  line-height: 26px;
+  padding: 0 10px;
+  background: linear-gradient(180deg, #f3f8fd 0%, #e1eef9 100%);
+  border-bottom: 1px solid #c9ddef;
+  color: #0b4c8c;
+  font-weight: 700;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.w10-qq-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: #172c45;
+  cursor: var(--w7-cur-pointer, pointer);
+  text-align: left;
+  line-height: 22px;
+}
+
+.w10-qq-link:hover {
+  color: #cc0000;
+  text-decoration: underline;
+}
+
+.w10-qq-headline {
+  font-family: 'SimHei', 'Microsoft YaHei', sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0b4c8c;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: var(--w7-cur-pointer, pointer);
+  text-align: center;
+  width: 100%;
+  line-height: 26px;
+}
+
+.w10-qq-headline:hover {
+  color: #cc0000;
+  text-decoration: underline;
+}
+
+/* ---------- 8. 搜狐新闻 2010 (news.sohu.com) ---------- */
+.w10-sh {
+  min-height: 100%;
+  background: #ffffff;
+  font-family: 'SimSun', Arial, sans-serif;
+  font-size: 12px;
+  color: #333333;
+  padding-bottom: 24px;
+}
+
+.w10-sh-top {
+  height: 24px;
+  line-height: 24px;
+  background: #f4f4f4;
+  border-bottom: 1px solid #dcdcdc;
+  font-size: 12px;
+}
+
+.w10-sh-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+
+.w10-sh-nav {
+  background: linear-gradient(180deg, #c92027 0%, #9c1218 100%);
+  height: 30px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 2px;
+  margin-bottom: 10px;
+  border-bottom: 2px solid #f7c600;
+}
+
+.w10-sh-navbtn {
+  height: 26px;
+  padding: 0 11px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.w10-sh-navbtn:hover,
+.w10-sh-navbtn.active {
+  background: rgba(0, 0, 0, 0.22);
+  color: #ffe875;
+}
+
+.w10-sh-rank-num {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+  font-size: 11px;
+  font-family: Tahoma, sans-serif;
+  font-weight: 700;
+  color: #ffffff;
+  background: #8f9aa6;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.w10-sh-rank-num.top3 {
+  background: #c92027;
+}

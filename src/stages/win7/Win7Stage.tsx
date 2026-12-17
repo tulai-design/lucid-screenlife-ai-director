@@ -11,6 +11,7 @@ import './styles/safe360.css';
 import './styles/meitu.css';
 import './styles/qqplayer.css';
 import './styles/thunder5.css';
+import './styles/web2010.css';
 import './director/director.css';
 import {
   AeroColorId,
