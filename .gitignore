@@ -34,3 +34,6 @@ Thumbs.db
 
 # Local live-provider acceptance artifacts
 .local/
+
+# Local film exports and editing projects
+/output/
