@@ -64,7 +64,15 @@ export class RuntimeObserver {
   private sample() {
     if (document.hidden || this.bytes > 900_000 || this.data.samples.length >= 5999) { this.data.complete = false; return; }
     if (!soundEngine.sceneMuted && [...document.querySelectorAll<HTMLMediaElement>('audio,video')].some(media => !media.paused && !media.muted && media.volume > 0)) this.data.unobservedMedia = true;
-    const textElements = [...document.querySelectorAll<HTMLElement>('[data-director-id]')].filter(el => /input|textarea|lastMsg/.test(el.dataset.directorSubid || el.dataset.directorId || ''));
+    const textElements = [...document.querySelectorAll<HTMLElement>('[data-director-id]')].filter(el => /input|textarea|lastMsg|ie\.block|cmd\.output|xunlei\.task/.test(el.dataset.directorSubid || el.dataset.directorId || ''));
+    const visibleMsgElements = [...document.querySelectorAll<HTMLElement>('[data-director-msg-id]')].filter(el => {
+      if (el.dataset.directorId === 'qq.chat.lastMsg') return false;
+      const box = el.getBoundingClientRect();
+      const scroller = el.closest<HTMLElement>('.qq-chat-messages');
+      if (!scroller) return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight;
+      const sBox = scroller.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.bottom > sBox.top && box.top < sBox.bottom;
+    }).slice(-10);
     const windows = [...document.querySelectorAll<HTMLElement>('[data-director-id^="window:"]')].filter(el => !el.dataset.directorId?.includes('.'));
     const read = (el: HTMLElement, anchor: string) => {
       const box = el.getBoundingClientRect(), style = getComputedStyle(el);
@@ -87,7 +95,10 @@ export class RuntimeObserver {
       });
       return { anchor, text: text.slice(0,2000), bounds, obscured };
     };
-    const texts = textElements.flatMap(el => read(el, (el.dataset.directorSubid || el.dataset.directorId || 'text').slice(0,250)) ?? []);
+    const texts = [
+      ...textElements.flatMap(el => read(el, (el.dataset.directorSubid || el.dataset.directorId || 'text').slice(0,250)) ?? []),
+      ...visibleMsgElements.flatMap(el => read(el, `qq.msg:${el.dataset.directorMsgId || ''}`.slice(0,250)) ?? []),
+    ];
     if (texts.length > 40) this.data.complete = false;
     const subtitle = document.querySelector<HTMLElement>('.director-subtitle-box');
     const value = { ...this.location, texts: texts.slice(0,40), subtitle: subtitle ? read(subtitle, 'subtitle') : null, camera: this.camera() };

@@ -1,49 +1,100 @@
-import React, { useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RiHome4Line, RiLock2Fill, RiPrinterLine, RiRssFill, RiZoomInLine } from '@remixicon/react';
 import { IE6Icon } from '../icons/XpIcons';
 import { QQAvatar } from '../icons/QQIcons';
+import type { DirectorIePage } from '../../director/types';
+
+export interface IeTabCommand {
+  nonce: number;
+  action: 'open' | 'switch' | 'close' | 'navigate';
+  tabId?: string;
+  pageId?: string;
+  query?: string;
+}
 
 interface IE6Props {
   initialUrl?: string;
+  initialPageId?: string;
+  initialTabId?: string;
+  customPages?: Record<string, DirectorIePage>;
+  tabCommand?: IeTabCommand | null;
+  onTitleChange?: (title: string) => void;
 }
 
-type SiteKey = 'hao123' | 'baidu' | 'qq' | 'qzone' | 'bing';
+type BuiltinSiteKey = 'hao123' | 'baidu' | 'qq' | 'qzone' | 'bing';
+type SiteKey = BuiltinSiteKey | 'custom';
+
+interface HistoryEntry {
+  url: string;
+  site: SiteKey;
+  customPageId?: string;
+  title: string;
+}
 
 interface BrowserTab {
   id: string;
   url: string;
   site: SiteKey;
+  customPageId?: string;
   title: string;
-  history: string[];
+  history: HistoryEntry[];
   histIdx: number;
 }
 
-function resolveSite(raw: string): { site: SiteKey; title: string; normalizedUrl: string } {
+function resolveBuiltinSite(raw: string): { site: BuiltinSiteKey; title: string; normalizedUrl: string } {
   const s = raw.trim().toLowerCase();
-  if (s.includes('qzone')) return { site: 'qzone', title: '★冰封の记忆★ - QQ空间', normalizedUrl: 'http://88482010.qzone.qq.com/' };
-  if (s.includes('qq.com')) return { site: 'qq', title: '腾讯首页 - QQ.COM', normalizedUrl: 'http://www.qq.com/' };
-  if (s.includes('baidu')) return { site: 'baidu', title: '百度一下，你就知道', normalizedUrl: 'http://www.baidu.com/' };
-  if (s.includes('bing')) return { site: 'bing', title: 'Bing 必应搜索', normalizedUrl: 'http://www.bing.com/' };
+  if (s === 'qzone' || s.includes('qzone')) return { site: 'qzone', title: '★冰封の记忆★ - QQ空间', normalizedUrl: 'http://88482010.qzone.qq.com/' };
+  if (s === 'qq' || s.includes('qq.com')) return { site: 'qq', title: '腾讯首页 - QQ.COM', normalizedUrl: 'http://www.qq.com/' };
+  if (s === 'baidu' || s.includes('baidu')) return { site: 'baidu', title: '百度一下，你就知道', normalizedUrl: 'http://www.baidu.com/' };
+  if (s === 'bing' || s.includes('bing')) return { site: 'bing', title: 'Bing 必应搜索', normalizedUrl: 'http://www.bing.com/' };
   return { site: 'hao123', title: 'hao123 网址之家', normalizedUrl: 'http://www.hao123.com/' };
 }
 
-export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' }) => {
-  const initInfo = resolveSite(initialUrl);
+function resolvePageEntry(
+  rawOrPageId: string,
+  customPages?: Record<string, DirectorIePage>,
+): HistoryEntry {
+  const trimmed = rawOrPageId.trim();
+  const custom = customPages?.[trimmed]
+    ?? Object.values(customPages || {}).find((p) => p.address && p.address.trim().toLowerCase() === trimmed.toLowerCase());
+  if (custom) {
+    return {
+      url: custom.address || `http://lucid.local/${custom.id}`,
+      site: 'custom',
+      customPageId: custom.id,
+      title: custom.title,
+    };
+  }
+  const info = resolveBuiltinSite(trimmed);
+  return { url: info.normalizedUrl, site: info.site, title: info.title };
+}
+
+export const IE6: React.FC<IE6Props> = ({
+  initialUrl = 'http://www.hao123.com/',
+  initialPageId,
+  initialTabId,
+  customPages,
+  tabCommand,
+  onTitleChange,
+}) => {
+  const initEntry = resolvePageEntry(initialPageId || initialUrl, customPages);
+  const firstTabId = initialTabId?.trim() || 'tab-1';
   const [tabs, setTabs] = useState<BrowserTab[]>([
     {
-      id: 'tab-1',
-      url: initInfo.normalizedUrl,
-      site: initInfo.site,
-      title: initInfo.title,
-      history: [initInfo.normalizedUrl],
+      id: firstTabId,
+      ...initEntry,
+      history: [initEntry],
       histIdx: 0,
     },
   ]);
-  const [activeTabId, setActiveTabId] = useState('tab-1');
-  const [addrInput, setAddrInput] = useState(initInfo.normalizedUrl);
+  const [activeTabId, setActiveTabId] = useState(firstTabId);
+  const [addrInput, setAddrInput] = useState(initEntry.url);
   const [bingInput, setBingInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [zoom, setZoom] = useState(100);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const scrollMapRef = useRef<Record<string, number>>({});
+  const lastCmdNonceRef = useRef<number>(0);
 
   const [guestbook, setGuestbook] = useState<Array<{ author: string; text: string; time: string }>>([
     { author: '︶ㄣ柠檬草的味道', text: '沙发！！我来踩空间啦~ 你的皮肤好炫酷呀，记得回踩哦❤', time: '2010-08-08 13:12' },
@@ -55,19 +106,34 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
 
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
-  const navigateActiveTab = (rawUrl: string) => {
-    const info = resolveSite(rawUrl);
-    setAddrInput(info.normalizedUrl);
+  const saveCurrentScroll = () => {
+    if (viewportRef.current && activeTab) {
+      scrollMapRef.current[activeTab.id] = viewportRef.current.scrollTop;
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (!viewportRef.current || !activeTab) return;
+    viewportRef.current.scrollTop = scrollMapRef.current[activeTab.id] ?? 0;
+  }, [activeTab?.id]);
+
+  useEffect(() => {
+    if (activeTab?.title) onTitleChange?.(activeTab.title);
+  }, [activeTab?.title, onTitleChange]);
+
+  const navigateTab = (targetTabId: string, rawUrlOrPageId: string) => {
+    const entry = resolvePageEntry(rawUrlOrPageId, customPages);
+    if (targetTabId === activeTab?.id) setAddrInput(entry.url);
+    scrollMapRef.current[targetTabId] = 0;
+    if (targetTabId === activeTab?.id && viewportRef.current) viewportRef.current.scrollTop = 0;
     setTabs((prev) =>
       prev.map((t) => {
-        if (t.id !== activeTab.id) return t;
+        if (t.id !== targetTabId) return t;
         const nextHist = t.history.slice(0, t.histIdx + 1);
-        nextHist.push(info.normalizedUrl);
+        nextHist.push(entry);
         return {
           ...t,
-          url: info.normalizedUrl,
-          site: info.site,
-          title: info.title,
+          ...entry,
           history: nextHist,
           histIdx: nextHist.length - 1,
         };
@@ -75,65 +141,119 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
     );
   };
 
+  const navigateActiveTab = (rawUrl: string) => {
+    if (!activeTab) return;
+    navigateTab(activeTab.id, rawUrl);
+  };
+
   const goBack = () => {
-    if (activeTab.histIdx <= 0) return;
-    const prevUrl = activeTab.history[activeTab.histIdx - 1];
-    const info = resolveSite(prevUrl);
-    setAddrInput(prevUrl);
+    if (!activeTab || activeTab.histIdx <= 0) return;
+    const prevEntry = activeTab.history[activeTab.histIdx - 1];
+    setAddrInput(prevEntry.url);
+    scrollMapRef.current[activeTab.id] = 0;
+    if (viewportRef.current) viewportRef.current.scrollTop = 0;
     setTabs((prev) =>
       prev.map((t) =>
         t.id === activeTab.id
-          ? { ...t, url: prevUrl, site: info.site, title: info.title, histIdx: t.histIdx - 1 }
+          ? { ...t, ...prevEntry, histIdx: t.histIdx - 1 }
           : t
       )
     );
   };
 
   const goForward = () => {
-    if (activeTab.histIdx >= activeTab.history.length - 1) return;
-    const nextUrl = activeTab.history[activeTab.histIdx + 1];
-    const info = resolveSite(nextUrl);
-    setAddrInput(nextUrl);
+    if (!activeTab || activeTab.histIdx >= activeTab.history.length - 1) return;
+    const nextEntry = activeTab.history[activeTab.histIdx + 1];
+    setAddrInput(nextEntry.url);
+    scrollMapRef.current[activeTab.id] = 0;
+    if (viewportRef.current) viewportRef.current.scrollTop = 0;
     setTabs((prev) =>
       prev.map((t) =>
         t.id === activeTab.id
-          ? { ...t, url: nextUrl, site: info.site, title: info.title, histIdx: t.histIdx + 1 }
+          ? { ...t, ...nextEntry, histIdx: t.histIdx + 1 }
           : t
       )
     );
   };
 
-  const addNewTab = () => {
-    const id = `tab-${Date.now()}`;
-    const newTab: BrowserTab = {
-      id,
-      url: 'http://www.hao123.com/',
-      site: 'hao123',
-      title: '新选项卡 - hao123',
-      history: ['http://www.hao123.com/'],
-      histIdx: 0,
-    };
-    setTabs((prev) => [...prev, newTab]);
+  const openTab = (tabId?: string, pageId?: string, query?: string) => {
+    saveCurrentScroll();
+    const id = tabId?.trim() || `tab-${Date.now()}`;
+    const entry = resolvePageEntry(pageId || 'hao123', customPages);
+    if (query !== undefined) setSearchQuery(query);
+    setTabs((prev) => {
+      const existing = prev.find((t) => t.id === id);
+      if (existing) {
+        if (!pageId) return prev;
+        const nextHist = existing.history.slice(0, existing.histIdx + 1);
+        nextHist.push(entry);
+        return prev.map((t) => (t.id === id ? { ...t, ...entry, history: nextHist, histIdx: nextHist.length - 1 } : t));
+      }
+      const newTab: BrowserTab = {
+        id,
+        ...entry,
+        title: pageId ? entry.title : '新选项卡 - hao123',
+        history: [entry],
+        histIdx: 0,
+      };
+      return [...prev, newTab];
+    });
+    if (pageId) scrollMapRef.current[id] = 0;
     setActiveTabId(id);
-    setAddrInput(newTab.url);
+    setAddrInput(entry.url);
+  };
+
+  const addNewTab = () => openTab();
+
+  const closeTabById = (id: string) => {
+    saveCurrentScroll();
+    setTabs((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((t) => t.id !== id);
+      if (next.length === prev.length) return prev;
+      if (activeTabId === id) {
+        const target = next[next.length - 1];
+        setActiveTabId(target.id);
+        setAddrInput(target.url);
+      }
+      return next;
+    });
   };
 
   const closeTab = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (tabs.length <= 1) return;
-    const next = tabs.filter((t) => t.id !== id);
-    setTabs(next);
-    if (activeTabId === id) {
-      const target = next[next.length - 1];
-      setActiveTabId(target.id);
-      setAddrInput(target.url);
-    }
+    closeTabById(id);
   };
 
   const switchTab = (tab: BrowserTab) => {
+    if (tab.id === activeTabId) return;
+    saveCurrentScroll();
     setActiveTabId(tab.id);
     setAddrInput(tab.url);
   };
+
+  useEffect(() => {
+    if (!tabCommand || tabCommand.nonce === lastCmdNonceRef.current) return;
+    lastCmdNonceRef.current = tabCommand.nonce;
+    if (tabCommand.action === 'open') {
+      openTab(tabCommand.tabId, tabCommand.pageId, tabCommand.query);
+    } else if (tabCommand.action === 'switch' && tabCommand.tabId) {
+      const target = tabs.find((t) => t.id === tabCommand.tabId);
+      if (target) switchTab(target);
+    } else if (tabCommand.action === 'close' && tabCommand.tabId) {
+      closeTabById(tabCommand.tabId);
+    } else if (tabCommand.action === 'navigate' && tabCommand.pageId) {
+      const targetId = tabCommand.tabId || activeTab?.id;
+      if (tabCommand.query !== undefined) setSearchQuery(tabCommand.query);
+      if (targetId) {
+        if (targetId !== activeTabId) {
+          saveCurrentScroll();
+          setActiveTabId(targetId);
+        }
+        navigateTab(targetId, tabCommand.pageId);
+      }
+    }
+  }, [tabCommand, tabs, activeTabId, customPages]);
 
   const handleBingSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,6 +282,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
           <button
             type="button"
             className="ie8-orb-btn"
+            data-director-id="ie.back"
             disabled={activeTab.histIdx <= 0}
             title="后退"
             onClick={goBack}
@@ -173,6 +294,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
           <button
             type="button"
             className="ie8-orb-btn"
+            data-director-id="ie.forward"
             disabled={activeTab.histIdx >= activeTab.history.length - 1}
             title="前进"
             onClick={goForward}
@@ -197,6 +319,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
           </div>
           <input
             className="ie8-addr-input"
+            data-director-id="ie.address"
             value={addrInput}
             onChange={(e) => setAddrInput(e.target.value)}
           />
@@ -298,6 +421,8 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
             return (
               <div
                 key={tab.id}
+                data-director-id="ie.tab"
+                data-director-subid={`ie.tab:${tab.id}`}
                 className={`ie8-tab ${isActive ? 'active' : ''}`}
                 onClick={() => switchTab(tab)}
               >
@@ -308,6 +433,8 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
                 {tabs.length > 1 && (
                   <button
                     type="button"
+                    data-director-id="ie.tab.close"
+                    data-director-subid={`ie.tab.close:${tab.id}`}
                     className="ie8-tab-close"
                     title="关闭选项卡"
                     onClick={(e) => closeTab(e, tab.id)}
@@ -318,7 +445,7 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
               </div>
             );
           })}
-          <button type="button" className="ie8-new-tab-btn" title="新建选项卡 (Ctrl+T)" onClick={addNewTab}>
+          <button type="button" data-director-id="ie.new-tab" className="ie8-new-tab-btn" title="新建选项卡 (Ctrl+T)" onClick={addNewTab}>
             +
           </button>
         </div>
@@ -344,7 +471,211 @@ export const IE6: React.FC<IE6Props> = ({ initialUrl = 'http://www.hao123.com/' 
       </div>
 
       {/* ==================== Viewport ==================== */}
-      <div style={{ flex: 1, overflowY: 'auto', background: '#FFFFFF', userSelect: 'text', zoom: `${zoom}%` }}>
+      <div
+        ref={viewportRef}
+        data-director-id="ie.viewport"
+        onScroll={(e) => {
+          if (activeTab) scrollMapRef.current[activeTab.id] = e.currentTarget.scrollTop;
+        }}
+        style={{ flex: 1, overflowY: 'auto', background: '#FFFFFF', userSelect: 'text', zoom: `${zoom}%` }}
+      >
+        {activeTab.site === 'custom' && (() => {
+          const page = activeTab.customPageId ? customPages?.[activeTab.customPageId] : undefined;
+          if (!page) {
+            return (
+              <div style={{ padding: 28, fontFamily: 'SimSun, serif', color: '#444' }}>
+                <h3 style={{ margin: '0 0 8px', color: '#1F4F8B' }}>无法显示该模拟网页</h3>
+                <p style={{ margin: 0, fontSize: 12 }}>未找到页面：{activeTab.customPageId || activeTab.url}</p>
+              </div>
+            );
+          }
+          const theme = page.theme || 'article';
+          const isQzone = theme === 'qzone';
+          const isForum = theme === 'forum';
+          const isNews = theme === 'news';
+          const isSearch = theme === 'search';
+          const headerBg = isQzone
+            ? 'linear-gradient(135deg, #35235E 0%, #1F1538 100%)'
+            : isForum
+              ? 'linear-gradient(180deg, #E8F2FC 0%, #D4E6F8 100%)'
+              : isNews
+                ? 'linear-gradient(180deg, #B81D18 0%, #931511 100%)'
+                : isSearch
+                  ? '#F4F7FC'
+                  : '#F7F9FC';
+          const headerColor = isQzone || isNews ? '#FFFFFF' : '#1E3F73';
+          return (
+            <div
+              style={{
+                minHeight: '100%',
+                background: isQzone ? 'linear-gradient(180deg, #1B162C 0%, #261C3D 220px, #120E1E 100%)' : '#FFFFFF',
+                color: isQzone ? '#EDE6FF' : '#222222',
+                fontFamily: 'SimSun, "Microsoft YaHei", sans-serif',
+                padding: isQzone ? 16 : 0,
+              }}
+            >
+              <div style={{ maxWidth: 740, margin: '0 auto', padding: isQzone ? 0 : '0 18px 28px' }}>
+                <div
+                  style={{
+                    background: headerBg,
+                    color: headerColor,
+                    padding: isQzone ? '16px 18px' : '12px 16px',
+                    borderBottom: isQzone ? '1px solid #6E52A8' : '2px solid #C5D8EC',
+                    borderRadius: isQzone ? 4 : 0,
+                    marginBottom: 14,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
+                    <div style={{ fontSize: isNews ? 19 : 17, fontWeight: 700 }}>
+                      {page.siteName || page.title}
+                    </div>
+                    {page.address && (
+                      <div style={{ fontSize: 11, opacity: 0.78 }}>{page.address}</div>
+                    )}
+                  </div>
+                  {page.subtitle && (
+                    <div style={{ fontSize: 12, marginTop: 4, opacity: 0.85 }}>{page.subtitle}</div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: isForum ? 10 : 12 }}>
+                  {page.blocks.map((block, idx) => {
+                    const kind = block.kind || 'paragraph';
+                    const blockProps = block.id
+                      ? { 'data-director-id': 'ie.block', 'data-director-subid': `ie.block:${block.id}` }
+                      : {};
+                    if (kind === 'heading') {
+                      return (
+                        <h2
+                          key={block.id || idx}
+                          {...blockProps}
+                          style={{
+                            margin: '6px 0 2px',
+                            fontSize: 18,
+                            lineHeight: 1.4,
+                            color: isQzone ? '#FFACE6' : '#111111',
+                            borderBottom: isQzone ? '1px solid rgba(255,255,255,0.12)' : '1px solid #E5E9F0',
+                            paddingBottom: 6,
+                          }}
+                        >
+                          {block.title || block.text}
+                        </h2>
+                      );
+                    }
+                    if (kind === 'post' || kind === 'comment') {
+                      return (
+                        <div
+                          key={block.id || idx}
+                          {...blockProps}
+                          style={{
+                            background: isQzone ? 'rgba(255,255,255,0.06)' : kind === 'post' ? '#FBFDFF' : '#F8F9FB',
+                            border: isQzone ? '1px solid #4F3A7B' : '1px solid #D5E2F0',
+                            borderRadius: 3,
+                            padding: '10px 12px',
+                          }}
+                        >
+                          {(block.author || block.time || block.title) && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, marginBottom: 6, color: isQzone ? '#9FD3FF' : '#2D64B3' }}>
+                              <span style={{ fontWeight: 700 }}>{block.author || block.title}</span>
+                              {block.time && <span style={{ fontSize: 11, color: isQzone ? '#9D8EC0' : '#888888' }}>{block.time}</span>}
+                            </div>
+                          )}
+                          {block.title && block.author && (
+                            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: isQzone ? '#FFFFFF' : '#111111' }}>{block.title}</div>
+                          )}
+                          {block.text && (
+                            <div style={{ fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{block.text}</div>
+                          )}
+                          {block.imageUrl && (
+                            <img src={block.imageUrl} alt="" style={{ maxWidth: '100%', maxHeight: 320, marginTop: 8, borderRadius: 2, display: 'block' }} />
+                          )}
+                          {block.linkLabel && block.linkPageId && (
+                            <button
+                              type="button"
+                              onClick={() => navigateActiveTab(block.linkPageId!)}
+                              style={{ marginTop: 8, padding: 0, border: 'none', background: 'transparent', color: isQzone ? '#FFD866' : '#0000CC', textDecoration: 'underline', fontSize: 12, cursor: 'var(--w7-cur-pointer)' }}
+                            >
+                              {block.linkLabel}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    }
+                    if (kind === 'result') {
+                      return (
+                        <div key={block.id || idx} {...blockProps} style={{ padding: '4px 0 8px' }}>
+                          <div
+                            onClick={() => block.linkPageId && navigateActiveTab(block.linkPageId)}
+                            style={{ fontSize: 15, color: '#0000CC', textDecoration: 'underline', cursor: block.linkPageId ? 'var(--w7-cur-pointer)' : 'default' }}
+                          >
+                            {block.title || block.linkLabel || '搜索结果'}
+                          </div>
+                          {block.text && <div style={{ fontSize: 12, color: '#333333', lineHeight: 1.6, marginTop: 3, whiteSpace: 'pre-wrap' }}>{block.text}</div>}
+                          {(block.author || block.time) && (
+                            <div style={{ fontSize: 11, color: '#008000', marginTop: 2 }}>
+                              {[block.author, block.time].filter(Boolean).join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    if (kind === 'quote') {
+                      return (
+                        <blockquote
+                          key={block.id || idx}
+                          {...blockProps}
+                          style={{
+                            margin: 0,
+                            padding: '8px 12px',
+                            borderLeft: isQzone ? '3px solid #FF9AE0' : '3px solid #4A85C5',
+                            background: isQzone ? 'rgba(255,255,255,0.05)' : '#F2F6FB',
+                            fontSize: 13,
+                            lineHeight: 1.65,
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          {block.text}
+                        </blockquote>
+                      );
+                    }
+                    if (kind === 'image') {
+                      return (
+                        <div key={block.id || idx} {...blockProps} style={{ textAlign: 'center' }}>
+                          {block.imageUrl && (
+                            <img src={block.imageUrl} alt={block.title || ''} style={{ maxWidth: '100%', maxHeight: 360, borderRadius: 2 }} />
+                          )}
+                          {(block.title || block.text) && (
+                            <div style={{ fontSize: 12, color: isQzone ? '#C7B8E8' : '#666666', marginTop: 4 }}>{block.title || block.text}</div>
+                          )}
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={block.id || idx} {...blockProps} style={{ fontSize: 13, lineHeight: 1.75, whiteSpace: 'pre-wrap' }}>
+                        {block.title && <div style={{ fontWeight: 700, marginBottom: 4 }}>{block.title}</div>}
+                        {block.text}
+                        {block.imageUrl && (
+                          <img src={block.imageUrl} alt="" style={{ maxWidth: '100%', maxHeight: 320, marginTop: 8, display: 'block' }} />
+                        )}
+                        {block.linkLabel && block.linkPageId && (
+                          <div style={{ marginTop: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => navigateActiveTab(block.linkPageId!)}
+                              style={{ padding: 0, border: 'none', background: 'transparent', color: isQzone ? '#FFD866' : '#0000CC', textDecoration: 'underline', fontSize: 12, cursor: 'var(--w7-cur-pointer)' }}
+                            >
+                              {block.linkLabel}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         {activeTab.site === 'hao123' && (
           <div style={{ padding: 14, maxWidth: 740, margin: '0 auto', fontFamily: 'SimSun, serif' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '2px solid #339933', paddingBottom: 8, marginBottom: 12 }}>

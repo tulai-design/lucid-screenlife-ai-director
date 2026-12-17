@@ -19,6 +19,8 @@ export type AppId =
   | '360-softmgr'
   | 'meitu-xiuxiu'
   | 'meitu-kankan'
+  | 'qq-player'
+  | 'xunlei'
   | 'qq-login'
   | 'qq-main'
   | 'qq-chat'

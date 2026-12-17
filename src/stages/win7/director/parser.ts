@@ -9,11 +9,22 @@ const REQUIRED_STRINGS: Record<string, string[]> = {
   'qq.history': ['targetId'], 'qq.incoming': ['from', 'text'], 'qq.typing': ['friendId'],
   'qq.online': ['friendId'], 'qq.nudge': ['friendId'], 'qq.skin': ['skinId'],
   'cursor.hover': ['target'], 'cursor.select': ['target'], type: ['text'], key: ['key'],
-  'camera.fit': ['target'], 'camera.macro': ['target'], subtitle: ['text'],
+  'camera.macro': ['target'], subtitle: ['text'],
   'audio.sfx': ['sound'], 'audio.play': ['src'],
   'audio.volume': ['id'], 'video.play': ['id', 'src'],
   'os.layout': ['instanceId'],
   'qq.recall': ['friendId', 'messageId'],
+  'qq.scrollLock': ['targetId'],
+  'qq.file': ['targetId', 'id', 'fileName'],
+  'qq.call': ['targetId', 'state'],
+  'qqplayer.control': ['action'],
+  'xunlei.task': ['action'],
+  'taskmgr.process': ['action'],
+  scroll: ['target'],
+  'ie.tab': ['action'],
+  'os.fs.mount': ['id', 'name'],
+  'os.fs.unmount': ['id'],
+  'os.fs.add': ['parentPath'],
 };
 
 const REQUIRED_ARRAYS: Record<string, string> = {
@@ -22,7 +33,7 @@ const REQUIRED_ARRAYS: Record<string, string> = {
 
 const REQUIRED_BOOLEANS: Record<string, string> = {
   'audio.silence': 'muted',
-  'os.network': 'connected', 'qq.typing': 'active', 'camera.follow': 'enabled',
+  'os.network': 'connected', 'qq.typing': 'active', 'camera.follow': 'enabled', 'qq.scrollLock': 'locked',
 };
 
 const REQUIRED_NUMBERS: Record<string, string> = {
@@ -69,7 +80,80 @@ function stepError(input: unknown): string | null {
   }
   if (op === 'qq.incoming' && step.id !== undefined && (typeof step.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(step.id))) return 'qq.incoming 的 id 无效';
   if (op === 'qq.recall' && (step.text !== undefined && typeof step.text !== 'string' || !step.friendId || !step.messageId)) return 'qq.recall 的目标或提示文字无效';
+  if (op === 'qq.scrollLock' && step.scrollToBottom !== undefined && typeof step.scrollToBottom !== 'boolean') return 'qq.scrollLock 的 scrollToBottom 需要 true 或 false';
+  if (op === 'scroll') {
+    const hasTo = step.to !== undefined;
+    const hasBy = step.by !== undefined;
+    const hasInto = step.intoView !== undefined;
+    if (!hasTo && !hasBy && !hasInto) return 'scroll 需要提供 to、by 或 intoView 之一';
+    if (hasTo && step.to !== 'top' && step.to !== 'bottom' && (typeof step.to !== 'number' || !Number.isFinite(step.to) || step.to < 0)) return 'scroll 的 to 需要 top、bottom 或非负数字';
+    if (hasBy && (typeof step.by !== 'number' || !Number.isFinite(step.by))) return 'scroll 的 by 需要有限数字';
+    if (hasInto && (typeof step.intoView !== 'string' || !step.intoView.trim())) return 'scroll 的 intoView 需要非空锚点文本';
+    if (step.align !== undefined && !['start', 'center', 'end', 'nearest'].includes(String(step.align))) return 'scroll 的 align 需要 start、center、end 或 nearest';
+  }
+  if (op === 'ie.page') {
+    const page = step.page as Record<string, unknown> | undefined;
+    if (!page || typeof page !== 'object' || Array.isArray(page)) return 'ie.page 的 page 需要对象';
+    if (typeof page.id !== 'string' || !page.id.trim()) return 'ie.page 的 page.id 不能为空';
+    if (typeof page.title !== 'string' || !page.title.trim()) return 'ie.page 的 page.title 不能为空';
+    if (!Array.isArray(page.blocks)) return 'ie.page 的 page.blocks 需要数组';
+  }
+  if (op === 'ie.tab') {
+    if (!['open', 'switch', 'close', 'navigate'].includes(String(step.action))) return 'ie.tab 的 action 需要 open、switch、close 或 navigate';
+    if ((step.action === 'switch' || step.action === 'close') && (typeof step.tabId !== 'string' || !step.tabId.trim())) return `ie.tab ${step.action} 需要提供 tabId`;
+    if (step.action === 'navigate' && (typeof step.pageId !== 'string' || !step.pageId.trim())) return 'ie.tab navigate 需要提供 pageId';
+  }
+  if (op === 'os.fs.mount') {
+    if (step.usedPercent !== undefined && (typeof step.usedPercent !== 'number' || !Number.isFinite(step.usedPercent) || step.usedPercent < 0 || step.usedPercent > 100)) return 'os.fs.mount 的 usedPercent 需要 0 到 100';
+    for (const key of ['notify', 'openExplorer']) if (step[key] !== undefined && typeof step[key] !== 'boolean') return `os.fs.mount 的 ${key} 需要 true 或 false`;
+  }
+  if (op === 'os.fs.unmount' && step.notify !== undefined && typeof step.notify !== 'boolean') return 'os.fs.unmount 的 notify 需要 true 或 false';
+  if (op === 'os.fs.add') {
+    const node = step.node as Record<string, unknown> | undefined;
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return 'os.fs.add 的 node 需要对象';
+    if (typeof node.id !== 'string' || !node.id.trim() || typeof node.name !== 'string' || !node.name.trim()) return 'os.fs.add 的 node.id 和 node.name 不能为空';
+    if (node.type !== 'folder' && node.type !== 'file') return 'os.fs.add 的 node.type 需要 folder 或 file';
+  }
+  if (op === 'qq.file') {
+    if (step.sender !== undefined && step.sender !== 'me' && step.sender !== 'friend') return 'qq.file 的 sender 需要 me 或 friend';
+    if (step.progress !== undefined && (typeof step.progress !== 'number' || !Number.isFinite(step.progress) || step.progress < 0 || step.progress > 100)) return 'qq.file 的 progress 需要 0 到 100';
+    if (step.status !== undefined && !['pending', 'transferring', 'done', 'cancelled', 'rejected'].includes(String(step.status))) return 'qq.file 的 status 无效';
+  }
+  if (op === 'qq.call') {
+    if (step.kind !== undefined && step.kind !== 'voice' && step.kind !== 'video') return 'qq.call 的 kind 需要 voice 或 video';
+    if (!['ringing', 'connected', 'ended', 'missed'].includes(String(step.state))) return 'qq.call 的 state 需要 ringing、connected、ended 或 missed';
+    if (step.incoming !== undefined && typeof step.incoming !== 'boolean') return 'qq.call 的 incoming 需要 true 或 false';
+  }
+  if (op === 'qqplayer.control') {
+    if (!['load', 'play', 'pause', 'stop', 'seek', 'mute', 'playlist', 'toolbox', 'rate'].includes(String(step.action))) return 'qqplayer.control 的 action 无效';
+    if (step.action === 'load' && (typeof step.src !== 'string' || !step.src.trim())) return 'qqplayer.control load 需要提供 src';
+    if (step.timeSec !== undefined && (typeof step.timeSec !== 'number' || !Number.isFinite(step.timeSec) || step.timeSec < 0)) return 'qqplayer.control 的 timeSec 需要非负数字';
+    if (step.volume !== undefined && (typeof step.volume !== 'number' || !Number.isFinite(step.volume) || step.volume < 0 || step.volume > 1)) return 'qqplayer.control 的 volume 需要 0 到 1';
+    if (step.rate !== undefined && (typeof step.rate !== 'number' || !Number.isFinite(step.rate) || step.rate < 0.5 || step.rate > 2)) return 'qqplayer.control 的 rate 需要 0.5 到 2';
+    if (step.open !== undefined && typeof step.open !== 'boolean') return 'qqplayer.control 的 open 需要 true 或 false';
+  }
+  if (op === 'xunlei.task') {
+    if (!['upsert', 'remove', 'clear'].includes(String(step.action))) return 'xunlei.task 的 action 需要 upsert、remove 或 clear';
+    if (step.action !== 'clear' && (typeof step.id !== 'string' || !step.id.trim())) return `xunlei.task ${step.action} 需要提供 id`;
+    if (step.progress !== undefined && (typeof step.progress !== 'number' || !Number.isFinite(step.progress) || step.progress < 0 || step.progress > 100)) return 'xunlei.task 的 progress 需要 0 到 100';
+    if (step.status !== undefined && !['downloading', 'paused', 'stalled', 'done', 'error'].includes(String(step.status))) return 'xunlei.task 的 status 无效';
+  }
+  if (op === 'cmd.run') {
+    if (step.output !== undefined && (!Array.isArray(step.output) || !step.output.every((l) => typeof l === 'string'))) return 'cmd.run 的 output 需要字符串数组';
+    if (step.clear !== undefined && typeof step.clear !== 'boolean') return 'cmd.run 的 clear 需要 true 或 false';
+  }
+  if (op === 'taskmgr.process') {
+    if (!['upsert', 'kill', 'clear'].includes(String(step.action))) return 'taskmgr.process 的 action 需要 upsert、kill 或 clear';
+    if (step.action !== 'clear' && (typeof step.id !== 'string' || !step.id.trim())) return `taskmgr.process ${step.action} 需要提供 id`;
+    if (step.action === 'upsert' && (typeof step.name !== 'string' || !step.name.trim())) return 'taskmgr.process upsert 需要提供 name';
+  }
   if (step.target !== undefined && typeof step.target !== 'string') return `${op} 的 target 需要文本锚点`;
+  if (op === 'camera.fit') {
+    const hasTarget = typeof step.target === 'string' && step.target.trim().length > 0;
+    const hasTargets = Array.isArray(step.targets) && step.targets.length > 0 && step.targets.every((t) => typeof t === 'string' && t.trim().length > 0);
+    if (!hasTarget && !hasTargets) return 'camera.fit 需要提供 target 或非空 targets 数组';
+  }
+  if ((op === 'camera.save' || op === 'camera.restore') && step.name !== undefined && (typeof step.name !== 'string' || !step.name.trim())) return `${op} 的 name 需要非空字符串`;
   if (op === 'camera.aspect' && step.ratio !== 'full' && step.ratio !== '16:9' && step.ratio !== '9:16') return 'camera.aspect 的 ratio 需要 full、16:9 或 9:16';
   if (op === 'parallel' && Array.isArray(step.steps)) {
     for (const [index, child] of step.steps.entries()) {

@@ -28,6 +28,7 @@ import {
   PhotoshopIcon,
   PPTVIcon,
   QQMusicIcon,
+  QQPlayerIcon,
   Safe360Icon,
   SoftMgr360Icon,
   SogouBrowserIcon,
@@ -74,6 +75,8 @@ export const renderAppIcon = (icon: string, size = 16, recycleFull = true) => {
       return <PPTVIcon size={size} />;
     case 'baofeng':
       return <BaofengIcon size={size} />;
+    case 'qq-player':
+      return <QQPlayerIcon size={size} />;
     case 'xunlei':
       return <XunleiIcon size={size} />;
     case '360safe':
@@ -331,7 +334,9 @@ export const XpWindow: React.FC<XpWindowProps> = ({
   const isQQMusic = win.appId === 'qq-music';
   const isSafe360 = win.appId === '360-safe' || win.appId === '360-softmgr';
   const isMeitu = win.appId === 'meitu-xiuxiu' || win.appId === 'meitu-kankan';
-  const isFramelessCustom = isQQMusic || isSafe360 || isMeitu;
+  const isQQPlayer = win.appId === 'qq-player';
+  const isThunder5 = win.appId === 'xunlei';
+  const isFramelessCustom = isQQMusic || isSafe360 || isMeitu || isQQPlayer || isThunder5;
   const isQQStdOrLogining = isQQ && win.appId === 'qq-login';
 
   const dwmClass =
@@ -386,7 +391,7 @@ export const XpWindow: React.FC<XpWindowProps> = ({
       data-director-id={`window:${win.appId}`}
       data-window-id={win.id}
       data-director-subid={win.payload?.targetId ? `window:${win.appId}:${win.payload.targetId}` : undefined}
-      className={`${isQQMusic ? 'qqmusic-window-host' : isSafe360 ? 's360-window-host' : isMeitu ? 'meitu-window-host' : isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
+      className={`${isQQMusic ? 'qqmusic-window-host' : isSafe360 ? 's360-window-host' : isMeitu ? 'meitu-window-host' : isQQPlayer ? 'qqplayer-window-host' : isThunder5 ? 'thunder5-window-host' : isQQ ? 'qq-window' : 'w7-window'} ${isQQStdOrLogining ? 'qq-stdlogin-frame' : ''} ${dwmClass} ${win.animBounds ? 'dwm-bounds' : ''} ${aeroPeeking ? 'aero-peeking' : ''} ${active ? '' : 'inactive'} ${win.maximized ? 'maximized' : ''} ${nudging ? 'nudging' : ''}`}
       style={style}
       onMouseDown={(e) => {
         onFocus(win.id);

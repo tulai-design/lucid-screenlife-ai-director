@@ -85,6 +85,46 @@ export interface DirectorOsConfig {
   autoLoginQQ?: boolean; // Whether opening QQ2010 auto-submits login (default false)
 }
 
+export interface DirectorIePageBlock {
+  id?: string;
+  kind?: 'heading' | 'paragraph' | 'post' | 'comment' | 'result' | 'quote' | 'image';
+  title?: string;
+  author?: string;
+  time?: string;
+  text?: string;
+  imageUrl?: string;
+  linkLabel?: string;
+  linkPageId?: string;
+}
+
+export interface DirectorIePage {
+  id: string;
+  title: string;
+  address?: string;
+  theme?: 'article' | 'forum' | 'search' | 'qzone' | 'news';
+  siteName?: string;
+  subtitle?: string;
+  blocks: DirectorIePageBlock[];
+}
+
+export interface DirectorFsNodeConfig {
+  id: string;
+  name: string;
+  type: 'folder' | 'file';
+  mediaKind?: 'text' | 'image' | 'video';
+  size?: string;
+  fileType?: string;
+  content?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  date?: string;
+  camera?: string;
+  iso?: string;
+  aperture?: string;
+  dimLabel?: string;
+  baseBrightness?: number;
+}
+
 export type DirectorStep =
   | {
       op: 'scene';
@@ -368,7 +408,8 @@ export type DirectorStep =
     }
   | {
       op: 'camera.fit';
-      target: string;
+      target?: string;
+      targets?: string[]; // Fit multiple visible targets in one frame (union bounding box)
       fill?: number; // Fraction of active frame (0.2..1.15, default 0.82)
       mode?: 'contain' | 'cover'; // 'contain' fits whole box inside fill; 'cover' fills 100% of frame edge-to-edge
       minZoom?: number;
@@ -378,6 +419,16 @@ export type DirectorStep =
       offsetX?: number;
       offsetY?: number;
       free?: boolean;
+    }
+  | {
+      op: 'camera.save';
+      name?: string;
+    }
+  | {
+      op: 'camera.restore';
+      name?: string;
+      duration?: number;
+      easing?: CameraEasing;
     }
   | {
       op: 'camera.macro';
@@ -490,6 +541,20 @@ export type DirectorStep =
   | { op: 'audio.silence'; muted: boolean }
   | { op: 'audio.volume'; id: string; volume: number; duration?: number }
   | { op: 'qq.recall'; friendId: string; messageId: string; text?: string }
+  | { op: 'qq.scrollLock'; targetId: string; locked: boolean; scrollToBottom?: boolean }
+  | { op: 'qq.file'; targetId: string; id: string; sender?: 'me' | 'friend'; fileName: string; fileSize?: string; progress?: number; status?: 'pending' | 'transferring' | 'done' | 'cancelled' | 'rejected' }
+  | { op: 'qq.call'; targetId: string; kind?: 'voice' | 'video'; state: 'ringing' | 'connected' | 'ended' | 'missed'; incoming?: boolean; durationText?: string; videoUrl?: string; note?: string }
+  | { op: 'qqplayer.control'; action: 'load' | 'play' | 'pause' | 'stop' | 'seek' | 'mute' | 'playlist' | 'toolbox' | 'rate'; src?: string; title?: string; timeSec?: number; muted?: boolean; volume?: number; loop?: boolean; open?: boolean; rate?: number }
+  | { op: 'xunlei.task'; action: 'upsert' | 'remove' | 'clear'; id?: string; name?: string; size?: string; progress?: number; speed?: string; status?: 'downloading' | 'paused' | 'stalled' | 'done' | 'error'; eta?: string }
+  | { op: 'cmd.run'; command?: string; output?: string[]; clear?: boolean; prompt?: string }
+  | { op: 'taskmgr.process'; action: 'upsert' | 'kill' | 'clear'; id?: string; pid?: number; name?: string; user?: string; cpu?: number; memKb?: number; desc?: string; switchTab?: boolean }
+  | { op: 'scroll'; target: string; to?: 'top' | 'bottom' | number; by?: number; intoView?: string; align?: 'start' | 'center' | 'end' | 'nearest'; duration?: number; easing?: CameraEasing }
+  | { op: 'ie.page'; page: DirectorIePage }
+  | { op: 'ie.tab'; action: 'open' | 'switch' | 'close' | 'navigate'; tabId?: string; pageId?: string; query?: string }
+  | { op: 'os.fs.mount'; id: string; name: string; desc?: string; usedPercent?: number; notify?: boolean; openExplorer?: boolean }
+  | { op: 'os.fs.unmount'; id: string; notify?: boolean }
+  | { op: 'os.fs.add'; parentPath: string; node: DirectorFsNodeConfig }
+  | { op: 'os.fs.reset' }
   | { op: 'os.layout'; instanceId: string; x: number; y: number; width: number; height: number; focus?: boolean }
   | { op: 'video.play'; id: string; src: string; x?: number; y?: number; width?: number; height?: number; muted?: boolean; volume?: number; loop?: boolean; wait?: boolean }
   | { op: 'video.stop'; id?: string }
@@ -607,4 +672,17 @@ export interface DirectorBridge {
   setQQTyping: (friendId: string, active: boolean) => void;
   qqFriendOnline: (friendId: string) => void;
   qqFriendNudge: (friendId: string) => void;
+  setQQScrollLock: (targetId: string, locked: boolean, scrollToBottom?: boolean) => void;
+  upsertQQFileTransfer: (cmd: { targetId: string; id: string; sender?: 'me' | 'friend'; fileName: string; fileSize?: string; progress?: number; status?: 'pending' | 'transferring' | 'done' | 'cancelled' | 'rejected' }) => void;
+  setQQCallState: (cmd: { targetId: string; kind?: 'voice' | 'video'; state: 'ringing' | 'connected' | 'ended' | 'missed'; incoming?: boolean; durationText?: string; videoUrl?: string; note?: string }) => void;
+  controlQQPlayer: (cmd: { action: 'load' | 'play' | 'pause' | 'stop' | 'seek' | 'mute' | 'playlist' | 'toolbox' | 'rate'; src?: string; title?: string; timeSec?: number; muted?: boolean; volume?: number; loop?: boolean; open?: boolean; rate?: number }) => void;
+  controlXunleiTask: (cmd: { action: 'upsert' | 'remove' | 'clear'; id?: string; name?: string; size?: string; progress?: number; speed?: string; status?: 'downloading' | 'paused' | 'stalled' | 'done' | 'error'; eta?: string }) => void;
+  runCmdLine: (cmd: { command?: string; output?: string[]; clear?: boolean; prompt?: string }) => void;
+  controlTaskMgrProcess: (cmd: { action: 'upsert' | 'kill' | 'clear'; id?: string; pid?: number; name?: string; user?: string; cpu?: number; memKb?: number; desc?: string; switchTab?: boolean }) => void;
+  registerIePage: (page: DirectorIePage) => void;
+  controlIeTab: (cmd: { action: 'open' | 'switch' | 'close' | 'navigate'; tabId?: string; pageId?: string; query?: string }) => void;
+  mountFsDrive: (drive: { id: string; name: string; desc?: string; usedPercent?: number; notify?: boolean; openExplorer?: boolean }) => void;
+  unmountFsDrive: (id: string, notify?: boolean) => void;
+  addFsNode: (parentPath: string, node: DirectorFsNodeConfig) => void;
+  resetFs: () => void;
 }

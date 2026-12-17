@@ -2,10 +2,10 @@ import type { StageStepEvidence } from '../../../director/stageEvidence.ts';
 
 /** Shared defaults for the runtime and the timeline inspector. */
 export const defaultDuration = {
-  'camera.focus': 820, 'camera.fit': 620, 'camera.macro': 480, 'camera.reset': 800, 'camera.fade': 700,
+  'camera.focus': 820, 'camera.fit': 620, 'camera.macro': 480, 'camera.reset': 800, 'camera.restore': 620, 'camera.fade': 700,
   'camera.creep': 5000, 'camera.shake': 320, 'camera.spotlight': 450, 'camera.follow': 450,
   'cursor.move': 620, 'cursor.hover': 520, 'cursor.click': 540, 'cursor.dblclick': 580,
-  'cursor.drag': 720, 'cursor.select': 950, 'audio.volume': 0, subtitle: 2600,
+  'cursor.drag': 720, 'cursor.select': 950, scroll: 480, 'audio.volume': 0, subtitle: 2600,
 } as const;
 
 /** Timeline durations are declared or estimated, never accelerated wall time. */
@@ -23,6 +23,7 @@ export function declaredStepDuration(step: Record<string, unknown>): { ms: numbe
     return { ms: Math.ceil((count + draft) * 1000 / Number(step.cps ?? 5.8) + (draft ? Number(step.hesitateMs ?? 1200) + draft * 1000 / Number(step.eraseCps ?? 13) + Number(step.afterErasePauseMs ?? 420) : 0)), timing: 'estimated' };
   }
   if (typeof op === 'string' && (op.startsWith('camera.') || op.startsWith('cursor.'))) return { ms: Number(step.duration ?? 800), timing: 'estimated' };
+  if (op === 'scroll') return { ms: Number(step.duration ?? defaultDuration.scroll), timing: 'exact' };
   if (op === 'audio.play') return { ms: 0, timing: step.wait ? 'unavailable' : 'estimated' };
   if (op === 'audio.volume') return { ms: Number(step.duration ?? 0), timing: 'exact' };
   if (op === 'audio.silence') return { ms: 0, timing: 'exact' };

@@ -2,7 +2,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppId, BsodConfig, SystemDialogRequest, WindowInstance } from '../../types/os';
 import { renderAppIcon } from '../xp/XpWindow';
 
+export interface CustomTaskProcess {
+  id: string;
+  pid: number;
+  name: string;
+  user: string;
+  cpu: number;
+  memKb: number;
+  desc: string;
+}
+
 interface TaskManagerProps {
+  initialTab?: 'apps' | 'procs' | 'services' | 'perf' | 'net' | 'users';
+  switchToProcsSignal?: number;
+  customProcesses?: CustomTaskProcess[];
+  onKillCustomProcess?: (id: string) => void;
   windows: WindowInstance[];
   qqLoggedIn: boolean;
   onFocusWindow: (id: string) => void;
@@ -15,6 +29,7 @@ interface TaskManagerProps {
 }
 
 interface ProcEntry {
+  customId?: string;
   pid: number;
   name: string;
   user: string;
@@ -22,10 +37,14 @@ interface ProcEntry {
   memKb: number;
   desc: string;
   critical?: boolean;
-  killTarget?: { type: 'qq' } | { type: 'app'; appId: AppId };
+  killTarget?: { type: 'qq' } | { type: 'app'; appId: AppId } | { type: 'custom'; id: string };
 }
 
 export const TaskManager: React.FC<TaskManagerProps> = ({
+  initialTab = 'apps',
+  switchToProcsSignal = 0,
+  customProcesses = [],
+  onKillCustomProcess,
   windows,
   qqLoggedIn,
   onFocusWindow,
@@ -36,7 +55,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   onShowDialog,
   onTriggerBsod,
 }) => {
-  const [tab, setTab] = useState<'apps' | 'procs' | 'services' | 'perf' | 'net' | 'users'>('apps');
+  const [tab, setTab] = useState<'apps' | 'procs' | 'services' | 'perf' | 'net' | 'users'>(initialTab);
+  useEffect(() => {
+    if (switchToProcsSignal > 0) setTab('procs');
+  }, [switchToProcsSignal]);
   const [selectedWinId, setSelectedWinId] = useState<string | null>(null);
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
   const [selectedSvc, setSelectedSvc] = useState<string | null>(null);
@@ -168,6 +190,19 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       }
     }
 
+    for (const cp of customProcesses) {
+      list.push({
+        customId: cp.id,
+        pid: cp.pid,
+        name: cp.name,
+        user: cp.user,
+        cpu: cp.cpu,
+        memKb: cp.memKb,
+        desc: cp.desc,
+        killTarget: { type: 'custom', id: cp.id },
+      });
+    }
+
     list.push({
       pid: 0,
       name: 'System Idle Process',
@@ -178,7 +213,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     });
 
     return list;
-  }, [windows, qqLoggedIn, currentCpu]);
+  }, [windows, qqLoggedIn, currentCpu, customProcesses]);
 
   const formatUptime = (sec: number) => {
     const h = String(Math.floor(sec / 3600)).padStart(2, '0');
@@ -213,6 +248,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     }
     if (!proc.killTarget) return;
     if (proc.killTarget.type === 'qq') onKillQQ();
+    else if (proc.killTarget.type === 'custom') onKillCustomProcess?.(proc.killTarget.id);
     else onKillAppId(proc.killTarget.appId);
     setSelectedPid(null);
   };
@@ -242,6 +278,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           <button
             key={id}
             type="button"
+            data-director-id="taskmgr.tab"
+            data-director-subid={`taskmgr.tab:${id}`}
             className={`w7-prop-tab ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
@@ -325,7 +363,9 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                 <tbody>
                   {processes.map((p) => (
                     <tr
-                      key={p.pid}
+                      key={p.customId ? `custom:${p.customId}` : p.pid}
+                      data-director-id="taskmgr.row"
+                      data-director-subid={`taskmgr.row:${p.customId || p.name}`}
                       className={selectedPid === p.pid ? 'selected' : ''}
                       onClick={() => setSelectedPid(p.pid)}
                     >
@@ -341,6 +381,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
               <button
                 type="button"
+                data-director-id="taskmgr.end"
                 className="xp-btn"
                 disabled={!processes.find((p) => p.pid === selectedPid && (p.killTarget || p.critical))}
                 onClick={handleEndProcess}

@@ -21,7 +21,7 @@ export function visitMedia(
   }
   for (const [key, value] of Object.entries(record)) {
     if (typeof value === 'string' && (SCRIPT_MEDIA_FIELDS as readonly string[]).includes(key) && value.trim()) {
-      const kind = record.op === 'audio.play' ? 'audio' : record.op === 'video.play' ? 'video' : 'image';
+      const kind = record.op === 'audio.play' ? 'audio' : (record.op === 'video.play' || record.op === 'qqplayer.control' || key === 'videoUrl') ? 'video' : 'image';
       visit(record, key, value.trim(), kind);
     } else if (typeof value === 'object') visitMedia(value, reject, visit, depth + 1);
   }
@@ -32,7 +32,7 @@ export const review = {
   hasCameraMotion(op: string) { return op.startsWith('camera.'); },
   hasReading(step: StageStepEvidence) {
     return ['type', 'qq.incoming', 'subtitle'].includes(step.op)
-      || [...step.beforeText, ...step.visibleText].some(text => /input|textarea|lastMsg/.test(text.anchor));
+      || [...step.beforeText, ...step.visibleText].some(text => /input|textarea|lastMsg|qq\.msg|ie\.block|cmd\.output|xunlei\.task/.test(text.anchor));
   },
   hasInterfaceSound(op: string) {
     return op === 'type' || /^(qq\.|os\.)/.test(op);

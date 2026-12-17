@@ -1,4 +1,4 @@
-export const SCRIPT_MEDIA_FIELDS = ['url', 'src', 'wallpaperUrl', 'avatarUrl', 'photoUrl', 'imageUrl', 'userAvatarUrl'] as const;
+export const SCRIPT_MEDIA_FIELDS = ['url', 'src', 'wallpaperUrl', 'avatarUrl', 'photoUrl', 'imageUrl', 'videoUrl', 'userAvatarUrl'] as const;
 const reference = new RegExp(`("(?:${SCRIPT_MEDIA_FIELDS.join('|')})"\\s*:\\s*)"asset:([0-9a-f-]{36})"`, 'g');
 const isComment = (line: string) => /^\s*(?:\/\/|#)/.test(line);
 

@@ -1,0 +1,1626 @@
+/* ============================================================================
+ *  迅雷 5.9 (2010, Thunder 5.9.13 — default.tzs 经典蓝)
+ *  Pixel-exact restoration from unpacked official SkinEngine2 sprites & XML.
+ * ============================================================================ */
+
+.thunder5-window-host {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  user-select: none;
+  font-family: 'SimSun', Tahoma, 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  background: transparent;
+  filter: drop-shadow(0 6px 18px rgba(10, 28, 56, 0.42));
+}
+
+.t5-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  color: #000000;
+  overflow: hidden;
+}
+
+/* ---------- 1. Top Titlebar (23px, thunderframe top band) ---------- */
+.t5-titlebar {
+  position: relative;
+  height: 23px;
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
+.t5-frame-tl {
+  width: 56px;
+  height: 23px;
+  flex-shrink: 0;
+  background: url('/thunder5/frame_tl.png') no-repeat left top;
+}
+
+.t5-frame-tm {
+  flex: 1;
+  min-width: 0;
+  height: 23px;
+  display: flex;
+  align-items: center;
+  background: url('/thunder5/frame_tm.png') repeat-x left top;
+}
+
+.t5-frame-tr {
+  width: 7px;
+  height: 23px;
+  flex-shrink: 0;
+  background: url('/thunder5/frame_tr.png') no-repeat right top;
+}
+
+/* Main menu inside titlebar (right after 迅雷 wordmark) */
+.t5-menubar {
+  display: flex;
+  align-items: center;
+  height: 21px;
+  margin-left: 4px;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.t5-menu-item {
+  position: relative;
+  height: 21px;
+  line-height: 21px;
+  padding: 0 7px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  text-shadow: 0 1px 1px rgba(18, 62, 128, 0.55);
+  cursor: var(--w7-cur-default, default);
+  outline: none;
+}
+
+.t5-menu-item:hover {
+  border-style: solid;
+  border-width: 0 6px;
+  border-image: url('/thunder5/menu_over.png') 0 6 0 6 fill stretch;
+  padding: 0 1px;
+  color: #1c4a82;
+  text-shadow: none;
+}
+
+.t5-menu-item:active {
+  border-style: solid;
+  border-width: 0 6px;
+  border-image: url('/thunder5/menu_down.png') 0 6 0 6 fill stretch;
+  padding: 0 1px;
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(18, 62, 128, 0.55);
+}
+
+.t5-title-drag {
+  flex: 1;
+  height: 100%;
+  min-width: 12px;
+}
+
+/* System buttons (dialog.xml: right=6, top=0, 31x23 each, 3-state contiguous 93x23) */
+.t5-sysbtns {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  z-index: 5;
+}
+
+.t5-sysbtn {
+  width: 31px;
+  height: 23px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  cursor: var(--w7-cur-pointer, pointer);
+  flex-shrink: 0;
+}
+
+.t5-sysbtn:hover {
+  background-position: -31px 0;
+}
+
+.t5-sysbtn:active {
+  background-position: -62px 0;
+}
+
+.t5-sysbtn-min {
+  background-image: url('/thunder5/sys_min.png');
+}
+
+.t5-sysbtn-max {
+  background-image: url('/thunder5/sys_max.png');
+}
+
+.t5-sysbtn-restore {
+  background-image: url('/thunder5/sys_restore.png');
+}
+
+.t5-sysbtn-close {
+  background-image: url('/thunder5/sys_close.png');
+}
+
+/* ---------- 2. Middle Frame Shell (left & right window borders) ---------- */
+.t5-middle-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  background: rgb(129, 175, 236);
+}
+
+.t5-frame-l {
+  width: 4px;
+  flex-shrink: 0;
+  background: url('/thunder5/frame_l.png') repeat-y left top;
+}
+
+.t5-frame-r {
+  width: 4px;
+  flex-shrink: 0;
+  background: url('/thunder5/frame_r.png') repeat-y right top;
+}
+
+.t5-client {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgb(188, 206, 232);
+}
+
+/* ---------- 3. Header Banner & Gougou Search (70px official FakeBanner) ---------- */
+.t5-banner {
+  height: 62px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: url('/thunder5/banner_bk.png') repeat-x left center;
+  padding: 0 10px 0 6px;
+  overflow: hidden;
+  border-bottom: 1px solid #83b2ec;
+}
+
+.t5-banner-brand {
+  width: 172px;
+  height: 62px;
+  flex-shrink: 0;
+  background: url('/thunder5/banner_pic.png') no-repeat left center;
+}
+
+.t5-gougou {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  margin-right: 4px;
+}
+
+.t5-gougou-cats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 6px;
+  font-size: 12px;
+  color: rgb(0, 73, 164);
+}
+
+.t5-gougou-cat {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: rgb(0, 73, 164);
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer, pointer);
+  line-height: 14px;
+}
+
+.t5-gougou-cat:hover {
+  text-decoration: underline;
+}
+
+.t5-gougou-cat.active {
+  font-weight: 700;
+  color: #002f6c;
+}
+
+.t5-gougou-box {
+  display: flex;
+  align-items: stretch;
+  height: 27px;
+}
+
+.t5-gougou-logo {
+  width: 25px;
+  height: 27px;
+  flex-shrink: 0;
+  background: url('/thunder5/gougou_logo.png') no-repeat left top;
+}
+
+.t5-gougou-input-wrap {
+  width: 210px;
+  height: 27px;
+  background: url('/thunder5/gougou_edit_bk.png') repeat-x left top;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+
+.t5-gougou-input {
+  width: 100%;
+  height: 19px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  color: #1f334a;
+}
+
+.t5-gougou-input::placeholder {
+  color: #8ea3bc;
+}
+
+.t5-gougou-btn {
+  width: 39px;
+  height: 27px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: none;
+  flex-shrink: 0;
+  background: url('/thunder5/gougou_searchbtn.png') no-repeat 0 0;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.t5-gougou-btn:hover {
+  background-position: -39px 0;
+}
+
+.t5-gougou-btn:active {
+  background-position: -78px 0;
+}
+
+/* ---------- 4. Main Toolbar (52px tall) ---------- */
+.t5-toolbar {
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  gap: 2px;
+  background: linear-gradient(180deg, #f3f9ff 0%, #e7f2fe 52%, #d8e9fc 100%);
+  border-bottom: 1px solid #96b9e6;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.t5-tb-btn {
+  min-width: 40px;
+  height: 48px;
+  padding: 2px 5px 2px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: rgb(71, 115, 182);
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 11px;
+  line-height: 13px;
+  cursor: var(--w7-cur-pointer, pointer);
+  outline: none;
+  flex-shrink: 0;
+}
+
+.t5-tb-btn:hover:not(:disabled) {
+  border-color: #8eb8e8;
+  background: linear-gradient(180deg, #ffffff 0%, #e2f0ff 55%, #cce2fb 100%);
+  box-shadow: inset 0 1px 0 #ffffff;
+}
+
+.t5-tb-btn:active:not(:disabled) {
+  border-color: #6c9ed8;
+  background: linear-gradient(180deg, #cfe3fa 0%, #e5f1ff 100%);
+  padding-top: 3px;
+  padding-bottom: 1px;
+}
+
+.t5-tb-btn:disabled {
+  color: rgb(166, 188, 218);
+  cursor: var(--w7-cur-default, default);
+}
+
+.t5-tb-ico {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  background-image: url('/thunder5/toolbar_nor.png');
+  background-repeat: no-repeat;
+  background-size: 330px 30px;
+}
+
+.t5-tb-btn:disabled .t5-tb-ico {
+  background-image: url('/thunder5/toolbar_dis.png');
+}
+
+.t5-tb-ico-game {
+  background-image: url('/thunder5/toolbar_game.png');
+  background-size: 30px 30px;
+}
+
+.t5-tb-btn:disabled .t5-tb-ico-game {
+  background-image: url('/thunder5/toolbar_game_dis.png');
+}
+
+.t5-tb-sep {
+  width: 2px;
+  height: 36px;
+  margin: 0 3px;
+  flex-shrink: 0;
+  background: url('/thunder5/toolbar_seperate.png') no-repeat center center;
+}
+
+/* ---------- 5. Main Split Workspace ---------- */
+.t5-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 2px 2px 2px;
+  gap: 3px;
+  background: rgb(188, 206, 232);
+}
+
+/* Left Category Sidebar (180px, official left_wnd_top.png) */
+.t5-sidebar {
+  width: 176px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #8cb3e2;
+  background-color: rgb(232, 240, 252);
+  background-image: url('/thunder5/left_wnd_top.png');
+  background-repeat: no-repeat;
+  background-position: left top;
+  background-size: 100% auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.t5-sidebar-header {
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+}
+
+.t5-my-download-title {
+  width: 53px;
+  height: 16px;
+  background: url('/thunder5/my_download_text.png') no-repeat left center;
+}
+
+.t5-cat-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 1px;
+}
+
+.t5-cat-item {
+  width: 100%;
+  height: 24px;
+  padding: 0 8px 0 8px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: rgb(0, 54, 102);
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  text-align: left;
+  cursor: var(--w7-cur-pointer, pointer);
+  outline: none;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+.t5-cat-item.child {
+  padding-left: 34px;
+}
+
+.t5-cat-item:hover:not(.active) {
+  background: url('/thunder5/cat_hover.png') no-repeat left top;
+  background-size: 100% 24px;
+}
+
+.t5-cat-item.active {
+  background: url('/thunder5/cat_down.png') no-repeat left top;
+  background-size: 100% 24px;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.t5-cat-toggle {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  display: inline-block;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.t5-cat-toggle.spacer {
+  visibility: hidden;
+}
+
+.t5-cat-ico {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.t5-cat-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Right Content Column (Task Table + Detail Panel) */
+.t5-right-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* Task List Table */
+.t5-table-wrap {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #8cb3e2;
+  overflow: hidden;
+}
+
+.t5-table-head {
+  height: 21px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  background: url('/thunder5/head_bk.png') repeat-x left top;
+  border-bottom: 1px solid #c5daf2;
+  color: rgb(71, 115, 182);
+  font-size: 12px;
+}
+
+.t5-th {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.t5-th:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2px;
+  height: 21px;
+  background: url('/thunder5/head_sep.png') no-repeat center top;
+}
+
+.t5-th:hover {
+  background: url('/thunder5/head_over.png') repeat-x left top;
+}
+
+.t5-table-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: #ffffff;
+}
+
+.t5-row {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: #000000;
+  background: #ffffff;
+  border-bottom: 1px solid #f0f4f9;
+  cursor: var(--w7-cur-default, default);
+}
+
+.t5-row.odd {
+  background: #f8f4f1;
+}
+
+.t5-row.selected {
+  background: rgb(207, 228, 249);
+}
+
+.t5-td {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.t5-col-status {
+  width: 34px;
+  flex-shrink: 0;
+  justify-content: center;
+}
+
+.t5-col-name {
+  flex: 1;
+  min-width: 120px;
+}
+
+.t5-col-size {
+  width: 72px;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  font-family: Tahoma, 'SimSun', sans-serif;
+  font-size: 11px;
+}
+
+.t5-col-prog {
+  width: 112px;
+  flex-shrink: 0;
+  gap: 5px;
+}
+
+.t5-col-speed {
+  width: 74px;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  font-family: Tahoma, 'SimSun', sans-serif;
+  font-size: 11px;
+}
+
+.t5-col-eta {
+  width: 68px;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  font-family: Tahoma, 'SimSun', sans-serif;
+  font-size: 11px;
+}
+
+.t5-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Status sprite icon (task_status.png: 105x15, 7 frames of 15x15) */
+.t5-status-ico {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  background-image: url('/thunder5/task_status.png');
+  background-repeat: no-repeat;
+  background-size: 105px 15px;
+}
+
+/* Official 3-in-1 progress bar (progress_white.png & progress_blue.png, 10x11) */
+.t5-prog-track {
+  position: relative;
+  flex: 1;
+  min-width: 44px;
+  height: 11px;
+  box-sizing: border-box;
+  border-style: solid;
+  border-width: 0 4px;
+  border-image: url('/thunder5/progress_white.png') 0 4 0 4 fill stretch;
+}
+
+.t5-prog-clip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  right: -4px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.t5-prog-fill {
+  height: 11px;
+  box-sizing: border-box;
+  border-style: solid;
+  border-width: 0 4px;
+  border-image: url('/thunder5/progress_blue.png') 0 4 0 4 fill stretch;
+}
+
+.t5-prog-fill.empty {
+  display: none;
+}
+
+.t5-prog-pct {
+  width: 36px;
+  flex-shrink: 0;
+  text-align: right;
+  font-family: Tahoma, sans-serif;
+  font-size: 11px;
+  color: #1f3d63;
+}
+
+.t5-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: #6f86a2;
+  font-size: 12px;
+}
+
+/* Task Detail Panel (Bottom) */
+.t5-detail-panel {
+  height: 138px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #8cb3e2;
+  background: rgb(237, 244, 255);
+  overflow: hidden;
+}
+
+.t5-tabs {
+  height: 21px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  padding-left: 4px;
+  gap: 2px;
+  background: url('/thunder5/tab_bk.png') repeat-x left top;
+}
+
+.t5-tab {
+  height: 21px;
+  line-height: 21px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: #365d8f;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer, pointer);
+  outline: none;
+  box-sizing: border-box;
+}
+
+.t5-tab:hover:not(.active) {
+  color: #0b3c7a;
+}
+
+.t5-tab.active {
+  border-style: solid;
+  border-width: 0 6px;
+  border-image: url('/thunder5/tab_sel.png') 0 6 0 6 fill stretch;
+  padding: 0 6px;
+  color: #13417a;
+  font-weight: 700;
+}
+
+.t5-detail-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 19px;
+  color: #1e334d;
+  background: rgb(237, 244, 255);
+}
+
+.t5-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 18px;
+}
+
+.t5-detail-kv {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+}
+
+.t5-detail-k {
+  color: #4b6e9b;
+  flex-shrink: 0;
+}
+
+.t5-detail-v {
+  color: #102033;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t5-blocks-row {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.t5-blocks-strip {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  background: #ffffff;
+  border: 1px solid #b5cce8;
+}
+
+.t5-block-cell {
+  width: 10px;
+  height: 10px;
+  background-image: url('/thunder5/block_info.png');
+  background-repeat: no-repeat;
+  background-size: 60px 10px;
+}
+
+.t5-url-box {
+  font-family: Tahoma, Consolas, monospace;
+  font-size: 11px;
+  color: #143f75;
+  background: #ffffff;
+  border: 1px solid #bfd3ec;
+  padding: 5px 8px;
+  word-break: break-all;
+  user-select: text;
+  margin-top: 4px;
+}
+
+.t5-log-line {
+  font-family: Tahoma, 'SimSun', monospace;
+  font-size: 11px;
+  line-height: 17px;
+  color: #244061;
+}
+
+.t5-log-line.warn {
+  color: #b45f06;
+}
+
+.t5-log-line.err {
+  color: #b82b27;
+}
+
+/* ---------- 6. Bottom Status Bar (25px, thunderframe bottom band) ---------- */
+.t5-statusbar {
+  height: 25px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+.t5-frame-bl {
+  width: 7px;
+  height: 25px;
+  flex-shrink: 0;
+  background: url('/thunder5/frame_bl.png') no-repeat left bottom;
+}
+
+.t5-frame-bm {
+  flex: 1;
+  min-width: 0;
+  height: 25px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 2px;
+  background: url('/thunder5/frame_bm.png') repeat-x left bottom;
+  color: #ffffff;
+  font-size: 11px;
+  text-shadow: 0 1px 1px rgba(15, 48, 102, 0.65);
+  box-sizing: border-box;
+}
+
+.t5-frame-br {
+  width: 7px;
+  height: 25px;
+  flex-shrink: 0;
+  background: url('/thunder5/frame_br.png') no-repeat right bottom;
+}
+
+.t5-sb-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+/* ---------- 7. Inline New Task Dialog ---------- */
+.t5-dlg-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(14, 34, 64, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+}
+
+.t5-dlg {
+  width: 390px;
+  border-style: solid;
+  border-width: 23px 7px 7px 7px;
+  border-image: url('/thunder5/dlg_frame.png') 23 7 7 7 fill stretch;
+  box-shadow: 0 8px 24px rgba(10, 28, 56, 0.45);
+  position: relative;
+  background: #edf4ff;
+}
+
+.t5-dlg-title {
+  position: absolute;
+  top: -21px;
+  left: 6px;
+  height: 20px;
+  line-height: 20px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  text-shadow: 0 1px 1px rgba(14, 46, 98, 0.6);
+}
+
+.t5-dlg-close {
+  position: absolute;
+  top: -23px;
+  right: -1px;
+  width: 31px;
+  height: 23px;
+  border: none;
+  background: url('/thunder5/sys_close.png') no-repeat 0 0;
+  cursor: var(--w7-cur-pointer, pointer);
+  padding: 0;
+}
+
+.t5-dlg-close:hover {
+  background-position: -31px 0;
+}
+
+.t5-dlg-close:active {
+  background-position: -62px 0;
+}
+
+.t5-dlg-body {
+  padding: 12px 14px;
+  background: #edf4ff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.t5-dlg-label {
+  font-size: 12px;
+  color: #163b6b;
+}
+
+.t5-dlg-input {
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #89b2e0;
+  background: #ffffff;
+  font-family: Tahoma, 'SimSun', sans-serif;
+  font-size: 12px;
+  color: #102033;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.t5-dlg-input:focus {
+  border-color: #3a80d2;
+}
+
+.t5-dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.t5-dlg-btn {
+  min-width: 72px;
+  height: 24px;
+  padding: 0 12px;
+  border: 1px solid #7aa6da;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffffff 0%, #dbeafe 100%);
+  color: #143f75;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.t5-dlg-btn:hover {
+  border-color: #4684ce;
+  background: linear-gradient(180deg, #ffffff 0%, #c6e0fd 100%);
+}
+
+/* ---------- 8. Classic Dropdown & Context Menus ---------- */
+.t5-menu-wrap {
+  position: relative;
+}
+
+.t5-menu-item.open {
+  border-style: solid;
+  border-width: 0 6px;
+  border-image: url('/thunder5/menu_down.png') 0 6 0 6 fill stretch;
+  padding: 0 1px;
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(18, 62, 128, 0.55);
+}
+
+.t5-dropdown,
+.t5-ctxmenu {
+  position: absolute;
+  min-width: 178px;
+  background: #f9fbfe;
+  border: 1px solid #7fa6d6;
+  box-shadow: 2px 3px 8px rgba(16, 42, 82, 0.28);
+  padding: 2px;
+  z-index: 60;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  color: #142840;
+}
+
+.t5-dropdown {
+  top: 22px;
+  left: 0;
+}
+
+.t5-dropdown-item {
+  width: 100%;
+  height: 23px;
+  padding: 0 10px 0 24px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  color: #142840;
+  text-align: left;
+  cursor: var(--w7-cur-default, default);
+  position: relative;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+.t5-dropdown-item:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e7f2ff 0%, #cfe4fc 100%);
+  border-color: #93bce8;
+  color: #0b3366;
+}
+
+.t5-dropdown-item:disabled {
+  color: #96a8be;
+}
+
+.t5-dropdown-check {
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  font-weight: 700;
+  color: #1c62b5;
+}
+
+.t5-dropdown-key {
+  color: #6f86a2;
+  font-family: Tahoma, sans-serif;
+  font-size: 11px;
+}
+
+.t5-dropdown-sep {
+  height: 1px;
+  margin: 2px 4px 2px 22px;
+  background: #d2e1f3;
+}
+
+/* ---------- 9. Sidebar Account Card, Local Search & Toolbox ---------- */
+.t5-user-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  background: linear-gradient(180deg, #d7e8fc 0%, #c6defa 100%);
+  border-bottom: 1px solid #9ec0e8;
+  cursor: var(--w7-cur-pointer, pointer);
+  flex-shrink: 0;
+}
+
+.t5-user-card:hover {
+  background: linear-gradient(180deg, #e0eefc 0%, #cfe4fb 100%);
+}
+
+.t5-user-avatar {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 0 1px #7fa7d6;
+  border-radius: 2px;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.t5-user-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.t5-user-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0b3870;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t5-user-sub {
+  font-size: 11px;
+  color: #466e9e;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.t5-vip-pill {
+  display: inline-block;
+  padding: 0 4px;
+  background: linear-gradient(180deg, #f34b3c 0%, #c82214 100%);
+  color: #fff3b0;
+  font-family: Tahoma, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 2px;
+  line-height: 14px;
+}
+
+.t5-local-search {
+  margin: 4px 6px 2px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #96b8e0;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.t5-local-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 11px;
+  color: #163354;
+}
+
+.t5-toolbox {
+  margin-top: auto;
+  padding: 6px 6px 8px;
+  border-top: 1px solid #b5cef0;
+  flex-shrink: 0;
+}
+
+.t5-toolbox-head {
+  height: 18px;
+  display: flex;
+  align-items: center;
+  padding-left: 4px;
+  margin-bottom: 4px;
+}
+
+.t5-toolbox-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+
+.t5-tbx-item {
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #0b3c75;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 11px;
+  cursor: var(--w7-cur-pointer, pointer);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.t5-tbx-item:hover {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: #96bbe6;
+}
+
+.t5-tbx-item img {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+/* ---------- 10. Main Content Multi-Tab Strip & Sub-Pages ---------- */
+.t5-maintabs {
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 2px;
+  background: url('/thunder5/ui/maintab_bk.png') repeat-x left bottom;
+  background-size: auto 24px;
+}
+
+.t5-maintab {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid #8cb3e2;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #dfeeff 0%, #c6defa 100%);
+  color: #214e87;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.t5-maintab.active {
+  background: #ffffff;
+  color: #0c3569;
+  font-weight: 700;
+  height: 23px;
+  margin-bottom: -1px;
+  position: relative;
+  z-index: 2;
+}
+
+.t5-maintab-x {
+  width: 13px;
+  height: 13px;
+  line-height: 11px;
+  text-align: center;
+  border-radius: 2px;
+  font-size: 11px;
+  color: #5b7da8;
+}
+
+.t5-maintab-x:hover {
+  background: #d9534f;
+  color: #ffffff;
+}
+
+.t5-subpage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #8cb3e2;
+  overflow: hidden;
+}
+
+.t5-subpage-bar {
+  height: 28px;
+  padding: 0 10px;
+  background: linear-gradient(180deg, #f2f8ff 0%, #e1eefc 100%);
+  border-bottom: 1px solid #c2d8f2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #16447c;
+  flex-shrink: 0;
+}
+
+.t5-subpage-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+
+.t5-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border-bottom: 1px dashed #d8e5f5;
+}
+
+.t5-result-row:hover {
+  background: #f2f8ff;
+}
+
+.t5-result-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #104285;
+}
+
+.t5-result-meta {
+  font-size: 11px;
+  color: #657f9e;
+  margin-top: 2px;
+}
+
+.t5-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.t5-media-card {
+  border: 1px solid #c3d9f2;
+  border-radius: 3px;
+  background: #f8fbff;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.t5-media-poster {
+  height: 62px;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  padding: 0 6px;
+}
+
+.t5-mini-btn {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid #6b9cd6;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffffff 0%, #d4e8fd 100%);
+  color: #124078;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 11px;
+  cursor: var(--w7-cur-pointer, pointer);
+  flex-shrink: 0;
+}
+
+.t5-mini-btn:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #bad9fc 100%);
+  border-color: #3c7ac6;
+}
+
+/* ---------- 11. Extended Dialog Layouts ---------- */
+.t5-dlg-lg {
+  width: 560px;
+}
+
+.t5-dlg-md {
+  width: 450px;
+}
+
+.t5-dlg-sm {
+  width: 340px;
+}
+
+.t5-dlg-banner-about {
+  height: 54px;
+  border-style: solid;
+  border-width: 0 3px 0 178px;
+  border-image: url('/thunder5/ui/about_top.png') 0 3 0 178 fill stretch;
+}
+
+.t5-dlg-banner-scheme {
+  height: 46px;
+  background: url('/thunder5/ui/scheme_top.png') repeat-x left top;
+  background-size: auto 46px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(10, 42, 92, 0.55);
+}
+
+.t5-dlg-banner-vip {
+  height: 55px;
+  background: #ffffff url('/thunder5/vip_left.png') no-repeat left center;
+  border-bottom: 1px solid #d7c39c;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 12px;
+}
+
+.t5-config-split {
+  display: flex;
+  height: 290px;
+  background: #ffffff;
+  border: 1px solid #b5cce8;
+}
+
+.t5-config-tree {
+  width: 136px;
+  flex-shrink: 0;
+  background: #f2f7fd;
+  border-right: 1px solid #c3d8f0;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.t5-config-node {
+  width: 100%;
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  color: #163b6b;
+  cursor: var(--w7-cur-pointer, pointer);
+  border-radius: 2px;
+}
+
+.t5-config-node:hover:not(.active) {
+  background: #e3effc;
+}
+
+.t5-config-node.active {
+  background: #2f7bd1;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.t5-config-pane {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: #17304d;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.t5-config-title {
+  font-weight: 700;
+  color: #124380;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #d5e4f5;
+  margin-bottom: 2px;
+}
+
+.t5-check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #1c3552;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.t5-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.t5-field-row label {
+  width: 108px;
+  flex-shrink: 0;
+  color: #365c8a;
+  text-align: right;
+}
+
+.t5-field-row input[type='text'],
+.t5-field-row input[type='number'],
+.t5-field-row input[type='password'],
+.t5-field-row select {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid #8fb5e0;
+  background: #ffffff;
+  font-family: Tahoma, 'SimSun', sans-serif;
+  font-size: 12px;
+  color: #102033;
+  box-sizing: border-box;
+}
+
+.t5-dlg-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 10px 0;
+  background: #dceafc;
+  border-bottom: 1px solid #96b9e2;
+}
+
+.t5-dlg-tab {
+  height: 23px;
+  padding: 0 11px;
+  border: 1px solid #96b9e2;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: #eef5fe;
+  color: #2c5588;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 12px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.t5-dlg-tab.active {
+  background: #edf4ff;
+  color: #0e386e;
+  font-weight: 700;
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+}
+
+.t5-safe-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #f5faff;
+  border: 1px solid #c3d9f2;
+  font-size: 11px;
+  color: #245238;
+}
+
+.t5-safe-ico {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  background-image: url('/thunder5/ui/safe_icons.png');
+  background-repeat: no-repeat;
+  background-size: 112px 28px;
+}
+
+.t5-btn-login-sprite {
+  width: 69px;
+  height: 26px;
+  border: none;
+  padding: 0;
+  background: url('/thunder5/ui/btn_login.png') no-repeat 0 0;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.t5-btn-login-sprite:hover {
+  background-position: -69px 0;
+}
+
+.t5-btn-login-sprite:active {
+  background-position: -138px 0;
+}
+
+/* ---------- 12. Floating Speed Window (悬浮窗) ---------- */
+.t5-float-win {
+  position: absolute;
+  right: 16px;
+  bottom: 38px;
+  width: 53px;
+  height: 53px;
+  background: url('/thunder5/ui/fp_basic.png') no-repeat center center;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  box-sizing: border-box;
+  z-index: 35;
+  cursor: var(--w7-cur-pointer, pointer);
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.35));
+}
+
+.t5-float-speed {
+  font-family: Tahoma, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  color: #0b4182;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 0 3px;
+  border-radius: 2px;
+  line-height: 12px;
+}
+
+.t5-sb-btn {
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-family: 'SimSun', Tahoma, sans-serif;
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 2px;
+  cursor: var(--w7-cur-pointer, pointer);
+  text-shadow: 0 1px 1px rgba(15, 48, 102, 0.65);
+}
+
+.t5-sb-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* ---------- 13. Toast Bar ---------- */
+.t5-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 34px;
+  transform: translateX(-50%);
+  background: #fffbe6;
+  border: 1px solid #d4b157;
+  color: #5c4308;
+  padding: 4px 12px;
+  font-size: 12px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  z-index: 70;
+  white-space: nowrap;
+}

@@ -22,7 +22,7 @@
 
 打开应用或唤醒对应窗口。
 
-- `appId` — 必填。应用 ID：my-computer、my-documents、network-places、recycle-bin、ie6、notepad、minesweeper、calculator、cmd、display-props、sound-props、screensaver-props、mouse-props、run-dialog、task-manager、qq-music、360-safe、360-softmgr、meitu-xiuxiu、meitu-kankan、qq-login、qq-main、qq-chat、qq-find、qq-msgbox、qq-msgmgr、qq-profile、qq-settings、qq-about。
+- `appId` — 必填。应用 ID：my-computer、my-documents、network-places、recycle-bin、ie6、notepad、minesweeper、calculator、cmd、display-props、sound-props、screensaver-props、mouse-props、run-dialog、task-manager、qq-music、360-safe、360-softmgr、meitu-xiuxiu、meitu-kankan、qq-player、xunlei、qq-login、qq-main、qq-chat、qq-find、qq-msgbox、qq-msgmgr、qq-profile、qq-settings、qq-about。
 - `payload` — 可选对象。参数随应用而异，见 payload 参数说明。
 
 - `payload`
@@ -34,6 +34,8 @@
     - `initialPath` — 打开时显示的文档路径。
   - `ie6`
     - `url` — 编排搜索时省略此字段。从模拟首页向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。
+    - `pageId` — 可选。打开已注册的自定义模拟网页 ID，或内置站点 hao123、baidu、qq、qzone、bing。
+    - `tabId` — 可选。初始标签页的稳定 ID，供 ie.tab 后续切换。
   - `notepad`
     - `title` — 窗口标题。
     - `content` — 初始正文，支持换行。
@@ -66,6 +68,18 @@
     - `photoName` — 显示文件名。
     - `initialTab` — 功能页签名称，例如 美化、拼图。
     - `initialBrightness` — 初始亮度系数，用于沿用传入图片亮度。
+  - `qq-player`
+    - `src` — 可选。要播放的视频素材。素材引用：项目库 asset:UUID、剧本相对路径 ./assets/…，或可访问的同站内置路径。
+    - `title` — 显示片名。
+    - `autoPlay` — 打开后是否自动播放，默认 true。
+    - `loop` — 是否循环播放，默认 false。
+    - `muted` — 是否静音，默认 false。
+    - `volume` — 音量，0–1。 默认 0.75。
+    - `playlistOpen` — 打开时是否展开右侧播放列表，默认 false。
+  - `xunlei`
+    - `initialTab` — 初始左侧分类：downloading、completed 或 trash。
+  - `task-manager`
+    - `initialTab` — 初始页签：apps、procs、services、perf、net、users。
 
 ## `os.focus`
 
@@ -321,6 +335,182 @@
 - `messageId` — 必填。该聊天中已经存在的消息 ID。
 - `text` — 可选。覆盖撤回提示文字。
 
+## `qq.scrollLock`
+
+锁定或解除指定 QQ 聊天的自动滚底行为，便于翻看旧消息时不被新消息或正在输入抢走画面。
+
+- `targetId` — 必填。好友或群 ID。
+- `locked` — 必填。true 锁定当前阅读位置并显示未读提示；false 解除锁定。
+- `scrollToBottom` — 解除锁定时是否同时滚回底部，默认 false。
+
+## `qq.file`
+
+在指定 QQ 聊天中发送或更新文件传输卡片（支持进度条与传输状态变化）。
+
+- `targetId` — 必填。好友或群 ID。
+- `id` — 必填。文件传输消息唯一 ID，再次传入同一 ID 可更新进度与状态。
+- `sender` — 发送方：me 或 friend（默认）。
+- `fileName` — 必填。显示文件名，如 毕业合影_原图.zip。
+- `fileSize` — 文件大小文字，如 18.4 MB。
+- `progress` — 传输进度 0–100，默认按状态推导。
+- `status` — 状态：pending（等待接收）、transferring（传输中）、done（已完成）、cancelled（已取消）、rejected（已拒绝）。
+
+## `qq.call`
+
+控制指定 QQ 聊天窗口的语音或视频通话面板（来电响铃、已接通、挂断/未接）。
+
+- `targetId` — 必填。好友 ID。
+- `kind` — 通话类型：voice（语音，默认）或 video（视频）。
+- `state` — 必填。ringing（响铃中）、connected（已接通）、ended（已结束）、missed（未接听）。
+- `incoming` — true 表示对方打来（默认），false 表示我方拨出。
+- `durationText` — 通话时长文字，如 00:42；省略在已接通时自动计时。
+- `videoUrl` — 视频通话画面素材路径（可选）。素材引用：项目库 asset:UUID、剧本相对路径 ./assets/…，或可访问的同站内置路径。
+- `note` — 底部状态提示文字，如 对方网络不稳定。
+
+## `qqplayer.control`
+
+控制 1:1 还原的 QQ 影音（炫黑时尚）播放器加载、播放、暂停、停止、跳转、静音、倍速及展开列表/工具箱。
+
+- `action` — 必填。load、play、pause、stop、seek、mute、playlist、toolbox 或 rate。
+- `src` — action=load 时必填，视频素材引用。素材引用：项目库 asset:UUID、剧本相对路径 ./assets/…，或可访问的同站内置路径。
+- `title` — 标题栏显示的片名。
+- `timeSec` — action=seek 时的目标秒数（非负）。
+- `muted` — 静音开关。
+- `volume` — 音量，0–1。 默认 0.75。
+- `loop` — 是否循环播放。
+- `open` — playlist/toolbox 的展开开关；省略则切换。
+- `rate` — 播放倍速（0.5–2.0）。
+
+## `xunlei.task`
+
+向迅雷 5.9 下载列表新增、更新或移除下载任务，可模拟卡在 99% 等剧情状态。
+
+- `action` — 必填。upsert 新增或更新、remove 删除、clear 清空。
+- `id` — 任务唯一 ID（upsert/remove 必填），供 xunlei.task:<ID> 定位。
+- `name` — 下载文件名。
+- `size` — 文件总大小文字，如 1.36 GB。
+- `progress` — 下载进度 0–100（支持小数如 99.8）。
+- `speed` — 当前速度文字，如 0 KB/s 或 428 KB/s。
+- `status` — 任务状态：downloading、paused、stalled（卡住）、done、error。
+- `eta` — 预计剩余时间文字，如 未知 或 00:02:14。
+
+## `cmd.run`
+
+向命令提示符（CMD）注入命令与逐行输出，或清屏。
+
+- `command` — 要显示的命令行文本，如 netstat -ano 或 ping 192.168.1.1。
+- `output` — 命令输出结果字符串数组，逐行追加到控制台。
+- `clear` — true 先清空历史输出。
+- `prompt` — 自定义提示符前缀，默认 C:\Users\Administrator>。
+
+## `taskmgr.process`
+
+在任务管理器中注入、更新或结束自定义进程，适合拍摄排查异常后台进程桥段。
+
+- `action` — 必填。upsert 新增或更新、kill 结束指定进程、clear 清空自定义进程。
+- `id` — 进程唯一 ID（upsert/kill 必填），供 taskmgr.row:<ID> 定位。
+- `pid` — 进程号 PID，省略自动生成。
+- `name` — 进程映像名称（upsert 必填），如 svchost_32.exe。
+- `user` — 用户名，默认 Administrator。
+- `cpu` — CPU 占用百分比。
+- `memKb` — 内存占用（K），如 48200。
+- `desc` — 进程描述文字。
+- `switchTab` — true 时自动切换到「进程」页签。
+
+## `scroll`
+
+平滑滚动指定容器到绝对位置、相对偏移，或将内部目标锚点滚入视野。
+
+- `target` — 必填。可滚动容器锚点，如 qq.chat.messages:<好友ID>、ie.viewport、notepad.textarea、explorer.content。已打开且可见的舞台锚点；用 inspect_stage 的 app 参数查询。
+- `to` — 绝对目标位置：top、bottom 或非负像素值。与 by、intoView 三选一。
+- `by` — 相对当前位置的滚动像素（正数向下，负数向上）。
+- `intoView` — 将容器内指定子锚点滚入视野，如 qq.msg:<消息ID>、ie.block:<块ID>、notepad.line:<行号>、explorer.item:<节点ID>。
+- `align` — intoView 对齐方式：start、center（默认）、end、nearest。
+- `duration` — 平滑滚动毫秒数，默认 480，设 0 为瞬时滚动。
+- `easing` — 缓动：smooth、snappy、gentle、linear。 默认 smooth。
+
+## `ie.page`
+
+注册或更新模拟浏览器的自定义网页内容，用于拍摄贴吧、新闻、搜索或空间日志等场景。
+
+- `page` — 必填。自定义网页对象，见 page 参数说明。
+
+- `page`
+  - `id` — 必填。页面唯一 ID，供 ie.tab 引用。
+  - `title` — 必填。标签页标题。
+  - `address` — 地址栏展示的模拟网址。
+  - `theme` — 页面视觉模板：article、forum、search、qzone、news，默认 article。
+  - `siteName` — 站点头名称，例如 百度贴吧、新浪新闻。
+  - `subtitle` — 副标题或面包屑说明。
+  - `blocks` — 必填。页面内容块数组，见 blocks[] 参数。
+- `blocks[]`
+  - `id` — 可选。块唯一 ID，供 ie.block:<ID> 定位、滚动与取景。
+  - `kind` — 块样式：heading、paragraph、post、comment、result、quote、image，默认 paragraph。
+  - `title` — 块标题。
+  - `author` — 发帖人或来源名。
+  - `time` — 发布时间文字。
+  - `text` — 正文内容，支持换行。
+  - `imageUrl` — 插图路径。素材引用：项目库 asset:UUID、剧本相对路径 ./assets/…，或可访问的同站内置路径。
+  - `linkLabel` — 可点击跳转文字。
+  - `linkPageId` — 点击后跳转到的已注册自定义页面 ID。
+
+## `ie.tab`
+
+按稳定 ID 打开、切换、关闭或导航模拟浏览器标签页，并独立保留各标签页的滚动位置。
+
+- `action` — 必填。open 新建标签、switch 切换标签、close 关闭标签、navigate 在当前或指定标签内跳转。
+- `tabId` — 稳定标签页 ID，如 tab-qzone。open/switch/close 建议提供，navigate 省略则操作当前活动标签。
+- `pageId` — 目标页面 ID：已注册的自定义网页 ID，或内置站点 hao123、baidu、qq、qzone、bing。
+- `query` — 可选。打开或跳转至搜索页时预填的搜索关键词。
+
+## `os.fs.mount`
+
+向「计算机」动态挂载可移动磁盘（如 U 盘或 SD 相机卡），可选弹出系统通知或直接打开资源管理器。
+
+- `id` — 必填。磁盘节点 ID，供 explorer.item:<ID> 定位与 os.fs.unmount 卸载。
+- `name` — 必填。显示盘符名称，如 可移动磁盘 (F:) 或 CANON_DC (F:)，同时作为后续 os.fs.add 的 parentPath。
+- `desc` — 容量说明文字，如 3.2 GB 可用，共 4.0 GB。
+- `usedPercent` — 已用容量百分比（0–100）。
+- `notify` — 是否弹出托盘通知并播放硬件接入音效，默认 true。
+- `openExplorer` — 是否同时打开资源管理器并进入该磁盘，默认 false。
+
+## `os.fs.unmount`
+
+卸载已挂载的可移动磁盘。
+
+- `id` — 必填。挂载时指定的磁盘 ID。
+- `notify` — 是否弹出安全移除硬件通知，默认 true。
+
+## `os.fs.add`
+
+向虚拟文件系统的指定目录添加或更新文件夹与文件（文本或图片），支持在资源管理器双击打开。
+
+- `parentPath` — 必填。目标目录名，如 CANON_DC (F:)、文档、图片、本地磁盘 (C:)。
+- `node` — 必填。文件或文件夹对象，见 node 参数说明。
+
+- `node`
+  - `id` — 必填。节点唯一 ID，供 explorer.item:<ID> 定位与双击。
+  - `name` — 必填。显示文件名或文件夹名。
+  - `type` — 必填。folder 或 file。
+  - `mediaKind` — 文件类型：text、image、video。image 双击用美图看看打开，text 用记事本打开。
+  - `size` — 显示体积文字，例如 1.8 MB。
+  - `fileType` — 显示类型说明，例如 JPEG 图像、文本文档。
+  - `content` — 文本文件的正文内容。
+  - `imageUrl` — 图片文件素材路径。素材引用：项目库 asset:UUID、剧本相对路径 ./assets/…，或可访问的同站内置路径。
+  - `videoUrl` — 视频文件素材路径（双击用 QQ 影音打开）。素材引用：项目库 asset:UUID、剧本相对路径 ./assets/…，或可访问的同站内置路径。
+  - `date` — 图片拍摄时间（透传给美图看看 EXIF）。
+  - `camera` — 相机型号（透传给美图看看 EXIF）。
+  - `iso` — 感光度（透传给美图看看 EXIF）。
+  - `aperture` — 光圈与快门（透传给美图看看 EXIF）。
+  - `dimLabel` — 图片分辨率文字（透传给美图看看）。
+  - `baseBrightness` — 图片初始亮度系数，用于模拟偏暗原图。
+
+## `os.fs.reset`
+
+将虚拟文件系统恢复为默认磁盘与目录状态。
+
+只有 `op` 字段。
+
 ## `qq.typing`
 
 手动控制 QQ 对方正在输入状态。
@@ -489,9 +679,10 @@ QQ 用 qq.chat.input:<好友ID>。validation 只追加正式内容；用 playbac
 
 ## `camera.fit`
 
-让一个打开的窗口或区域尽量占满指定比例的画面。
+让一个或多个打开的窗口/区域尽量占满指定比例的画面。
 
-- `target` — 必填。已打开且可见的舞台锚点；用 inspect_stage 的 app 参数查询。
+- `target` — 单目标锚点（与 targets 二选一）。已打开且可见的舞台锚点；用 inspect_stage 的 app 参数查询。
+- `targets` — 多目标锚点数组（如 ["qq.msg:m1","qq.chat.input:aze"]），自动求联合外接框实现同框构图。
 - `fill` — 目标占画面比例，0.2–1.15，默认 0.82。
 - `mode` — contain（默认）完整纳入目标；cover 填满目标面积，允许裁掉部分。
 - `minZoom` — 最低倍率，默认 1。
@@ -501,6 +692,20 @@ QQ 用 qq.chat.input:<好友ID>。validation 只追加正式内容；用 playbac
 - `offsetX` — 在目标点上向右偏移的像素数，可为负，默认 0。
 - `offsetY` — 在目标点上向下偏移的像素数，可为负，默认 0。
 - `free` — 是否放开边界。省略时 cover、fill≥0.82 或倍率大于 1.55 会放开。
+
+## `camera.save`
+
+保存当前摄影机位置与倍率，便于切到证据特写后再平滑回到原构图。
+
+- `name` — 可选槽位名，默认 default。
+
+## `camera.restore`
+
+平滑恢复先前通过 camera.save 保存的构图，无需复位回 1× 全屏。
+
+- `name` — 可选槽位名，默认 default。
+- `duration` — 过渡毫秒数，默认 620。
+- `easing` — 缓动：smooth、snappy、gentle、linear。 默认 smooth。
 
 ## `camera.macro`
 

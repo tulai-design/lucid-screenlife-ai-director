@@ -2,13 +2,33 @@ export interface VfsNode {
   id: string;
   name: string;
   type: 'drive' | 'folder' | 'file' | 'app';
-  icon: 'drive' | 'drive-os' | 'drive-cd' | 'folder' | 'notepad' | 'file' | 'qq' | 'ie6' | 'minesweeper' | 'my-documents';
+  icon: 'drive' | 'drive-os' | 'drive-cd' | 'drive-usb' | 'folder' | 'notepad' | 'file' | 'image' | 'video' | 'qq' | 'ie6' | 'minesweeper' | 'my-documents';
+  mediaKind?: 'text' | 'image' | 'video';
   size?: string;
   fileType?: string;
   desc?: string;
   usedPercent?: number;
   content?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  date?: string;
+  camera?: string;
+  iso?: string;
+  aperture?: string;
+  dimLabel?: string;
+  baseBrightness?: number;
   appId?: string;
+}
+
+export function createInitialVfs(): {
+  vfs: Record<string, VfsNode[]>;
+  parentMap: Record<string, string | null>;
+} {
+  const vfs: Record<string, VfsNode[]> = {};
+  for (const [k, list] of Object.entries(XP_VFS)) {
+    vfs[k] = list.map((item) => ({ ...item }));
+  }
+  return { vfs, parentMap: { ...VFS_PARENT_MAP } };
 }
 
 export const VFS_PARENT_MAP: Record<string, string | null> = {

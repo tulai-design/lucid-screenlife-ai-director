@@ -81,12 +81,13 @@ export class DirectorEngine {
   private observedSubtitle: SubtitleState = { ...INITIAL_SUBTITLE_STATE };
   private videos: StageVideo;
   private mediaAbort = new AbortController();
+  private savedCameras = new Map<string, { tx: number; ty: number; scale: number }>();
 
   private evidenceCamera() { const camera = this.cb.getCamera(); return { scale: camera.scale, x: camera.tx, y: camera.ty }; }
   private visibleText(): StageStepEvidence['visibleText'] {
     return [...document.querySelectorAll<HTMLElement>('[data-director-id]')].flatMap(el => {
       const anchor = el.dataset.directorSubid || el.dataset.directorId || '';
-      if (!/input|textarea|lastMsg|clock|header/.test(anchor)) return [];
+      if (!/input|textarea|lastMsg|clock|header|ie\.block|cmd\.output|xunlei\.task/.test(anchor)) return [];
       const rect = el.getBoundingClientRect();
       if (!rect.width || !rect.height || getComputedStyle(el).visibility !== 'visible') return [];
       const text = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.innerText;
@@ -318,6 +319,11 @@ export class DirectorEngine {
       return all.find((el) => el.childElementCount === 0 && el.textContent?.trim() === needle) || null;
     }
     const aliasTarget = target === 'taskbar.network' ? 'taskbar.tray.network' : target;
+    if (aliasTarget.startsWith('qq.msg:')) {
+      const msgId = CSS.escape(aliasTarget.slice('qq.msg:'.length));
+      const msgEl = document.querySelector<HTMLElement>(`[data-director-msg-id="${msgId}"]`);
+      if (msgEl) return msgEl;
+    }
     const esc = CSS.escape(aliasTarget);
     const exactSub = document.querySelector<HTMLElement>(`[data-director-subid="${esc}"]`);
     if (exactSub) return exactSub;
@@ -328,7 +334,7 @@ export class DirectorEngine {
     let bestZ = -1;
     for (const el of matches) {
       const win = el.closest<HTMLElement>(
-        '.w7-window, .qq-window, .qqmusic-window-host, .s360-window-host, .meitu-window-host'
+        '.w7-window, .qq-window, .qqmusic-window-host, .s360-window-host, .meitu-window-host, .qqplayer-window-host, .thunder5-window-host'
       );
       const z = win ? parseInt(win.style.zIndex || '0', 10) || 0 : 0;
       if (z >= bestZ) {
@@ -1566,12 +1572,19 @@ export class DirectorEngine {
       case 'camera.fit': {
         this.cancelCreep();
         this.followInitialized = false;
-        const resolved = await this.resolveTargetRect(step.target, myRun);
-        if (!resolved) {
-          this.cb.onLog?.(`camera.fit 未找到目标: ${step.target}`);
-          return;
+        const targetList = step.targets?.length ? step.targets : (step.target ? [step.target] : []);
+        const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
+        for (const t of targetList) {
+          const resolved = await this.resolveTargetRect(t, myRun);
+          if (resolved) rects.push(resolved.rect);
+          else this.cb.onLog?.(`camera.fit 未找到目标: ${t}`);
         }
-        const { rect } = resolved;
+        if (!rects.length) return;
+        const minX = Math.min(...rects.map((r) => r.x));
+        const minY = Math.min(...rects.map((r) => r.y));
+        const maxX = Math.max(...rects.map((r) => r.x + r.width));
+        const maxY = Math.max(...rects.map((r) => r.y + r.height));
+        const rect = { x: minX, y: minY, width: Math.max(12, maxX - minX), height: Math.max(12, maxY - minY) };
         const { fw, fh } = this.getFrameViewport();
         const fill = Math.max(0.2, Math.min(1.15, step.fill ?? 0.82));
         const scaleW = (fw * fill) / Math.max(12, rect.width);
@@ -1592,6 +1605,40 @@ export class DirectorEngine {
           tx: nextCam.tx,
           ty: nextCam.ty,
           scale: nextCam.scale,
+          durationMs,
+          easing,
+          followCursor: false,
+          macroTarget: null,
+          macroTrackCaret: false,
+          macroBgColor: null,
+        }));
+        await this.sleep(durationMs, myRun);
+        return;
+      }
+
+      case 'camera.save': {
+        const key = step.name?.trim() || 'default';
+        const cur = this.cb.getCamera();
+        this.savedCameras.set(key, { tx: cur.tx, ty: cur.ty, scale: cur.scale });
+        return;
+      }
+
+      case 'camera.restore': {
+        const key = step.name?.trim() || 'default';
+        const saved = this.savedCameras.get(key);
+        if (!saved) {
+          this.cb.onLog?.(`camera.restore 未找到已保存构图: ${key}`);
+          return;
+        }
+        this.cancelCreep();
+        this.followInitialized = false;
+        const durationMs = step.duration ?? defaultDuration[step.op];
+        const easing: CameraEasing = step.easing ?? 'smooth';
+        this.cb.setCamera((prev) => ({
+          ...prev,
+          tx: saved.tx,
+          ty: saved.ty,
+          scale: saved.scale,
           durationMs,
           easing,
           followCursor: false,
@@ -1987,6 +2034,241 @@ export class DirectorEngine {
       case 'qq.recall': {
         this.bridge.recallQQMessage(step.friendId, step.messageId, step.text);
         await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'qq.scrollLock': {
+        this.bridge.setQQScrollLock(step.targetId, step.locked, step.scrollToBottom);
+        await this.sleep(60, myRun);
+        return;
+      }
+
+      case 'qq.file': {
+        this.bridge.upsertQQFileTransfer({
+          targetId: step.targetId,
+          id: step.id,
+          sender: step.sender,
+          fileName: step.fileName,
+          fileSize: step.fileSize,
+          progress: step.progress,
+          status: step.status,
+        });
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'qq.call': {
+        this.bridge.setQQCallState({
+          targetId: step.targetId,
+          kind: step.kind,
+          state: step.state,
+          incoming: step.incoming,
+          durationText: step.durationText,
+          videoUrl: step.videoUrl ? (this.resolveAsset(step.videoUrl) || step.videoUrl) : undefined,
+          note: step.note,
+        });
+        await this.sleep(100, myRun);
+        return;
+      }
+
+      case 'qqplayer.control': {
+        this.bridge.controlQQPlayer({
+          action: step.action,
+          src: step.src ? (this.resolveAsset(step.src) || step.src) : undefined,
+          title: step.title,
+          timeSec: step.timeSec,
+          muted: step.muted,
+          volume: step.volume,
+          loop: step.loop,
+          open: step.open,
+          rate: step.rate,
+        });
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'xunlei.task': {
+        this.bridge.controlXunleiTask({
+          action: step.action,
+          id: step.id,
+          name: step.name,
+          size: step.size,
+          progress: step.progress,
+          speed: step.speed,
+          status: step.status,
+          eta: step.eta,
+        });
+        await this.sleep(60, myRun);
+        return;
+      }
+
+      case 'cmd.run': {
+        this.bridge.runCmdLine({
+          command: step.command,
+          output: step.output,
+          clear: step.clear,
+          prompt: step.prompt,
+        });
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'taskmgr.process': {
+        this.bridge.controlTaskMgrProcess({
+          action: step.action,
+          id: step.id,
+          pid: step.pid,
+          name: step.name,
+          user: step.user,
+          cpu: step.cpu,
+          memKb: step.memKb,
+          desc: step.desc,
+          switchTab: step.switchTab,
+        });
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'scroll': {
+        const container = await this.resolveTarget(step.target, myRun);
+        if (!container) return;
+        const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+        let targetTop = container.scrollTop;
+
+        if (step.intoView) {
+          const lineMatch = /^notepad\.line:(\d+)$/.exec(step.intoView);
+          if (lineMatch && container instanceof HTMLTextAreaElement) {
+            const lineNum = Math.max(1, parseInt(lineMatch[1], 10));
+            const style = getComputedStyle(container);
+            const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 13) * 1.45;
+            const padTop = parseFloat(style.paddingTop) || 0;
+            const lineTop = padTop + (lineNum - 1) * lineHeight;
+            const align = step.align ?? 'center';
+            if (align === 'start') targetTop = lineTop;
+            else if (align === 'end') targetTop = lineTop + lineHeight - container.clientHeight;
+            else if (align === 'nearest') {
+              if (lineTop < container.scrollTop) targetTop = lineTop;
+              else if (lineTop + lineHeight > container.scrollTop + container.clientHeight) targetTop = lineTop + lineHeight - container.clientHeight;
+            } else targetTop = lineTop - (container.clientHeight - lineHeight) / 2;
+          } else {
+            const child = this.findElementNow(step.intoView);
+            if (!child) {
+              this.missingAnchor(step.intoView);
+              return;
+            }
+            const cRect = container.getBoundingClientRect();
+            const eRect = child.getBoundingClientRect();
+            const scale = cRect.height && container.clientHeight ? cRect.height / container.clientHeight : 1;
+            const childTop = container.scrollTop + (eRect.top - cRect.top) / scale;
+            const childHeight = eRect.height / scale;
+            const align = step.align ?? 'center';
+            if (align === 'start') targetTop = childTop - 8;
+            else if (align === 'end') targetTop = childTop + childHeight - container.clientHeight + 8;
+            else if (align === 'nearest') {
+              if (childTop < container.scrollTop) targetTop = childTop - 8;
+              else if (childTop + childHeight > container.scrollTop + container.clientHeight) {
+                targetTop = childTop + childHeight - container.clientHeight + 8;
+              }
+            } else {
+              targetTop = childTop - (container.clientHeight - childHeight) / 2;
+            }
+          }
+        } else if (step.to !== undefined) {
+          if (step.to === 'top') targetTop = 0;
+          else if (step.to === 'bottom') targetTop = maxScroll;
+          else targetTop = step.to;
+        } else if (step.by !== undefined) {
+          targetTop = container.scrollTop + step.by;
+        }
+
+        targetTop = Math.max(0, Math.min(maxScroll, Math.round(targetTop)));
+        const startTop = container.scrollTop;
+        const duration = this.validating ? 0 : (step.duration ?? defaultDuration.scroll);
+        if (duration <= 0 || Math.abs(targetTop - startTop) < 1) {
+          container.scrollTop = targetTop;
+          container.dispatchEvent(new Event('scroll', { bubbles: false }));
+          return;
+        }
+        const easing = step.easing ?? 'smooth';
+        const ease = (t: number) => {
+          if (easing === 'linear') return t;
+          if (easing === 'snappy') return 1 - Math.pow(1 - t, 3);
+          if (easing === 'gentle') return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+          return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        };
+        const t0 = performance.now();
+        await new Promise<void>((resolve, reject) => {
+          const tick = () => {
+            if (this.runId !== myRun) { reject(new Error('__DIRECTOR_ABORT__')); return; }
+            const p = Math.min(1, (performance.now() - t0) / duration);
+            container.scrollTop = startTop + (targetTop - startTop) * ease(p);
+            if (p >= 1) {
+              container.scrollTop = targetTop;
+              container.dispatchEvent(new Event('scroll', { bubbles: false }));
+              resolve();
+            } else {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        });
+        return;
+      }
+
+      case 'ie.page': {
+        const resolvedBlocks = step.page.blocks.map((block) => ({
+          ...block,
+          ...(block.imageUrl ? { imageUrl: this.resolveAsset(block.imageUrl) || block.imageUrl } : {}),
+        }));
+        this.bridge.registerIePage({ ...step.page, blocks: resolvedBlocks });
+        await this.sleep(40, myRun);
+        return;
+      }
+
+      case 'ie.tab': {
+        this.bridge.controlIeTab({
+          action: step.action,
+          tabId: step.tabId,
+          pageId: step.pageId,
+          query: step.query,
+        });
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'os.fs.mount': {
+        this.bridge.mountFsDrive({
+          id: step.id,
+          name: step.name,
+          desc: step.desc,
+          usedPercent: step.usedPercent,
+          notify: step.notify,
+          openExplorer: step.openExplorer,
+        });
+        await this.sleep(100, myRun);
+        return;
+      }
+
+      case 'os.fs.unmount': {
+        this.bridge.unmountFsDrive(step.id, step.notify);
+        await this.sleep(80, myRun);
+        return;
+      }
+
+      case 'os.fs.add': {
+        const resolvedNode = {
+          ...step.node,
+          ...(step.node.imageUrl ? { imageUrl: this.resolveAsset(step.node.imageUrl) || step.node.imageUrl } : {}),
+          ...(step.node.videoUrl ? { videoUrl: this.resolveAsset(step.node.videoUrl) || step.node.videoUrl } : {}),
+        };
+        this.bridge.addFsNode(step.parentPath, resolvedNode);
+        await this.sleep(40, myRun);
+        return;
+      }
+
+      case 'os.fs.reset': {
+        this.bridge.resetFs();
+        await this.sleep(40, myRun);
         return;
       }
 

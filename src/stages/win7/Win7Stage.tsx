@@ -9,6 +9,8 @@ import './styles/qq2010.css';
 import './styles/qqmusic.css';
 import './styles/safe360.css';
 import './styles/meitu.css';
+import './styles/qqplayer.css';
+import './styles/thunder5.css';
 import './director/director.css';
 import {
   AeroColorId,
@@ -25,6 +27,7 @@ import {
 } from './types/os';
 import {
   QQ2010SkinId,
+  QQCallState,
   QQFontStyle,
   QQFriend,
   QQGroup,
@@ -53,11 +56,12 @@ import { ScreensaverOverlay } from './components/xp/ScreensaverOverlay';
 import { Win7MessageBox } from './components/xp/Win7MessageBox';
 import { Win7Bsod } from './components/xp/Win7Bsod';
 import { MyComputer } from './components/apps/MyComputer';
-import { IE6 } from './components/apps/IE6';
+import { IE6, type IeTabCommand } from './components/apps/IE6';
+import { createInitialVfs, type VfsNode } from './data/vfs';
 import { Notepad } from './components/apps/Notepad';
 import { Minesweeper } from './components/apps/Minesweeper';
 import { Calculator } from './components/apps/Calculator';
-import { CmdPrompt } from './components/apps/CmdPrompt';
+import { CmdPrompt, type CmdRunCommand } from './components/apps/CmdPrompt';
 import { RecycleBin } from './components/apps/RecycleBin';
 import { AERO_COLORS, DisplayProps, WALLPAPER_STYLES } from './components/apps/DisplayProps';
 import { SoundDialog } from './components/apps/SoundDialog';
@@ -87,11 +91,14 @@ import {
 import {
   CameraState,
   DirectorBridge,
+  DirectorIePage,
   GhostCursorState,
   SogouImeState,
   SubtitleState,
 } from './director/types';
-import { TaskManager } from './components/apps/TaskManager';
+import { TaskManager, type CustomTaskProcess } from './components/apps/TaskManager';
+import { QQPlayer, type QQPlayerCommand } from './components/apps/QQPlayer';
+import { Thunder5, INITIAL_XUNLEI_TASKS, type XunleiTaskItem } from './components/apps/Thunder5';
 import { QQMusic } from './components/apps/QQMusic';
 import { QQMusicLyrics } from './components/apps/QQMusicLyrics';
 import { Safe360 } from './components/apps/Safe360';
@@ -141,11 +148,11 @@ const INITIAL_DESKTOP_ICONS: DesktopIconItem[] = [
   // 美图秀秀 & 美图看看 (clickable 1:1 recreations!)
   { id: 'ic-meitu-xx', label: '美图秀秀', icon: 'meitu-xiuxiu', appId: 'meitu-xiuxiu', col: 1, row: 3 },
   { id: 'ic-meitu-kk', label: '美图看看', icon: 'meitu-kankan', appId: 'meitu-kankan', col: 1, row: 4 },
-  // 2010 Popular Chinese PC Software Desktop Placeholders (non-clickable until implemented)
+  // 2010 Popular Chinese PC Software
   { id: 'ic-360sd', label: '360杀毒', icon: '360sd', placeholder: true, col: 1, row: 5 },
-  { id: 'ic-xunlei', label: '迅雷7', icon: 'xunlei', placeholder: true, col: 1, row: 6 },
+  { id: 'ic-xunlei', label: '迅雷5', icon: 'xunlei', appId: 'xunlei', col: 1, row: 6 },
   { id: 'ic-pptv', label: 'PPTV网络电视', icon: 'pptv', placeholder: true, col: 1, row: 7 },
-  { id: 'ic-baofeng', label: '暴风影音', icon: 'baofeng', placeholder: true, col: 2, row: 0 },
+  { id: 'ic-qqplayer', label: 'QQ影音', icon: 'qq-player', appId: 'qq-player', col: 2, row: 0 },
   { id: 'ic-ps', label: 'Photoshop CS4', icon: 'ps', placeholder: true, col: 2, row: 1 },
   { id: 'ic-sogou', label: '搜狗高速浏览器', icon: 'sogou-browser', placeholder: true, col: 2, row: 2 },
   { id: 'ic-cf', label: '穿越火线', icon: 'cf', placeholder: true, col: 2, row: 3 },
@@ -208,6 +215,20 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
   const [aeroPeeking, setAeroPeeking] = useState(false);
   const [hydratingDesktop, setHydratingDesktop] = useState(false);
   const [trayHydrated, setTrayHydrated] = useState(true);
+  const [qqScrollLockMap, setQqScrollLockMap] = useState<Record<string, boolean>>({});
+  const [qqScrollBottomSignalMap, setQqScrollBottomSignalMap] = useState<Record<string, number>>({});
+  const [ieCustomPages, setIeCustomPages] = useState<Record<string, DirectorIePage>>({});
+  const [ieTabCommand, setIeTabCommand] = useState<IeTabCommand | null>(null);
+  const ieCmdNonceRef = useRef(1);
+  const [vfsState, setVfsState] = useState(() => createInitialVfs());
+  const [qqCallMap, setQqCallMap] = useState<Record<string, QQCallState | null>>({});
+  const [qqPlayerCommand, setQqPlayerCommand] = useState<QQPlayerCommand | null>(null);
+  const qqPlayerCmdNonceRef = useRef(1);
+  const [xunleiTasks, setXunleiTasks] = useState<XunleiTaskItem[]>(INITIAL_XUNLEI_TASKS);
+  const [cmdCommand, setCmdCommand] = useState<CmdRunCommand | null>(null);
+  const cmdCmdNonceRef = useRef(1);
+  const [customProcesses, setCustomProcesses] = useState<CustomTaskProcess[]>([]);
+  const [taskMgrProcsSignal, setTaskMgrProcsSignal] = useState(0);
   const [networkConnected, setNetworkConnected] = useState(true);
   const [iconHydration, setIconHydration] = useState<Record<string, IconHydrateState> | null>(null);
 
@@ -528,6 +549,8 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
         '360-safe',
         '360-softmgr',
         'meitu-kankan',
+        'qq-player',
+        'xunlei',
         'task-manager',
         'display-props',
         'sound-props',
@@ -1003,6 +1026,44 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
           };
           break;
         }
+        case 'qq-player': {
+          const w = Math.min(Math.max(552, payload?.playlistOpen ? 730 : 620), vw - 32);
+          const h = Math.min(Math.max(385, 420), vh - 44);
+          spec = {
+            appId,
+            title: payload?.title ? `${payload.title} - QQ影音` : 'QQ影音',
+            icon: 'qq-player',
+            x: Math.max(16, Math.round((vw - w) / 2)),
+            y: Math.max(14, Math.round((vh - h) / 2) - 8),
+            width: w,
+            height: h,
+            minWidth: 552,
+            minHeight: 385,
+            resizable: true,
+            customChrome: true,
+            payload,
+          };
+          break;
+        }
+        case 'xunlei': {
+          const w = Math.min(780, vw - 40);
+          const h = Math.min(540, vh - 56);
+          spec = {
+            appId,
+            title: '迅雷 5.9',
+            icon: 'xunlei',
+            x: Math.max(20, Math.round((vw - w) / 2) + 8),
+            y: Math.max(16, Math.round((vh - h) / 2) - 6),
+            width: w,
+            height: h,
+            minWidth: 640,
+            minHeight: 440,
+            resizable: true,
+            customChrome: true,
+            payload,
+          };
+          break;
+        }
         case 'run-dialog':
           spec = {
             appId,
@@ -1047,6 +1108,8 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
         '360-softmgr': 460,
         'meitu-xiuxiu': 520,
         'meitu-kankan': 340,
+        'qq-player': 360,
+        xunlei: 420,
         ie6: 720,
         'display-props': 520,
         'my-computer': 420,
@@ -1923,6 +1986,8 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
     clearQQMessages: () => {
       setMessagesMap({});
       setTypingMap({});
+      setQqScrollLockMap({});
+      setQqCallMap({});
     },
     resetQQData: () => {
       qqProfileRef.current = DEFAULT_USER_PROFILE;
@@ -1932,6 +1997,8 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
       setGroups(INITIAL_QQ_GROUPS);
       setMessagesMap(INITIAL_MESSAGES);
       setRecentIds(['f-1', 'f-2', 'g-1']);
+      setQqScrollLockMap({});
+      setQqCallMap({});
     },
     qqLogin: (account) => {
       ambientSentRef.current = true;
@@ -2025,6 +2092,204 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
         }));
       }
     },
+    setQQScrollLock: (targetId, locked, scrollToBottom) => {
+      setQqScrollLockMap((prev) => ({ ...prev, [targetId]: locked }));
+      if (!locked && scrollToBottom) {
+        setQqScrollBottomSignalMap((prev) => ({ ...prev, [targetId]: (prev[targetId] || 0) + 1 }));
+      }
+    },
+    upsertQQFileTransfer: ({ targetId, id, sender = 'friend', fileName, fileSize, progress, status = 'pending' }) => {
+      const friend = friendsRef.current.find((f) => f.id === targetId);
+      const senderName = sender === 'me' ? qqProfileRef.current.nickname : (friend?.nickname || '对方');
+      const pct = progress ?? (status === 'done' ? 100 : status === 'pending' ? 0 : 45);
+      const nextMsg: QQMessage = {
+        id,
+        senderId: sender === 'me' ? 'me' : targetId,
+        senderName,
+        content: `[文件] ${fileName}`,
+        timestamp: formatStoryTimeNow(),
+        type: 'file',
+        fileTransfer: { fileName, fileSize, progress: pct, status },
+      };
+      setMessagesMap((prev) => {
+        const list = prev[targetId] || [];
+        const exists = list.some((m) => m.id === id);
+        return {
+          ...prev,
+          [targetId]: exists ? list.map((m) => (m.id === id ? { ...m, ...nextMsg } : m)) : [...list, nextMsg],
+        };
+      });
+      if (status === 'pending' || status === 'done') soundEngine.playQQSystem();
+    },
+    setQQCallState: ({ targetId, kind = 'voice', state, incoming = true, durationText, videoUrl, note }) => {
+      setQqCallMap((prev) => ({
+        ...prev,
+        [targetId]: { kind, state, incoming, durationText, videoUrl, note },
+      }));
+      if (state === 'ringing') soundEngine.playQQOnlineKnock();
+      else if (state === 'ended' || state === 'missed') soundEngine.playQQSystem();
+    },
+    controlQQPlayer: (cmd) => {
+      qqPlayerCmdNonceRef.current += 1;
+      setQqPlayerCommand({ nonce: qqPlayerCmdNonceRef.current, ...cmd });
+    },
+    controlXunleiTask: (cmd) => {
+      if (cmd.action === 'clear') {
+        setXunleiTasks([]);
+        return;
+      }
+      if (cmd.action === 'remove' && cmd.id) {
+        setXunleiTasks((prev) => prev.filter((t) => t.id !== cmd.id));
+        return;
+      }
+      if (cmd.action === 'upsert' && cmd.id) {
+        setXunleiTasks((prev) => {
+          const existing = prev.find((t) => t.id === cmd.id);
+          const nextItem: XunleiTaskItem = {
+            id: cmd.id!,
+            name: cmd.name ?? existing?.name ?? '未命名任务.rar',
+            size: cmd.size ?? existing?.size ?? '128.0 MB',
+            progress: cmd.progress ?? existing?.progress ?? 0,
+            speed: cmd.speed ?? existing?.speed ?? '0 KB/s',
+            status: cmd.status ?? existing?.status ?? 'downloading',
+            eta: cmd.eta ?? existing?.eta,
+          };
+          return existing ? prev.map((t) => (t.id === cmd.id ? nextItem : t)) : [nextItem, ...prev];
+        });
+      }
+    },
+    runCmdLine: (cmd) => {
+      cmdCmdNonceRef.current += 1;
+      setCmdCommand({ nonce: cmdCmdNonceRef.current, ...cmd });
+    },
+    controlTaskMgrProcess: (cmd) => {
+      if (cmd.switchTab) setTaskMgrProcsSignal((s) => s + 1);
+      if (cmd.action === 'clear') {
+        setCustomProcesses([]);
+        return;
+      }
+      if (cmd.action === 'kill' && cmd.id) {
+        setCustomProcesses((prev) => prev.filter((p) => p.id !== cmd.id));
+        return;
+      }
+      if (cmd.action === 'upsert' && cmd.id && cmd.name) {
+        setCustomProcesses((prev) => {
+          const existing = prev.find((p) => p.id === cmd.id);
+          const nextProc: CustomTaskProcess = {
+            id: cmd.id!,
+            pid: cmd.pid ?? existing?.pid ?? (4100 + prev.length * 16),
+            name: cmd.name!,
+            user: cmd.user ?? existing?.user ?? 'Administrator',
+            cpu: cmd.cpu ?? existing?.cpu ?? 12,
+            memKb: cmd.memKb ?? existing?.memKb ?? 28400,
+            desc: cmd.desc ?? existing?.desc ?? '后台进程',
+          };
+          return existing ? prev.map((p) => (p.id === cmd.id ? nextProc : p)) : [...prev, nextProc];
+        });
+      }
+    },
+    registerIePage: (page) => {
+      setIeCustomPages((prev) => ({ ...prev, [page.id]: page }));
+    },
+    controlIeTab: (cmd) => {
+      ieCmdNonceRef.current += 1;
+      setIeTabCommand({ nonce: ieCmdNonceRef.current, ...cmd });
+    },
+    mountFsDrive: ({ id, name, desc, usedPercent, notify = true, openExplorer = false }) => {
+      const driveNode: VfsNode = {
+        id,
+        name,
+        type: 'drive',
+        icon: 'drive-usb',
+        fileType: '可移动磁盘',
+        desc: desc ?? '3.4 GB 可用，共 4.0 GB',
+        usedPercent: usedPercent ?? 15,
+      };
+      setVfsState((prev) => {
+        const rootList = prev.vfs['计算机'] || [];
+        const exists = rootList.some((n) => n.id === id);
+        const nextRoot = exists
+          ? rootList.map((n) => (n.id === id ? driveNode : n))
+          : [...rootList, driveNode];
+        return {
+          vfs: {
+            ...prev.vfs,
+            '计算机': nextRoot,
+            [name]: prev.vfs[name] ?? [],
+          },
+          parentMap: {
+            ...prev.parentMap,
+            [name]: '计算机',
+          },
+        };
+      });
+      if (notify) {
+        soundEngine.playXpBalloon();
+        showBalloon('发现可移动存储设备', `${name} 已准备就绪，可以在「计算机」中打开。`, 'info');
+      }
+      if (openExplorer) {
+        openApp('my-computer', { initialPath: name, instant: true });
+      }
+    },
+    unmountFsDrive: (id, notify = true) => {
+      let removedName = '';
+      setVfsState((prev) => {
+        const rootList = prev.vfs['计算机'] || [];
+        const target = rootList.find((n) => n.id === id);
+        if (!target) return prev;
+        removedName = target.name;
+        const nextVfs: Record<string, VfsNode[]> = { ...prev.vfs, '计算机': rootList.filter((n) => n.id !== id) };
+        delete nextVfs[target.name];
+        const nextParents = { ...prev.parentMap };
+        delete nextParents[target.name];
+        return { vfs: nextVfs, parentMap: nextParents };
+      });
+      if (notify) {
+        soundEngine.playXpBalloon();
+        showBalloon('安全移除硬件', `${removedName || '可移动磁盘'} 现在可以安全地从计算机移除了。`, 'info');
+      }
+    },
+    addFsNode: (parentPath, node) => {
+      const mediaKind = node.mediaKind ?? (node.videoUrl ? 'video' : node.imageUrl ? 'image' : 'text');
+      const vfsNode: VfsNode = {
+        id: node.id,
+        name: node.name,
+        type: node.type,
+        icon: node.type === 'folder' ? 'folder' : mediaKind === 'image' ? 'image' : mediaKind === 'video' ? 'video' : 'notepad',
+        mediaKind: node.type === 'file' ? mediaKind : undefined,
+        size: node.size ?? (node.type === 'file' ? (mediaKind === 'video' ? '42.6 MB' : mediaKind === 'image' ? '1.4 MB' : '2 KB') : undefined),
+        fileType: node.fileType ?? (node.type === 'folder' ? '文件夹' : mediaKind === 'video' ? 'MP4 视频' : mediaKind === 'image' ? 'JPEG 图像' : '文本文档'),
+        content: node.content,
+        imageUrl: node.imageUrl,
+        videoUrl: node.videoUrl,
+        date: node.date,
+        camera: node.camera,
+        iso: node.iso,
+        aperture: node.aperture,
+        dimLabel: node.dimLabel,
+        baseBrightness: node.baseBrightness,
+      };
+      setVfsState((prev) => {
+        const list = prev.vfs[parentPath] || [];
+        const exists = list.some((item) => item.id === node.id);
+        const nextList = exists
+          ? list.map((item) => (item.id === node.id ? vfsNode : item))
+          : [...list, vfsNode];
+        const nextVfs: Record<string, VfsNode[]> = {
+          ...prev.vfs,
+          [parentPath]: nextList,
+        };
+        const nextParents = { ...prev.parentMap };
+        if (node.type === 'folder') {
+          if (!nextVfs[node.name]) nextVfs[node.name] = [];
+          nextParents[node.name] = parentPath;
+        }
+        return { vfs: nextVfs, parentMap: nextParents };
+      });
+    },
+    resetFs: () => {
+      setVfsState(createInitialVfs());
+    },
   };
 
   // Instantiate DirectorEngine once and expose window.__SIM_DIRECTOR__ for Playwright/CLI rendering
@@ -2069,6 +2334,19 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
       setQQTyping: (...a) => directorBridgeRef.current?.setQQTyping(...a),
       qqFriendOnline: (...a) => directorBridgeRef.current?.qqFriendOnline(...a),
       qqFriendNudge: (...a) => directorBridgeRef.current?.qqFriendNudge(...a),
+      setQQScrollLock: (...a) => directorBridgeRef.current?.setQQScrollLock(...a),
+      upsertQQFileTransfer: (...a) => directorBridgeRef.current?.upsertQQFileTransfer(...a),
+      setQQCallState: (...a) => directorBridgeRef.current?.setQQCallState(...a),
+      controlQQPlayer: (...a) => directorBridgeRef.current?.controlQQPlayer(...a),
+      controlXunleiTask: (...a) => directorBridgeRef.current?.controlXunleiTask(...a),
+      runCmdLine: (...a) => directorBridgeRef.current?.runCmdLine(...a),
+      controlTaskMgrProcess: (...a) => directorBridgeRef.current?.controlTaskMgrProcess(...a),
+      registerIePage: (...a) => directorBridgeRef.current?.registerIePage(...a),
+      controlIeTab: (...a) => directorBridgeRef.current?.controlIeTab(...a),
+      mountFsDrive: (...a) => directorBridgeRef.current?.mountFsDrive(...a),
+      unmountFsDrive: (...a) => directorBridgeRef.current?.unmountFsDrive(...a),
+      addFsNode: (...a) => directorBridgeRef.current?.addFsNode(...a),
+      resetFs: () => directorBridgeRef.current?.resetFs(),
     };
 
     let progress = INITIAL_STAGE_PROGRESS;
@@ -2275,14 +2553,46 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
           onSnapPreview={setSnapPreview}
         >
           {win.appId === 'my-computer' && (
-            <MyComputer initialPath={win.payload?.initialPath} onOpenApp={openApp} />
+            <MyComputer
+              initialPath={win.payload?.initialPath}
+              vfs={vfsState.vfs}
+              parentMap={vfsState.parentMap}
+              onCreateFolder={(parentPath, name) => {
+                const id = `nf-${Date.now()}`;
+                setVfsState((prev) => ({
+                  vfs: {
+                    ...prev.vfs,
+                    [parentPath]: [...(prev.vfs[parentPath] || []), { id, name, type: 'folder', icon: 'folder', fileType: '文件夹' }],
+                    [name]: [],
+                  },
+                  parentMap: { ...prev.parentMap, [name]: parentPath },
+                }));
+                return id;
+              }}
+              onOpenApp={openApp}
+            />
           )}
-          {win.appId === 'ie6' && <IE6 initialUrl={win.payload?.url} />}
+          {win.appId === 'ie6' && (
+            <IE6
+              initialUrl={win.payload?.url}
+              initialPageId={win.payload?.pageId}
+              initialTabId={win.payload?.tabId}
+              customPages={ieCustomPages}
+              tabCommand={ieTabCommand}
+              onTitleChange={(tabTitle) => {
+                const nextTitle = `${tabTitle} - Windows Internet Explorer`;
+                setWindows((prev) =>
+                  prev.map((w) => (w.id === win.id && w.title !== nextTitle ? { ...w, title: nextTitle } : w))
+                );
+              }}
+            />
+          )}
           {win.appId === 'notepad' && <Notepad initialContent={win.payload?.content} />}
           {win.appId === 'minesweeper' && <Minesweeper />}
           {win.appId === 'calculator' && <Calculator />}
           {win.appId === 'cmd' && (
             <CmdPrompt
+              command={cmdCommand}
               onOpenApp={openApp}
               onShowDialog={showSystemDialog}
               onTriggerBsod={triggerBsod}
@@ -2337,6 +2647,10 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
           {win.appId === 'mouse-props' && <MousePropsDialog onClose={() => closeWindow(win.id)} />}
           {win.appId === 'task-manager' && (
             <TaskManager
+              initialTab={win.payload?.initialTab}
+              switchToProcsSignal={taskMgrProcsSignal}
+              customProcesses={customProcesses}
+              onKillCustomProcess={(id) => setCustomProcesses((prev) => prev.filter((p) => p.id !== id))}
               windows={windows}
               qqLoggedIn={qqLoggedIn}
               onFocusWindow={focusWindow}
@@ -2346,6 +2660,67 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
               onOpenRun={() => openApp('run-dialog')}
               onShowDialog={showSystemDialog}
               onTriggerBsod={triggerBsod}
+            />
+          )}
+          {win.appId === 'qq-player' && (
+            <QQPlayer
+              initialSrc={win.payload?.src}
+              initialTitle={win.payload?.title}
+              initialAutoPlay={win.payload?.autoPlay}
+              initialLoop={win.payload?.loop}
+              initialMuted={win.payload?.muted}
+              initialVolume={win.payload?.volume}
+              initialPlaylistOpen={win.payload?.playlistOpen}
+              maximized={win.maximized}
+              command={qqPlayerCommand}
+              onMinimize={() => minimizeWindow(win.id)}
+              onToggleMaximize={() => toggleMaximize(win.id)}
+              onClose={() => closeWindow(win.id)}
+            />
+          )}
+          {win.appId === 'xunlei' && (
+            <Thunder5
+              initialTab={win.payload?.initialTab}
+              tasks={xunleiTasks}
+              maximized={win.maximized}
+              onMinimize={() => minimizeWindow(win.id)}
+              onToggleMaximize={() => toggleMaximize(win.id)}
+              onClose={() => closeWindow(win.id)}
+              onAddTask={(nameOrUrl, options) => {
+                const raw = nameOrUrl.trim();
+                const name = raw.includes('/') ? decodeURIComponent(raw.split('/').filter(Boolean).pop() || raw) : raw;
+                const id = `xl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+                const paused = !!options?.paused;
+                setXunleiTasks((prev) => [
+                  {
+                    id,
+                    name,
+                    size: '128.6 MB',
+                    progress: 0,
+                    speed: paused ? '0 KB/s' : '264 KB/s',
+                    status: paused ? 'paused' : 'downloading',
+                    eta: paused ? '--' : '00:08:19',
+                  },
+                  ...prev,
+                ]);
+              }}
+              onRenameTask={(id, newName) =>
+                setXunleiTasks((prev) => prev.map((t) => (t.id === id ? { ...t, name: newName } : t)))
+              }
+              onTogglePause={(id) =>
+                setXunleiTasks((prev) =>
+                  prev.map((t) =>
+                    t.id === id
+                      ? {
+                          ...t,
+                          status: t.status === 'downloading' ? 'paused' : 'downloading',
+                          speed: t.status === 'downloading' ? '0 KB/s' : '312 KB/s',
+                        }
+                      : t
+                  )
+                )
+              }
+              onRemoveTask={(id) => setXunleiTasks((prev) => prev.filter((t) => t.id !== id))}
             />
           )}
           {win.appId === 'run-dialog' && (
@@ -2453,6 +2828,25 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
               group={groups.find((g) => g.id === win.payload?.targetId)}
               messages={messagesMap[win.payload?.targetId] || []}
               isTyping={Boolean(typingMap[win.payload?.targetId])}
+              scrollLocked={Boolean(qqScrollLockMap[win.payload?.targetId])}
+              scrollToBottomSignal={qqScrollBottomSignalMap[win.payload?.targetId] || 0}
+              callState={qqCallMap[win.payload?.targetId] || null}
+              onCallAction={(action) => {
+                const tid = win.payload?.targetId;
+                if (!tid) return;
+                setQqCallMap((prev) => {
+                  const cur = prev[tid];
+                  if (!cur) return prev;
+                  return {
+                    ...prev,
+                    [tid]: action === 'accept' ? { ...cur, state: 'connected' } : { ...cur, state: 'ended' },
+                  };
+                });
+              }}
+              onUnlockScroll={() => {
+                const tid = win.payload?.targetId;
+                if (tid) setQqScrollLockMap((prev) => ({ ...prev, [tid]: false }));
+              }}
               onSendMessage={(text, fontStyle) =>
                 handleSendQQMessage(
                   win.id,
@@ -2578,6 +2972,7 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
               initialPhotoName={win.payload?.photoName}
               initialTab={win.payload?.initialTab}
               initialBrightness={win.payload?.initialBrightness}
+              onSetWallpaper={(url) => setCustomWallpaperUrl(url)}
               onOpenApp={openApp}
               onMinimize={() => minimizeWindow(win.id)}
               onClose={() => closeWindow(win.id)}

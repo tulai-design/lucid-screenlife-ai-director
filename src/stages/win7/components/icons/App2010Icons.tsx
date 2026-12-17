@@ -47,9 +47,14 @@ export const BaofengIcon: React.FC<IconProps> = ({ size = 32 }) => (
   <RealAppPng src="/icons/apps2010/baofeng.png" alt="暴风影音" size={size} rounded={5} />
 );
 
-/** Official 迅雷 (Xunlei) hummingbird desktop icon (Wikimedia Commons) */
+/** Official unpacked QQ影音 3.x (2011) desktop icon */
+export const QQPlayerIcon: React.FC<IconProps> = ({ size = 32 }) => (
+  <RealAppPng src="/qqplayer/icon.png" alt="QQ影音" size={size} />
+);
+
+/** Official unpacked 迅雷 5.9 (2010) desktop icon from Thunder.exe */
 export const XunleiIcon: React.FC<IconProps> = ({ size = 32 }) => (
-  <RealAppPng src="/icons/apps2010/xunlei.png" alt="迅雷7" size={size} />
+  <RealAppPng src="/thunder5/icon.png" alt="迅雷5" size={size} />
 );
 
 /** Official unpacked 360安全卫士 7.3 (2010) desktop icon from 360Safe.ico */

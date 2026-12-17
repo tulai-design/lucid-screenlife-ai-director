@@ -1,0 +1,763 @@
+/* ============================================================================
+ *  QQ 影音 3.x (2011) — 炫黑时尚 (black.qpsf / QPSKIN.XML)
+ *  100% pixel-exact restoration from unpacked official sprites & EffectAreas.
+ * ============================================================================ */
+
+.qqplayer-window-host {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  user-select: none;
+  font-family: Tahoma, 'SimSun', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  background: transparent;
+}
+
+.qp-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #000000;
+  color: #bed1df;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+/* Generic 4-state horizontal sprite button (Split="4") */
+.qp-btn {
+  display: inline-block;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  flex-shrink: 0;
+  cursor: var(--w7-cur-pointer, pointer);
+  width: var(--qp-w);
+  height: var(--qp-h);
+}
+
+.qp-btn:hover:not(:disabled) {
+  background-position: calc(var(--qp-w) * -1) 0;
+}
+
+.qp-btn:active:not(:disabled) {
+  background-position: calc(var(--qp-w) * -2) 0;
+}
+
+.qp-btn:disabled {
+  background-position: calc(var(--qp-w) * -3) 0;
+  cursor: default;
+}
+
+/* ==================== CaptionPlayFrame (Height = 30px) ==================== */
+.qp-caption {
+  position: relative;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.qp-caption-bg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+}
+
+.qp-caption-bg-left {
+  width: 6px;
+  height: 30px;
+  background: url('/qqplayer/black/caption_left.png') no-repeat 0 0;
+  flex-shrink: 0;
+}
+
+.qp-caption-bg-mid {
+  flex: 1;
+  height: 30px;
+  background: url('/qqplayer/black/caption_mid.png') repeat-x 0 0;
+  background-size: 100% 30px;
+}
+
+.qp-caption-bg-right {
+  width: 6px;
+  height: 30px;
+  background: url('/qqplayer/black/caption_right.png') no-repeat 0 0;
+  flex-shrink: 0;
+}
+
+.qp-caption-content {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  height: 30px;
+}
+
+.qp-caption-left {
+  width: 140px;
+  height: 30px;
+  display: flex;
+  align-items: flex-start;
+  flex-shrink: 0;
+}
+
+.qp-caption-logo {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0 6px;
+  background: url('/qqplayer/black/caption_logo.png') no-repeat 0 0;
+  border: none;
+  padding: 0;
+  cursor: var(--w7-cur-pointer, pointer);
+  flex-shrink: 0;
+}
+
+.qp-caption-text {
+  width: 48px;
+  height: 20px;
+  margin: 2px 0 0 0;
+  background: url('/qqplayer/black/caption_text.png') no-repeat 0 0;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.qp-caption-title {
+  flex: 1;
+  height: 27px;
+  margin-top: 3px;
+  padding: 0 8px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #bed1df;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.75);
+}
+
+.qp-caption-right {
+  width: 140px;
+  height: 30px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding-right: 5px;
+  flex-shrink: 0;
+}
+
+.qp-sys-btn {
+  --qp-w: 25px;
+  --qp-h: 25px;
+  margin-top: 3px;
+}
+
+.qp-btn-feedback { background-image: url('/qqplayer/black/btn_feedback.png'); }
+.qp-btn-mainmenu { background-image: url('/qqplayer/black/btn_mainmenu.png'); }
+.qp-btn-sysmin   { background-image: url('/qqplayer/black/btn_sysmin.png'); }
+.qp-btn-sysmax   { background-image: url('/qqplayer/black/btn_sysmax.png'); }
+.qp-btn-restore  { background-image: url('/qqplayer/black/btn_restore.png'); }
+.qp-btn-sysclose { background-image: url('/qqplayer/black/btn_sysclose.png'); }
+
+/* ==================== Middle Body (Frames + Viewport + Playlist) ==================== */
+.qp-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+  background: #000000;
+}
+
+.qp-frame-left {
+  width: 8px;
+  flex-shrink: 0;
+  background: url('/qqplayer/black/frame_left.png') repeat-y 0 0;
+  background-size: 8px 100%;
+}
+
+.qp-frame-right {
+  width: 7px;
+  flex-shrink: 0;
+  background: url('/qqplayer/black/frame_right.png') repeat-y 0 0;
+  background-size: 7px 100%;
+}
+
+.qp-view {
+  flex: 1;
+  min-width: 0;
+  background: #000000;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qp-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #000000;
+}
+
+/* Idle Center Open Button (CenterBackground 160x53 = 137 + 23) */
+.qp-idle-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.qp-center-logo {
+  width: 214px;
+  height: 76px;
+  background: url('/qqplayer/black/center_logo.png') no-repeat center center;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.qp-center-open-group {
+  width: 160px;
+  height: 53px;
+  display: flex;
+  align-items: flex-start;
+}
+
+.qp-btn-center-open {
+  --qp-w: 137px;
+  --qp-h: 53px;
+  background-image: url('/qqplayer/black/center_open.png');
+}
+
+.qp-btn-center-menu {
+  --qp-w: 23px;
+  --qp-h: 53px;
+  background-image: url('/qqplayer/black/center_menu.png');
+}
+
+/* Hover FloatBtnBar (Height = 22px) */
+.qp-floatbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 22px;
+  background: url('/qqplayer/black/fb_bkg.png') repeat-x 0 0;
+  background-size: auto 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 6;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.qp-view:hover .qp-floatbar,
+.qp-floatbar.visible {
+  opacity: 0.95;
+  pointer-events: auto;
+}
+
+.qp-floatbar-left {
+  display: flex;
+  align-items: center;
+}
+
+.qp-fb-btn {
+  --qp-w: 31px;
+  --qp-h: 22px;
+}
+
+.qp-fb-fs        { background-image: url('/qqplayer/black/fb_fs.png'); }
+.qp-fb-normal    { background-image: url('/qqplayer/black/fb_normal.png'); }
+.qp-fb-mini      { background-image: url('/qqplayer/black/fb_mini.png'); }
+.qp-fb-zoom1     { background-image: url('/qqplayer/black/fb_zoom1.png'); }
+.qp-fb-zoom2     { background-image: url('/qqplayer/black/fb_zoom2.png'); }
+.qp-fb-top       { background-image: url('/qqplayer/black/fb_top.png'); }
+.qp-fb-top-hot   { background-image: url('/qqplayer/black/fb_tophot.png'); }
+.qp-fb-blackedge { background-image: url('/qqplayer/black/fb_blackedge.png'); }
+
+.qp-floatbar-badge {
+  font-size: 11px;
+  color: #e9bc06;
+  padding-right: 8px;
+}
+
+/* ==================== PlayListWindow (Width = 178px) ==================== */
+.qp-playlist {
+  width: 178px;
+  flex-shrink: 0;
+  display: flex;
+  background: #232324;
+  min-height: 0;
+}
+
+.qp-pl-splitter {
+  width: 7px;
+  flex-shrink: 0;
+  background: url('/qqplayer/black/pl_border.png') repeat-y 0 0;
+  background-size: 28px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qp-pl-shrink-btn {
+  --qp-w: 7px;
+  --qp-h: 48px;
+  background-image: url('/qqplayer/black/pl_shrink.png');
+}
+
+.qp-pl-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #232324;
+}
+
+.qp-pl-header {
+  height: 23px;
+  flex-shrink: 0;
+  background: url('/qqplayer/black/pl_topbkg.png') repeat-x 0 0;
+  background-size: 100% 23px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0 2px 0 6px;
+}
+
+.qp-pl-title {
+  font-size: 11px;
+  color: #bfd2e1;
+  line-height: 23px;
+  font-weight: 700;
+}
+
+.qp-pl-actions {
+  display: flex;
+  align-items: flex-start;
+}
+
+.qp-pl-btn {
+  --qp-w: 24px;
+  --qp-h: 18px;
+  margin-top: 2px;
+}
+
+.qp-pl-mode { background-image: url('/qqplayer/black/pl_listmode.png'); }
+.qp-pl-add  { background-image: url('/qqplayer/black/pl_add.png'); }
+.qp-pl-del  { background-image: url('/qqplayer/black/pl_del.png'); }
+.qp-pl-more { background-image: url('/qqplayer/black/pl_more.png'); }
+
+.qp-pl-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.qp-pl-item {
+  padding: 5px 8px;
+  font-size: 11px;
+  color: #8e8e8e;
+  cursor: var(--w7-cur-pointer, pointer);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.qp-pl-item:hover {
+  color: #bfd2e1;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.qp-pl-item.active {
+  color: #ed961a;
+  background: rgba(237, 150, 26, 0.1);
+}
+
+.qp-pl-empty {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 11px;
+  color: #666c75;
+}
+
+/* ==================== Seek Bar Row (Height = 15px) ==================== */
+.qp-seek-row {
+  height: 15px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  background: #000000;
+}
+
+.qp-seek-frame-l {
+  width: 5px;
+  height: 15px;
+  flex-shrink: 0;
+  background: url('/qqplayer/black/frame_left.png') no-repeat 0 0;
+  background-size: 8px 15px;
+}
+
+.qp-seek-frame-r {
+  width: 4px;
+  height: 15px;
+  flex-shrink: 0;
+  background: url('/qqplayer/black/frame_right.png') no-repeat -3px 0;
+  background-size: 7px 15px;
+}
+
+.qp-seek-inner {
+  flex: 1;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  background: url('/qqplayer/black/seek_bg.png') repeat-x 0 0;
+  background-size: 100% 15px;
+}
+
+.qp-btn-speeddown {
+  --qp-w: 32px;
+  --qp-h: 15px;
+  background-image: url('/qqplayer/black/btn_speeddown.png');
+}
+
+.qp-btn-speedup {
+  --qp-w: 32px;
+  --qp-h: 15px;
+  background-image: url('/qqplayer/black/btn_speedup.png');
+}
+
+.qp-seek-track {
+  flex: 1;
+  height: 15px;
+  margin: 0 12px;
+  position: relative;
+  cursor: var(--w7-cur-pointer, pointer);
+  background: url('/qqplayer/black/seek_empty.png') repeat-x 0 0;
+  background-size: 100% 15px;
+}
+
+.qp-seek-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: url('/qqplayer/black/seek_fill.png') repeat-x 0 0;
+  background-size: 100% 15px;
+  pointer-events: none;
+}
+
+.qp-seek-knob {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: 18px;
+  height: 15px;
+  margin-left: -9px;
+  background: url('/qqplayer/black/seek_knob.png') no-repeat 0 0;
+  pointer-events: none;
+}
+
+.qp-seek-track:hover .qp-seek-knob {
+  background-image: url('/qqplayer/black/seek_knobhot.png');
+}
+
+/* ==================== MainControlPanel (Height = 40px) ==================== */
+.qp-controls {
+  position: relative;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.qp-controls-bg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+}
+
+.qp-controls-bg-left {
+  width: 20px;
+  height: 40px;
+  background: url('/qqplayer/black/bottom_left.png') no-repeat 0 0;
+  flex-shrink: 0;
+}
+
+.qp-controls-bg-mid {
+  flex: 1;
+  height: 40px;
+  background: url('/qqplayer/black/bottom_mid.png') repeat-x 0 0;
+  background-size: 100% 40px;
+}
+
+.qp-controls-bg-right {
+  width: 20px;
+  height: 40px;
+  background: url('/qqplayer/black/bottom_right.png') no-repeat 0 0;
+  flex-shrink: 0;
+}
+
+.qp-controls-content {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  height: 40px;
+  display: flex;
+  align-items: flex-start;
+}
+
+.qp-ctrl-left {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  display: flex;
+  align-items: flex-start;
+}
+
+.qp-btn-trace {
+  --qp-w: 24px;
+  --qp-h: 24px;
+  margin: 10px 0 0 17px;
+  background-image: url('/qqplayer/black/btn_playtrace.png');
+}
+
+.qp-time {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  margin: 15px 8px 0 4px;
+  text-align: right;
+  font-size: 10px;
+  line-height: 14px;
+  color: #bed1df;
+  font-family: Tahoma, Consolas, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qp-btn-stop {
+  --qp-w: 32px;
+  --qp-h: 30px;
+  margin-top: 7px;
+  background-image: url('/qqplayer/black/btn_stop.png');
+}
+
+.qp-ctrl-center {
+  width: 129px;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+.qp-btn-pre {
+  --qp-w: 32px;
+  --qp-h: 30px;
+  margin-top: 7px;
+  background-image: url('/qqplayer/black/btn_pre.png');
+}
+
+.qp-btn-play {
+  --qp-w: 65px;
+  --qp-h: 37px;
+  margin-top: 2px;
+  background-image: url('/qqplayer/black/btn_play.png');
+}
+
+.qp-btn-pause {
+  --qp-w: 65px;
+  --qp-h: 37px;
+  margin-top: 2px;
+  background-image: url('/qqplayer/black/btn_pause.png');
+}
+
+.qp-btn-next {
+  --qp-w: 32px;
+  --qp-h: 30px;
+  margin-top: 7px;
+  background-image: url('/qqplayer/black/btn_next.png');
+}
+
+.qp-ctrl-right {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.qp-vol-group {
+  display: flex;
+  align-items: flex-start;
+  flex-shrink: 0;
+}
+
+.qp-btn-mute {
+  --qp-w: 32px;
+  --qp-h: 30px;
+  margin-top: 7px;
+}
+
+.qp-vol-slider {
+  width: 60px;
+  height: 13px;
+  margin-top: 16px;
+  position: relative;
+  cursor: var(--w7-cur-pointer, pointer);
+  background: url('/qqplayer/black/vol_empty.png') repeat-x 0 0;
+  background-size: 100% 13px;
+}
+
+.qp-vol-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: url('/qqplayer/black/vol_fill.png') repeat-x 0 0;
+  background-size: 100% 13px;
+  pointer-events: none;
+}
+
+.qp-vol-knob {
+  position: absolute;
+  top: 0;
+  width: 9px;
+  height: 13px;
+  margin-left: -4px;
+  background: url('/qqplayer/black/vol_knob.png') no-repeat 0 0;
+  pointer-events: none;
+}
+
+.qp-vol-slider:hover .qp-vol-knob {
+  width: 11px;
+  margin-left: -5px;
+  background-image: url('/qqplayer/black/vol_knobhot.png');
+}
+
+.qp-right-tools {
+  display: flex;
+  align-items: flex-start;
+  margin-right: 14px;
+  flex-shrink: 0;
+}
+
+.qp-tool-btn {
+  --qp-w: 24px;
+  --qp-h: 24px;
+  margin-top: 10px;
+}
+
+.qp-btn-toolbox     { background-image: url('/qqplayer/black/btn_toolbox.png'); }
+.qp-btn-openfile    { background-image: url('/qqplayer/black/btn_openfile.png'); }
+.qp-btn-skin        { background-image: url('/qqplayer/black/btn_skin.png'); }
+.qp-btn-playlist    { background-image: url('/qqplayer/black/btn_playlist.png'); }
+.qp-btn-playlisthot { background-image: url('/qqplayer/black/btn_playlisthot.png'); }
+
+/* ==================== Toolbox Popup ==================== */
+.qp-toolbox-pop {
+  position: absolute;
+  right: 16px;
+  bottom: 58px;
+  width: 246px;
+  background: #232830;
+  border: 1px solid #485364;
+  border-radius: 3px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  z-index: 20;
+  padding: 8px;
+  color: #d6e2ef;
+}
+
+.qp-toolbox-hdr {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9ac3ef;
+  padding-bottom: 5px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #353f4e;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.qp-toolbox-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.qp-toolbox-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 2px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #c8d6e5;
+  font-size: 10px;
+  cursor: var(--w7-cur-pointer, pointer);
+}
+
+.qp-toolbox-item:hover {
+  background: rgba(154, 195, 239, 0.12);
+  border-color: rgba(154, 195, 239, 0.3);
+  color: #ffffff;
+}
+
+.qp-toolbox-item .qp-tb-icon {
+  width: 30px;
+  height: 30px;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 120px 30px;
+  display: block;
+}
+
+.qp-toolbox-item:hover .qp-tb-icon {
+  background-position: -30px 0;
+}
+
+.qp-toolbox-item:active .qp-tb-icon {
+  background-position: -60px 0;
+}
+
+.qp-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  background: rgba(16, 20, 26, 0.88);
+  border: 1px solid #455264;
+  color: #e9bc06;
+  font-size: 11px;
+  padding: 4px 12px;
+  border-radius: 3px;
+  pointer-events: none;
+  z-index: 25;
+}

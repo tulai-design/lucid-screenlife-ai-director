@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AppId } from '../../types/os';
-import { VFS_PARENT_MAP, VfsNode, XP_VFS } from '../../data/vfs';
+import { createInitialVfs, VfsNode } from '../../data/vfs';
 import {
   DriveIcon,
   FileDocIcon,
@@ -12,23 +12,41 @@ import {
   NotepadIcon,
 } from '../icons/XpIcons';
 import { QQPenguinIcon } from '../icons/QQIcons';
+import { QQPlayerIcon } from '../icons/App2010Icons';
 
 interface MyComputerProps {
   initialPath?: string;
+  vfs?: Record<string, VfsNode[]>;
+  parentMap?: Record<string, string | null>;
+  onCreateFolder?: (parentPath: string, name: string) => string;
   onOpenApp: (appId: AppId, payload?: Record<string, any>) => void;
 }
 
-export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机', onOpenApp }) => {
-  const safeInit = XP_VFS[initialPath] ? initialPath : '计算机';
-  const [vfs, setVfs] = useState<Record<string, VfsNode[]>>(() => ({ ...XP_VFS }));
-  const [parentMap, setParentMap] = useState<Record<string, string | null>>(() => ({ ...VFS_PARENT_MAP }));
+export const MyComputer: React.FC<MyComputerProps> = ({
+  initialPath = '计算机',
+  vfs: externalVfs,
+  parentMap: externalParentMap,
+  onCreateFolder,
+  onOpenApp,
+}) => {
+  const [localState, setLocalState] = useState(() => createInitialVfs());
+  const vfs = externalVfs ?? localState.vfs;
+  const parentMap = externalParentMap ?? localState.parentMap;
+  const safeInit = vfs[initialPath] ? initialPath : '计算机';
   const [history, setHistory] = useState<string[]>([safeInit]);
   const [histIdx, setHistIdx] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'tiles' | 'details'>('tiles');
 
-  const currentPath = history[histIdx];
+  const currentPath = vfs[history[histIdx]] ? history[histIdx] : '计算机';
+  useEffect(() => {
+    if (initialPath && vfs[initialPath] && initialPath !== history[histIdx]) {
+      setHistory((prev) => [...prev.slice(0, histIdx + 1), initialPath]);
+      setHistIdx((prev) => prev + 1);
+      setSelectedId(null);
+    }
+  }, [initialPath]);
   const rawNodes = vfs[currentPath] || [];
   const nodes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -86,6 +104,11 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
       idx += 1;
       name = `新建文件夹 (${idx})`;
     }
+    if (onCreateFolder) {
+      const createdId = onCreateFolder(currentPath, name);
+      setSelectedId(createdId);
+      return;
+    }
     const newNode: VfsNode = {
       id: `nf-${Date.now()}`,
       name,
@@ -93,21 +116,42 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
       icon: 'folder',
       fileType: '文件夹',
     };
-    setVfs((prev) => ({
-      ...prev,
-      [currentPath]: [...(prev[currentPath] || []), newNode],
-      [name]: [],
+    setLocalState((prev) => ({
+      vfs: {
+        ...prev.vfs,
+        [currentPath]: [...(prev.vfs[currentPath] || []), newNode],
+        [name]: [],
+      },
+      parentMap: { ...prev.parentMap, [name]: currentPath },
     }));
-    setParentMap((prev) => ({ ...prev, [name]: currentPath }));
     setSelectedId(newNode.id);
   };
 
   const renderNodeIcon = (node: VfsNode, size = 40) => {
+    if ((node.mediaKind === 'image' || node.icon === 'image') && node.imageUrl) {
+      return (
+        <img
+          src={node.imageUrl}
+          alt={node.name}
+          draggable={false}
+          style={{
+            width: size,
+            height: size,
+            objectFit: 'cover',
+            borderRadius: 2,
+            border: '1px solid #B7C7DC',
+            background: '#F4F7FB',
+            display: 'block',
+          }}
+        />
+      );
+    }
     switch (node.icon) {
       case 'drive-os':
         return <DriveIcon size={size} isOs />;
       case 'drive-cd':
         return <DriveIcon size={size} isCd />;
+      case 'drive-usb':
       case 'drive':
         return <DriveIcon size={size} />;
       case 'my-documents':
@@ -115,7 +159,10 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
       case 'notepad':
         return <NotepadIcon size={size} />;
       case 'file':
+      case 'image':
         return <FileDocIcon size={size} />;
+      case 'video':
+        return <QQPlayerIcon size={size} />;
       case 'qq':
         return <QQPenguinIcon size={size} />;
       case 'ie6':
@@ -131,7 +178,25 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
     if (node.type === 'folder' || node.type === 'drive') {
       if (vfs[node.name]) navigate(node.name);
     } else if (node.type === 'file') {
-      onOpenApp('notepad', { title: `${node.name} - 记事本`, content: node.content || '' });
+      if ((node.mediaKind === 'image' || node.icon === 'image') && node.imageUrl) {
+        onOpenApp('meitu-kankan', {
+          initialPhoto: {
+            url: node.imageUrl,
+            name: node.name,
+            ...(node.size ? { sizeLabel: node.size } : {}),
+            ...(node.dimLabel ? { dimLabel: node.dimLabel } : {}),
+            ...(node.date ? { date: node.date } : {}),
+            ...(node.camera ? { camera: node.camera } : {}),
+            ...(node.iso ? { iso: node.iso } : {}),
+            ...(node.aperture ? { aperture: node.aperture } : {}),
+            ...(node.baseBrightness !== undefined ? { baseBrightness: node.baseBrightness } : {}),
+          },
+        });
+      } else if ((node.mediaKind === 'video' || node.icon === 'video') && node.videoUrl) {
+        onOpenApp('qq-player', { src: node.videoUrl, title: node.name, autoPlay: true });
+      } else {
+        onOpenApp('notepad', { title: `${node.name} - 记事本`, content: node.content || '' });
+      }
     } else if (node.type === 'app' && node.appId) {
       onOpenApp(node.appId as AppId);
     }
@@ -142,12 +207,12 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
       {/* DWM Extended Aero Glass Navigation & Search Bar (pixel-aligned to Screenshot 5) */}
       <div className="w7-glass-nav">
         <div className="w7-nav-circles">
-          <button type="button" className="w7-nav-circle" disabled={histIdx === 0} onClick={goBack} title="后退">
+          <button type="button" data-director-id="explorer.back" className="w7-nav-circle" disabled={histIdx === 0} onClick={goBack} title="后退">
             <svg width="12" height="12" viewBox="0 0 12 12">
               <path d="M8 2 L3.5 6 L8 10" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <button type="button" className="w7-nav-circle" disabled={histIdx >= history.length - 1} onClick={goForward} title="前进">
+          <button type="button" data-director-id="explorer.forward" className="w7-nav-circle" disabled={histIdx >= history.length - 1} onClick={goForward} title="前进">
             <svg width="12" height="12" viewBox="0 0 12 12">
               <path d="M4 2 L8.5 6 L4 10" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -180,6 +245,7 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
         <div className="w7-glass-search">
           <input
             type="text"
+            data-director-id="explorer.search"
             placeholder={`搜索 ${currentPath}`}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -262,48 +328,41 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
                 计算机
               </span>
             </div>
-            <div
-              className={`w7-exp-nav-item ${currentPath === '本地磁盘 (C:)' ? 'active' : ''}`}
-              onClick={() => navigate('本地磁盘 (C:)')}
-            >
-              <DriveIcon size={16} isOs />
-              <span>本地磁盘 (C:)</span>
-            </div>
-            <div
-              className={`w7-exp-nav-item ${currentPath === '软件与游戏 (D:)' ? 'active' : ''}`}
-              onClick={() => navigate('软件与游戏 (D:)')}
-            >
-              <DriveIcon size={16} />
-              <span>软件与游戏 (D:)</span>
-            </div>
-            <div
-              className={`w7-exp-nav-item ${currentPath === 'DVD RW 驱动器 (E:)' ? 'active' : ''}`}
-              onClick={() => navigate('DVD RW 驱动器 (E:)')}
-            >
-              <DriveIcon size={16} isCd />
-              <span>DVD RW 驱动器 (E:)</span>
-            </div>
+            {(vfs['计算机'] || []).map((drive) => (
+              <div
+                key={drive.id}
+                className={`w7-exp-nav-item ${currentPath === drive.name ? 'active' : ''}`}
+                onClick={() => navigate(drive.name)}
+              >
+                <DriveIcon size={16} isOs={drive.icon === 'drive-os'} isCd={drive.icon === 'drive-cd'} />
+                <span>{drive.name}</span>
+              </div>
+            ))}
           </div>
 
           {/* Right File Content Area */}
           <div
+            data-director-id="explorer.content"
             style={{ flex: 1, background: '#FFFFFF', padding: '14px 18px', overflowY: 'auto' }}
             onClick={() => setSelectedId(null)}
           >
-            {currentPath === '计算机' && !searchQuery.trim() ? (
+            {currentPath === '计算机' && !searchQuery.trim() ? (() => {
+              const hardDrives = nodes.filter((n) => n.icon !== 'drive-cd' && n.icon !== 'drive-usb');
+              const removableDrives = nodes.filter((n) => n.icon === 'drive-cd' || n.icon === 'drive-usb');
+              return (
               <>
                 <div className="w7-pers-group-hdr" style={{ marginBottom: 10 }}>
-                  <span>◢ 硬盘驱动器 (2)</span>
+                  <span>◢ 硬盘驱动器 ({hardDrives.length})</span>
                   <div className="w7-pers-group-line" />
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
-                  {nodes
-                    .filter((n) => n.icon !== 'drive-cd')
-                    .map((node) => {
+                  {hardDrives.map((node) => {
                       const sel = selectedId === node.id;
                       return (
                         <div
                           key={node.id}
+                          data-director-id="explorer.item"
+                          data-director-subid={`explorer.item:${node.id}`}
                           className={`w7-exp-tile ${sel ? 'selected' : ''}`}
                           style={{ width: 242 }}
                           onClick={(e) => {
@@ -337,17 +396,17 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
                 </div>
 
                 <div className="w7-pers-group-hdr" style={{ marginBottom: 10 }}>
-                  <span>◢ 有可移动存储的设备 (1)</span>
+                  <span>◢ 有可移动存储的设备 ({removableDrives.length})</span>
                   <div className="w7-pers-group-line" />
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                  {nodes
-                    .filter((n) => n.icon === 'drive-cd')
-                    .map((node) => {
+                  {removableDrives.map((node) => {
                       const sel = selectedId === node.id;
                       return (
                         <div
                           key={node.id}
+                          data-director-id="explorer.item"
+                          data-director-subid={`explorer.item:${node.id}`}
                           className={`w7-exp-tile ${sel ? 'selected' : ''}`}
                           style={{ width: 242 }}
                           onClick={(e) => {
@@ -362,6 +421,17 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
                           <div style={{ flexShrink: 0 }}>{renderNodeIcon(node, 42)}</div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 12, color: '#000' }}>{node.name}</div>
+                            {node.usedPercent !== undefined && (
+                              <div style={{ marginTop: 3, height: 11, background: '#E6E6E6', border: '1px solid #BCBCBC', borderRadius: 2, overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    width: `${node.usedPercent}%`,
+                                    height: '100%',
+                                    background: 'linear-gradient(180deg, #6CE3FF 0%, #26A0DA 50%, #1686BE 100%)',
+                                  }}
+                                />
+                              </div>
+                            )}
                             {node.desc && <div style={{ fontSize: 11, color: '#5A6878', marginTop: 2 }}>{node.desc}</div>}
                           </div>
                         </div>
@@ -369,7 +439,8 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
                     })}
                 </div>
               </>
-            ) : nodes.length === 0 ? (
+              );
+            })() : nodes.length === 0 ? (
               <div style={{ color: '#6E7A88', textAlign: 'center', marginTop: 36 }}>
                 {searchQuery.trim() ? '没有与搜索条件匹配的项。' : '此文件夹为空。'}
               </div>
@@ -381,6 +452,8 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
                   return (
                     <div
                       key={node.id}
+                      data-director-id="explorer.item"
+                      data-director-subid={`explorer.item:${node.id}`}
                       className={`w7-exp-tile ${sel ? 'selected' : ''}`}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -419,6 +492,8 @@ export const MyComputer: React.FC<MyComputerProps> = ({ initialPath = '计算机
                   {nodes.map((node) => (
                     <tr
                       key={node.id}
+                      data-director-id="explorer.item"
+                      data-director-subid={`explorer.item:${node.id}`}
                       className={selectedId === node.id ? 'selected' : ''}
                       onClick={(e) => {
                         e.stopPropagation();

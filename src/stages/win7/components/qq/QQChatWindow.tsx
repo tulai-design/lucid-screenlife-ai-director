@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RiShieldUserFill, RiVipCrownFill } from '@remixicon/react';
-import { QQFontStyle, QQFriend, QQGroup, QQMessage, QQUserProfile } from '../../types/qq';
+import { RiFileZipLine, RiPhoneFill, RiShieldUserFill, RiVidiconFill, RiVipCrownFill } from '@remixicon/react';
+import { QQCallState, QQFontStyle, QQFriend, QQGroup, QQMessage, QQUserProfile } from '../../types/qq';
 import { CLASSIC_QQ_EMOTICONS, EMOTICON_BY_CODE } from '../../data/qqData';
 import { QQAvatar, QQEmoticonGif, QQShowCharacter, QQVipIcon } from '../icons/QQIcons';
 import { AppId } from '../../types/os';
@@ -12,6 +12,11 @@ interface QQChatWindowProps {
   group?: QQGroup;
   messages: QQMessage[];
   isTyping?: boolean;
+  scrollLocked?: boolean;
+  scrollToBottomSignal?: number;
+  callState?: QQCallState | null;
+  onCallAction?: (action: 'accept' | 'hangup') => void;
+  onUnlockScroll?: () => void;
   onSendMessage: (text: string, fontStyle: QQFontStyle) => void;
   onSendNudge: () => void;
   onCycleMyOutfit: () => void;
@@ -51,6 +56,11 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
   group,
   messages,
   isTyping,
+  scrollLocked = false,
+  scrollToBottomSignal = 0,
+  callState = null,
+  onCallAction,
+  onUnlockScroll,
   onSendMessage,
   onSendNudge,
   onCycleMyOutfit,
@@ -79,7 +89,19 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const msgEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const prevMsgCountRef = useRef(messages.length);
+  const [unreadWhileLocked, setUnreadWhileLocked] = useState(0);
+  const [callSeconds, setCallSeconds] = useState(0);
   const activePeerId = targetType === 'friend' ? friend?.id : group?.id;
+
+  useEffect(() => {
+    if (callState?.state !== 'connected' || callState.durationText) {
+      setCallSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => setCallSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [callState?.state, callState?.durationText]);
 
   const scrollMessagesToBottom = (smooth = true) => {
     const el = messagesContainerRef.current;
@@ -92,8 +114,22 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
   };
 
   useEffect(() => {
+    const added = Math.max(0, messages.length - prevMsgCountRef.current);
+    prevMsgCountRef.current = messages.length;
+    if (scrollLocked) {
+      if (added > 0) setUnreadWhileLocked((prev) => prev + added);
+      return;
+    }
+    setUnreadWhileLocked(0);
     scrollMessagesToBottom(true);
-  }, [messages.length, isTyping]);
+  }, [messages.length, isTyping, scrollLocked]);
+
+  useEffect(() => {
+    if (scrollToBottomSignal > 0) {
+      setUnreadWhileLocked(0);
+      scrollMessagesToBottom(true);
+    }
+  }, [scrollToBottomSignal]);
 
   const doSend = () => {
     const trimmed = inputText.trim();
@@ -341,7 +377,88 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
           }
         >
           {/* ShowMsgEditFrame + Docked FontSetFrame (height=32px) */}
-          <div className="qq-chat-msg-wrap">
+          <div className="qq-chat-msg-wrap" style={{ position: 'relative' }}>
+            {callState && (
+              <div
+                data-director-id="qq.call.panel"
+                data-director-subid={activePeerId ? `qq.call.panel:${activePeerId}` : undefined}
+                style={{
+                  background: 'linear-gradient(180deg, #1E324B 0%, #152336 100%)',
+                  color: '#EAF3FF',
+                  borderBottom: '1px solid #304E73',
+                  padding: callState.kind === 'video' && callState.state === 'connected' ? '8px 10px' : '7px 10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    {callState.kind === 'video' ? <RiVidiconFill size={16} color="#63B8FF" /> : <RiPhoneFill size={15} color="#5CE08C" />}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {callState.kind === 'video' ? '视频通话' : '语音通话'} · {friend?.nickname || group?.name || '对方'}
+                      </div>
+                      <div style={{ fontSize: 11, color: '#9FC2E6' }}>
+                        {callState.state === 'ringing' && (callState.incoming ? '对方邀请您通话...' : '正在等待对方接受...')}
+                        {callState.state === 'connected' && (callState.durationText || `${String(Math.floor(callSeconds / 60)).padStart(2, '0')}:${String(callSeconds % 60).padStart(2, '0')}`)}
+                        {callState.state === 'ended' && `通话已结束${callState.durationText ? ` (${callState.durationText})` : ''}`}
+                        {callState.state === 'missed' && '未接听'}
+                        {callState.note ? ` · ${callState.note}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    {callState.state === 'ringing' && callState.incoming && (
+                      <button
+                        type="button"
+                        data-director-id="qq.call.accept"
+                        data-director-subid={activePeerId ? `qq.call.accept:${activePeerId}` : undefined}
+                        onClick={() => onCallAction?.('accept')}
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: 3,
+                          border: '1px solid #35A85C',
+                          background: 'linear-gradient(180deg, #48C872 0%, #2C9B50 100%)',
+                          color: '#FFF',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: 'var(--w7-cur-pointer)',
+                        }}
+                      >
+                        接受
+                      </button>
+                    )}
+                    {(callState.state === 'ringing' || callState.state === 'connected') && (
+                      <button
+                        type="button"
+                        data-director-id="qq.call.hangup"
+                        data-director-subid={activePeerId ? `qq.call.hangup:${activePeerId}` : undefined}
+                        onClick={() => onCallAction?.('hangup')}
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: 3,
+                          border: '1px solid #C03832',
+                          background: 'linear-gradient(180deg, #E2544E 0%, #BA2F29 100%)',
+                          color: '#FFF',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: 'var(--w7-cur-pointer)',
+                        }}
+                      >
+                        {callState.state === 'ringing' && callState.incoming ? '拒绝' : '挂断'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {callState.kind === 'video' && callState.state === 'connected' && callState.videoUrl && (
+                  <div style={{ borderRadius: 3, overflow: 'hidden', background: '#070A0F', border: '1px solid #355780', maxHeight: 148 }}>
+                    <video src={callState.videoUrl} autoPlay loop muted playsInline style={{ width: '100%', height: 140, objectFit: 'cover', display: 'block' }} />
+                  </div>
+                )}
+              </div>
+            )}
             <div
               ref={messagesContainerRef}
               data-director-id="qq.chat.messages"
@@ -364,6 +481,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                   return (
                     <div
                       key={m.id}
+                      data-director-msg-id={m.id}
                       data-director-id={isLastMsg ? 'qq.chat.lastMsg' : undefined}
                       data-director-subid={isLastMsg && activePeerId ? `qq.chat.lastMsg:${activePeerId}` : undefined}
                       className="qq-msg-system"
@@ -379,11 +497,83 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                     </div>
                   );
                 }
+                if (m.type === 'file' && m.fileTransfer) {
+                  const ft = m.fileTransfer;
+                  const statusMap: Record<typeof ft.status, { text: string; color: string }> = {
+                    pending: { text: '等待对方/您接收', color: '#2B6CB0' },
+                    transferring: { text: `正在传输 ${Math.round(ft.progress)}%`, color: '#1F73C8' },
+                    done: { text: '文件传输完成', color: '#1F8E48' },
+                    cancelled: { text: '传输已取消', color: '#888888' },
+                    rejected: { text: '已拒绝接收', color: '#C9302C' },
+                  };
+                  const st = statusMap[ft.status];
+                  return (
+                    <div
+                      key={m.id}
+                      data-director-msg-id={m.id}
+                      data-director-id={isLastMsg ? 'qq.chat.lastMsg' : 'qq.file'}
+                      data-director-subid={`qq.file:${m.id}`}
+                      className="qq-msg-block"
+                    >
+                      <div className={`qq-msg-header ${m.senderId === 'me' ? 'me' : 'friend'}`}>
+                        {m.senderName} &nbsp;{m.timestamp}
+                      </div>
+                      <div
+                        style={{
+                          marginTop: 3,
+                          maxWidth: 276,
+                          padding: '8px 10px',
+                          background: '#F4F9FE',
+                          border: '1px solid #BBD7F0',
+                          borderRadius: 4,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div
+                            style={{
+                              width: 32,
+                              height: 32,
+                              borderRadius: 4,
+                              background: '#E0EFFC',
+                              border: '1px solid #B5D4F0',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <RiFileZipLine size={18} color="#2472C8" />
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: '#1B2F47', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {ft.fileName}
+                            </div>
+                            <div style={{ fontSize: 11, color: '#61768D' }}>
+                              {ft.fileSize || '未知大小'} · <span style={{ color: st.color }}>{st.text}</span>
+                            </div>
+                          </div>
+                        </div>
+                        {(ft.status === 'transferring' || ft.status === 'done') && (
+                          <div style={{ marginTop: 6, height: 6, background: '#DFEAF5', borderRadius: 3, overflow: 'hidden' }}>
+                            <div
+                              style={{
+                                width: `${Math.max(0, Math.min(100, ft.progress))}%`,
+                                height: '100%',
+                                background: ft.status === 'done' ? '#36B368' : 'linear-gradient(90deg, #2E88E5, #5CB8FF)',
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
                 const isMe = m.senderId === 'me';
                 const fs = m.fontStyle;
                 return (
                   <div
                     key={m.id}
+                    data-director-msg-id={m.id}
                     data-director-id={isLastMsg ? 'qq.chat.lastMsg' : undefined}
                     data-director-subid={isLastMsg && activePeerId ? `qq.chat.lastMsg:${activePeerId}` : undefined}
                     className="qq-msg-block"
@@ -410,7 +600,9 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                             alt=""
                             draggable={false}
                             className="qq-msg-image"
-                            onLoad={() => scrollMessagesToBottom(true)}
+                            onLoad={() => {
+                              if (!scrollLocked) scrollMessagesToBottom(true);
+                            }}
                           />
                         </div>
                       )}
@@ -420,6 +612,37 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
               })}
               <div ref={msgEndRef} />
             </div>
+            {scrollLocked && (unreadWhileLocked > 0 || isTyping) && (
+              <button
+                type="button"
+                data-director-id="qq.chat.unreadBanner"
+                data-director-subid={activePeerId ? `qq.chat.unreadBanner:${activePeerId}` : undefined}
+                onClick={() => {
+                  setUnreadWhileLocked(0);
+                  onUnlockScroll?.();
+                  scrollMessagesToBottom(true);
+                }}
+                style={{
+                  position: 'absolute',
+                  right: 12,
+                  bottom: showFontBar ? 40 : 8,
+                  zIndex: 10,
+                  padding: '3px 10px',
+                  fontSize: 11,
+                  lineHeight: '16px',
+                  color: '#17548E',
+                  background: 'rgba(234, 245, 255, 0.96)',
+                  border: '1px solid #96C2E8',
+                  borderRadius: 12,
+                  boxShadow: '0 2px 6px rgba(18, 60, 108, 0.16)',
+                  cursor: 'var(--w7-cur-pointer)',
+                }}
+              >
+                {unreadWhileLocked > 0
+                  ? `↓ 有 ${unreadWhileLocked} 条新消息${isTyping ? ' · 对方正在输入...' : ''}`
+                  : '↓ 对方正在输入...'}
+              </button>
+            )}
 
             {/* FontSet (Exact height=32px, using REAL Bold.png, Italic.png, underline.png, color.png!) */}
             {showFontBar && (

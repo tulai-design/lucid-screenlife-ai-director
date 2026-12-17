@@ -6,16 +6,19 @@ import type { DirectorStep } from './types.ts';
 // Only blocking instructions advance the desktop clock. Background animations can overlap them.
 const actions: Record<Exclude<keyof typeof defaultDuration, 'subtitle'>, [label: string, blocking: boolean, minimum?: number]> = {
   'camera.focus': ['聚焦', true], 'camera.fit': ['取景', true], 'camera.macro': ['特写', true],
-  'camera.reset': ['复位', true], 'camera.fade': ['淡变', true], 'camera.creep': ['慢推', false, 400],
+  'camera.reset': ['复位', true], 'camera.restore': ['回原构图', true], 'camera.fade': ['淡变', true], 'camera.creep': ['慢推', false, 400],
   'camera.shake': ['震动', false, 80], 'camera.spotlight': ['聚光', false], 'camera.follow': ['跟随', false],
   'cursor.move': ['移动', true, 80], 'cursor.hover': ['悬停', true, 80],
   'cursor.click': ['单击', true, 80], 'cursor.dblclick': ['双击', true, 80],
   'cursor.drag': ['拖动', true, 1], 'cursor.select': ['选中', true, 160],
+  scroll: ['滚动', true],
   'audio.volume': ['音量渐变', true],
 };
 const delays: Partial<Record<DirectorStep['op'], number>> = {
-  scene: 60, key: 60, 'camera.aspect': 60, 'camera.cut': 24, 'os.open': 120, 'os.focus': 140, 'os.layout': 80, 'os.network': 160, 'os.close': 100,
-  'os.dialog': 160, 'os.shutdown': 250, 'os.desktop.addFile': 100, 'qq.login': 150, 'qq.logout': 150, 'qq.recall': 80,
+  scene: 60, key: 60, 'camera.aspect': 60, 'camera.cut': 24, 'camera.save': 0, 'os.open': 120, 'os.focus': 140, 'os.layout': 80, 'os.network': 160, 'os.close': 100,
+  'os.dialog': 160, 'os.shutdown': 250, 'os.desktop.addFile': 100, 'qq.login': 150, 'qq.logout': 150, 'qq.recall': 80, 'qq.scrollLock': 60,
+  'qq.file': 80, 'qq.call': 100, 'qqplayer.control': 80, 'xunlei.task': 60, 'cmd.run': 80, 'taskmgr.process': 80,
+  'ie.page': 40, 'ie.tab': 80, 'os.fs.mount': 100, 'os.fs.unmount': 80, 'os.fs.add': 40,
 };
 const field = (key: string, label: string, value: number, min = 0): TrimField => ({ key, label, value, min });
 

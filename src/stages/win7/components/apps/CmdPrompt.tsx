@@ -1,14 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppId, BsodConfig, SystemDialogRequest } from '../../types/os';
 
+export interface CmdRunCommand {
+  nonce: number;
+  command?: string;
+  output?: string[];
+  clear?: boolean;
+  prompt?: string;
+}
+
 interface CmdPromptProps {
+  command?: CmdRunCommand | null;
   onOpenApp: (appId: AppId) => void;
   onShowDialog?: (dialog: Omit<SystemDialogRequest, 'id'>) => void;
   onTriggerBsod?: (cfg?: BsodConfig) => void;
   onClose: () => void;
 }
 
-export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, onTriggerBsod, onClose }) => {
+export const CmdPrompt: React.FC<CmdPromptProps> = ({ command, onOpenApp, onShowDialog, onTriggerBsod, onClose }) => {
   const [lines, setLines] = useState<string[]>([
     'Microsoft Windows [版本 6.1.7601]',
     '版权所有 (c) 2009 Microsoft Corporation。保留所有权利。',
@@ -17,13 +26,29 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, o
     '',
   ]);
   const [input, setInput] = useState('');
+  const [prompt, setPrompt] = useState('C:\\Users\\Administrator>');
   const containerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const lastCmdNonceRef = useRef(0);
 
   useEffect(() => {
     const el = containerRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
+
+  useEffect(() => {
+    if (!command || command.nonce === lastCmdNonceRef.current) return;
+    lastCmdNonceRef.current = command.nonce;
+    const activePrompt = command.prompt ?? prompt;
+    if (command.prompt) setPrompt(command.prompt);
+    setLines((prev) => {
+      const base = command.clear ? [] : [...prev];
+      if (command.command !== undefined) base.push(`${activePrompt}${command.command}`);
+      if (command.output?.length) base.push(...command.output);
+      if (command.command !== undefined || command.output?.length) base.push('');
+      return base;
+    });
+  }, [command, prompt]);
 
   const runCmd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,6 +142,7 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, o
   return (
     <div
       ref={containerRef}
+      data-director-id="cmd.output"
       style={{
         flex: 1,
         background: '#000000',
@@ -138,8 +164,9 @@ export const CmdPrompt: React.FC<CmdPromptProps> = ({ onOpenApp, onShowDialog, o
         </div>
       ))}
       <form onSubmit={runCmd} style={{ display: 'flex', alignItems: 'center' }}>
-        <span>C:\Users\Administrator&gt;</span>
+        <span>{prompt}</span>
         <input
+          data-director-id="cmd.input"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           autoFocus

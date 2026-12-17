@@ -6,6 +6,7 @@ interface MeituXiuXiuProps {
   initialPhotoName?: string;
   initialTab?: string;
   initialBrightness?: number;
+  onSetWallpaper?: (url: string) => void;
   onOpenApp?: (appId: AppId, payload?: Record<string, any>) => void;
   onMinimize: () => void;
   onClose: () => void;
@@ -179,6 +180,7 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
   initialPhotoName,
   initialTab,
   initialBrightness,
+  onSetWallpaper,
   onOpenApp,
   onMinimize,
   onClose,
@@ -547,6 +549,8 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
               <button
                 key={t}
                 type="button"
+                data-director-id="xiuxiu.tab"
+                data-director-subid={`xiuxiu.tab:${t}`}
                 className={`xx3-tab ${tab === t ? 'active' : ''}`}
                 onClick={() => setTab(t)}
               >
@@ -592,6 +596,19 @@ export const MeituXiuXiu: React.FC<MeituXiuXiuProps> = ({
             <img src={`${S}/bg_topview_virtualdotted.png`} alt="" width={5} height={14} draggable={false} />
             <button
               type="button"
+              data-director-id="xiuxiu.set-wallpaper"
+              className="xx3-top-btn"
+              title="设为桌面壁纸"
+              onClick={() => {
+                onSetWallpaper?.(photoUrl);
+                flash('已设为 Windows 7 桌面壁纸');
+              }}
+            >
+              <span>设为壁纸</span>
+            </button>
+            <button
+              type="button"
+              data-director-id="xiuxiu.save"
               className="xx3-top-btn xx3-top-save"
               title="保存与分享"
               onClick={handleSaveExport}

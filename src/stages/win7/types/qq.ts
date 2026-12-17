@@ -91,14 +91,31 @@ export interface QQFontStyle {
   underline: boolean;
 }
 
+export interface QQFileTransferInfo {
+  fileName: string;
+  fileSize?: string;
+  progress: number;
+  status: 'pending' | 'transferring' | 'done' | 'cancelled' | 'rejected';
+}
+
+export interface QQCallState {
+  kind: 'voice' | 'video';
+  state: 'ringing' | 'connected' | 'ended' | 'missed';
+  incoming: boolean;
+  durationText?: string;
+  videoUrl?: string;
+  note?: string;
+}
+
 export interface QQMessage {
   id: string;
   senderId: string;
   senderName: string;
   content: string;
   imageUrl?: string;
+  fileTransfer?: QQFileTransferInfo;
   timestamp: string;
-  type: 'text' | 'nudge' | 'system';
+  type: 'text' | 'nudge' | 'system' | 'file';
   fontStyle?: QQFontStyle;
 }
 

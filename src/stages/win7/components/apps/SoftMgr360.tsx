@@ -316,7 +316,12 @@ export const SoftMgr360: React.FC<SoftMgr360Props> = ({
             {visibleItems.map((sw) => {
               const dlPct = downloadingMap[sw.id];
               return (
-                <div key={sw.id} className="sm360-soft-row">
+                <div
+                  key={sw.id}
+                  data-director-id="softmgr.item"
+                  data-director-subid={`softmgr.item:${sw.id}`}
+                  className="sm360-soft-row"
+                >
                   <img
                     src={sw.icon}
                     alt={sw.name}
@@ -339,23 +344,43 @@ export const SoftMgr360: React.FC<SoftMgr360Props> = ({
                     {dlPct !== undefined ? (
                       <span style={{ fontSize: 11, color: '#2b8212', fontWeight: 700 }}>{dlPct}%</span>
                     ) : activeTab === 'uninstall' ? (
-                      <button type="button" className="sm360-dl-btn" onClick={() => handleUninstall(sw.id)}>
+                      <button
+                        type="button"
+                        data-director-id="softmgr.action"
+                        data-director-subid={`softmgr.action:${sw.id}`}
+                        className="sm360-dl-btn"
+                        onClick={() => handleUninstall(sw.id)}
+                      >
                         卸载
                       </button>
                     ) : sw.upgradable ? (
-                      <button type="button" className="sm360-dl-btn" onClick={() => startDownload(sw.id)}>
+                      <button
+                        type="button"
+                        data-director-id="softmgr.action"
+                        data-director-subid={`softmgr.action:${sw.id}`}
+                        className="sm360-dl-btn"
+                        onClick={() => startDownload(sw.id)}
+                      >
                         升级
                       </button>
                     ) : sw.installed ? (
                       <button
                         type="button"
+                        data-director-id="softmgr.action"
+                        data-director-subid={`softmgr.action:${sw.id}`}
                         className="sm360-dl-btn installed"
                         onClick={() => sw.launchAppId && onOpenApp(sw.launchAppId)}
                       >
                         已安装
                       </button>
                     ) : (
-                      <button type="button" className="sm360-dl-btn" onClick={() => startDownload(sw.id)}>
+                      <button
+                        type="button"
+                        data-director-id="softmgr.action"
+                        data-director-subid={`softmgr.action:${sw.id}`}
+                        className="sm360-dl-btn"
+                        onClick={() => startDownload(sw.id)}
+                      >
                         ↓ 下载
                       </button>
                     )}
