@@ -61,16 +61,17 @@ test('the same seven roles can use a text-only profile without Win7 prompts, ski
   }
 });
 
-test('planning, writing, prose, revision, cut and review keep the same role context', () => {
+test('stage direction applies to production but stays out of literary prose', () => {
   for (const text of ['聊聊开场', '先给我看一下方案。', '写一个故事', '写一篇小说', '只修改第二场的对白', '直接开拍']) {
     const input = { ...base, messages: [{ role: 'user', text }], ...(text.startsWith('只修改') && { reviewDraft: { title: '序章' } }) };
     const director = bind('director', input);
     const messages = directorMessages(input, director);
-    assert.match(messages[0].content, /排字指导-director/);
+    const checkStage = text.includes('小说') ? assert.doesNotMatch : assert.match;
+    checkStage(messages[0].content, /排字指导-director/);
     isolated([messages, director.tools]);
     const writer = bind('writer', input);
     const prompt = memberSystemPrompt('writer', input, writer);
-    assert.match(prompt.content, /排字指导-writer/);
+    checkStage(prompt.content, /排字指导-writer/);
     isolated([prompt, writer.tools]);
     if (text.includes('方案')) assert.ok(writer.names.has('propose_design'));
     if (text.includes('小说')) assert.deepEqual(params(writer, 'save_manuscript'), field('prose'));

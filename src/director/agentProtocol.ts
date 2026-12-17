@@ -231,6 +231,7 @@ export interface AgentInput {
   };
   skills?: DirectorSkill[];
   messages: AgentMessage[];
+  proseReference?: string;
   contextSummary?: string;
   parentCandidate?: ArtifactRef;
   scriptCandidates?: ScriptCandidate[];

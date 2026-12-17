@@ -178,7 +178,8 @@ function parseInput(value: unknown): AgentInput {
   if (input.messages.some(item => !item || (item.role !== 'user' && item.role !== 'assistant') || typeof item.text !== 'string' || item.text.length > MAX_CONTEXT_HISTORY_CHARS ||
         (item.member !== undefined && (item.role !== 'assistant' || (item.member !== 'director' && !isSpecialistRole(item.member))))) ||
       input.messages.at(-1)?.role !== 'user') throw new BodyError('对话内容无效');
-  if (input.messages.reduce((total, message) => total + message.text.length, 0) > MAX_CONTEXT_HISTORY_CHARS) throw new BodyError('待发送的对话内容过长，请先压缩上下文');
+  if (input.proseReference !== undefined && typeof input.proseReference !== 'string') throw new BodyError('范文内容无效');
+  if (input.messages.reduce((total, message) => total + message.text.length, input.proseReference?.length ?? 0) > MAX_CONTEXT_HISTORY_CHARS) throw new BodyError('待发送的对话内容过长，请先压缩上下文');
   if (input.assets.some(asset => !validAssetMetadata(asset) ||
       (asset.image !== undefined && (!asset.type.startsWith('image/') || typeof asset.image !== 'string' ||
         asset.image.length > 2 * 1024 * 1024 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(asset.image))))) {
@@ -261,7 +262,7 @@ function parseInput(value: unknown): AgentInput {
   if(recovery?.outputs.some(ref=>ref.projectId!==runFence.projectId||ref.episodeId&&ref.episodeId!==runFence.episodeId))throw new BodyError('恢复工件越出当前运行');
   if(recovery?.tasks.some(task=>task.envelope.chatId!==input.chatId||task.envelope.runId!==runFence.runId||task.projectId!==runFence.projectId||task.envelope.episodeId!==runFence.episodeId))throw new BodyError('恢复任务越出当前运行');
   return {
-    protocolVersion: PRODUCTION_PROTOCOL, stageBinding: binding.data, runFence, recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, assets: input.assets, contextSummary: input.contextSummary,
+    protocolVersion: PRODUCTION_PROTOCOL, stageBinding: binding.data, runFence, recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, proseReference: input.proseReference, assets: input.assets, contextSummary: input.contextSummary,
     chatId: input.chatId, creativeBrief: creativeBrief(brief.data),
     reviewDraft: reviewDraft?.success ? reviewDraft.data : undefined,
     visualDecision: visual.success ? visual.data : undefined,

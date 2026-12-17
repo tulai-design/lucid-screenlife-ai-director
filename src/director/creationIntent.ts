@@ -114,8 +114,22 @@ const NON_STORY = /JSONL|正式剧本|粗剪|舞台|运镜|播放|试跑|脚本|
 
 /** A novel as a deliverable, as opposed to a genre or the source of an adaptation. */
 export function wantsProse(request: string) {
+  if (/写完整(?:了)?[，, ]+一[个篇部]小说(?:[。！!，,\s]|$)/.test(request) && !NO_WRITING.test(request)) return true;
   return clauses(request).some(part => !NO_WRITING.test(part) && !/我想(?:自己)?写|不要|不用|别写|大纲|分场|剧本|脚本|改编/.test(part) &&
-    /(?:出|来|写|给我|改成|整理成|创作)(?:一[个篇版份段]|个|篇)?(?:像|类似)?(?:小说(?:类似的|一样的|式的|形式的|体|正文|稿子?)?|故事正文|散文)(?:稿子?|的稿子|吧|给我|看看|[！!\s])*$/.test(part));
+    /(?:出|来|写(?:[这那][个篇本部])?|给我|改成|整理成|创作)(?:一[个篇版份段]|个|篇)?(?:像|类似)?(?:小说(?:类似的|一样的|式的|形式的|体|正文|稿子?)?|故事正文|散文)(?:稿子?|的稿子|吧|给我|看看|[！!\s])*$/.test(part));
+}
+
+// Only the first explicit boundary belongs to the command. Preserve separators between works.
+export function prosePaste(text: string) {
+  const boundary = /^[ \t]*(?:={3,}|(?:文风参考|参考文笔|范文|参考文章)[：:])[ \t]*\r?\n/m.exec(text);
+  if (boundary) {
+    const request = text.slice(0, boundary.index).trim();
+    const reference = text.slice(boundary.index + boundary[0].length);
+    if ((!boundary[0].includes('=') || /参考|范文|文风/.test(request)) && wantsProse(request) && reference.trim()) {
+      return { request, reference };
+    }
+  }
+  return { request: text };
 }
 
 export function draftViewRequest(text: string) {

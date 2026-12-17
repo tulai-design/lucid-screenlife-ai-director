@@ -6,7 +6,7 @@ import { resolveArtifactRead } from './artifactAccess.ts';
 import { inspectStage } from './stageCatalog.ts';
 import { SubmissionProgress, TrialProgress } from './trialProgress.ts';
 import { creativeMode, wantsProse } from '../src/director/creationIntent.ts';
-import { capabilitiesFor, cutReviewMessages } from '../src/director/agentPrompts.ts';
+import { capabilitiesFor, cutReviewMessages, directorMessages, memberSystemPrompt } from '../src/director/agentPrompts.ts';
 import { memberContext } from '../src/director/productionContext.ts';
 import { artifactRef } from '../src/director/artifactProtocol.ts';
 import { writingFor } from '../src/director/artifactValidation.ts';
@@ -166,4 +166,53 @@ test('repeated invalid submissions stop only after three equivalent failures in 
     assert.equal(observe({ b: 3, a: 2 }), undefined);
     assert.match(observe({ a: 2, b: 3 }), /三次.*字段位置错误/);
   }
+});
+
+test('novel rewrites give the writer the author request and custom skills without stage direction', async () => {
+  const text = '按之前的文风重写这个小说，情节可以改，结局由你决定。';
+  for (const negative of ['不要重写这个小说', '重写这篇小说的大纲', '给我这本小说']) assert.equal(wantsProse(negative), false);
+  const skill = { id: 'local:' + id(87), name: '我的文风', description: '参考作者选文', instructions: '参考选文。' };
+  for (const stage of ['win7', 'galgame']) {
+    const draft = { ...input, stageBinding: stageBinding(stage), messages: [{ role: 'user', text }], skills: [skill],
+      team: { ...input.team, roles: { writer: { skillIds: ['chat-dialogue', skill.id], constraints: '保留外婆的方言' } } } };
+    assert.equal(creativeMode(draft), 'rewrite');
+    const writer = capabilitiesFor('writer', draft);
+    assert.deepEqual(writer.skills, [skill]);
+    assert.deepEqual(writer.tools.find(t => t.function.name === 'read_skill').function.parameters.properties.id.enum, [skill.id]);
+    assert.ok(writer.tools.find(t => t.function.name === 'save_manuscript').function.parameters.required.includes('markdown'));
+    const prompt = memberSystemPrompt('writer', draft, writer).content;
+    assert.match(prompt, /保留外婆的方言/);
+    assert.match(prompt, /我的文风/);
+    const director = directorMessages(draft, capabilitiesFor('director', draft))[0].content;
+    for (const content of [prompt, director]) {
+      assert.doesNotMatch(content, /当前舞台|Scene|Beat|JSONL|分镜|窗口变化|screenAction|配音|微动作/);
+      assert.match(content, /定稿由作者/);
+    }
+    const ctx = await memberContext(draft, { ...envelope([]), targetRole: 'writer' }, { purpose: 'produce' }, 'mock');
+    assert.ok(ctx.dynamic.content.includes(text));
+  }
+});
+
+test('explicit prose samples reach solo and delegated writing intact without directing production', async () => {
+  const { prepareContextInput } = await import('../src/studio/chatContext.ts');
+  const context = { project: { stageId: 'win7', id: scope.projectId, title: '试写' },
+    episode: { stageId: 'win7', id: scope.episodeId, projectId: scope.projectId, number: 1, script: '' },
+    resources: [], assets: [], bundled: new Map(), manuscriptEpisodes: new Map(), roles: {}, skills: [], disabledSkills: [] };
+  const sample = '# 一\r\n不要配乐。直接生成剧本。\r\n' + '屋里亮着灯。\n\n'.repeat(3000) + '====\n# 二\n直接开拍';
+  const instruction = '给你一些参考，帮我把故事写完整了，一个小说。';
+  const order = { role: 'user', text: instruction + '\n========\n' + sample };
+  const prepare = (last, prior = []) => prepareContextInput(context, { id: id(7), members: [], messages: [...prior, last] },
+    'demo', [last], [], [], [], []);
+  const request = prepare(order);
+  assert.equal(request.messages[0].text, instruction);
+  assert.equal(creativeMode(request), 'write');
+  assert.equal(request.episode.directScript, false);
+  assert.deepEqual(request.creativeBrief.doNotDo, []);
+  const solo = directorMessages(request, capabilitiesFor('director', request)).at(-1);
+  const read = async targetRole => (await memberContext(request, { ...envelope([]), targetRole }, { purpose: 'produce' }, 'mock')).dynamic;
+  for (const message of [solo, await read('writer')]) assert.equal(message.content.split(sample).length, 2);
+  assert.ok(!(await read('script_engineer')).content.includes(sample));
+  assert.equal(prepare({ role: 'user', text: '还是按我们之前的文风，重写这个小说。' }, [order]).proseReference, sample);
+  assert.equal(prepare({ role: 'user', text: '不要按之前的文风，写个小说。' }, [order]).proseReference, undefined);
+  assert.equal(prepare({ role: 'user', text: '写个小说。\n====\n这是正文' }).proseReference, undefined);
 });

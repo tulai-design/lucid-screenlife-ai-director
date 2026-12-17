@@ -15,7 +15,7 @@ import { prepareProjectBible } from './projectBible';
 import { cancelHandoffs } from './handoffStore';
 import { artifactIssues, manuscriptMarkdown } from '../director/artifactValidation';
 import { bibleProposalSchema, episodeLinkSchema, publicationLinkSchema } from '../director/seriesWorkspace';
-import { creativeMode, draftViewRequest, roughCutSource, writingMode } from '../director/creationIntent';
+import { creativeMode, draftViewRequest, prosePaste, roughCutSource, writingMode } from '../director/creationIntent';
 import { listArtifacts, readArtifact, saveArtifact } from './artifactStore';
 import { artifactCandidates, persistCandidate, persistTrial } from './productionArtifacts';
 import type { WorkspaceResult } from '../director/workspaceTools';
@@ -621,14 +621,15 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     }
     const cuts = saved.messages.filter(item => item.proposal?.roughCut);
     const rejected = new Set(cuts.filter(item => item.proposal?.status === 'rejected').map(item => item.proposal?.artifacts?.candidate.id));
-    const version = /(?:^|按|改|在|用|基于|粗剪|导出|\s)v\s*(\d+)(?![\d.])/i.exec(history.at(-1)?.text ?? '');
+    const command = prosePaste(history.at(-1)?.text ?? '').request;
+    const version = /(?:^|按|改|在|用|基于|粗剪|导出|\s)v\s*(\d+)(?![\d.])/i.exec(command);
     const target = version ? cuts[Number(version[1]) - 1] : cuts.find(item => item.id === saved.previewedCutId);
-    const namedCut = version || target && /这版|这一版|正在预览|刚才那版/.test(user.text);
-    if (namedCut && (cuts.length || /粗剪/.test(user.text)) && !isCurrentAppliedCut(episode, target?.proposal, framing)) {
+    const namedCut = version || target && /这版|这一版|正在预览|刚才那版/.test(command);
+    if (namedCut && (cuts.length || /粗剪/.test(command)) && !isCurrentAppliedCut(episode, target?.proposal, framing)) {
       exportConflict = target ? '指定的粗剪与本集已保存剧本不一致。请先应用目标版本，再导出。' : '找不到指定的粗剪版本，请检查版本号。';
     }
     const preferred = target?.proposal?.artifacts?.candidate.id;
-    const applied = version && targetsBeat(history.at(-1)?.text ?? '') && isCurrentAppliedCut(episode, target?.proposal, framing)
+    const applied = version && targetsBeat(command) && isCurrentAppliedCut(episode, target?.proposal, framing)
       ? target?.proposal : undefined;
     const available = snapshot?.scriptCandidates ?? await artifactCandidates(project.id, episode.id, applied?.baseRevision ?? episode.revision, chatId, { preferred, rejected });
     const input = prepareContextInput({ ...context, roles: chatRoles(context.roles, saved) }, saved, message.model, history,
@@ -645,14 +646,17 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       input.scriptCandidates = [];
       input.messages = history.slice(-1);
     }
-    if (snapshot) input.reviewDraft = snapshot.reviewDraft;
+    if (snapshot) {
+      input.reviewDraft = snapshot.reviewDraft;
+      input.proseReference = snapshot.proseReference;
+    }
     const mode = creativeMode(input);
-    const targetDraft = reviewTarget(saved.messages, resources, episode, user.text);
-    const viewingDraft = draftViewRequest(user.text) && (!available.length || /稿|编剧|正文/.test(user.text));
-    const missingDraft = mode === 'revise' || mode === 'rewrite' && targetDraft.explicit && /原稿|稿子|编剧/.test(user.text) ||
-      viewingDraft && (targetDraft.versions.length || /原稿|稿子/.test(user.text));
+    const targetDraft = reviewTarget(saved.messages, resources, episode, command);
+    const viewingDraft = draftViewRequest(command) && (!available.length || /稿|编剧|正文/.test(command));
+    const missingDraft = mode === 'revise' || mode === 'rewrite' && targetDraft.explicit && /原稿|稿子|编剧/.test(command) ||
+      viewingDraft && (targetDraft.versions.length || /原稿|稿子/.test(command));
     const ambiguousEdit = targetDraft.available.length > 1 && (mode === 'rewrite' ||
-      !available.length && mode !== 'cut' && /修改|换成|改成|试试用/.test(user.text));
+      !available.length && mode !== 'cut' && /修改|换成|改成|试试用/.test(command));
     if (!snapshot && !input.visualDecision && !input.manuscriptDecision && !input.designDecision && !input.reviewDraft && (missingDraft || ambiguousEdit)) {
       const choices = targetDraft.versions.map((ref, i) => {
         const draft = targetDraft.available.find(item => sameArtifact(item.artifact, ref));

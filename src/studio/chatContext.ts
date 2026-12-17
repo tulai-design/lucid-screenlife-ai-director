@@ -2,7 +2,7 @@ import { productionStageFor } from '../stages/production.ts';
 import { reviewDubbing, voiceReviewSummary } from './dubbingReview.ts';
 import { stageBinding } from '../stages/registry.ts';
 import { reviewTarget } from './manuscriptReview.ts';
-import { creativeMode, writingMode } from '../director/creationIntent.ts';
+import { creativeMode, prosePaste, wantsProse, writingMode } from '../director/creationIntent.ts';
 import { authorBrief, creativeBrief, creativeBriefSchema } from '../director/creativeBrief.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import { AGENT_ASSET_CATALOG_LIMIT, EPISODE_TITLE_LIMIT, MANUSCRIPT_CATALOG_LIMIT, MANUSCRIPT_REASON_LIMIT, MANUSCRIPT_TEXT_LIMIT, SPECIALIST_ROLES, STUDIO_ROLES,
@@ -161,20 +161,32 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
     ...[...bundled.values()].map(({ ref, name, type }) => ({ ref, name, type })),
     ...context.assets.map(({ id, name, type }) => ({ ref: `asset:${id}`, name: name.slice(0, 255), type })),
   ].slice(0, AGENT_ASSET_CATALOG_LIMIT);
-  const request = history.at(-1)?.text ?? '';
+  const raw = history.at(-1)?.text ?? '';
+  const { request, reference } = prosePaste(raw);
+  const messages = history.map(message => message.role === 'user'
+    ? { ...message, text: prosePaste(message.text).request } : message);
+  // Compaction keeps the original messages locally. Only reuse a sample on explicit request.
+  let proseReference = reference;
+  if (!reference && wantsProse(request) && /(?:^|[，。！,\s])(?:还是|继续|请)?(?:沿用|按|照|用|参考)(?:我们)?(?:之前|上次|刚才|前面)的(?:文风|范文|参考文章)/.test(request)) {
+    for (const item of chat.messages.slice().reverse()) {
+      if (item.role !== 'user') continue;
+      proseReference = prosePaste(item.text).reference;
+      if (proseReference) break;
+    }
+  }
   const target = reviewTarget(chat.messages, resources, episode, request);
   if (episode.stageId !== project.stageId || episode.projectId !== project.id) throw new Error('当前剧集与项目舞台不一致');
   const input: AgentInput = {
     stageBinding: stageBinding(project.stageId),
     reviewDraft: target.selected?.artifact,
     chatId: chat.id, creativeBrief: authorBrief(request),
-    protocolVersion: PRODUCTION_PROTOCOL, artifacts: [], artifactScope: { projectId: project.id, episodeId: episode.id, runId: crypto.randomUUID() }, profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages: history, assets,
+    protocolVersion: PRODUCTION_PROTOCOL, artifacts: [], artifactScope: { projectId: project.id, episodeId: episode.id, runId: crypto.randomUUID() }, profileId, reasoningEffort: context.reasoningEffort, title: project.title, projectDescription: project.description, script: episode.script, messages, proseReference, assets,
     contextSummary: activeSummary(chat)?.text,
     scriptCandidates,
     episode: {
       baseRevision: episode.revision, number: episode.number, title: episode.title, summary: episode.summary,
-      directScript: episode.directScript || wantsDirectScript([...chat.messages.flatMap(message => message.role === 'user' ? [{ role: 'user' as const, text: message.text }] : []),
-        ...history.slice(-1)]),
+      directScript: episode.directScript || wantsDirectScript([...chat.messages.flatMap(message => message.role === 'user' ? [{ role: 'user' as const, text: prosePaste(message.text).request }] : []),
+        ...messages.slice(-1)]),
       manuscript: manuscript?.kind === 'manuscript' ? { title: manuscript.title, text: manuscript.text, artifact: manuscript.artifact } : undefined,
     },
     research: research.map(({ title, url, snippet }) => ({ title, url, snippet })),
@@ -192,11 +204,11 @@ export function prepareContextInput(context: InputContext, chat: StudioChat, pro
     // Keep author choices across compaction, excluding assistant suggestions, dialogue and transient commands.
     const prior = chat.messages.filter(item => item.role === 'user' && !item.visualDecision && !item.manuscriptDecision && !item.designPick);
     let brief = input.creativeBrief;
-    if (prior.at(-1)?.text === request) prior.pop();
+    if (prior.at(-1)?.text === raw) prior.pop();
     if (/^(?:新故事|换个故事|另起一个故事|忘掉之前的要求)/.test(request.trim())) return input;
     for (const item of prior.reverse()) {
       if (/^(?:请)?(?:忘掉|取消|清除|忽略)(?:之前|原来|原有)的?(?:要求|限制|禁区|取舍)|^(?:新故事|换个故事|另起一个故事)/.test(item.text.trim())) break;
-      const part = authorBrief(item.text);
+      const part = authorBrief(prosePaste(item.text).request);
       const combined = creativeBriefSchema.safeParse({ creativeIntent: [...new Set([part.creativeIntent, brief.creativeIntent].filter(Boolean))].join('\n'), doNotDo: [...new Set([...part.doNotDo, ...brief.doNotDo])] });
       if (combined.success) brief = creativeBrief(combined.data);
     }

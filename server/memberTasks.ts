@@ -149,7 +149,7 @@ export class MemberTasks {
     const key = await hashContract({ chatId: input.chatId, ...brief, bible: input.projectBible ? artifactRef(input.projectBible) : null, projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId, role: draft.member,
       // A proposal is collected in memory for this turn. A prior task summary cannot substitute its contents.
       ...(mode === 'plan' && { planRun: input.artifactScope.runId }),
-      ...(writer && draft.purpose === 'produce' && { authorRequest: input.messages.at(-1)?.text, writingRun: input.artifactScope.runId }),
+      ...(writer && draft.purpose === 'produce' && { authorRequest: input.messages.at(-1)?.text, proseReference: input.proseReference, writingRun: input.artifactScope.runId }),
       ...(draft.member === 'script_engineer' && { baseRevision: input.episode?.baseRevision ?? null }),
       ...(draft.member === 'art_director' && { images: await hashContract(input.assets.filter(asset => asset.image)) }),
       sceneScope, refs, permissionHash, ...(readOnly && { readOnly }), ...(episodeScriptHash && { episodeScriptHash }), framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
