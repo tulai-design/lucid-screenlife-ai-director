@@ -1,0 +1,20 @@
+.ip-stack,.ip-stack > .ip-scene { position:absolute; inset:0; overflow:hidden; isolation:isolate; }
+.ip-stack .ip-scene[inert] { pointer-events:none; }
+.ip-stack[data-move=pop] .ip-scene[inert],.ip-stack[data-move=push] .ip-scene:not([inert]) { z-index:1; box-shadow:-4px 0 18px #0001; }
+@media (prefers-reduced-motion:no-preference) {
+  .ip-im-menu div { transform-origin:90% top; animation:ip-menu-in .21s cubic-bezier(.2,.85,.22,1.12); }
+  .ip-im .ip-attachments,.ip-im .ip-im-tools,.ip-im .ip-im-quick { animation:ip-rise .25s ease-out; }
+  .ip-im [data-match=true] p,.ip-im .ip-im-log > div:last-child[data-mine=true] { transform-origin:bottom right; animation:ip-menu-in .23s ease-out; }
+  .ip-video button,.ip-im button { transition:color .18s,background-color .18s,opacity .12s; }
+  .ip-video .ip-v-tabs [aria-pressed=true]::after,.ip-video .ip-bv-tabs [aria-pressed=true]::after { animation:ip-underline .24s ease-out; }
+  .ip-video .ip-dy-actions [aria-pressed=true] svg,.ip-video .ip-bv-react [aria-pressed=true] svg,
+  .ip-video .ip-v-comments [aria-pressed=true] svg,.ip-im .ip-im-posts [aria-pressed=true] svg { animation:ip-pulse .43s cubic-bezier(.22,.9,.35,1); }
+  .ip-video footer [aria-pressed=true] svg,.ip-im footer [aria-pressed=true] svg { animation:ip-pulse .35s ease; }
+  .ip-im-row [data-slot=switch] > span { transition:transform .23s cubic-bezier(.2,.77,.3,1); }
+  .ip-v-player .ip-v-play > svg { animation:ip-pause-in .2s ease-out; }
+}
+@keyframes ip-rise { from { transform:translateY(75%); } }
+@keyframes ip-menu-in { from { opacity:0; transform:scale(.82); } }
+@keyframes ip-pulse { 0% { transform:scale(.78); } 36% { transform:scale(1.28); } 69% { transform:scale(.95); } 100% { transform:scale(1); } }
+@keyframes ip-pause-in { from { opacity:0; transform:scale(1.45); } }
+@keyframes ip-underline { from { transform:scaleX(.25); opacity:.4; } }

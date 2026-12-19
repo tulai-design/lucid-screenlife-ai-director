@@ -46,6 +46,13 @@
   --base: 42 23 47;
 }
 
+.simulator-scene[data-stage='iphone'] {
+  --tint: 255 202 190;
+  --base: 19 27 47;
+}
+
+[data-stage='iphone'] .simulator-backdrop { object-position: 71% 45%; }
+
 .simulator-art,
 .simulator-art::before,
 .simulator-art::after {

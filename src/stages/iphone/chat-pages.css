@@ -1,0 +1,141 @@
+.ip-im { position:relative; letter-spacing:0; }
+.ip-im[data-brand=qq] { background:linear-gradient(130deg,#d7e9ff 0%,#f0edff 22%,var(--base) 48%); }
+.ip-screen[data-dark=true] .ip-im[data-brand=qq],.ip-im[data-brand=qq][data-room=true] { background:var(--base); }
+.ip-im .ip-im-search,.ip-im-query { display:flex; gap:5px; align-items:center; font-size:16px; margin:6px 8px 9px; background:var(--card); height:36px; border-radius:7px; color:var(--secondary); flex:none; }
+.ip-im[data-brand=qq] .ip-im-search { border-radius:10px; margin:5px 12px 10px; }
+.ip-im-query { padding:0 12px; }
+.ip-im-query input { width:100%; color:var(--ink); height:100%; }
+.ip-im-list [data-top=true] { background:color-mix(in srgb,var(--base) 70%,var(--card)); }
+.ip-im-list i[data-muted=true] { min-width:10px; height:10px; top:-3px; right:-3px; }
+.ip-im-list button span > svg { position:absolute; bottom:14px; right:16px; color:var(--secondary); }
+.ip-im-mosaic { width:45px; height:45px; display:grid; grid-template-columns:1fr 1fr; padding:3px; gap:2px; border-radius:6px; background:var(--fill); }
+.ip-im-list .ip-im-mosaic img { width:100%; height:18.5px; border-radius:2px; }
+.ip-im[data-brand=wechat] .ip-im-log { padding:9px 12px; }
+.ip-im[data-brand=wechat] .ip-im-log .ip-im-face { width:38px; height:38px; border-radius:4px; }
+.ip-im[data-brand=wechat] .ip-im-log > div > div { max-width:74%; }
+.ip-im[data-brand=wechat] > footer { padding-inline:11px; }
+.ip-im[data-brand=wechat] > footer svg { width:24px; height:24px; }
+.ip-im[data-brand=wechat] .ip-im-compose { margin-bottom:-34px; padding-bottom:42px; }
+.ip-im-log [data-match=true] p { box-shadow:0 0 0 2px var(--accent); }
+.ip-im-tools { display:flex; justify-content:space-around; background:var(--bar); padding:52px 14px 45px; }
+.ip-im-tools button { flex-direction:column; gap:7px; color:var(--secondary); font-size:13px; }
+.ip-im-tools svg { width:61px; height:61px; border-radius:13px; padding:15px; color:var(--ink); background:var(--card); }
+.ip-im .ip-im-row { justify-content:start; text-align:left; display:flex; align-items:center; gap:16px; width:100%; padding:0 16px; min-height:56px; background:var(--card); position:relative; }
+.ip-im-row:not(:last-child)::after,.ip-im-person:not(:last-child)::after { content:''; position:absolute; bottom:0; right:0; left:16px; height:.5px; background:var(--rule); }
+.ip-im-row:has(svg:first-child)::after { left:55px; }
+.ip-im-row > span { flex:1; min-width:0; overflow-wrap:anywhere; padding:12px 0; }
+.ip-im-row > span small,.ip-im-person small { display:block; font-size:13px; color:var(--secondary); margin-top:4px; }
+.ip-im-row > svg:last-child { color:var(--secondary); margin-left:-9px; }
+.ip-im-row > em { font-style:normal; display:flex; align-items:center; gap:4px; color:var(--secondary); font-size:15px; }
+.ip-im-row > em img { width:48px; height:48px; }
+.ip-im-row > em .ip-im-face { width:33px; height:33px; }
+.ip-im-row:has(em img) { min-height:73px; }
+.ip-im-more .ip-im-row { min-height:56px; }
+.ip-im-label { font-weight:400; color:var(--secondary); margin:14px 17px 7px; font-size:14px; }
+.ip-im-block { margin-bottom:9px; }
+.ip-im[data-brand=qq] .ip-im-block { border-radius:15px; overflow:hidden; margin:10px 12px; }
+.ip-im-empty { color:var(--secondary); padding:25px; font-size:15px; text-align:center; }
+.ip-im .ip-im-person { width:100%; justify-content:start; position:relative; padding-left:16px; gap:13px; text-align:left; height:57px; background:var(--card); }
+.ip-im-person > span:first-child { display:grid; place-items:center; width:40px; height:40px; border-radius:6px; }
+.ip-im .ip-im-person::after { left:69px; }
+.ip-wx-directory h3 { font-size:14px; font-weight:400; line-height:30px; padding:0 16px; color:var(--secondary); }
+.ip-wx-directory aside { position:absolute; top:234px; right:1px; display:flex; flex-direction:column; }
+.ip-wx-directory aside button { font-size:10px; height:17px; width:21px; font-weight:550; }
+.ip-im[data-page=我],.ip-im[data-page=个人资料] { background:linear-gradient(var(--card) 190px,var(--base) 190px); }
+.ip-wx-id { background:var(--card); margin-bottom:9px; padding:42px 17px 30px 22px; }
+.ip-wx-id button:first-child { width:100%; text-align:left; gap:12px; color:var(--secondary); }
+.ip-wx-id .ip-im-face { height:65px; width:65px; border-radius:9px; margin-right:5px; }
+.ip-wx-id span { flex:1; color:var(--ink); font-size:22px; font-weight:600; }
+.ip-wx-id small { display:block; color:var(--secondary); margin-top:10px; font-size:15px; font-weight:400; }
+.ip-wx-id button:last-child,.ip-qq-side aside > button:nth-child(2) { border-radius:22px; padding:4px 11px; color:var(--secondary); border:1px solid var(--rule); margin:9px 0 0 81px; font-size:13px; }
+.ip-im-menu,.ip-qq-side { position:absolute; inset:0; z-index:2; }
+.ip-im-menu > button,.ip-qq-side > button { position:absolute; inset:0; }
+.ip-im-menu div { position:absolute; right:9px; top:105px; width:158px; background:#494949; color:white; border-radius:9px; padding:0 15px; }
+.ip-im-menu div::before { content:''; background:inherit; width:14px; height:14px; right:14px; position:absolute; top:-6px; transform:rotate(45deg); }
+.ip-im-menu div button { width:100%; height:50px; font-size:16px; gap:14px; justify-content:flex-start; }
+.ip-im-menu button+button { border-top:1px solid #fff2; }
+.ip-qq-discover nav,.ip-qq-contacts nav,.ip-qq-side footer,.ip-im-posts nav { display:flex; background:var(--card); padding:14px; gap:12px; justify-content:space-around; }
+.ip-qq-discover nav button,.ip-qq-side footer button { flex-direction:column; gap:8px; font-size:14px; }
+.ip-qq-contacts nav { border-radius:20px 20px 0 0; color:var(--secondary); }
+.ip-qq-contacts nav [aria-pressed=true] { color:var(--accent); font-weight:600; }
+.ip-qq-contacts section > button[aria-expanded] { background:var(--card); width:100%; padding:13px; gap:5px; }
+.ip-qq-contacts section > button[aria-expanded] small { margin-left:auto; color:var(--secondary); }
+.ip-qq-contacts .ip-im-person { height:70px; }
+.ip-qq-contacts img.ip-im-face { width:48px; height:48px; }
+.ip-qq-side { background:#03081061; }
+.ip-qq-side aside { width:312px; position:absolute; inset:0 auto 0 0; padding:95px 6px 45px; display:flex; flex-direction:column; align-items:start; background:linear-gradient(150deg,#68c5ff6b,transparent 35%),var(--base); }
+.ip-qq-side aside > button:first-child { margin-left:16px; width:267px; text-align:left; gap:12px; font-size:24px; }
+.ip-qq-side aside img { width:65px; height:65px; border:2px solid white; }
+.ip-qq-side aside b { flex:1; }
+.ip-qq-side aside small { display:block; margin-top:6px; font-size:14px; }
+.ip-qq-side aside > button:nth-child(2) { background:var(--card); color:inherit; border:0; gap:6px; margin-left:22px; }
+.ip-qq-side aside button > span:empty { width:8px; height:8px; background:#1dcf7f; border-radius:50%; }
+.ip-qq-side p { padding:17px 22px; font-size:15px; }
+.ip-qq-side .ip-im-block { width:calc(100% - 24px); }
+.ip-qq-side footer { background:none; width:100%; margin-top:auto; }
+.ip-im-row [data-slot=switch] { height:30px; width:50px; justify-content:start; padding:2px; border-radius:18px; background:#8884; }
+.ip-im-row [data-slot=switch] > span { width:26px; height:26px; background:white; border-radius:50%; box-shadow:0 1px 4px #1113; }
+.ip-im-row [data-state=checked] { background:var(--accent); }
+.ip-im-row [data-state=checked] span { transform:translateX(20px); }
+.ip-im-roster { background:var(--card); display:grid; grid-template-columns:repeat(5,1fr); gap:17px 8px; padding:22px 13px; }
+.ip-im-roster button { flex-direction:column; font-size:12px; gap:6px; color:var(--secondary); }
+.ip-im-roster img,.ip-im-roster svg { width:52px; height:52px; }
+.ip-im-roster svg { padding:10px; border:1px dashed; border-radius:8px; margin-bottom:auto; }
+.ip-card-top { display:flex; gap:17px; background:var(--card); padding:20px 23px 30px; }
+.ip-card-top b { font-size:22px; }
+.ip-card-top img { width:64px; height:64px; }
+.ip-card-top small,.ip-im-about small { color:var(--secondary); display:block; margin-top:6px; font-size:15px; }
+.ip-im-profile-actions button { width:100%; height:56px; background:var(--card); color:#586c92; gap:7px; border-bottom:.5px solid var(--rule); font-weight:500; }
+.ip-qq-wall { height:157px; background-size:cover; background-position:center; }
+.ip-qq-card .ip-card-top img { margin-top:-46px; width:87px; height:87px; border:3px solid white; }
+.ip-qq-card .ip-im-profile-actions { display:flex; gap:10px; padding:16px; }
+.ip-qq-card .ip-im-profile-actions button { border-radius:12px; height:46px; color:inherit; }
+.ip-qq-card .ip-im-profile-actions button:first-child { background:var(--accent); color:white; }
+.ip-im-about,.ip-balance,.ip-wx-services button,.ip-wx-scan { display:flex; flex-direction:column; align-items:center; gap:14px; padding:60px 0; font-size:22px; }
+.ip-im-about img { width:82px; height:82px; border-radius:18px; }
+.ip-balance strong { font-size:37px; }
+.ip-wx-services { display:flex; background:#36ab80; border-radius:12px; color:white; margin:10px; }
+.ip-wx-services button { font-size:18px; padding:28px 0; flex:1; justify-content:start; }
+.ip-wx-services svg { width:35px; height:35px; }
+.ip-wx-services small { opacity:.75; }
+.ip-im-status,.ip-im-album,.ip-im-faces,.ip-post-compose > div { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
+.ip-im-status,.ip-im-faces { gap:10px; padding:14px; }
+.ip-im-status button { background:var(--card); border-radius:15px; flex-direction:column; gap:10px; padding:15px 4px; font-size:15px; }
+.ip-im-status button[aria-pressed=true] { color:var(--accent); box-shadow:inset 0 0 0 1px; }
+.ip-im-status span { font-size:25px; }
+.ip-im-album img { width:128px; height:128px; }
+.ip-im-faces { grid-template-columns:repeat(4,1fr); font-size:44px; gap:24px 10px; }
+.ip-im-faces .ip-face-big { position:absolute; inset:200px 60px 360px; background:var(--card); border-radius:24px; font-size:125px; box-shadow:0 0 45px #0003; }
+.ip-wx-scan { height:100%; background-size:cover; justify-content:center; color:white; }
+.ip-wx-scan button { gap:7px; font-size:16px; padding:10px 20px; background:#0007; border-radius:44px; }
+.ip-im-stream section { padding:15px; margin-bottom:12px; background:var(--card); }
+.ip-im-stream b { display:flex; align-items:center; gap:12px; }
+.ip-im-stream p { margin:12px 0; }
+.ip-im-stream button { width:100%; position:relative; }
+.ip-im-stream button :is(video,img) { width:100%; height:385px; object-fit:cover; border-radius:9px; }
+.ip-im-stream button span { position:absolute; color:white; font-size:50px; }
+.ip-im > .ip-feed-head { position:absolute; top:59px; width:100%; z-index:1; color:white; background:linear-gradient(#0005,transparent); }
+.ip-im-posts { margin-top:-59px; }
+.ip-im-posts > div { height:308px; }
+.ip-im-posts[data-qq=true] { background:var(--base); }
+.ip-im-posts[data-qq=true] > div { margin:0; height:240px; justify-content:start; flex-direction:row-reverse; padding:0 18px 16px; }
+.ip-im-posts[data-qq=true] > div img { margin:0; }
+.ip-im-posts nav { font-size:15px; }
+.ip-im-posts[data-qq=true] article { background:var(--card); margin:10px; border-radius:14px; font-size:16px; }
+.ip-im-posts[data-qq=true] article div img { width:278px; }
+.ip-im-posts .ip-post-photo { max-width:100%; }
+.ip-im > .ip-post-head,.ip-post-compose { background:var(--card); }
+.ip-im .ip-post-head button:first-child { left:16px; }
+.ip-im .ip-post-head .ip-im-send { background:var(--accent); color:white; border-radius:6px; height:32px; padding:0 14px; }
+.ip-post-compose { padding:24px; }
+.ip-post-compose input { width:100%; height:42px; margin-bottom:45px; }
+.ip-post-compose > button { background:var(--base); width:108px; height:108px; margin-bottom:18px; }
+.ip-post-compose img { width:108px; height:108px; }
+.ip-post-compose > button svg { width:48px; height:48px; color:var(--secondary); stroke-width:1.2; }
+.ip-post-compose p { border-top:.5px solid var(--rule); padding:18px 0; display:flex; gap:12px; }
+.ip-screen:has(.ip-content .ip-feed-head) .ip-status { color:white; }
+
+.ip-qq-side > button { left:312px; }
+.ip-im[data-brand=wechat] .ip-im-home-head:has(b:first-child) button { left:auto; }
+.ip-im[data-brand=wechat][data-page=发现] .ip-im-home-head button { display:none; }
+.ip-im .ip-im-log .ip-im-who { flex:none; }

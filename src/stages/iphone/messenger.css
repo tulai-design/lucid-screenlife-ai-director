@@ -1,0 +1,73 @@
+.ip-im { --accent:#07c160; --base:#ededed; --bar:#f7f7f7; background:var(--base); color:var(--ink); }
+.ip-im[data-brand=qq] { --base:#f1f2f6; --accent:#0099ff; --bar:#fff; }
+.ip-screen[data-dark=true] .ip-im { --base:#171717; --bar:#202020; --card:#29292c; }
+.ip-im > header { display:flex; justify-content:center; align-items:center; height:44px; flex:none; position:relative; }
+.ip-im > header b { font-weight:550; }
+.ip-im > header button { position:absolute; height:100%; min-width:38px; }
+.ip-im > header button:first-child { left:4px; }
+.ip-im > header button:last-child { right:9px; }
+.ip-im[data-brand=qq] > .ip-im-home-head { height:53px; }
+.ip-im[data-brand=qq] > header button:first-child { left:15px; gap:9px; text-align:left; }
+.ip-im > header small { font-size:11px; color:var(--secondary); display:block; }
+.ip-im > header small::before { content:''; display:inline-block; background:#29ce83; width:8px; height:8px; border-radius:50%; margin-right:4px; }
+.ip-im-face { width:40px; height:40px; border-radius:6px; flex:none; }
+.ip-im[data-brand=qq] .ip-im-face { border-radius:50%; }
+.ip-im-list { background:var(--card); }
+.ip-im-list > button { width:100%; display:flex; gap:13px; padding-left:16px; text-align:left; }
+.ip-im-list > button > span { position:relative; }
+.ip-im-list .ip-im-face { width:45px; height:45px; }
+.ip-im-list > button > span:last-child { flex:1; min-width:0; height:68px; border-bottom:.5px solid var(--rule); display:flex; flex-direction:column; justify-content:center; gap:4px; }
+.ip-im-list b { font-size:16px; font-weight:450; }
+.ip-im-list time { position:absolute; right:15px; top:14px; font-size:12px; color:#a3a3a3; }
+.ip-im-list small { font-size:13px; color:#999; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; padding-right:30px; }
+.ip-im i { position:absolute; display:grid; place-items:center; top:-6px; right:-6px; min-width:18px; height:18px; font-style:normal; font-size:12px; background:#fa5151; color:white; border-radius:10px; }
+.ip-im[data-brand=qq] .ip-im-list { border-radius:18px 18px 0 0; }
+.ip-im[data-brand=qq] .ip-im-list i { top:36px; right:14px; }
+.ip-im[data-brand=qq] .ip-im-list .ip-im-face { width:48px; height:48px; }
+.ip-im[data-brand=qq] .ip-im-list > button > span:last-child { border-bottom:0; height:67px; }
+.ip-im > footer { display:flex; border-top:.5px solid var(--rule); background:var(--bar); padding:5px 0 35px; margin-bottom:-34px; flex:none; }
+.ip-im > footer button { flex:1; flex-direction:column; gap:3px; font-size:10px; position:relative; height:46px; }
+.ip-im > footer svg { width:26px; height:26px; stroke-width:1.65; }
+.ip-im > footer button[aria-pressed=true] { color:var(--accent); }
+.ip-im > footer i { top:-3px; right:calc(50% - 24px); }
+.ip-im[data-room=true] > header { border-bottom:.5px solid var(--rule); }
+.ip-im-log { padding:12px; }
+.ip-im-log time { display:block; text-align:center; font-size:13px; color:var(--secondary); }
+.ip-im-log > div { display:flex; align-items:start; margin:15px 0; gap:11px; }
+.ip-im-log > div[data-mine=true] { flex-direction:row-reverse; }
+.ip-im-log > div > div { max-width:70%; overflow-wrap:anywhere; }
+.ip-im-log small { display:block; color:var(--secondary); font-size:12px; margin-bottom:4px; }
+.ip-im-log p { background:var(--card); font-size:16px; line-height:22px; padding:8px 12px; border-radius:5px; position:relative; white-space:pre-wrap; }
+.ip-im[data-brand=wechat] .ip-im-log p::before { position:absolute; top:15px; left:-4px; width:9px; height:9px; transform:rotate(45deg); background:inherit; content:''; }
+.ip-im-log [data-mine=true] p { background:#95ec69; color:#111; }
+.ip-im[data-brand=wechat] .ip-im-log [data-mine=true] p::before { right:-4px; left:auto; }
+.ip-im[data-brand=qq] .ip-im-log p { border-radius:14px; }
+.ip-im[data-brand=qq] .ip-im-log [data-mine=true] p { background:#009afe; color:#fff; }
+.ip-im-log button:not(.ip-im-who) img { width:172px; max-height:210px; border-radius:7px; }
+.ip-im-log .ip-im-link { flex-direction:column; gap:8px; width:200px; font-size:15px; text-align:left; background:var(--card); padding:12px; border-radius:8px; align-items:start; }
+.ip-im-link img { height:102px; }
+.ip-im-compose,.ip-im-actions { display:flex; background:var(--bar); gap:9px; align-items:center; padding:8px; flex:none; }
+.ip-im-compose { border-top:.5px solid var(--rule); }
+.ip-im-compose input { min-width:0; flex:1; font-size:17px; height:39px; padding:0 9px; background:var(--card); border-radius:6px; }
+.ip-im-compose button { width:29px; height:36px; }
+.ip-im-compose svg { height:27px; width:27px; stroke-width:1.6; }
+.ip-im-compose .ip-im-send { background:var(--accent); color:white; width:55px; border-radius:6px; }
+.ip-im[data-brand=qq] .ip-im-compose { background:none; border:none; padding:6px 12px; }
+.ip-im-actions { background:transparent; justify-content:space-between; padding:5px 18px 10px; }
+.ip-im .ip-attachments { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; flex:0 0 255px; }
+.ip-im .ip-attachments button { min-width:0; }
+.ip-im-quick { display:flex; flex-wrap:wrap; gap:12px 8px; padding:16px 10px; background:var(--bar); }
+.ip-im-quick button { min-width:39px; height:39px; font-size:23px; }
+.ip-im-posts { background:var(--card); }
+.ip-im-posts > div { display:flex; align-items:flex-end; justify-content:flex-end; background-size:cover; background-position:center; height:210px; margin-bottom:24px; gap:13px; color:white; font-weight:600; padding:10px 14px; }
+.ip-im-posts > div img { width:64px; height:64px; }
+.ip-im-posts > div img { margin-bottom:-28px; }
+.ip-im-posts article { display:flex; gap:10px; padding:15px; border-bottom:.5px solid var(--rule); }
+.ip-im-posts article > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.ip-im-posts b,.ip-im-comment { color:#5e789f; }
+.ip-im-posts p { margin:7px 0; }
+.ip-im-posts article div img { width:190px; max-height:245px; border-radius:3px; }
+.ip-im-posts article small { display:flex; align-items:center; color:var(--secondary); gap:12px; margin:10px 0; }
+.ip-im-posts small button:first-child { margin-left:auto; }
+.ip-im-posts [aria-pressed=true] { color:#f64b54; }
+.ip-im-comment { padding:6px 10px; background:var(--base); font-size:15px; }

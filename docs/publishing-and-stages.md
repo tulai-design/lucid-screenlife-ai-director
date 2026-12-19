@@ -9,6 +9,7 @@
 | `/studio/publications` | 登录正式导演台后查阅本站发布清单，复制链接或下架作品。 |
 | `/demo` 和 `/demo/studio` | 开启[体验入口](../README.md#体验入口配置)后，分别进入 15 秒引导和自由体验。 |
 | `/simulator` | 显示已注册的模拟器列表。列表只加载封面和介绍。 |
+| `/simulator/iphone` | 自由体验 [iPhone 16 和 iOS 18](iphone.md)。加上 `?screen=1` 可隐藏机身。尚未接入剧集制作。 |
 | `/simulator/galgame` | 游玩[互动短篇《夏末晴空》](galgame.md)，支持分支、回退与本地存档。 |
 | `/simulator/win7` | 自由体验 Windows 7，从开机开始。右上角可返回列表或进入导演台。 |
 | `/simulator/win7?story=autumn-camera-2010&autoplay=1&hud=0` | 内置作品直达播放。独立打开时按画幅包装一次，嵌入播放器时直接运行。 |

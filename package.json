@@ -28,6 +28,7 @@
     "test:studio-demo": "node .github/scripts/smoke-studio-demo.mjs",
     "test:galgame": "node --experimental-transform-types --test server/galgame.test.mjs && node .github/scripts/smoke-galgame.mjs",
     "test:stage-independence": "node .github/scripts/smoke-stage-independence.mjs",
+    "test:iphone": "node .github/scripts/smoke-iphone.mjs",
     "test:stage-evidence": "node .github/scripts/smoke-stage-evidence.mjs",
     "test:stage-media": "node .github/scripts/smoke-stage-media.mjs",
     "test:published-media": "node .github/scripts/smoke-published-media.mjs",

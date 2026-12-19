@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Monitor, Play } from 'lucide-react';
+import { ArrowRight, BookOpen, Monitor, Play, Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { PublishedEpisode, PublishedWork } from '../portfolio/publication';
 import { simulatorPath, STAGES, type StageId } from './registry';
@@ -44,7 +44,7 @@ export default function SimulatorList({ unavailable, works, onPreview, onPlay }:
           const showcase = showcases[stage.id];
           const example = works.find(work => work.id === showcase?.example);
           const backdrop = showcase?.backdrop ?? stage.cover;
-          const Icon = stage.id === 'galgame' ? BookOpen : Monitor;
+          const Icon = stage.id === 'galgame' ? BookOpen : stage.id === 'iphone' ? Smartphone : Monitor;
           return (
             <li
               key={stage.id}
