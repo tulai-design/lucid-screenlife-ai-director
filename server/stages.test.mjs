@@ -61,7 +61,10 @@ test('production stages have consistent authoring, renderer and Agent versions a
   const { agentProfiles } = await import('../src/stages/installed/agents.ts');
   const { productionAdapters } = await import('../src/stages/installed/adapters.ts');
   const ids = entries => entries.map(item => item.id).sort();
-  assert.deepEqual(ids(STAGES), ['galgame', 'iphone', 'win7']);
+  assert.deepEqual(ids(STAGES), ['galgame', 'iphone', 'macos', 'win7']);
+  assert.deepEqual(route('/simulator/macos'), { id: 'macos', mode: 'simulator' });
+  assert.equal(route('/stage/macos'), undefined);
+  assert.throws(() => stageBinding('macos'));
   assert.deepEqual(route('/simulator/iphone'), { id: 'iphone', mode: 'simulator' });
   assert.equal(route('/stage/iphone'), undefined);
   assert.throws(() => stageBinding('iphone'));

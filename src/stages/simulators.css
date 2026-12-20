@@ -46,12 +46,22 @@
   --base: 42 23 47;
 }
 
+.simulator-scene[data-stage='macos'] {
+  --tint: 157 210 255;
+  --base: 6 30 75;
+}
+
 .simulator-scene[data-stage='iphone'] {
   --tint: 255 202 190;
   --base: 19 27 47;
 }
 
 [data-stage='iphone'] .simulator-backdrop { object-position: 71% 45%; }
+[data-stage='macos'] .simulator-backdrop {
+  width: 73%;
+  object-position: center 42%;
+  mask-image: linear-gradient(90deg, transparent, black 27%);
+}
 
 .simulator-art,
 .simulator-art::before,

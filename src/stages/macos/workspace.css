@@ -1,0 +1,72 @@
+.ma-work { height:100%; display:flex; --accent:var(--blue); }
+.mac .ma-side { width:187px; padding:56px 11px 15px; flex:none; overflow:auto; }
+.ma-side button,.ma-side label { display:flex; align-items:center; justify-content:start; width:100%; padding:7px 10px; gap:8px; text-align:left; border-radius:10px; font-size:14px; }
+.ma-side button:hover { background:var(--wash); }
+.ma-side button[aria-pressed=true] { background:#606a801e; }
+.ma-side button svg { color:var(--accent); }
+.ma-side h4 { color:var(--muted); font-size:12px; font-weight:550; padding:11px 10px 5px; }
+.ma-side label,.ma-work header label { display:flex; align-items:center; gap:6px; padding:7px 11px; color:var(--muted); background:var(--wash); border-radius:20px; margin-bottom:12px; }
+.ma-side input,.ma-work header input { width:100%; font-size:13px; color:var(--ink); }
+.ma-work>section { flex:1; min-width:0; background:var(--paper); display:flex; flex-direction:column; }
+.ma-work header { flex:none; display:flex; align-items:center; gap:8px; padding:0 15px; height:54px; }
+.ma-work header b { flex:1; font-size:15px; }
+.ma-work header>button { padding:6px; border-radius:30px; }
+.ma-work header>button:hover { background:var(--wash); }
+.ma-work header>button svg { width:18px; height:18px; }
+.ma-work header label { margin:0; width:146px; }
+.ma-work footer { display:flex; align-items:center; justify-content:center; border-top:1px solid var(--line); color:var(--muted); height:28px; font-size:12px; }
+.ma-files { flex:1; padding:8px 18px; overflow:auto; }
+.ma-files button { padding:9px 6px; width:100%; display:flex; gap:8px; text-align:left; justify-content:start; border-radius:8px; }
+.ma-files img { width:24px; height:24px; object-fit:contain; }
+.ma-files span { white-space:normal; line-break:anywhere; border-radius:4px; padding:1px 3px; }
+.ma-files button[aria-pressed=true] span { background:var(--blue); color:white; }
+.ma-files[data-layout=icons] { display:grid; grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); gap:7px; align-content:start; }
+.ma-files[data-layout=icons] button { flex-direction:column; text-align:center; }
+.ma-files[data-layout=icons] img { width:67px; height:67px; object-fit:contain; }
+.ma-files[data-layout=icons] button[aria-pressed=true] img { border-radius:7px; background:var(--wash); }
+.ma-files[data-layout=list] button:nth-child(odd) { background:var(--soft); }
+.ma-files[data-layout=list] button[aria-pressed=true] { background:var(--blue); }
+.ma-files p { grid-column:1/-1; text-align:center; color:var(--muted); padding-top:20%; }
+.ma-preview header { padding-left:90px; background:var(--soft); }
+.ma-canvas { flex:1; min-height:0; overflow:auto; background:var(--soft); }
+.ma-canvas img { object-fit:contain; transition:rotate .23s,width .21s,height .21s; }
+.ma-photos { flex:1; overflow:auto; display:grid; grid-template-columns:repeat(4,1fr); align-content:start; gap:3px; padding:0 9px; }
+.ma-photos div { position:relative; min-width:0; aspect-ratio:1; }
+.ma-photos button:first-child,.ma-photos img { width:100%; height:100%; }
+.ma-photos button+button { position:absolute; bottom:6px; right:6px; color:white; filter:drop-shadow(0 0 3px #0006); }
+.mac .ma-notes aside { width:228px; }
+.ma-notes aside h3 { font-size:20px; padding:7px 11px 15px; }
+.ma-notes aside button { display:grid; padding:13px; gap:4px; }
+.ma-notes aside button[aria-pressed=true] { background:#f9bf2b66; }
+.ma-notes aside :is(b,small) { overflow:hidden; text-overflow:ellipsis; }
+.ma-notes small { color:var(--muted); font-size:12px; text-align:center; font-weight:400; }
+.ma-notes aside small { text-align:left; }
+.ma-notes textarea { flex:1; padding:18px 29px; font-size:15px; line-height:1.7; resize:none; }
+.ma-notes textarea::first-line { font-size:23px; font-weight:650; }
+.ma-agenda aside h3 { font-size:21px; margin:14px 8px; }
+.ma-agenda aside>div { background:#4e96ff2e; padding:10px; border-radius:11px; margin-top:19px; }
+.ma-agenda aside p { margin:8px 0; color:var(--muted); }
+.ma-agenda aside button { padding:5px 0; color:var(--blue); font-size:13px; }
+.ma-agenda form { padding:12px 5px; margin-top:18px; border-top:1px solid var(--line); }
+.ma-agenda input { background:var(--glass); padding:8px; border-radius:9px; }
+.ma-agenda header b { font-size:23px; }
+.ma-month { flex:1; min-height:0; display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); grid-template-rows:28px repeat(6,1fr); padding:4px 16px 17px; }
+.ma-month b { font-weight:500; text-align:right; padding-right:10px; }
+.ma-month button,.ma-month>span { flex-direction:column; justify-content:start; align-items:end; gap:3px; padding:4px; border-top:1px solid var(--line); border-right:1px solid var(--line); }
+.ma-month button:nth-child(7n),.ma-month button:nth-child(7n+1) { background:var(--wash); }
+.ma-month button span { width:23px; line-height:23px; border-radius:15px; }
+.ma-month button[aria-pressed=true] span { background:#ff433b; color:white; }
+.ma-month small { text-align:left; padding:2px 4px; background:#519cff29; border-radius:4px; width:100%; text-overflow:ellipsis; overflow:hidden; }
+.ma-settings aside section { display:flex; align-items:center; gap:10px; padding:4px 4px 20px; }
+.ma-settings aside img { width:49px; height:49px; border-radius:50%; }
+.ma-settings aside small { display:block; font-weight:400; color:var(--muted); }
+.ma-settings>section>div { overflow:auto; flex:1; padding:6px 20px 30px; }
+.ma-settings nav { display:flex; gap:11px; margin:11px 0 20px; }
+.ma-settings nav button { flex:1; min-width:0; border-radius:8px; }
+.ma-settings nav img { width:100%; height:88px; border-radius:8px; }
+.ma-settings nav [aria-pressed=true] { outline:3px solid var(--blue); outline-offset:2px; }
+.ma-settings article { background:var(--soft); border:1px solid var(--line); border-radius:14px; margin-bottom:14px; padding:0 13px; }
+.ma-settings article>div { display:flex; align-items:center; justify-content:space-between; min-height:46px; }
+.ma-settings article>div+div { border-top:1px solid var(--line); }
+.ma-settings article:last-child>div>:last-child { width:52%; }
+@container (max-width:810px) { .mac .ma-side { width:165px; } }
