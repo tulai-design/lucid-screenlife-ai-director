@@ -1,4 +1,5 @@
 import { creativeBriefSchema, delegationBrief } from './creativeBrief.ts';
+import { planFollowup, prosePaste } from './creationIntent.ts';
 import { z } from 'zod';
 import { DESIGN_AUTHOR, designAssetIds, artifactRefSchema, designSectionSchema, designSheetBodySchema, sameArtifact, type ArtifactRef } from './artifactProtocol.ts';
 import { revisionSchema, textSchema, uuidSchema } from './productionContract.ts';
@@ -10,7 +11,8 @@ export const designDraftSchema = z.strictObject({
   events: textSchema(12000).optional(), camera: textSchema(12000).optional(),
   visual: textSchema(12000).optional(), sound: textSchema(12000).optional(),
 }).refine(draft => DESIGN_SECTIONS.some(section => draft[section]), '请至少填写一个设计分区');
-export const directorDesignSchema = z.strictObject({ ...designDraftSchema.shape, ...delegationBrief });
+// The director can describe a choice. Only the author can turn it into a prohibition.
+export const directorDesignSchema = z.strictObject({ ...designDraftSchema.shape, creativeIntent: delegationBrief.creativeIntent });
 export type DesignDraft = z.infer<typeof designDraftSchema>;
 export type DesignBlock = z.infer<typeof designSheetBodySchema>['blocks'][number];
 export function designContribution(member: string, data: unknown) {
@@ -21,11 +23,10 @@ export function designContribution(member: string, data: unknown) {
 
 // A short planning instruction can refer to a story pasted on the previous turn.
 export function designRequest(history: { role: string; text: string }[]) {
-  const request = history.at(-1)?.text.trim() ?? '';
-  const direction = /^(?:先|帮我|请|给我|我|想|看|一下|一份|个|一版|只|做|出|拍摄|方案|分镜|设计包|别|不|要|开拍|吧|[，。！、,\s])+$/;
-  if (!direction.test(request)) return request;
-  const previous = history.slice(0, -1).reverse().find(item => item.role === 'user' && !direction.test(item.text));
-  return previous?.text.trim() || request;
+  const request = prosePaste(history.at(-1)?.text ?? '').request.trim();
+  if (!planFollowup(request)) return request;
+  const previous = history.slice(0, -1).reverse().find(item => item.role === 'user' && !planFollowup(item.text));
+  return previous ? prosePaste(previous.text).request.trim() || request : request;
 }
 
 export const designDecisionSchema = z.strictObject({

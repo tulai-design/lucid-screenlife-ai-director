@@ -1,4 +1,5 @@
 import type { AgentInput, AgentMessage } from './agentProtocol.ts';
+import { ordinalNumber } from './manuscriptEditing.ts';
 
 /** An acknowledgement after approval cannot authorize a new manuscript revision. */
 export function keepsApprovedManuscript(input: AgentInput) {
@@ -112,11 +113,63 @@ const DRAFT_EDIT = /修改|改为|改成|改一下|调整|换成|换为|换一�
 const STORY_REWRITE = /重写|另写|另起|推倒重来|重新(?:写|创作|构思|来一[版稿])|换个故事|再写一[篇版稿]|换一版/;
 const NON_STORY = /JSONL|正式剧本|粗剪|舞台|运镜|播放|试跑|脚本|权限|工具|配置|模型|成员|上传|资源库|发布|导出|素材|音频|视频|生成图|生图|画一[幅张]|画[男女]主|创建剧集|新建|新开|删除|定稿|存入|查询|搜索/i;
 
+const episodeProse = /写\s*(这[一]?集|本集|下一集|第\s*([一二三四五六七八九十两零\d]+)\s*集)的?(?:小说(?:正文)?|故事正文)[吧！!。\s]*$/;
+
 /** A novel as a deliverable, as opposed to a genre or the source of an adaptation. */
 export function wantsProse(request: string) {
   if (/写完整(?:了)?[，, ]+一[个篇部]小说(?:[。！!，,\s]|$)/.test(request) && !NO_WRITING.test(request)) return true;
+  if (!NO_WRITING.test(request) && !/我想(?:自己)?写|大纲|分场|剧本|脚本|改编/.test(request) &&
+      clauses(request).some(part => episodeProse.test(part))) return true;
   return clauses(request).some(part => !NO_WRITING.test(part) && !/我想(?:自己)?写|不要|不用|别写|大纲|分场|剧本|脚本|改编/.test(part) &&
-    /(?:出|来|写(?:[这那][个篇本部])?|给我|改成|整理成|创作)(?:一[个篇版份段]|个|篇)?(?:像|类似)?(?:小说(?:类似的|一样的|式的|形式的|体|正文|稿子?)?|故事正文|散文)(?:稿子?|的稿子|吧|给我|看看|[！!\s])*$/.test(part));
+    /(?:出|来|写(?:[这那][个篇本部])?|给我|改成|整理成|创作)(?:(?:一[个篇版份段部本]|个|篇)[\p{Script=Han}]{0,16}(?=小说)|(?:一[个篇版份段部本]|个|篇)?(?:像|类似)?)(?:小说(?:类似的|一样的|式的|形式的|体|正文|稿子?)?|故事正文|散文)(?:稿子?|的稿子|吧|给我|看看|[！!\s])*$/u.test(part));
+}
+
+const excludesSource = /(?:不用|不要|无需|不必|不想|禁止|别|不|先不)\s*(?:再)?(?:承接|沿用|延续|接着|参考|按|续写|接上|根据|基于|读|查阅|对照|核对|看|比较|用)/;
+const sourceClauses = (request: string) => request.split(/[，,。；;\n]/).filter(part => !excludesSource.test(part));
+
+/** Only collect explicitly named earlier episodes. Never silently expand a range. */
+export function earlierEpisodes(request: string, current: number) {
+  request = sourceClauses(request).join('，');
+  const numbers = new Set<number>();
+  if (/前几集|前面几集|所有前集|前[一二三四五六七八九十两\d]+集|第.{1,4}集?\s*(?:到|至|[-~])\s*第?.{1,4}集/.test(request.replace(/前一集/g, '上一集'))) {
+    throw new Error('请逐一指定要核对的集号，例如“对照第一集和第二集定稿，检查这版有没有穿帮”。');
+  }
+  if (/上一?集|前一集/.test(request)) numbers.add(current - 1);
+  for (const match of request.matchAll(/第\s*([一二三四五六七八九十两零\d]+)\s*集/g)) {
+    const n = ordinalNumber(match[1]);
+    if (n !== current) numbers.add(n);
+  }
+  if ([...numbers].some(n => !Number.isSafeInteger(n) || n < 1 || n >= current)) throw new Error('只能对照当前集之前已定稿的剧集，请核对集号。');
+  return numbers;
+}
+
+const continuation = /(?:承接|沿用|延续|接着|参考|按照?|续写|接上|根据|基于|读完|读一下|查阅)\s*(?:了|一下)?\s*(?:上[一]?集|前一集|前几集|前[一二三四五六七八九十两\d]+集|第\s*[一二三四五六七八九十两零\d]+\s*(?:集|到|至|[-~]))/;
+function continuesProse(request: string) {
+  return wantsProse(request) && !NO_WRITING.test(request) && !DISCUSSION.test(request) &&
+    !/剧本|改编|开拍|拍摄方案|新建|创建|重写/.test(request) &&
+    (sourceClauses(request).some(part => continuation.test(part)) ||
+      !excludesSource.test(request) && /(?:继续写|续写|接着写)\s*(?:本集|这一集|下一集|第[一二三四五六七八九十两\d]+集)的?(?:小说|故事正文)/.test(request));
+}
+
+export function continuationEpisodes(request: string, current: number) {
+  if (!wantsProse(request) || NO_WRITING.test(request) || DISCUSSION.test(request)) return [];
+  // Check the destination even when the author didn't ask for earlier material.
+  const targets = clauses(request).map(part => episodeProse.exec(part));
+  if (targets.some(target => target?.[2] && ordinalNumber(target[2]) !== current)) {
+    throw new Error(`当前打开的是第${current}集。请先打开要写的那一集，原稿会保存在当前集。`);
+  }
+  const sources = sourceClauses(request).filter(part => continuation.test(part)).join('，');
+  if (targets.some(target => target?.[1] === '下一集') &&
+      !(sources && earlierEpisodes(sources, current).has(current - 1))) {
+    throw new Error(`当前打开的是第${current}集。请先打开要写的下一集，再说“参考上一集定稿，写本集小说”。`);
+  }
+  if (!continuesProse(request)) return [];
+  if (/第\s*[一二三四五六七八九十两\d]+\s*版|未定稿|草稿/.test(request)) throw new Error('跨集续写只读取作者选定的定稿，请先确认要承接的版本。');
+  if (current === 1 && !sources) return [];
+  const numbers = earlierEpisodes(sources || '上一集', current);
+  if (!numbers.size && /(?:继续写|续写|接着写)/.test(request)) return current === 1 ? [] : [current - 1];
+  if (!numbers.size) throw new Error('请指定当前集之前的定稿，续写会保存在当前集。');
+  return [...numbers].sort((a, b) => a - b);
 }
 
 // Only the first explicit boundary belongs to the command. Preserve separators between works.
@@ -148,12 +201,66 @@ export function writingMode(mode: ReturnType<typeof creativeMode>) {
   return mode === 'write' || mode === 'rewrite' || mode === 'revise';
 }
 
+// A short follow-up can refer to the open manuscript without repeating the title.
+export function planFollowup(request: string) {
+  return /^(?:先|帮我|请|给我|我|想|看|一下|一份|个|一版|只|做|出|拍摄|方案|分镜|设计包|别|不|要|开拍|吧|[，。！、,\s])+$/.test(request.trim());
+}
+
+function plansFromManuscript(request: string) {
+  return /^(?:请|帮我|先|就)?(?:按|用|把|根据|基于|照着?)\s*(?:第\s*[一二三四五六七八九十两\d]+\s*版|这[篇个份版]|最新[版稿]|上一版|《[^》]+》|原稿|小说)/.test(request) &&
+    /(?:给我|做|出|提供|设计|写)(?:一[份个版])?(?:拍摄方案|方案|分镜|设计包)/.test(request) &&
+    !/怎么|是否|只讨论|只聊|别(?:给|出|做|写)|不(?:想|用|要|必)?(?:给|出|做|写)|[？?]$/.test(request);
+}
+
+// Preserve the author's selection without forwarding the entire critique.
+const noteNumber = /第?\s*([一二三四五六七八九十两零\d]+)\s*条?/g;
+const noteSelection = /(?:按|照着?|根据|采纳|用|参考)(?:刚才|上次|刚刚)?的?(?:编辑|审稿|读稿)?(?:给的|提的|的)?\s*(第\s*[一二三四五六七八九十两零\d]+\s*条?(?:\s*[、和及与]\s*第?\s*[一二三四五六七八九十两零\d]+\s*条?)*)(?:的?(?:修改)?(?:建议|意见|批注))?/;
+function selectedNoteList(part: string) {
+  const match = noteSelection.exec(part);
+  return match && /条/.test(match[1]) && /编辑|审稿|读稿|建议|意见|批注/.test(match[0]) ? match : undefined;
+}
+
+export function requestedEditorialNotes(request: string): number[] {
+  if (/先不(?:改|动|写)|别动笔|先聊|先讨论|怎么改|如何改|是否|你觉得|[?？]\s*$/.test(request)) return [];
+  const seen = new Set<number>();
+  for (const part of request.split(/[，,。；;\n]/)) {
+    if (/(?:别|没想|不想|不打算|不用|无需|不要|不必|先别|不是要?|不)(?:再|去)?(?:按|照|用|根据|采纳|参考|改|修改|动)/.test(part)) continue;
+    const match = selectedNoteList(part);
+    if (!match) continue;
+    if (!/改|换|调整|删|润色|修订|重写|另写/.test(part.slice(match.index + match[0].length))) continue;
+    for (const [, raw] of match[1].matchAll(noteNumber)) seen.add(ordinalNumber(raw));
+  }
+  return [...seen];
+}
+
+// Opening a card, asking for a critique and commissioning a rewrite are distinct actions.
+function editorialRequest(request: string, hasDraft: boolean) {
+  const text = request.replace(/《[^》]+》/g, '原稿');
+  if (/剧本|脚本|粗剪|视频|舞台|画面|音轨|配音|审片|分镜|开拍|(?:不必|不要|不需要|不用|先不|别)(?:再|帮我)?审稿|如何审稿|怎么审稿|什么是审稿/.test(text)) return false;
+  const reviewOnly = /只(?:要|给|提|说)?(?:建议|意见|审稿)|(?:不必|不要|不需要|不用|无需|先不|别)(?:直接|帮我)?(?:改|修改|重写|动|润色)/.test(text);
+  if (!reviewOnly && (wantsProse(text) || clauses(text).some(part => !NO_WRITING.test(part) &&
+      /重写|改写|写一[篇版部个]|续写|润色|改成|改为|改掉|修改(?!建议|意见)|修订|删掉/.test(part)))) return false;
+  if (/审稿|审一下稿|(?:请|让)编辑(?:帮我)?(?:读|看|评|审|检查|核对)|(?:评[价析]|点评|评一评).{0,10}(?:原稿|小说|稿子|这版)/.test(text)) return true;
+  if (!hasDraft && !/原稿|小说|稿子|故事|第.{1,4}版/.test(text)) return false;
+  if (/(?:[“「\u0022][^”」\u0022\n]+[”」\u0022]|这[句段]|这一[句段]).{0,22}(?:哪里不对|哪儿不对|不对劲|哪里有问题|有什么问题|有毛病|说得通|合理吗|成立吗|读得通|逻辑)/.test(text)) return true;
+  const continuity = /(?:检查|看看|核对|分析|有没有|是否|排查|找找).{0,24}(?:逻辑|穿帮|连贯|矛盾|一致|人物关系|时间线|动机|漏洞|集定稿)|(?:穿帮|前后矛盾|逻辑漏洞|逻辑问题|自相矛盾|前后不一致).{0,5}[吗呢?？]/;
+  const compare = /(?:比较|对比|比一比).{0,20}(?:版|原稿)|哪一?版.{0,8}(?:好|喜欢|选|强)|(?:喜欢|选)哪一?版|(?:几版|几份原稿).{0,15}排个?序/;
+  return continuity.test(text) || compare.test(text);
+}
+
 /** Restrict only clear creative requests. Administrative and delivery actions keep their own routes. */
 export function creativeMode(input: AgentInput) {
   const request = input.messages.at(-1)?.text.trim() ?? '';
   if (input.visualDecision) return input.visualDecision.action === 'cut' ? 'cut' : 'other';
   if (input.manuscriptDecision) return input.manuscriptDecision.action;
   if (input.designDecision) return 'cut';
+  if (!NON_STORY.test(request) && requestedEditorialNotes(request).length) {
+    return STORY_REWRITE.test(request.replace(/(?:不必|不要|不用|别)重写/g, '')) ? 'rewrite' : 'revise';
+  }
+  if (selectedNoteList(request) && /(?:没想|不想|不打算|不必|不要|不用|先别|别|不是要?|不)(?:按|照|用|根据|采纳|参考)/.test(request) &&
+      !clauses(request).some(part => !selectedNoteList(part) && !NO_WRITING.test(part) && (DRAFT_EDIT.test(part) || STORY_REWRITE.test(part)))) return 'explore';
+  if (editorialRequest(request, Boolean(input.reviewDraft || input.editorialDrafts || input.episode?.manuscript || input.manuscriptCatalog?.length))) return 'editorial';
+  if (continuesProse(request)) return 'write';
   // Story text often mentions QQ going online, invitations or a character publishing a post.
   // Evaluate the instruction separately when the author ends a paste with an explicit command.
   const parts = clauses(request).filter(Boolean);
@@ -162,14 +269,16 @@ export function creativeMode(input: AgentInput) {
   const media = turnMedia(input);
   if ((media.image || media.speech) && !/先别拍|先不拍|暂不开拍|只看方案|先出方案|只讨论|先讨论|先给我看方案|先给我一份拍摄方案/.test(request) &&
       (protectsScript(request) || !/原稿|编写|写一|故事|开拍|剧本|粗剪|拍出来/.test(request))) return 'other';
-  if (/先别拍|暂时不拍|先不拍|不想拍|不要拍(?!成)|别动剧本|不用开拍|(?:别|不要|不用|暂不|先不|不急着)\s*(?:开拍|拍摄|拍出来|制作剧本|生成剧本)/.test(instruction) ||
+  if (plansFromManuscript(instruction) || /先别拍|暂时不拍|先不拍|不想拍|不要拍(?!成)|别动剧本|不用开拍|(?:别|不要|不用|暂不|先不|不急着)\s*(?:开拍|拍摄|拍出来|制作剧本|生成剧本)/.test(instruction) ||
       /(?:先|只|帮我|请)(?:给我|让我)?(?:要|提供|写|设计)?(?:看看?|讨论|确认|出|做)?(?:一下)?(?:一份|个|一版)?(?:怎么拍|拍摄方案|方案|分镜|设计包)/.test(instruction)) return 'plan';
   const draft = input.reviewDraft || input.episode?.manuscript?.artifact;
   const activeStory = Boolean(draft && (!input.scriptCandidates?.length && !input.script?.trim() || /原稿|故事|小说|对白|台词/.test(request)));
   if (draft && draftViewRequest(request) && (!input.scriptCandidates?.length || /稿|编剧|小说|正文|原文|制作工件/.test(request))) return 'review';
   const scriptAction = wantsScriptDelivery(instruction) || /(?:直接|制作|生成|修改|编写|重写|核对|看|读取).{0,14}剧本|开拍|拍出来|拍成|做成短片/.test(instruction);
   if (!NON_STORY.test(instruction) && !scriptAction) {
-    if (activeStory && /(?:不用|不要|别)重写/.test(request) && parts.some(part => !NO_WRITING.test(part) && DRAFT_EDIT.test(part))) return 'revise';
+    const positiveEdit = parts.some(part => !NO_WRITING.test(part) && DRAFT_EDIT.test(part) && !/怎么|是否|能否|建议|意见/.test(part.replace(/(?:按|照着?|根据|采纳).{0,12}(建议|意见)/, '')));
+    if (activeStory && positiveEdit && /(?:不用|不要|别)重写|(?:其余|其他|剩下|别的).{0,8}(?:别|不要|不用)改/.test(request) &&
+        !/先聊|讨论|先不(?:写|改)|[?？]$/.test(request)) return 'revise';
     if (NO_WRITING.test(request) && (draft || STORY_IDEA.test(request) || STORY_ORDER.test(request) || STORY_REWRITE.test(request) || DRAFT_EDIT.test(request))) return 'explore';
     if (activeStory && wantsProse(request) && /(?:改成|整理成|重写|改写)/.test(request)) return 'rewrite';
     if (STORY_REWRITE.test(request)) {
@@ -211,5 +320,5 @@ export function roughCutSource(history: AgentMessage[], hasCandidate: boolean) {
     return (!item.member || item.member === 'director') && !/[？?]$/.test(item.text.trim()) &&
       !/^(?:好的?|明白|收到|可以|没问题)[。！!，,\s]*$/.test(item.text.trim());
   });
-  return { reuse: false, text: previous?.text ?? request };
+  return { reuse: false, text: previous?.role === 'user' ? prosePaste(previous.text).request : previous?.text ?? request };
 }

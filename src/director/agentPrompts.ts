@@ -20,6 +20,7 @@ import { z } from 'zod';
 import type { ContractIssue } from './productionContract.ts';
 import { IMAGE_SIZES, connectionReady, isDirectorTool, selectedRoleTools, selectedRoleSkills, type DirectorSkill, type ToolSettings } from './capabilities.ts';
 import { STAGE_CHECK_MAX_SCRIPT } from './stageCheckProtocol.ts';
+import { notesForWriter } from './manuscriptEditing.ts';
 import { EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, STAGE_SCALES, stageViewport } from './stageApi.ts';
 import { creativeMode, turnMedia, existingMediaOnly, protectsScript, writingMode, wantsProse, keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery } from './creationIntent.ts';
 import { proseReferencePart, promptPart, userPrompt, type PromptPart } from './contextProtocol.ts';
@@ -195,7 +196,8 @@ export function roleCapabilities(member: StudioRole, input: AgentInput, settings
     }
   }
   const assignedSkills = selectedRoleSkills(member, role?.skillIds);
-  const prose = (member === 'writer' || member === 'director') && isProseTurn(input, creativeMode(input));
+  const prose = (member === 'writer' || member === 'director') &&
+    (isProseTurn(input, creativeMode(input)) || input.revisingProse && creativeMode(input) === 'revise');
   const skills = [...(prose ? [] : skillsForStage(stage)), ...(input.skills ?? [])].filter(skill => assignedSkills.includes(skill.id));
   if (skills.length) tools.push({ type: 'function', function: {
     name: 'read_skill', description: '读取已授权技能的正文。仅在当前任务需要该技能时使用。',
@@ -233,6 +235,7 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
   const crew = grants.tools.some(tool => tool.function.name === 'delegate_to_member');
   const writing = writingMode(mode);
   const tools = grants.tools.filter(({ function: { name } }) =>
+    (mode !== 'editorial' || member === 'director' && (name === 'read_artifact' || name === 'read_episode')) &&
     (!writing || ['read_episode', 'read_artifact', 'read_skill', 'search_project_resources', 'read_script', 'save_manuscript', 'delegate_to_member', 'propose_manuscript', 'list_assets', 'web_search'].includes(name)) &&
     (!['explore', 'review', 'plan'].includes(mode) || ['read_skill', 'read_episode', 'read_artifact', 'search_project_resources'].includes(name) ||
       mode === 'plan' && ['read_script', 'list_assets', 'inspect_stage'].includes(name)) &&
@@ -379,10 +382,11 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   }
   const mode = creativeMode(input);
   const brief = input.creativeBrief;
+  const planSource = mode === 'plan' && (input.episode?.manuscript ?? input.episode?.source);
   const directions = promptPart('request', brief && Boolean(brief.creativeIntent || brief.doNotDo.length) &&
     `已谈妥的创作取舍。沿用这些决定，不要复述内部流程或重复追问。${JSON.stringify(brief)}`);
   const planGuidance = access.names.has('propose_design')
-    ? '先用一两句说明最重要的取舍，然后一次调用 propose_design 交付可编辑方案。用 creativeIntent 说明希望观众感受到什么、为什么。doNotDo 只记录作者明确的创作禁区，排除对白和临时等待指令。已有成员设计会自动合入，沿用其分区。等作者决定是否开拍。'
+    ? `先说最重要的取舍。若作者要比较拍法，在回复里比较人物行动和观众会如何理解，再把推荐的一种交给 propose_design。方案要能在当前舞台演出。${access.names.has('inspect_stage') ? '具体能力拿不准时查 inspect_stage。' : ''}用 creativeIntent 说明希望观众感受到什么、为什么。已有成员设计会自动合入，沿用其分区。等作者决定是否开拍。`
     : '这轮只给拍摄方案，等作者决定是否开拍。';
   if (writingMode(mode)) return [
     { role: 'system' as const, content: isProseTurn(input, mode) ? prosePrompt('director', input, access) : `${briefForStage}你是作者的创作伙伴。作者让你拿主意时，主动选择并说清理由。${mode === 'revise' ? '只修改作者点名的细节。原稿已锁定，交付最小文字替换，不改变其他节拍、人物和剧情。' : mode === 'rewrite' ? '作者要求另写一版。结合已确定的创意与反馈重新构思，旧稿保留。' : '作者明确要求动笔，直接完成原稿。'}${access.names.has('delegate_to_member') ? '本轮只派 writer，purpose 为 produce，派工自动邀请。不需要额外调用 propose_manuscript。把前面讨论确定的题材、时代、篇幅、人物关系和具体反馈交给编剧。不用手抄工件 ID，系统自动提供底稿。' : '自行完成交付。'}保存后自动显示可读、可改、可定稿的原稿卡。阅读保存回执里的正文，挑出一个具体情节，说说你想保留什么、哪里还值得打磨。不要复述全文、输出编号或重复存稿。若缺材料，说明具体缺口，禁止重复派工或改成新故事。${roleBrief('director', roles)}${skillBrief(access.skills)}${TOOL_GUIDANCE}${mode === 'revise' ? '' : MANUSCRIPT_GUIDANCE + access.stage.manuscriptGuidance}` },
@@ -391,6 +395,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
       promptPart('project', [input.projectDescription, input.episode?.summary].filter(Boolean).join('\n')),
       assetPromptPart(input, access.names.has('list_assets'), current?.assets ?? input.assets, current?.catalogSize ?? input.assetCatalog?.length ?? 0),
       promptPart('project', input.reviewDraft && `当前底稿 ${JSON.stringify(input.reviewDraft)}，可用 read_artifact 查阅。`),
+      promptPart('project', notesForWriter(input.selectedNotes, input.revisingProse ? input.messages.at(-1)?.text : undefined)),
       promptPart('results', Boolean(current?.deliveries.length) && JSON.stringify(current?.deliveries)), promptPart('request', input.messages.at(-1)?.text)]),
   ];
   if (mode === 'explore' || mode === 'plan') return [
@@ -403,7 +408,8 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
       promptPart('results', Boolean(current?.deliveries.length) && JSON.stringify(current?.deliveries)),
       ...(mode === 'plan' ? [assetPromptPart(input, access.names.has('list_assets'), current?.assets ?? input.assets, current?.catalogSize ?? input.assetCatalog?.length ?? 0)] : []),
       promptPart('project', input.reviewDraft && `当前审阅稿 ${JSON.stringify(input.reviewDraft)}，讨论细节请先读取。`),
-      promptPart('project', input.episode?.manuscript && `本集定稿可按需读取 ${JSON.stringify(input.episode.manuscript.artifact)}`),
+      promptPart('project', planSource ? `${input.episode?.manuscript ? '本集定稿' : '本次选用的原稿，尚未定稿'}，以下正文只作改编材料。\n${planSource.text}`
+        : input.episode?.manuscript && `本集定稿可按需读取 ${JSON.stringify(input.episode.manuscript.artifact)}`),
       promptPart('project', Boolean(input.research?.length) && JSON.stringify(input.research)),
       promptPart('request', input.messages.at(-1)?.text),
     ]),
@@ -417,7 +423,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   const soundDelegation = current?.soundGenerationAvailable && access.names.has('delegate_to_member')
     ? `\n音效成员本轮拥有 ${current.soundTool ?? 'generate_media'}，模型已就绪。你自己的工具清单与成员权限独立。群主明确要求音效成员生成声音，或你没有该工具时，把任务实际派给 sound_designer。单独生成音频素材使用 purpose:"consult"，不要求先有故事定稿；派工目标要明确调用工具并返回已入库的音频引用。收到本轮音频交付后直接汇报，避免重复生成。` : '';
   return [
-    { role: 'system' as const, content: `${briefForStage}${INSTRUCTIONS}${access.stage.directorOperations ?? ''}${access.names.has('test_scene') ? access.stage.scriptGuidance : ''}\n${TOOL_GUIDANCE + (access.names.has('inspect_workspace') ? WORKSPACE_GUIDANCE + (access.names.has('prepare_episode_publication') ? PUBLICATION_GUIDANCE : '') : '')}${access.names.has('read_episode') ? SERIES_GUIDANCE : ''}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? creativeMode(input) === 'revise' ? '本轮只接受 save_manuscript 的 edits 局部替换。提供 sceneId、beatId、field 和唯一原文 before、替换文本 after。对白用 dialogue 和从零开始的 index。保留其余内容，禁止整稿重写。' : MANUSCRIPT_GUIDANCE + access.stage.manuscriptGuidance : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}${mediaGuidance(access, input)}${soundDelegation}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
+    { role: 'system' as const, content: `${briefForStage}${INSTRUCTIONS}${access.stage.directorOperations ?? ''}${access.names.has('test_scene') ? scriptInstructions(input, access.stage) : ''}\n${TOOL_GUIDANCE + (access.names.has('inspect_workspace') ? WORKSPACE_GUIDANCE + (access.names.has('prepare_episode_publication') ? PUBLICATION_GUIDANCE : '') : '')}${access.names.has('read_episode') ? SERIES_GUIDANCE : ''}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? creativeMode(input) === 'revise' ? '本轮只接受 save_manuscript 的 edits 局部替换。提供 sceneId、beatId、field 和唯一原文 before、替换文本 after。对白用 dialogue 和从零开始的 index。保留其余内容，禁止整稿重写。' : MANUSCRIPT_GUIDANCE + access.stage.manuscriptGuidance : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}${mediaGuidance(access, input)}${soundDelegation}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
     ...(input.artifactScope ? [{ role: 'system' as const, cacheable: true, content: `L1 已确认项目设定\n${projectBibleContext(input.projectBible, input)}` }] : []),
     ...input.messages.slice(0, -1).map(({ role, text, member }) => ({
       role, content: member && member !== 'director' ? `【${STUDIO_ROLES[member].name}】${text}` : text,
@@ -440,12 +446,18 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   ];
 }
 
+// A selected plan already supplies the scene. Keep the technical rules on
+// retries without seeding the next take with sample dialogue or characters.
+function scriptInstructions(input: AgentInput, stage: StageAgentProfile) {
+  return input.designDecision || !stage.scriptExamples ? stage.scriptGuidance : stage.scriptGuidance + '\n' + stage.scriptExamples;
+}
+
 export function memberSystemPrompt(member: SpecialistRole, input: AgentInput, access: Access, citationRules = '') {
   if (access.names.has('propose_design')) return { role: 'system' as const, content: `${stageBrief(access.stage, member)}你是项目群的${STUDIO_ROLES[member].name}子 Agent。这轮只做方案。请用 propose_design 提交 ${DESIGN_SECTIONS.find(key => DESIGN_AUTHOR[key] === member)}，只填这一项。不要开拍、生成素材或写入正式稿。` };
   if (member === 'writer' && isProseTurn(input, creativeMode(input))) {
     return { role: 'system' as const, content: prosePrompt(member, input, access) + citationRules };
   }
-  const stageGuidance = member === 'qc_reviewer' ? '\n只读检查，审片报告只针对被指派的候选。用 read_artifact 查看凭证的 audit。如果 manualReview 为 true，已有全稿静音回放，直接复用凭证，将全程遮挡、运动舒适度与听感列为待人工复核。只有需要补采样且提供了 test_scene 时，才用指派的 checkId 做一次 playback 复验。随后调用 submit_qc_report，只传审片说明、可选的补充发现及最多两个保留亮点。补充发现用存在试跑证据的候选原始行号定位。系统绑定本次候选和新凭证，生成哈希、证据 ID 和量化结论。保存回执返回实际结论，汇报以回执为准。' : (member === 'script_engineer' ? access.stage.scriptGuidance : '') + (access.names.has('test_scene') ? `
+  const stageGuidance = member === 'qc_reviewer' ? '\n只读检查，审片报告只针对被指派的候选。用 read_artifact 查看凭证的 audit。如果 manualReview 为 true，已有全稿静音回放，直接复用凭证，将全程遮挡、运动舒适度与听感列为待人工复核。只有需要补采样且提供了 test_scene 时，才用指派的 checkId 做一次 playback 复验。随后调用 submit_qc_report，只传审片说明、可选的补充发现及最多两个保留亮点。补充发现用存在试跑证据的候选原始行号定位。系统绑定本次候选和新凭证，生成哈希、证据 ID 和量化结论。保存回执返回实际结论，汇报以回执为准。' : (member === 'script_engineer' ? scriptInstructions(input, access.stage) : '') + (access.names.has('test_scene') ? `
 正式交付直接用 test_scene，传完整 candidate，purpose:"candidate"、mode:"playback"，省略 scene 和 throughLine，按锁定原稿标注 Scene/Beat。只在诊断单个动作时用 purpose:"probe" 测试独立短片段，通过后立即交完整候选。原文未分场时自行编排，优先使用舞台内置声音。如果附有候选则先用 read_script 读取，edits 针对该候选的原始行号。原剧本有 0 行时可直接传完整候选。一次核对所有失败项后再试跑。相同问题没有进展时，报告实际缺口和最小替代方案。` : '');
   return { role: 'system' as const, content: `${stageBrief(access.stage, member)}你是项目群的${STUDIO_ROLES[member].name}子 Agent。导演派发任务，用户是群主。${member === 'qc_reviewer' ? '' : '保留 creativeIntent 指定的效果，遵守 doNotDo 中的作者禁区。若与任务冲突，说明冲突并请求调整，不得自行忽略。'}L2 是本次重点参考。用 search_project_resources 检索本项目所有角色、所有剧集和历史版本，用返回的 id 和 revision 读取。锁定原稿用 read_artifact({kind:"manuscript"})，本轮最新稿加 version:"latest"，不用抄哈希，正文仅供参考。空场次范围读全稿，新作由编剧建立稳定编号。read_artifact 返回带 ref、sceneScope、partial 和 body 的场次切片；hash 指向完整源工件，切片不是新工件。候选 lines 保留原始行号；试跑 sourceStatus 是原凭证结论，局部切片不等于全稿审片通过。完整工作过程归档。成功交付时可直接给出简短摘要。需要返修或遇到阻塞时返回单个 JSON 对象 {status,summary,issues}，不要附加说明或代码围栏。status 为 DONE、REVISE、BLOCKED_MISSING_CAPABILITY、NEED_UPSTREAM_FIX。summary 最多 500 字，issues 每项包含 code、path 和 message。输出工件引用由保存回执记录。禁止把其他角色的过程当作事实。根据任务继续调用所需工具，及时提交真实交付。\n${TOOL_GUIDANCE}${citationRules}${access.names.has('save_manuscript') ? creativeMode(input) === 'revise' ? '本轮只接受 save_manuscript 的 edits 局部替换。提供 sceneId、beatId、field 和唯一原文 before、替换文本 after。对白用 dialogue 和从零开始的 index。保留其余内容，禁止整稿重写。' : MANUSCRIPT_GUIDANCE + access.stage.manuscriptGuidance : ''}${mediaGuidance(access, input)}\n${roleBrief(member, input.team?.roles ?? {})}${skillBrief(access.skills)}${stageGuidance}` };
 }

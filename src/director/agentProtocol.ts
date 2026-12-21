@@ -141,6 +141,16 @@ export interface GeneratedImage {
 
 export type ManuscriptDraft = z.infer<typeof saveManuscriptSchema>;
 
+/** Local link from a numbered reader note back to the one draft it discusses.
+ * Comparisons and ambiguous quotes are readable but have no edit target. */
+export interface EditorialNote {
+  number: number;
+  artifact?: ArtifactRef;
+  quotes: string[];
+  reason: string;
+  suggestion?: string;
+}
+
 export interface ManuscriptReference {
   id: string;
   title: string;
@@ -207,6 +217,11 @@ export interface AgentInput {
   creativeBrief: import('./creativeBrief.ts').CreativeBrief;
   runFence?: RunFence;
   reviewDraft?: ArtifactRef;
+  revisingProse?: boolean;
+  editorialDrafts?: { version: number; artifact: ArtifactRef }[];
+  /** References to earlier approved manuscripts explicitly named for this continuation. */
+  episodeSources?: { episodeNumber: number; artifact: ArtifactRef }[];
+  selectedNotes?: EditorialNote[];
   visualDecision?: import('./visualApproval.ts').VisualDecision;
   manuscriptDecision?: ManuscriptDecision;
   designDecision?: import('./designPlan.ts').DesignDecision;
@@ -267,6 +282,6 @@ export type AgentEvent =
   | { id: string; type: 'stage-check'; binding?: ReceiptBinding; check: StageCheckRequest }
   | { id: string; type: 'stage-check-script'; checkId: string; script: string; scene?: string; framing?: StageFraming; purpose?: StageCheckRequest['purpose'] }
   | { type: 'video-export'; binding?: ReceiptBinding; id: string; requestId: string; options: MediaExportOptions; autoStart: boolean }
-  | { type: 'message-end'; id: string; designDraft?: import('./designPlan.ts').DesignDraft; designBrief?: import('./creativeBrief.ts').CreativeBrief; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: MediaExportOptions }
+  | { type: 'message-end'; id: string; editorialNotes?: EditorialNote[]; designDraft?: import('./designPlan.ts').DesignDraft; designBrief?: import('./creativeBrief.ts').CreativeBrief; text?: string; failure?: string; proposal?: ScriptProposal; exportAfterApply?: MediaExportOptions }
   | { type: 'done' }
   | { type: 'error'; message: string };

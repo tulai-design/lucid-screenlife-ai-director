@@ -1,7 +1,7 @@
 import { demoWorkspace } from './demoConfig';
 import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { checkBeatResult, locateBeat, targetsBeat, type BeatRange } from '../director/beatRevision';
-import { reviewState, reviewTarget } from './manuscriptReview';
+import { editorialDrafts, planDraft, planningConversation, reviewState, reviewTarget, selectedEditorialNotes } from './manuscriptReview';
 import { authorBrief, creativeBrief, revisionBrief } from '../director/creativeBrief';
 import { selectedMaterials } from '../director/productionContext';
 import { designRequest } from '../director/designPlan';
@@ -10,12 +10,12 @@ import { durableReceipt } from './workspaceReceipts';
 import { claimRun, releaseRoughCut, settleRun, fenceFor, listRecoveryRuns, resumeHandoffs } from './runRecovery';
 import { announceRun, checkRunFence, maintainRunLease, withProductionLock } from './runFence';
 import type { RunFence, ReceiptBinding } from '../director/recoveryProtocol';
-import { getChat, listAssets } from './projectStore';
+import { getChat, listAssets, listEpisodes, listResources } from './projectStore';
 import { prepareProjectBible } from './projectBible';
 import { cancelHandoffs } from './handoffStore';
 import { artifactIssues, manuscriptMarkdown } from '../director/artifactValidation';
 import { bibleProposalSchema, episodeLinkSchema, publicationLinkSchema } from '../director/seriesWorkspace';
-import { creativeMode, draftViewRequest, prosePaste, roughCutSource, writingMode } from '../director/creationIntent';
+import { continuationEpisodes, creativeMode, draftViewRequest, prosePaste, roughCutSource, writingMode } from '../director/creationIntent';
 import { listArtifacts, readArtifact, saveArtifact } from './artifactStore';
 import { artifactCandidates, persistCandidate, persistTrial } from './productionArtifacts';
 import type { WorkspaceResult } from '../director/workspaceTools';
@@ -28,7 +28,7 @@ import {
 import type { ContextUsage } from '../director/contextProtocol';
 import { bundledAssetType } from '../director/projectAssets';
 import { resolveStoryAssetUrl } from '../director/storyLoader';
-import { contextHistory, historyTooLarge, prepareContextInput, type BundledAgentAsset } from './chatContext';
+import { compactedPrefix, contextHistory, historyTooLarge, prepareContextInput, type BundledAgentAsset } from './chatContext';
 import type { StageFraming } from '../director/stageApi';
 import { isCurrentAppliedCut } from './messageQueue';
 import { loadBundledImage, prepareAgentAsset, requestDirector, submitManuscriptSave, submitWorkspaceReceipt, submitStageCheck, submitVideoExportReceipt, type DirectorUpdate } from './agentClient';
@@ -500,6 +500,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       }
       case 'message-end':
         if (current) run.set(update.id, { ...current, endedAt: Date.now(), replyStatus: undefined, text: update.text ?? current.text, failure: update.failure,
+          ...(update.editorialNotes && { editorialNotes: update.editorialNotes }),
           ...(update.designDraft && { designPlan: {
             baseRevision: base.revision, selectedManuscriptId: base.selectedManuscriptId, approvalId: base.manuscriptApprovalId,
             model: message.model, reasoningEffort: context.reasoningEffort, request: planRequest, manuscript: lockedSource, anchors: planAnchors,
@@ -648,29 +649,60 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     }
     if (snapshot) {
       input.reviewDraft = snapshot.reviewDraft;
+      input.editorialDrafts = snapshot.editorialDrafts;
+      input.episodeSources = snapshot.episodeSources;
       input.proseReference = snapshot.proseReference;
     }
     const mode = creativeMode(input);
+    if (!snapshot && mode === 'write') {
+      const requested = continuationEpisodes(command, episode.number);
+      if (requested.length) {
+        const [episodes, library] = await Promise.all([listEpisodes(project.id), listResources(project.id)]);
+        input.episodeSources = requested.map(episodeNumber => {
+          const prior = episodes.find(item => item.number === episodeNumber);
+          const draft = library.find(item => item.id === prior?.selectedManuscriptId);
+          if (!prior?.manuscriptApprovalId || draft?.kind !== 'manuscript' || draft.artifact.episodeId !== prior.id) {
+            throw new Error(`第${episodeNumber}集还没有可承接的定稿，请先选定原稿。`);
+          }
+          return { episodeNumber, artifact: draft.artifact };
+        });
+        // A continuation creates a new draft in this episode. Other local drafts aren't its parent.
+        input.reviewDraft = undefined;
+      }
+    }
     const targetDraft = reviewTarget(saved.messages, resources, episode, command);
+    if (mode === 'editorial' && !snapshot) input.editorialDrafts = editorialDrafts(targetDraft, command);
     const viewingDraft = draftViewRequest(command) && (!available.length || /稿|编剧|正文/.test(command));
     const missingDraft = mode === 'revise' || mode === 'rewrite' && targetDraft.explicit && /原稿|稿子|编剧/.test(command) ||
       viewingDraft && (targetDraft.versions.length || /原稿|稿子/.test(command));
     const ambiguousEdit = targetDraft.available.length > 1 && (mode === 'rewrite' ||
       !available.length && mode !== 'cut' && /修改|换成|改成|试试用/.test(command));
-    if (!snapshot && !input.visualDecision && !input.manuscriptDecision && !input.designDecision && !input.reviewDraft && (missingDraft || ambiguousEdit)) {
+    const needsSelection = mode === 'editorial' ? !input.editorialDrafts?.length : !input.reviewDraft && (missingDraft || ambiguousEdit);
+    if (!snapshot && !input.visualDecision && !input.manuscriptDecision && !input.designDecision && needsSelection) {
       const choices = targetDraft.versions.map((ref, i) => {
         const draft = targetDraft.available.find(item => sameArtifact(item.artifact, ref));
         return draft && `第 ${i + 1} 版《${draft.title}》`;
       }).filter(Boolean);
-      const text = choices.length ? `需要看或修改哪份原稿？可以指定${choices.join('、')}。` : targetDraft.available.length ? '本集有多份原稿，请告诉我原稿标题或从原稿卡选择「提出修改」。' : '本集还没有可以打开的原稿。可以先聊聊想写的故事。';
+      const text = choices.length ? `需要${mode === 'editorial' ? '审阅哪些' : '看或修改哪份'}原稿？可以指定${choices.join('、')}。` : targetDraft.available.length ? '本集有多份原稿，请告诉我原稿标题或从原稿卡选择「提出修改」。' : '本集还没有可以打开的原稿。可以先聊聊想写的故事。';
       await onCommit(stored => ({ ...stored, messages: [...stored.messages, { id: crypto.randomUUID(), role: 'assistant', member: 'director', roundId, text }] }));
       finished = true;
       return { sent: true, status: 'completed' };
     }
     const reviewSource = input.reviewDraft;
+    if ((mode === 'revise' || mode === 'rewrite') && reviewSource) {
+      input.selectedNotes = snapshot ? snapshot.selectedNotes : selectedEditorialNotes(saved.messages, reviewSource, command);
+      if (input.selectedNotes?.length) {
+        input.messages = input.messages.slice(-1);
+        input.contextSummary = undefined;
+      }
+    }
+    if (mode === 'revise' && reviewSource) {
+      const selected = await readArtifact({ projectId: project.id, episodeId: episode.id, actor: 'owner' }, reviewSource);
+      input.revisingProse = selected.kind === 'manuscript' && !!selected.body.markdown && !selected.body.scenes.length;
+    }
     const reviewed = reviewSource && saved.messages.slice().reverse().find(item => item.manuscriptProposal && sameArtifact(item.manuscriptProposal.artifact, reviewSource))?.manuscriptProposal;
     if (!writingMode(mode) && mode !== 'review' && mode !== 'explore') input.reviewDraft = undefined;
-    if (mode === 'plan') planRequest = designRequest(snapshot?.messages ?? saved.messages);
+    if (mode === 'plan') planRequest = designRequest(snapshot?.messages ?? input.messages);
     if (snapshot) input.creativeBrief = snapshot.creativeBrief;
     else if (input.designDecision) input.creativeBrief = input.designDecision.creativeBrief;
     else if (mode === 'review' && reviewed?.creativeBrief) input.creativeBrief = reviewed.creativeBrief;
@@ -679,16 +711,35 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       const proposal = saved.messages.slice().reverse().find(item => item.manuscriptProposal?.status === 'applied' && sameArtifact(item.manuscriptProposal.artifact, pick.artifact));
       const request = proposal?.roundId && saved.messages.find(item => item.id === proposal.roundId && item.role === 'user');
       if (proposal?.manuscriptProposal?.creativeBrief) input.creativeBrief = proposal.manuscriptProposal.creativeBrief;
-      else if (request) input.creativeBrief = authorBrief(request.text);
+      else if (request) input.creativeBrief = authorBrief(prosePaste(request.text).request);
     } else if (planRequest && planRequest !== user.text) input.creativeBrief = authorBrief(planRequest);
-    const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing, ['plan', 'review', 'explore'].includes(mode));
+    const confirmed = await prepareProjectBible(project, episode, chatId, roundId, framing, ['plan', 'review', 'explore', 'editorial'].includes(mode));
     if (!snapshot && !input.visualDecision && version && mode === 'cut' && !input.designDecision) {
       const ref = target?.proposal?.artifacts?.candidate;
       const selected = available.find(item => ref && item.artifacts && sameArtifact(ref, item.artifacts.candidate));
       if (!selected) throw new Error('指定的粗剪已过期或不可用，请选择当前版本。');
       input.scriptCandidates = [selected];
     }
-    if (input.episode && (snapshot?.episode?.source || mode === 'cut')) {
+    if (input.episode && mode === 'plan' && !input.manuscriptDecision) {
+      const source = snapshot ? snapshot.episode?.source?.artifact :
+        planDraft(targetDraft, command, confirmed?.approved ? input.episode.manuscript?.artifact : undefined);
+      if (source && !confirmed?.approved) {
+        const draft = await readArtifact({ projectId: project.id, episodeId: episode.id, actor: 'owner' }, source);
+        if (draft.kind !== 'manuscript') throw Error('请重新选择拍摄方案的原稿。');
+        input.episode.source = { title: draft.body.title, text: manuscriptMarkdown(draft.stageId, draft.body), artifact: artifactRef(draft) };
+      }
+      const material = input.episode.manuscript ?? input.episode.source;
+      if (!snapshot && material) {
+        const card = saved.messages.slice().reverse().find(item => item.manuscriptProposal &&
+          sameArtifact(item.manuscriptProposal.artifact, material.artifact))?.manuscriptProposal;
+        const conversation = planningConversation(saved.messages.slice(compactedPrefix(saved)), command);
+        input.messages = conversation;
+        input.contextSummary = undefined;
+        planRequest = designRequest(conversation);
+        input.creativeBrief = revisionBrief(card?.creativeBrief, authorBrief(planRequest), command);
+      }
+    }
+    if (input.episode && mode === 'cut') {
       const scope = { projectId: project.id, episodeId: episode.id, chatId, runId: roundId, taskId: roundId, actor: 'owner' as const };
       const prior = input.scriptCandidates?.[0]?.artifacts?.candidate;
       const { reuse, text } = roughCutSource(saved.messages.flatMap(item => item.role === 'system' ? [] :

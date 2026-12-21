@@ -380,3 +380,13 @@ body:has(.studio[data-focus-stage]) .studio-activity { bottom: calc(120px + env(
   .studio-conversation[data-welcome='false'] .studio-composer [data-composer-toolbar] { padding-block: 1px 6px; }
   .studio-conversation[data-welcome='false'] .studio-composer [data-composer-footer] { padding-top: 1px; }
 }
+
+.studio-manuscript-sources {
+  margin-block: 10px 12px;
+  color: var(--studio-muted);
+  font: 400 13px/1.7 var(--font-ui);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.studio-manuscript-sources strong { color: var(--studio-ink); font-weight: 600; }
+.studio-episode-drafts .studio-manuscript-sources { max-width: 48em; margin-inline: auto; }

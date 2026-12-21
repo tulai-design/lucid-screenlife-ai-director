@@ -1,3 +1,4 @@
+import { ManuscriptSources } from './ManuscriptSources';
 import { useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { ArrowRight, BookOpen, ChevronRight, Columns2, Ellipsis, PenLine } from 'lucide-react';
@@ -41,9 +42,10 @@ function DraftChanges({ before, after }: { before: string; after: string }) {
   </div>;
 }
 
-export default function ManuscriptReviewCard({ card, episode, resources, versions, busy, onDecide, onModify }: {
+export default function ManuscriptReviewCard({ card, episode, episodes, resources, versions, busy, onDecide, onModify }: {
   card: NonNullable<ProjectMessage['manuscriptProposal']>;
   episode: StudioEpisode;
+  episodes: StudioEpisode[];
   resources: ProjectResource[];
   versions: ArtifactRef[];
   busy: boolean;
@@ -67,6 +69,7 @@ export default function ManuscriptReviewCard({ card, episode, resources, version
       <span data-review={canReview}>{label}</span></div>
     {!showDocumentTitle && <h3>{draft?.title ?? '原稿已变更或移除'}</h3>}
     {draft && <>
+      <ManuscriptSources draft={draft} episodes={episodes} resources={resources} />
       {view === 'closed' && <p className="creation-excerpt">{excerpt || card.reason}</p>}
       {view === 'read' && <div className="studio-draft-reader studio-resource-text"><MessageMarkdown manuscript text={draft.text} /></div>}
       {view === 'compare' && parent && <DraftChanges before={parent.text} after={draft.text} />}

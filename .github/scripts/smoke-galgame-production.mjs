@@ -99,8 +99,8 @@ try {
   page.on('response', async response => { if (response.status() >= 400 && response.url().includes('/agent')) console.log('Agent failure', response.status(), (await response.text()).slice(0,300)); });
   page.on('pageerror', error => { errors.push(error.message); console.error(error); });
   page.on('console', event => { if (event.type() === 'error') console.error(event.text().slice(0, 250)); });
-  const click = async text => {
-    const handle = await page.waitForFunction(query => [...document.querySelectorAll('button')].find(b => b.getBoundingClientRect().width && b.textContent.includes(query) && !b.disabled), {}, text);
+  const click = async (text, selector = 'button') => {
+    const handle = await page.waitForFunction((query, selector) => [...document.querySelectorAll(selector)].find(b => b.getBoundingClientRect().width && b.textContent.includes(query) && !b.disabled), {}, text, selector);
     await handle.asElement().click();
     await handle.dispose();
   };
@@ -123,9 +123,9 @@ try {
   await page.goto(origin + 'studio/projects');
   await click('新建项目');
   await page.type('#studio-details-name', '寄存的明天');
-  await click('Galgame');
+  await click('Galgame', '.studio-details-form .studio-stage-choice button');
   if (process.env.CREW_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.CREW_SCREENSHOT_DIR, 'studio-stage.png') });
-  await click('创建项目');
+  await click('创建项目', '.studio-details-form button[type=submit]');
   await page.waitForFunction(() => location.pathname === '/studio' && new URLSearchParams(location.search).get('story')?.startsWith('local-'));
   const result = await page.evaluate(async () => {
     const { example } = await import('/src/stages/galgame/agent.ts');

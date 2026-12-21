@@ -1,3 +1,6 @@
+import { standaloneProse, writeProse } from './proseWriting.ts';
+import { reviewManuscripts, validEditorialDrafts } from './editorial.ts';
+import { continuityText, ensureContinuityFits, validEpisodeSources } from './continuity.ts';
 import { synthesizeSpeech } from './fishAudio.ts';
 import { FISH_MODEL, FISH_ORIGIN, voiceReviewSchema, voiceReceipt, lineSpeech, profileFor, profileSchema, speechFilename, speechSchema, type VoiceTake } from '../src/director/speech.ts';
 import { agentStageForBinding } from '../src/stages/agents.ts';
@@ -75,8 +78,8 @@ import {
 import { MAX_CONTEXT_HISTORY_CHARS, MAX_CONTEXT_MESSAGES, MAX_CONTEXT_SUMMARY_CHARS, MAX_COMPACTION_BATCH_CHARS,
   compactionBudget, promptPart, userPrompt, type ContextUsage } from '../src/director/contextProtocol';
 import { isReasoningEffort, supportedEffort } from '../src/director/modelReasoning';
-import { editManuscript } from '../src/director/manuscriptEditing.ts';
-import { creativeMode, existingMediaOnly, turnMedia, writingMode, wantsProse, keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
+import { editManuscript, selectedNotesSchema } from '../src/director/manuscriptEditing.ts';
+import { requestedEditorialNotes, creativeMode, existingMediaOnly, turnMedia, writingMode, wantsProse, keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery, wantsManuscriptFinalization, requestsScriptRevision, wantsStandaloneAudio } from '../src/director/creationIntent';
 import { completeStageCheck, proposalFromCandidate, validateDeliveredScript, type ScriptCandidate } from '../src/director/scriptDelivery';
 import { CITATION_INSTRUCTIONS, registerCitation } from '../src/director/citations';
 import { APP_NAME, PRODUCT_NAME } from '../src/branding';
@@ -240,9 +243,19 @@ function parseInput(value: unknown): AgentInput {
       !input.artifacts.some(item => sameArtifact(item.ref, parent.data)) || !scriptCandidates?.[0]?.artifacts?.candidate ||
       !sameArtifact(scriptCandidates[0].artifacts.candidate, parent.data))) throw new BodyError('选定的父候选不在本次拍摄清单');
   const reviewDraft = input.reviewDraft && artifactRefSchema.safeParse(input.reviewDraft);
+  if (!validEpisodeSources(input as AgentInput)) throw new BodyError('前集定稿与指定集号或当前项目不符');
+  if (input.editorialDrafts !== undefined && !validEditorialDrafts(input.editorialDrafts, input.artifactScope, input.artifacts)) {
+    throw new BodyError('审稿版本重复、不属于当前剧集或已变更');
+  }
   if (input.reviewDraft !== undefined && (!reviewDraft?.success || reviewDraft.data.kind !== 'manuscript' ||
     reviewDraft.data.projectId !== input.artifactScope.projectId || reviewDraft.data.episodeId !== input.artifactScope.episodeId || !input.artifacts.some(({ ref }) => sameArtifact(ref, reviewDraft.data)))) {
     throw new BodyError('审阅原稿不属于当前剧集或已变更');
+  }
+  const notes = selectedNotesSchema.safeParse(input.selectedNotes);
+  const requested = requestedEditorialNotes(input.messages.at(-1)?.text ?? '');
+  if (input.selectedNotes !== undefined && (!notes.success || !reviewDraft?.success || notes.data.length !== requested.length ||
+      notes.data.some((note, index) => !sameArtifact(reviewDraft.data, note.artifact) || note.number !== requested[index]))) {
+    throw new BodyError('选中的意见与本轮要求或原稿版本不符。');
   }
   const listedSheets = input.artifacts.filter(item => item.ref.kind === 'design_sheet');
   if (listedSheets.length !== (design?.success ? design.data.sheets.length : 0) ||
@@ -265,6 +278,10 @@ function parseInput(value: unknown): AgentInput {
     protocolVersion: PRODUCTION_PROTOCOL, stageBinding: binding.data, runFence, recovery, projectBible: input.projectBible, artifacts: input.artifacts, artifactScope: input.artifactScope, profileId: input.profileId, reasoningEffort: input.reasoningEffort, title: input.title.slice(0, 100), projectDescription, script: input.script, messages: input.messages, proseReference: input.proseReference, assets: input.assets, contextSummary: input.contextSummary,
     chatId: input.chatId, creativeBrief: creativeBrief(brief.data),
     reviewDraft: reviewDraft?.success ? reviewDraft.data : undefined,
+    revisingProse: !!reviewDraft?.success && input.revisingProse === true,
+    editorialDrafts: input.editorialDrafts,
+    episodeSources: input.episodeSources,
+    selectedNotes: notes.success ? notes.data : undefined,
     visualDecision: visual.success ? visual.data : undefined,
     designDecision: design?.success ? design.data : undefined,
     manuscriptDecision: decision && { action: decision.action, approvalId: decision.approvalId, artifact: decision.artifact,
@@ -451,7 +468,7 @@ async function runAgent(
   const newManuscripts = new Set(input.recovery?.outputs.filter(ref => ref.kind === 'manuscript').map(ref => ref.id));
   const saveRequested = writing || wantsManuscript(ownerRequest);
   const directRequested = !input.episode?.manuscript && Boolean((input.episode?.directScript ?? wantsDirectScript(input.messages)) || scriptRequested);
-  const finalizingStory = !roughCut && !keepsApprovedManuscript(input) && (wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested);
+  const finalizingStory = !writing && !roughCut && !keepsApprovedManuscript(input) && (wantsManuscriptFinalization(ownerRequest, true) || !directRequested && wantsManuscriptFinalization(ownerRequest) && !scriptRequested);
   const canProposeScript = director.names.has('propose_script_edits');
   const deliverScript = canProposeScript && !finalizingStory && scriptRequested;
   const deliverFinalization = canProposeFinalization && finalizingStory;
@@ -513,6 +530,20 @@ async function runAgent(
     emit({ type: 'done' });
   }
 
+  if (mode === 'editorial') {
+    const id = startDirectorMessage();
+    try {
+      const report = await reviewManuscripts(input, requestWorkspace, directorProvider, signal,
+        { id, member: 'director', step: 0, emit, idleSeconds: modelIdleSeconds }, director.names);
+      emit({ type: 'message-end', id, ...report });
+    } catch (error) {
+      signal.throwIfAborted();
+      emit({ type: 'message-end', id, failure: error instanceof Error ? error.message : '未能完成审稿。' });
+    }
+    emit({ type: 'done' });
+    return;
+  }
+
   // Never allow a model to substitute a project note or bible proposal for an approval receipt.
   if (!cardAction && !delivery && !input.recovery && input.voiceReview && /配音|录音|缺配/.test(ownerRequest) &&
       /登记为已确认|审核状态|已确认.{0,8}(?:句数|几句|多少)|(?:查询|核对|查看|汇报|回读|告诉我).{0,12}(?:配音进度|配音状态|配音统计|缺配)/.test(ownerRequest) &&
@@ -562,7 +593,12 @@ async function runAgent(
     emit({ type: 'member-joined', id: randomUUID(), member, invitedBy });
   }
 
+  const standalone = deliverManuscript && standaloneProse(input);
+  const plainRole = (role: 'director' | 'writer') => !roles[role]?.responsibilities && !roles[role]?.constraints;
+  const standaloneWriter = standalone && plainRole('director') && !director.skills.length && plainRole('writer') && !removedMembers.has('writer') &&
+    (director.names.has('delegate_to_member') || input.team?.mentions.includes('writer')) && capability('writer').names.has('save_manuscript');
   const tasks = new MemberTasks({
+    standaloneWriter,
     stage: director.stage,
     input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], removedMembers: [...removedMembers], mentions: input.team?.mentions ?? [] } }),
     provider, providers, config, signal, emit, invite, request: requestWorkspace, execute: executeTool,
@@ -707,9 +743,9 @@ async function runAgent(
         const value = JSON.parse(args || '{}');
         let part: DesignDraft;
         if (access.member === 'director') {
-          const { creativeIntent, doNotDo, ...sections } = directorDesignSchema.parse(value);
+          const { creativeIntent, ...sections } = directorDesignSchema.parse(value);
           part = designContribution(access.member, sections);
-          designBrief = creativeBrief(input.creativeBrief, { creativeIntent, doNotDo });
+          designBrief = creativeBrief(input.creativeBrief, { creativeIntent });
           designDraft = { ...designDraft, ...part, ...contributions };
         } else {
           part = designContribution(access.member, value);
@@ -882,6 +918,10 @@ async function runAgent(
         ({ detail, output } = inspectStage(JSON.parse(args || '{}'), previous, access.names.has('inspect_media_generation'), access.stage));
       } else if (name === 'test_scene') {
         const { edits, candidate, scene, throughLine, mode, purpose } = (JSON.parse(args || '{}') ?? {}) as { edits?: ScriptEdit[]; candidate?: string; scene?: string; throughLine?: number; mode?: 'validation' | 'playback'; purpose?: StageCheckPurpose };
+        if ('fullPlanTrial' in access && access.fullPlanTrial && (typeof candidate !== 'string' || !candidate.trim() ||
+            edits !== undefined || scene !== undefined || throughLine !== undefined || purpose === 'probe')) {
+          throw Error('首次试拍请在 candidate 提交完整剧本。局部试跑不能交付粗剪。');
+        }
         if (purpose !== undefined && purpose !== 'candidate' && purpose !== 'probe') throw new Error('试跑用途须为 candidate 或 probe');
         const probe = purpose === 'probe';
         const producing = access.member === 'script_engineer' && assignedTask?.envelope.expectedOutput === 'artifact_ref' ||
@@ -1080,7 +1120,7 @@ async function runAgent(
           if (!base) artifactFailure('EVIDENCE_MISSING', '请先选中需要修改的原稿。');
           const source = await fetchArtifact(requestWorkspace, messageId, base, toolSignal);
           if (source.kind !== 'manuscript') artifactFailure('STALE_ARTIFACT', '请重新选择原稿。');
-          draft = { ...editManuscript(source.body, raw, ownerRequest, assignedTask?.envelope.sceneScope), previous: base, idempotencyKey: randomUUID() };
+          draft = { ...editManuscript(source.body, raw, ownerRequest, assignedTask?.envelope.sceneScope, input.selectedNotes), previous: base, idempotencyKey: randomUUID() };
         } else {
           draft = writingFor(input.stageBinding.stageId).saveManuscriptSchema.parse(raw);
           if (writing && wantsProse(ownerRequest) && !draft.markdown) artifactFailure('INVALID_CONTRACT', '作者要小说正文，请用 markdown 和空 scenes 保存。', ['markdown']);
@@ -1315,6 +1355,34 @@ async function runAgent(
     scriptFinished(outcome);
     return outcome;
   });
+  if (standaloneWriter) {
+    const result = await delegate({ member: 'writer', purpose: 'produce', objective: ownerRequest.slice(0, 2000), constraints: [] },
+      input.team?.mentions.includes('writer') ? 'owner' : 'director');
+    if (!savedManuscripts.size) return finishWithReason(result.handoff.summary);
+    emit({ type: 'done' });
+    return;
+  }
+  if (standalone && !input.team?.mentions.length && !director.names.has('delegate_to_member') &&
+      director.names.has('save_manuscript') && plainRole('director')) {
+    const id = startDirectorMessage();
+    const call = await writeProse(input, requestWorkspace, directorProvider, signal, { id, member: 'director', emit, step: 0, idleSeconds: modelIdleSeconds }, director.skills, director.names);
+    const result = await executeTool(call, id, 0, director, signal);
+    emit({ type: 'message-end', id, ...(result.error ? { failure: result.error } : { text: '原稿已保存，等你审阅。' }) });
+    emit({ type: 'done' });
+    return;
+  }
+  // The author already chose an editable, versioned shot plan. On the first
+  // cut, hand that exact plan to the script engineer without a second pitch.
+  if (input.designDecision && roughCut && !input.recovery && !input.script.trim() && !input.team?.mentions.length &&
+      plainRole('director') && !director.skills.some(skill => input.skills?.some(item => item.id === skill.id)) &&
+      director.names.has('delegate_to_member') && canProposeScript && memberModelReady('script_engineer') && !removedMembers.has('script_engineer') &&
+      capability('script_engineer').names.has('test_scene')) {
+    const { handoff } = await delegate({ member: 'script_engineer', purpose: 'produce',
+      objective: '按作者选定的拍摄方案制作完整粗剪，保留方案中的人物行动、关键台词和节奏。用 test_scene 试跑全稿。', constraints: [] }, 'director');
+    scriptFinished(handoff);
+    if (pendingCut || cutObstacle) return endCut();
+    return finishWithReason(handoff.summary || '这版方案尚未生成可播放的粗剪。');
+  }
   const directMentions = input.recovery ? recovered.map(handoff=>({handoff,route:routeHandoff(handoff)})) : await Promise.all((input.team?.mentions ?? []).filter(member => !delivery && mode !== 'explore' && (!writing || member === 'writer')).map(async member => {
     try { return await delegate({ member, objective: ownerRequest.slice(0,2000) || '回应群主本次要求', constraints: [], purpose: mode !== 'plan' && (member === 'writer' && saveRequested || member === 'script_engineer' && scriptRequested) ? 'produce' : 'consult' }, 'owner'); }
     catch (error) {
@@ -1339,6 +1407,12 @@ async function runAgent(
   let text = '';
   let id: string | undefined;
   let nudgedForDelivery = false;
+  if (input.episodeSources?.length && director.names.has('save_manuscript')) {
+    id = startDirectorMessage();
+    const content = await continuityText(input, requestWorkspace, id, signal, director.names);
+    messages.push({ role: 'user', content });
+    ensureContinuityFits(messages, directorProvider.contextWindow);
+  }
   for (let step = 0; ; step++) {
     signal.throwIfAborted();
     id ??= startDirectorMessage();

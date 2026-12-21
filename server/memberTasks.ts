@@ -1,3 +1,6 @@
+import { writeProse } from './proseWriting.ts';
+import { continuityText, ensureContinuityFits } from './continuity.ts';
+import { firstPlanTrial } from './planTrial.ts';
 import { SubmissionProgress } from './trialProgress.ts';
 import { fetchArtifact } from './artifactAccess.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
@@ -29,6 +32,7 @@ import { ChatCompletionError, type ToolCall } from './chatCompletion.ts';
 
 type Access = ReturnType<typeof capabilitiesFor>;
 interface Environment {
+  standaloneWriter?: boolean;
   stage: StageAgentProfile;
   input(): AgentInput; provider: Provider; providers: Map<string, Provider>; config: ToolConfig; signal: AbortSignal;
   emit(event: AgentEvent): void; invite(role: SpecialistRole, by: 'director' | 'owner'): void;
@@ -149,7 +153,7 @@ export class MemberTasks {
     const key = await hashContract({ chatId: input.chatId, ...brief, bible: input.projectBible ? artifactRef(input.projectBible) : null, projectId: input.artifactScope.projectId, episodeId: input.artifactScope.episodeId, role: draft.member,
       // A proposal is collected in memory for this turn. A prior task summary cannot substitute its contents.
       ...(mode === 'plan' && { planRun: input.artifactScope.runId }),
-      ...(writer && draft.purpose === 'produce' && { authorRequest: input.messages.at(-1)?.text, proseReference: input.proseReference, writingRun: input.artifactScope.runId }),
+      ...(writer && draft.purpose === 'produce' && { authorRequest: input.messages.at(-1)?.text, proseReference: input.proseReference ?? null, writingRun: input.artifactScope.runId }),
       ...(draft.member === 'script_engineer' && { baseRevision: input.episode?.baseRevision ?? null }),
       ...(draft.member === 'art_director' && { images: await hashContract(input.assets.filter(asset => asset.image)) }),
       sceneScope, refs, permissionHash, ...(readOnly && { readOnly }), ...(episodeScriptHash && { episodeScriptHash }), framing: { preset: input.stageFraming?.preset ?? '16:9', stageScale: input.stageFraming?.stageScale ?? 'normal' },
@@ -235,11 +239,24 @@ export class MemberTasks {
       if(resumed && member==='art_director' && !delivery())await this.env.recoverTools?.(member,id,capabilitiesFor(member, input, publicTools(config), undefined, this.env.stage),taskSignal);
       if(resumed&&delivery()&&record.outputArtifacts.length)return await finish(makeOutcome(this.savedReviews.get(id)==='REVISE'?'REVISE':'DONE','已恢复已保存的交付',this.reviewIssues.get(id)));
       const access = capabilitiesFor(member, input, publicTools(config), record.envelope, this.env.stage);
+      if (this.env.standaloneWriter && member === 'writer' && draft.purpose === 'produce' && !resumed) {
+        if (!access.names.has('save_manuscript')) artifactFailure('PERMISSION_DENIED', '编剧没有保存原稿的权限。');
+        const call = await writeProse(input, request, model, taskSignal, { id, member, emit, step: 0, idleSeconds: config.agentTiming.modelIdleSeconds }, access.skills, access.names);
+        await checkpoint();
+        const result = await this.env.execute(call, id, 0, access, taskSignal);
+        if (result.error || !delivery()) throw new Error(result.error || '没有收到原稿保存回执。');
+        return await finish(makeOutcome('DONE', '原稿已保存，等你审阅。'));
+      }
       const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`, access.stage);
       if (Array.isArray(context.dynamic.content) && await supportsImageInput(model.baseUrl, model.model) === false) {
         artifactFailure('CAPABILITY_MISSING', '当前美术模型不支持图片输入，请切换支持看图的模型。', ['image', 'model']);
       }
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];
+      if (member === 'writer' && draft.purpose === 'produce' && input.episodeSources?.length) {
+        const content = await continuityText(input, request, id, taskSignal, access.names);
+        conversation.push({ role: 'user', content });
+        ensureContinuityFits(conversation, model.contextWindow);
+      }
       const base = refs.find(ref => ref.kind === 'manuscript');
       if (member === 'writer' && base && !episodeScriptHash && draft.purpose === 'produce') {
         const original = await fetchArtifact(request, id, base, taskSignal);
@@ -251,9 +268,15 @@ export class MemberTasks {
       if(resumed)conversation.push({role:'user',content:`本次从中断检查点继续，已保存输出：${JSON.stringify(record.outputArtifacts)}。先读取和复用这些交付，不重复保存或提交收费任务。`});
       if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
       const submissions = new SubmissionProgress();
+      const trial = !resumed && !record.repair && member === 'script_engineer' && draft.purpose === 'produce'
+        ? firstPlanTrial(input, envelope, access, model.contextWindow) : undefined;
       for (let step = 0; ; step++) {
         taskSignal.throwIfAborted();
-        const reply = await streamReply(model, conversation, taskSignal, { id, member, emit, step, idleSeconds: config.agentTiming.modelIdleSeconds, prefixKey: context.prefixKey, l1Tokens: context.l1Tokens }, text, access.tools);
+        const opening = step === 0 ? trial : undefined;
+        const active = opening ? { ...access, tools: opening.tools, names: new Set(['test_scene']), fullPlanTrial: true } : access;
+        const reply = await streamReply(model, opening?.messages ?? conversation, taskSignal,
+          { id, member, emit, step, idleSeconds: config.agentTiming.modelIdleSeconds,
+            ...(!opening && { prefixKey: context.prefixKey, l1Tokens: context.l1Tokens }) }, text, active.tools);
         text = reply.text;
         if (!reply.toolCalls.length) {
           const declared = memberReply(reply.content);
@@ -273,7 +296,7 @@ export class MemberTasks {
         }
         await checkpoint(); // Record the tool round before model-requested side effects.
         conversation.push({ role: 'assistant', content: reply.content || null, tool_calls: reply.toolCalls, ...reply.continuation });
-        const outputs = await executeToolBatch(reply.toolCalls, call => this.env.execute(call, id, step, access, taskSignal));
+        const outputs = await executeToolBatch(reply.toolCalls, call => this.env.execute(call, id, step, active, taskSignal));
         if (reply.toolCalls.some((call, i) => call.function.name === 'propose_design' && !outputs[i].error)) return await finish(makeOutcome('DONE', '已提交本职设计分区', []));
         if (outputs.some(output => output.error?.includes('生成未获授权'))) return await finish(makeOutcome(draft.purpose === 'consult' ? 'DONE' : 'NEED_UPSTREAM_FIX', '已跳过生成，没有提交该请求。', draft.purpose === 'consult' ? [] : [{ code: 'PERMISSION_DENIED', path: ['generation'], message: '群主没有授权，停止生成。' }]));
         if (member === 'script_engineer' && draft.purpose === 'produce' && delivery() && outputs.every(output => !output.error)) return await finish(makeOutcome('DONE', '候选已保存，全稿试跑通过。'));

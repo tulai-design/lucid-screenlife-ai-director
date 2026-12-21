@@ -7,7 +7,7 @@ import { templateFor } from '../director/handoffProtocol.ts';
 import { sameArtifact } from '../director/artifactProtocol.ts';
 import type { AgentInput } from '../director/agentProtocol.ts';
 import type { StudioChat, StudioEpisode } from './projectStore.ts';
-import { ARTIFACT_STORES, currentArtifact, requireManuscriptApproval } from './artifactStore.ts';
+import { ARTIFACT_STORES, currentArtifact, requireEpisodeSources, requireManuscriptApproval } from './artifactStore.ts';
 import { database, result, write } from './workspaceDatabase.ts';
 import { assertRunFence, backgroundLeaseId, announceRun, LEASE_MS, runLeaseId } from './runFence.ts';
 import { hasQueueApproval, isCurrentAppliedCut } from './messageQueue.ts';
@@ -35,7 +35,8 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
   const scriptHash=await hashContract(input.script);
   if (input.chatId !== chatId || resumeId && resumeId !== runId) throw Error('本轮创作要求不属于当前对话或运行');
   const materials = selectedMaterials(input);
-  const lockedInputs = [...materials, ...(input.reviewDraft && !materials.some(ref => sameArtifact(ref, input.reviewDraft!)) ? [input.reviewDraft] : []), ...input.artifacts.filter(({ ref }) => ref.kind === 'project_bible').map(item => item.ref)];
+  const lockedInputs = [...materials, ...(input.reviewDraft && !materials.some(ref => sameArtifact(ref, input.reviewDraft!)) ? [input.reviewDraft] : []),
+    ...input.episodeSources?.map(item => item.artifact) ?? [], ...input.artifacts.filter(({ ref }) => ref.kind === 'project_bible').map(item => item.ref)];
   const saved=await write(ARTIFACT_STORES,async tx=>{
     const episode=await result<StudioEpisode>(tx.objectStore('episodes').get(episodeId));
     const chat=await result<StudioChat>(tx.objectStore('chats').get(chatId));
@@ -45,6 +46,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
     if(resumeId&&(hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending')||message.proposal?.status==='applied'&&message.roundId===resumeId||message.videoExport&&['submitting','submitted'].includes(message.videoExport.status)&&message.roundId===resumeId)))throw Error('当前仍有待确认操作，请先处理原确认卡；恢复不会重放审批');
     if(episode.script!==input.script || input.episode?.baseRevision !== undefined && input.episode.baseRevision !== episode.revision)throw Error('正式剧本在启动期间已变化');
     if (input.reviewDraft) await currentArtifact(tx, input.reviewDraft);
+    await requireEpisodeSources(tx, episode, input.episodeSources);
     for (const ref of materials) {
       const artifact = await currentArtifact(tx, ref);
       const appliedParent = artifact.kind === 'script_candidate' && input.parentCandidate && sameArtifact(input.parentCandidate, ref) &&

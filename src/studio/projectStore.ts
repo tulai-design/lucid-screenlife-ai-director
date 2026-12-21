@@ -13,7 +13,6 @@ import { hashContract, PRODUCTION_PROTOCOL } from '../director/productionContrac
 import { listArtifacts, saveArtifact, readArtifact, ARTIFACT_STORES, currentArtifact, requireManuscriptApproval, mediaArtifact, putMediaArtifact, type ArtifactScope } from './artifactStore.ts';
 import { artifactRef, sameArtifact, type ArtifactRef } from '../director/artifactProtocol.ts';
 import { validateCoreDialogue } from '../director/candidateContent.ts';
-import { manuscriptMarkdown } from '../director/artifactValidation.ts';
 import { database, result, write } from './workspaceDatabase.ts';
 import type { PublicationArtwork } from '../portfolio/publicationArtwork.ts';
 import { isLocalProject, type WorkspaceDeletion } from '../director/workspaceTools.ts';
@@ -93,6 +92,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
     creativeBrief?: import('../director/creativeBrief.ts').CreativeBrief;
   };
   designPlan?: DesignPlan;
+  editorialNotes?: import('../director/agentProtocol.ts').EditorialNote[];
   designPick?: QueuedChatMessage['designPick'];
   visualDecision?: QueuedChatMessage['visualDecision'];
   manuscriptDecision?: QueuedChatMessage['manuscriptDecision'];
@@ -154,6 +154,7 @@ interface ResourceBase {
 export interface ManuscriptResource extends ResourceBase {
   shootingSource?: boolean;
   parent?: ArtifactRef;
+  episodeSources?: import('../director/agentProtocol').AgentInput['episodeSources'];
   artifact: ArtifactRef;
   kind: 'manuscript';
   text: string;
@@ -840,7 +841,12 @@ export async function saveAgentManuscript(
   const saved = await saveArtifact({ projectId, episodeId: chat.episodeId, chatId, runId: message.roundId ?? saveId, taskId: messageId, actor: message.member, fence: message.runFence },
     { kind: 'manuscript', body: { title: draft.title, scenes: draft.scenes, ...(draft.markdown && { markdown: draft.markdown }) }, summary: draft.title, idempotencyKey: draft.idempotencyKey, manuscriptParent: draft.previous });
   if (saved.kind !== 'manuscript') throw new Error('原稿存储类型错误');
-  return { id: saved.id, parent: draft.previous, projectId, kind: 'manuscript', title: saved.body.title, text: manuscriptMarkdown(saved.stageId, saved.body), chatId, messageId, createdAt: saved.createdAt, artifact: artifactRef(saved) };
+  // Return exactly the resource written in the artifact transaction, including
+  // its prior episodes and parent, so a newly shown card matches a reloaded card.
+  const db = await database();
+  const resource = await result<ProjectResource | undefined>(db.transaction('resources').objectStore('resources').get(saved.id));
+  if (resource?.kind !== 'manuscript' || !sameArtifact(resource.artifact, artifactRef(saved))) throw new Error('刚保存的原稿已变更或移除。');
+  return resource;
 }
 
 export function sourceUrl(value: string): string {

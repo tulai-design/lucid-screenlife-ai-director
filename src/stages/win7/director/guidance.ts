@@ -10,9 +10,12 @@ export const scriptGuidance = `
 ${SCRIPT_FORMAT}
 编排前先判断关键情节如何落到屏幕上。仅对缺失的参数用 inspect_stage({apps:["qq","ie6"],ops:["type","os.desktop.addFile"]}) 一次查齐。
 ${DESKTOP_LAUNCH_GUIDANCE}
-原稿中的动作说明不能当对白、文件内容或字幕。改名可对同一桌面文件 id 再次调用 os.desktop.addFile 并更新 label。网页搜索用 os.open 打开 ie6 首页（省略 url），向 ie.search 输入，再点击 ie.search.submit。连续字幕设 blocking:true 或留阅读时间。
+原稿中的动作说明不能当对白、文件内容或字幕。改名可对同一桌面文件 id 再次调用 os.desktop.addFile 并更新 label。网页搜索用 os.open 打开 ie6（payload.pageId 为 baidu，省略 url），向 ie.search 输入，再点击 ie.search.submit。连续字幕设 blocking:true 或留阅读时间。
 先核对必需的图片、声音和视频。不能用括号、文字或提示音替代关键媒体。缺少必要素材时，指出对应场次和具体需求，给出一种保留情绪的低成本改法，交导演协调，勿反复试跑。
-常用指令示例（独立的 JSONL 行）：
+${QQ_DRAFT_GUIDANCE}
+使用用户指定的图片时，把素材清单中的 ref 原样用在 wallpaperUrl 或 qq.incoming.imageUrl。上传素材的 ref 是 asset:UUID，剧本资源的 ref 是 ./assets/ 下的原始相对路径。添加镜头前，先执行打开相应窗口的步骤，并给界面留出出现时间。非阻塞字幕后可加 wait。没有另行要求时，开场控制在 6–15 秒。保留未要求改动的现有场次。只使用工具给出的素材引用，避免外部资源。`;
+
+export const scriptExamples = `常用指令示例（独立的 JSONL 行）：
 {"op":"scene","phase":"desktop","clearWindows":true,"wallpaperUrl":"asset:素材的 UUID"}
 {"op":"os.config","clockTime":"22:18","clockDate":"2010/08/15"}
 {"op":"subtitle","text":"字幕","duration":2200}
@@ -24,9 +27,7 @@ ${DESKTOP_LAUNCH_GUIDANCE}
 {"op":"camera.focus","target":"window:qq-chat","zoom":1.35,"duration":700}
 {"op":"type","target":"qq.chat.input:f-2","text":"你是谁？","cps":8,"submit":true}
 ${QQ_DRAFT_EXAMPLE}
-{"op":"camera.fade","opacity":1,"duration":700}
-${QQ_DRAFT_GUIDANCE}
-使用用户指定的图片时，把素材清单中的 ref 原样用在 wallpaperUrl 或 qq.incoming.imageUrl。上传素材的 ref 是 asset:UUID，剧本资源的 ref 是 ./assets/ 下的原始相对路径。添加镜头前，先执行打开相应窗口的步骤，并给界面留出出现时间。非阻塞字幕后可加 wait。没有另行要求时，开场控制在 6–15 秒。保留未要求改动的现有场次。只使用工具给出的素材引用，避免外部资源。`;
+{"op":"camera.fade","opacity":1,"duration":700}`;
 
 export const roleGuidance = {
   director: '用桌面行为表现人物选择，只使用群主允许的软件。',

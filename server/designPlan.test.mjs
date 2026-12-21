@@ -4,11 +4,13 @@ import test from 'node:test';
 import { artifactRef, artifactSchema, designSheetBodySchema } from '../src/director/artifactProtocol.ts';
 import { validateArtifactDependencies } from '../src/director/artifactValidation.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
-import { capabilitiesFor, directorMessages } from '../src/director/agentPrompts.ts';
+import { capabilitiesFor, directorMessages, memberSystemPrompt } from '../src/director/agentPrompts.ts';
 import { designRequest, assignDesignAnchor, locateDesign, designBlocks, designContribution, designDecisionSchema } from '../src/director/designPlan.ts';
 import { memberContext, roleReferences } from '../src/director/productionContext.ts';
 import { hashContract } from '../src/director/productionContract.ts';
 import { id, scope, makeArtifact, manuscriptBody, finalFixture } from './fixtures/productionContracts.mjs';
+import { firstPlanTrial } from './planTrial.ts';
+import { agentStageFor } from '../src/stages/agents.ts';
 
 const planId = id(23), chatId = id(24);
 const manuscript = await makeArtifact('manuscript', { title: '站台', scenes: [], markdown: '她想回消息又忍住了。' });
@@ -21,6 +23,69 @@ const decision = { attachments: [], creativeBrief: { creativeIntent: '', doNotDo
 const input = { stageBinding: stageBinding('win7'), artifactScope: scope, episode: { title: '第一集', number: 1, source: { artifact: source, text: manuscript.body.markdown } },
   title: '站台', messages: [{ role: 'user', text: '先给我看一下方案。' }], assets: [], script: '', workspaceTools: true, stageCheck: true,
   artifacts: [camera, manuscript].map(item => ({ ref: artifactRef(item), summary: item.summary })) };
+
+test('a complete first shoot can submit one whole script without rediscovering the source, stage or plan', async () => {
+  const events = await makeArtifact('design_sheet', { ...body, section: 'events', blocks: designBlocks('## Scene 01 / Beat 01\n等车。') },
+    { authorRole: 'writer', upstreamRefs: [source], sceneIds: ['Scene 01'] });
+  const sheets = [...decision.sheets, { ref: artifactRef(events), body: events.body }];
+  const shoot = { ...input, designDecision: designDecisionSchema.parse({ ...decision, sheets }), assetCatalog: [],
+    stageFraming: { preset: '9:16', stageScale: 'normal' }, messages: [{ role: 'user', text: '按这版开拍' }],
+    artifacts: [...input.artifacts, { ref: artifactRef(events), summary: events.summary }] };
+  const refs = roleReferences('script_engineer', shoot);
+  const envelope = { targetRole: 'script_engineer', sceneScope: ['Scene 01', 'Scene 02'], inputArtifacts: refs };
+  const access = capabilitiesFor('script_engineer', shoot);
+  const open = (overrides, assignment = {}, tools = access, size = 128000) =>
+    firstPlanTrial({ ...shoot, ...overrides }, { ...envelope, ...assignment }, tools, size);
+  const trial = open({});
+  for (const id of ['win7', 'galgame']) {
+    const action = { ...shoot, stageBinding: stageBinding(id) };
+    const stage = agentStageFor(id);
+    const followup = memberSystemPrompt('script_engineer', action, capabilitiesFor('script_engineer', action)).content;
+    assert.ok(followup.includes(stage.scriptGuidance));
+    assert.ok(stage.scriptExamples && !followup.includes(stage.scriptExamples));
+    assert.doesNotMatch(followup, /我有点怕|你还在吗|陆遥|那就明天见/);
+  }
+  assert.deepEqual(trial.tools.map(tool => tool.function.name), ['test_scene']);
+  assert.deepEqual(trial.tools[0].function.parameters.required, ['candidate']);
+  assert.deepEqual(Object.keys(trial.tools[0].function.parameters.properties).sort(), ['candidate', 'mode']);
+  const text = trial.messages.at(-1).content;
+  for (const value of ['1080×1920', '等车。', '1400 毫秒', '别拍成惊悚片', manuscript.body.markdown, '尚未定稿']) assert.ok(text.includes(value), value);
+  assert.ok(trial.messages[0].content.includes('qq.history'));
+  for (const overrides of [{ script: '正在修改' }, { designDecision: decision }, { assetCatalog: undefined }, { recovery: {} },
+    { scriptCandidates: [{}] }, { research: [{}] }, { episode: { ...shoot.episode, sceneIds: ['Scene 03'] } },
+    { team: { roles: { script_engineer: { constraints: '项目约定' } } } }]) assert.equal(open(overrides), undefined);
+  for (const missing of refs) assert.equal(open({}, { inputArtifacts: refs.filter(ref => ref !== missing) }), undefined);
+  assert.equal(open({}, { sceneScope: ['Scene 01'] }), undefined);
+  assert.equal(open({}, {}, access, 2048), undefined);
+  assert.equal(firstPlanTrial(shoot, envelope, access), undefined);
+  for (const missing of ['test_scene', 'list_assets', 'inspect_stage', 'read_artifact']) {
+    const names = new Set(access.names);
+    names.delete(missing);
+    assert.equal(open({}, {}, { ...access, names }), undefined);
+  }
+});
+
+test('first-trial references cover the stage without sample dialogue or unavailable lookup tools', () => {
+  const stage = agentStageFor('win7');
+  const guide = stage.trialGuide();
+  assert.deepEqual(Object.keys(guide.groups), Object.keys(stage.groups));
+  assert.deepEqual(Object.keys(guide.operations), stage.operations);
+  for (const op of stage.operations) {
+    const data = stage.describeOperation(op);
+    const { summary, includes, nested, ...specific } = guide.operations[op];
+    assert.equal(data.summary, summary);
+    const fields = { ...(includes && guide.common[includes]), ...specific };
+    assert.deepEqual(Object.keys(fields).sort(), Object.keys(data.parameters).sort(), op);
+    assert.deepEqual(nested, data.nestedParameters, op);
+  }
+  assert.deepEqual(guide.groups.audio.sounds, stage.groups.audio.detail.sounds.map(item => item.id));
+  assert.doesNotMatch(JSON.stringify(guide), /inspect_stage|我有点怕|你还在吗|沿海公路 日落/);
+  const visual = agentStageFor('galgame');
+  const other = visual.trialGuide();
+  assert.deepEqual(other.operations, visual.operations.map(op => visual.describeOperation(op)));
+  assert.match(other.guidance, /work.assets/);
+  assert.doesNotMatch(JSON.stringify(other), /inspect_stage|寄存的明天|陆遥|那就明天见/);
+});
 
 test('planning exposes a structured reply only to design roles and leaves production and publication tools out', () => {
   for (const [member, key] of [['writer', 'events'], ['art_director', 'visual'], ['cinematographer', 'camera'], ['sound_designer', 'sound']]) {
@@ -42,6 +107,8 @@ test('a plan requested after pasting a story keeps the original directions witho
   const history = [{ role: 'user', text: '她收到了消息。别拍成惊悚片。' }, { role: 'assistant', text: '要不要先看方案？' }];
   assert.equal(designRequest([...history, { role: 'user', text: '先给我看方案，别开拍。' }]), history[0].text);
   assert.equal(designRequest([...history, { role: 'user', text: '新故事。先看方案。' }]), '新故事。先看方案。');
+  assert.equal(designRequest([{ role: 'user', text: '参考下面的文风，写一篇小说。\n=====\n没要求再次提交的范文' },
+    { role: 'user', text: '先出拍摄方案。' }]), '参考下面的文风，写一篇小说。');
 });
 
 test('stable paragraphs survive title changes and reorder, ambiguous splits retain both texts, and slices hide other scenes', async () => {

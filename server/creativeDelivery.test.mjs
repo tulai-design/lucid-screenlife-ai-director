@@ -203,6 +203,9 @@ test('explicit prose samples reach solo and delegated writing intact without dir
   const order = { role: 'user', text: instruction + '\n========\n' + sample };
   const prepare = (last, prior = []) => prepareContextInput(context, { id: id(7), members: [], messages: [...prior, last] },
     'demo', [last], [], [], [], []);
+  const genre = prepare({ role: 'user', text: '参考下面几篇文章的文风，写一篇恐怖悬疑推理小说。故事的起点是，我们班级群多了一个人。\n========\n' + sample });
+  assert.equal(creativeMode(genre), 'write');
+  assert.equal(genre.proseReference, sample);
   const request = prepare(order);
   assert.equal(request.messages[0].text, instruction);
   assert.equal(creativeMode(request), 'write');
@@ -215,4 +218,49 @@ test('explicit prose samples reach solo and delegated writing intact without dir
   assert.equal(prepare({ role: 'user', text: '还是按我们之前的文风，重写这个小说。' }, [order]).proseReference, sample);
   assert.equal(prepare({ role: 'user', text: '不要按之前的文风，写个小说。' }, [order]).proseReference, undefined);
   assert.equal(prepare({ role: 'user', text: '写个小说。\n====\n这是正文' }).proseReference, undefined);
+});
+
+test('standalone fiction gives the model only the author material and saves the exact reply', async () => {
+  const { standaloneProse, proseMessages, proseSaveCall } = await import('./proseWriting.ts');
+  const request = '参考下面几篇文章的文风，写一篇恐怖悬疑推理小说。故事的起点是，我们班级群多了一个人。';
+  const sample = '第一篇\n\n' + '原文。'.repeat(5000) + '\n====\n第二篇';
+  const job = { ...input, messages: [{ role: 'user', text: request }], proseReference: sample };
+  assert.equal(standaloneProse(job), true);
+  assert.deepEqual(proseMessages(job), [{ role: 'user', content: request + '\n========\n' + sample }]);
+  const markdown = '# 昨天\n\n第一行\n\n第二行。';
+  const call = proseSaveCall(markdown, job.title);
+  assert.equal(call.function.name, 'save_manuscript');
+  const body = proseManuscriptSchema.parse(JSON.parse(call.function.arguments));
+  assert.equal(body.title, '昨天');
+  assert.equal(body.markdown, markdown);
+  assert.deepEqual(body.scenes, []);
+  assert.throws(() => proseSaveCall('  ', job.title));
+  for (const extras of [{ contextSummary: '早前的讨论' }, { recovery: {} }, { assets: [{}] },
+    { messages: [{ role: 'user', text: '查阅上一集，写一篇小说' }] },
+    { messages: [{ role: 'user', text: '聊聊这个故事' }, ...job.messages] }]) {
+    assert.equal(standaloneProse({ ...job, ...extras }), false);
+  }
+  const rewrite = { ...job, reviewDraft: first, messages: [{ role: 'user', text: '按之前的文风重写这个小说' }] };
+  assert.equal(standaloneProse(rewrite), true);
+  assert.ok(proseMessages(rewrite, markdown)[0].content.includes(markdown));
+});
+
+test('standalone prose includes only enabled instructions assigned to the authoring role', async () => {
+  const { prepareContextInput } = await import('../src/studio/chatContext.ts');
+  const { standaloneProse, proseMessages } = await import('./proseWriting.ts');
+  const order = { role: 'user', text: '写一篇小说。一起工作的朋友。' };
+  const skills = ['保留讲述者的口气。', '已经停用', '只给美术'].map((instructions, i) =>
+    ({ id: 'local:' + id(80+i), name: '指南' + i, description: '本地指南', instructions }));
+  for (const role of ['writer', 'director']) {
+    const context = { project: { stageId: 'win7', id: scope.projectId, title: '试写' },
+      episode: { stageId: 'win7', id: scope.episodeId, projectId: scope.projectId, number: 1, script: '' },
+      resources: [], assets: [], bundled: new Map(), manuscriptEpisodes: new Map(), skills,
+      roles: { [role]: { skillIds: [skills[0].id, skills[1].id] }, art_director: { skillIds: [skills[2].id] } },
+      disabledSkills: [skills[1].id] };
+    const job = prepareContextInput(context, { id: id(7), members: [], messages: [order] }, 'demo', [order], [], [], [], []);
+    assert.equal(standaloneProse(job), true);
+    const access = capabilitiesFor(role, job);
+    assert.deepEqual(proseMessages(job, undefined, access.skills),
+      [{ role: 'user', content: skills[0].instructions + '\n\n' + order.text }]);
+  }
 });

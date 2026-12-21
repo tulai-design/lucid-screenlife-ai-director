@@ -1,3 +1,4 @@
+import { ManuscriptSources } from './ManuscriptSources';
 import StudioModal from './StudioModal';
 import StudioPageFrame from './StudioPageFrame';
 import StudioLibraryMenu from './StudioLibraryMenu';
@@ -255,6 +256,7 @@ function EpisodeDrafts({ manuscripts, episodes, episode, onChooseManuscript, onN
         ? <Button variant="ghost" disabled={choosing} onClick={() => void select()}>取消定稿</Button>
         : <Button variant="ghost" disabled={choosing} onClick={() => void select(preview.id)}><Check />设为本集定稿</Button>)}
     </div>}
+    {preview && <ManuscriptSources draft={preview} episodes={episodes} resources={manuscripts} />}
     {preview ? <article className="studio-episode-prose" aria-label={preview.title}><MessageMarkdown manuscript text={preview.text} /></article>
       : <div className="studio-episode-empty"><FileText /><strong>本集还没有原稿</strong>
         <Button variant="ghost" onClick={onOpenChat}><MessageCircle />在群聊中创作</Button>

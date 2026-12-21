@@ -14,11 +14,14 @@ export interface StageAgentProfile {
   readonly skills: Readonly<Partial<Record<CrewSkillId, string>>>;
   readonly directorOperations?: string;
   readonly scriptGuidance: string;
+  readonly scriptExamples?: string;
   readonly manuscriptGuidance: string;
   readonly scriptFormat: string;
   readonly groups: Readonly<Record<string, { name: string; summary?: object; detail: object; mediaGeneration?: boolean }>>;
   readonly operations: readonly string[];
   describeOperation(op: string): unknown;
+  /** Self-contained technical reference for a first trial without lookups or sample stories. */
+  trialGuide?(): object;
   readonly parameters: {
     readonly save_manuscript: object;
     readonly revise_manuscript: object;

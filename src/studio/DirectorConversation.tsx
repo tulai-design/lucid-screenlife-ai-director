@@ -1064,7 +1064,7 @@ export default function DirectorConversation({
           {charges.filter(request => request.taskId === item.id).map(request => <MediaChargeCard key={request.id} request={request} />)}
           {renderMedia(item)}
           {renderExample(item)}
-          {item.manuscriptProposal && <ManuscriptReviewCard card={item.manuscriptProposal} episode={episode} resources={resources}
+          {item.manuscriptProposal && <ManuscriptReviewCard card={item.manuscriptProposal} episode={episode} episodes={workspaceEpisodes} resources={resources}
             versions={drafts} busy={active || applying} onModify={version => void startWithMember(`请修改第 ${version} 版原稿，`)}
             onDecide={action => void decideManuscript(item, action)} />}
           {(!isSpecialistRole(item.member) || item.proposal || item.designPlan || item.videoExport ||

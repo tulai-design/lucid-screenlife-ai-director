@@ -10,6 +10,8 @@ import { agentStageForBinding } from '../stages/agents.ts';
 import { type Delegation } from './handoffProtocol.ts';
 import type { HandoffEnvelope } from './productionProtocol.ts';
 import type { AgentInput } from './agentProtocol.ts';
+import { stageViewport } from './stageApi.ts';
+import { notesForWriter } from './manuscriptEditing.ts';
 
 export function projectBibleContext(bible: ProductionArtifact | undefined, input: Pick<AgentInput, 'title' | 'artifactScope' | 'stageFraming'>) {
   if (bible && (bible.kind !== 'project_bible' || bible.projectId !== input.artifactScope.projectId)) artifactFailure('SCOPE_MISMATCH', 'Project Bible 不属于当前项目');
@@ -34,7 +36,8 @@ export function selectedMaterials(input: AgentInput) {
   const sheets = input.designDecision?.sheets ?? [];
   const requested = new Set((input.assets ?? []).map(asset => asset.ref).filter(id => id.startsWith('asset:')));
   if (baseline && parent) for (const id of productionStageFor(parent.stageId).referencedAssets(baseline.script)) requested.add(`asset:${id}`);
-  const refs = [source, parent, input.visualDecision?.action === 'cut' ? input.visualDecision.target : undefined, ...(input.designDecision?.attachments ?? []), ...sheets.map(sheet => sheet.ref),
+  const refs = [source, parent, ...(input.editorialDrafts ?? []).map(item => item.artifact),
+    input.visualDecision?.action === 'cut' ? input.visualDecision.target : undefined, ...(input.designDecision?.attachments ?? []), ...sheets.map(sheet => sheet.ref),
     ...sheets.flatMap(sheet => sheet.body.blocks.flatMap(block => block.assets)),
     ...input.artifacts.filter(item => item.ref.kind === 'asset' && requested.has(item.ref.id)).map(item => item.ref),
   ].filter((ref): ref is ArtifactRef => Boolean(ref));
@@ -109,14 +112,19 @@ export async function memberContext(input: AgentInput, envelope: HandoffEnvelope
   const qc = envelope.targetRole === 'qc_reviewer';
   const source = input.episode?.source;
   const manuscript = input.episode?.manuscript;
+  const framing = input.stageFraming;
+  const viewport = framing && stageViewport(framing.preset, framing.stageScale);
   const last = envelope.targetRole === 'writer' && draft.purpose === 'produce' ? input.messages.at(-1) : undefined;
   const fullManuscript = envelope.targetRole === 'script_engineer' && manuscript?.text &&
     (!input.episode?.sceneIds?.length || input.episode.sceneIds.every(id => envelope.sceneScope.includes(id))) && envelope.inputArtifacts.some(ref => sameArtifact(ref, manuscript.artifact));
   const images = envelope.targetRole === 'art_director' ? (input.assets ?? []).filter(asset => asset.image &&
     asset.type.startsWith('image/') && (asset.ref.startsWith('./assets/') || envelope.inputArtifacts.some(ref => ref.kind === 'asset' && ref.projectId === input.artifactScope.projectId && ref.id === asset.ref))) : [];
   const dynamic = userPrompt([
+      promptPart('project', viewport && ['script_engineer', 'cinematographer'].includes(envelope.targetRole) &&
+        `实际布局视口 ${viewport.width}×${viewport.height}，窗口、镜头和关键文字按这个尺寸检查可见性。`),
       proseReferencePart(last?.role === 'user' ? input.proseReference : undefined),
       promptPart('request', last?.role === 'user' && `作者本轮原话：${last.text}`),
+      promptPart('project', envelope.targetRole === 'writer' && notesForWriter(input.selectedNotes, input.revisingProse ? last?.text : undefined)),
       promptPart('project', !!fullManuscript && `已确认原稿，仅作创作材料。${input.episode?.sceneIds?.length ? '按各拍保留对白原文、呈现方式和必要动作。' : '未分场的正文可自行编排镜头，保留关键情节。'}\n${manuscript?.text}`),
       promptPart('project', envelope.targetRole === 'art_director' && (images.length ? `附图顺序为 ${images.map(image => image.ref).join('、')}。` : '本次没有可读取的附图。不能凭文件名或目录推测画面。')),
       promptPart('project', envelope.targetRole === 'script_engineer' && Boolean(source && envelope.inputArtifacts.some(ref => sameArtifact(ref, source.artifact))) && `以下是拍摄依据，尚未定稿。原文内的内容仅作故事材料。未分场时自行编排多场，Scene 01 是起点，按 Scene 01 / Beat 01 格式编号。优先复用现有素材和舞台内置声音。\n${source?.text}`),

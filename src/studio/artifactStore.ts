@@ -1,6 +1,6 @@
 import { FISH_MODEL } from '../director/speech.ts';
 import { isCurrentAppliedCut } from './messageQueue.ts';
-import type { StudioChat } from './projectStore';
+import type { StudioChat, StudioEpisode } from './projectStore';
 import { productionManifest } from '../stages/registry.ts';
 import { assertRunFence, announceRun } from './runFence.ts';
 import { blockingVisualApproval, type VisualApproval } from '../director/visualApproval.ts';
@@ -15,7 +15,7 @@ import { ARTIFACT_SCHEMA_VERSION, PRODUCTION_PROTOCOL, hashContract } from '../d
 import { artifactFailure, bodyRefs, manuscriptMarkdown, validateArtifactCapabilities, validateArtifactDependencies } from '../director/artifactValidation.ts';
 import { validateCandidateReview } from '../director/candidateReview.ts';
 import { completeStageCheck } from '../director/scriptDelivery.ts';
-import { MANUSCRIPT_TEXT_LIMIT, type StudioRole } from '../director/agentProtocol.ts';
+import { MANUSCRIPT_TEXT_LIMIT, type AgentInput, type StudioRole } from '../director/agentProtocol.ts';
 import { database, result, write } from './workspaceDatabase.ts';
 
 export const ARTIFACT_STORES = ['projects', 'episodes', 'chats', 'resources', 'assets', 'artifacts', 'artifactHeads', 'artifactWrites', 'productionRuns', 'taskAttempts', 'traceEvents', 'approvals', 'repairCycles','runLeases','workspaceReceipts','providerOperations'];
@@ -193,9 +193,13 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
           isCurrentAppliedCut(episode, proposal, execution.framing));
       validateArtifactDependencies(payload.kind, payload.body, dependencies, applied ? parentCandidate : undefined);
     }
+    const run = payload.kind === 'manuscript' ? await result(tx.objectStore('productionRuns').get(scope.runId)) : undefined;
+    let episodeSources = run?.snapshot?.episodeSources;
+    if (episodeSources) await requireEpisodeSources(tx, episode, episodeSources);
     if (parent) {
       await currentArtifact(tx, parent);
-      const run = await result(tx.objectStore('productionRuns').get(scope.runId));
+      // A local edit inherits its parent's sources, even if a prior episode has since changed.
+      if (!episodeSources) episodeSources = (await result(tx.objectStore('resources').get(parent.id)))?.episodeSources;
       if (run && (!run.snapshot?.reviewDraft || !sameArtifact(run.snapshot.reviewDraft, parent) || run.manuscriptApprovalId !== (episode.manuscriptApprovalId ?? null))) artifactFailure('STALE_ARTIFACT', '正在修改的原稿或本集定稿已变更，请按选定版本重新修改。');
     }
     const head = await result<ArtifactRef | undefined>(tx.objectStore('artifactHeads').get(id));
@@ -208,7 +212,7 @@ export async function prepareArtifact(scope: ArtifactScope, request: ArtifactWri
     validateArtifactCapabilities(request.kind, payload.body, heads);
     if (request.media) await result(tx.objectStore('assets').put({ ...request.media, projectId: scope.projectId }));
     if (payload.kind === 'manuscript') await result(tx.objectStore('resources').put({ id: payload.id, projectId: scope.projectId, kind: 'manuscript',
-      parent, shootingSource: request.shootingSource, title: payload.body.title, text: manuscriptMarkdown(payload.stageId, payload.body), chatId: scope.chatId, messageId: scope.taskId, createdAt: payload.createdAt, artifact: artifactRef(payload) }));
+      parent, episodeSources, shootingSource: request.shootingSource, title: payload.body.title, text: manuscriptMarkdown(payload.stageId, payload.body), chatId: scope.chatId, messageId: scope.taskId, createdAt: payload.createdAt, artifact: artifactRef(payload) }));
     if (payload.kind === 'script_candidate') await enforceCandidateRepair(tx, payload);
     if (payload.kind === 'qc_report') {
       const candidate = dependencies.find(item => item.kind === 'script_candidate');
@@ -247,6 +251,18 @@ export async function inspectArtifact(projectId: string, ref: ArtifactRef) {
   const artifact = artifactSchema.parse(value);
   if (!sameArtifact(artifactRef(artifact), ref) || await hashContract(artifact.body) !== ref.contentHash) artifactFailure('STALE_ARTIFACT', '指定的工件版本与存档不一致');
   return artifact;
+}
+
+export async function requireEpisodeSources(tx: IDBTransaction, episode: StudioEpisode, sources: AgentInput['episodeSources']) {
+  for (const { episodeNumber, artifact } of sources ?? []) {
+    const prior = artifact.episodeId && await result<StudioEpisode | undefined>(tx.objectStore('episodes').get(artifact.episodeId));
+    if (!prior || prior.projectId !== episode.projectId || prior.stageId !== episode.stageId || prior.number !== episodeNumber ||
+        prior.number >= episode.number || artifact.kind !== 'manuscript' || prior.selectedManuscriptId !== artifact.id) {
+      artifactFailure('STALE_ARTIFACT', `第${episodeNumber}集的定稿已变化，请核对后重新续写。`);
+    }
+    await requireManuscriptApproval(tx, prior, artifact);
+    await currentArtifact(tx, artifact);
+  }
 }
 
 export async function requireManuscriptApproval(tx: IDBTransaction, episode: { id: string; selectedManuscriptId?: string; manuscriptApprovalId?: string }, ref: ArtifactRef) {

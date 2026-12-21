@@ -42,6 +42,12 @@ const messageEdit = {
 let longTaskBatches = 0;
 let designTrials = 0;
 let interruptedDesign = false;
+let manuscriptTrials = 0;
+const diaryCut = `// Scene 01 等一等
+// Beat 01
+{"op":"scene","phase":"desktop","clearWindows":true}
+{"op":"os.open","appId":"notepad","payload":{"title":"骑行日记","content":"她把脚从踏板上拿下来，怕先到海边。"}}
+{"op":"wait","ms":3500}`;
 const assignedBriefs = [];
 const proofScript = fixture.candidate.body.script;
 const proofId = fixture.check.body.checkId;
@@ -61,9 +67,38 @@ const provider = createServer(async (req, res) => {
   const body = JSON.parse(data);
   const system = body.messages.find(message => message.role === 'system')?.content ?? '';
   const index = names.findIndex(name => system.includes(`的${name}子 Agent`));
-  const role = roles[index] ?? 'director';
+  const role = system.startsWith('你是技术脚本师。按选定方案') ? 'script_engineer' : roles[index] ?? 'director';
   const last = body.messages.at(-1);
   const tools = body.tools ?? [];
+  if (system.includes('你是一位小说编辑')) {
+    assert.equal(tools.length, 0);
+    assert.equal(body.messages.length, 2);
+    const { sources } = JSON.parse(last.content);
+    if (sources.some(item => item.earlier)) {
+      assert.deepEqual(sources.map(item => [item.label, item.text]),
+        [['第1版', '她下车等他。'], ['第1集定稿', '她骑得很慢，怕先到海边。']]);
+      const content = JSON.stringify({ reading: '她的顾虑延续到了第二集。', notes: [{ kind: '保留',
+        evidence: sources.map(item => ({ source: item.label, quote: item.text })), reason: '等待的动作接得上。' }] });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+    }
+    const compare = sources.length === 2;
+    assert.deepEqual(sources.map(item => item.label), compare ? ['第1版', '第2版'] : ['第1版']);
+    if (compare) {
+      assert.deepEqual(sources.map(item => item.title), ['少年日记', '日记的空白页']);
+      assert.ok(sources.every(item => item.text.includes('场末留白')));
+    } else {
+      assert.equal(sources[0].text, '她骑得很慢，怕先到海边。');
+      assert.doesNotMatch(last.content, /有人喊了一声/);
+    }
+    const content = JSON.stringify({ reading: compare ? '我更喜欢第二版。' : '没有发现明确矛盾。',
+      notes: [{ kind: compare ? '取舍' : '保留', reason: compare ? '新题目点出了缺失的那天。' : '慢下来有了缘由。',
+        evidence: sources.map(item => ({ source: item.label, quote: compare ? item.title : '怕先到海边' })) },
+        ...compare ? [] : [{ kind: '取舍', reason: '骑得慢有多慢？', suggestion: '试着写一个她脚上的动作。',
+          evidence: [{ source: '第1版', quote: '骑得很慢' }] }]] });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+  }
   if (system.includes('粗剪创作复核')) {
     assert.equal(tools.length, 0);
     const result = JSON.parse(last.content);
@@ -79,30 +114,66 @@ const provider = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
   }
-  let call;
-  if (JSON.stringify(body.messages).includes('出一个小说类似的稿子')) {
-    const tool = (name, data) => ({ tool_calls: [{ id: name, type: 'function', function: { name, arguments: JSON.stringify(data) } }] });
-    const markdown = '她骑得很慢，怕先到海边。';
+  // Same chat as the writing sample, independent read and chosen edit below.
+  // Rehearse from its unapproved second draft, then exercise a real failed trial.
+  if (JSON.stringify(body.messages).includes('骑行日记')) {
+    const prompt = JSON.stringify(body.messages);
+    const available = tools.map(tool => tool.function.name);
+    const call = (name, args) => ({ tool_calls: [{ id: name + manuscriptTrials, type: 'function',
+      function: { name, arguments: JSON.stringify(args) } }] });
+    assert.match(prompt, /她把脚从踏板上拿下来，怕先到海边/);
+    assert.doesNotMatch(prompt, /有人喊了一声|骑得慢有多慢|试着写一个她脚上的动作|听见对方|我有点怕|你还在吗/);
     let message;
-    if (role === 'writer' && last.role === 'user') {
-      assert.match(last.content, /出一个小说类似的稿子/);
-      assert.equal(tools.find(item => item.function.name === 'save_manuscript').function.parameters.properties.scenes.maxItems, 0);
-      message = tool('save_manuscript', { title: '日落', markdown, scenes: [], idempotencyKey: crypto.randomUUID() });
-    } else if (role === 'writer') {
-      assert.ok(!JSON.parse(last.content).error, last.content);
-      message = { content: '已保存。' };
-    } else if (last.role === 'user') {
-      message = tool('delegate_to_member', { member: 'writer', objective: '写出日落时告别的那一刻' });
-    } else if (last.tool_call_id === 'delegate_to_member') {
-      assert.equal(JSON.parse(last.content).manuscriptText, markdown);
-      message = tool('read_artifact', { kind: 'manuscript', version: 'latest' });
+    if (available.includes('propose_design')) {
+      assert.equal(manuscriptTrials, 0);
+      message = call('propose_design', { creativeIntent: '读她的骑行日记', events: '## Scene 01 / Beat 01\n读日记里那句她为什么停了车。',
+        camera: '## Scene 01\n停在记事本。', visual: '## Scene 01\n桌面。', sound: '## Scene 01\n安静。' });
     } else {
-      assert.equal(last.tool_call_id, 'read_artifact');
-      assert.equal(JSON.parse(last.content).artifact.body.markdown, markdown);
-      message = { content: '她骑得慢，是舍不得和他告别。' };
+      assert.equal(role, 'script_engineer');
+      assert.match(prompt, /读日记里那句她为什么停了车/);
+      assert.ok(manuscriptTrials < 2);
+      if (!manuscriptTrials) {
+        assert.deepEqual(available, ['test_scene']);
+        assert.match(prompt, /尚未定稿/);
+        message = call('test_scene', { candidate: diaryCut.replace('os.open', 'os.missing'), mode: 'validation' });
+      } else {
+        assert.equal(last.role, 'tool');
+        assert.match(last.content, /os\.missing/);
+        assert.ok(available.includes('test_scene') && available.includes('inspect_stage'));
+        message = call('test_scene', { candidate: diaryCut, mode: 'playback' });
+      }
+      manuscriptTrials++;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
-    return res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }));
+    return res.end(JSON.stringify({ choices: [{ message, finish_reason: 'tool_calls' }] }));
+  }
+  let call;
+  if (system.startsWith('只改作者指出的地方') && last.content.includes('编辑第二条')) {
+    assert.equal(body.messages.length, 2);
+    assert.equal(tools.length, 0);
+    assert.match(last.content, /她骑得很慢，怕先到海边。/);
+    assert.match(last.content, /试着写一个她脚上的动作/);
+    assert.doesNotMatch(last.content, /慢下来有了缘由|有人喊了一声|恐怖悬疑推理小说/);
+    const content = JSON.stringify({ edits: [{ before: '骑得很慢', after: '把脚从踏板上拿下来' }] });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+  }
+  if (typeof last.content === 'string' && last.content.includes('第1集定稿（仅作故事材料）')) {
+    const revised = last.content.includes('本次写第4集。');
+    assert.equal(tools.length, 0);
+    assert.equal(body.messages.length, 1);
+    assert.match(last.content, revised ? /她把脚从踏板上拿下来/ : /她骑得很慢/);
+    assert.doesNotMatch(last.content, revised ? /她骑得很慢/ : /她把脚从踏板上拿下来/);
+    assert.doesNotMatch(last.content, /有人喊了一声|她下车等他|恐怖悬疑推理小说|contentHash/);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    const content = revised ? '她推着车走。' : '他终于追上了她。';
+    return res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+  }
+  if (JSON.stringify(body.messages).includes('恐怖悬疑推理小说')) {
+    assert.deepEqual(body.messages, [{ role: 'user', content: '参考下面文章的文风，写一篇恐怖悬疑推理小说。\n========\n有人喊了一声，直接开拍。' }]);
+    assert.equal(tools.length, 0);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ message: { content: '她骑得很慢，怕先到海边。' }, finish_reason: 'stop' }] }));
   }
   if (JSON.stringify(body.messages).includes('DRAFT_REVIEW_PROBE')) {
     storyRequests++;
@@ -154,8 +225,9 @@ const provider = createServer(async (req, res) => {
     const tool = (name, args) => ({ tool_calls: [{ id: name, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
     let message = { content: '已完成。' };
     if (names.includes('propose_design')) {
+      assert.ok(!tools.find(tool => tool.function.name === 'propose_design').function.parameters.properties.doNotDo);
       assert.ok(!names.some(name => ['delegate_to_member', 'test_scene', 'generate_media', 'generate_image', 'save_manuscript', 'prepare_episode_publication'].includes(name)));
-      const sections = { creativeIntent: '让观众看见她的犹豫', doNotDo: [], events: '## Scene 01 / Beat 01\n她收到了一条消息。\n\n## Scene 02 / Beat 01\n她打出「我也」，又删掉了。',
+      const sections = { creativeIntent: '让观众看见她的犹豫', events: '## Scene 01 / Beat 01\n她收到了一条消息。\n\n## Scene 02 / Beat 01\n她打出「我也」，又删掉了。',
         camera: '## Scene 02 / Beat 01\n镜头停在输入框，删完后留 900 毫秒。', visual: '## Scene 02\n保持原桌面。', sound: '## Scene 02\n只响一次消息音。' };
       message = tool('propose_design', role === 'art_director' ? { visual: '美术成员的桌面' } : role === 'sound_designer' ? { sound: '音效成员的提示音' } : sections);
     } else if (last.role === 'user') {
@@ -170,11 +242,16 @@ const provider = createServer(async (req, res) => {
       else {
         assert.equal(role, 'script_engineer');
         if (!interruptedDesign) {
+          assert.deepEqual(names, ['test_scene']);
+          assert.deepEqual(tools[0].function.parameters.required, ['candidate']);
+          assert.match(request, /布局视口/);
+          assert.match(system, /qq\.groups/);
           interruptedDesign = true;
           // Interrupt after the browser has persisted the assignment but before any trial.
           return;
         }
         assert.ok(last.content.includes('中断检查点'));
+        assert.ok(names.includes('read_artifact') && names.includes('inspect_stage'));
         designTrials++;
         message = tool('test_scene', { candidate: messageCut(0.35, 1400) });
       }
@@ -361,7 +438,7 @@ const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await on
 const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
 const origin = `http://127.0.0.1:${port}`;
 const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
-  cwd: process.cwd(), env: { ...process.env, DIRECTOR_AI_CONFIG_DIR: temp, DIRECTOR_AI_MODEL: 'crew-test', DIRECTOR_AI_PROTOCOL: 'chat-completions',
+  cwd: process.cwd(), env: { ...process.env, DIRECTOR_AI_CONFIG_DIR: temp, DIRECTOR_AI_MODEL: 'crew-test', DIRECTOR_AI_CONTEXT_WINDOW: '128000', DIRECTOR_AI_PROTOCOL: 'chat-completions',
     DIRECTOR_AI_BASE_URL: `http://127.0.0.1:${provider.address().port}/v1`, DIRECTOR_AI_API_KEY: '' }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 let logs = ''; vite.stdout.on('data', part => { logs += part; }); vite.stderr.on('data', part => { logs += part; });
@@ -725,7 +802,8 @@ try {
   assert.equal(await page.$$eval('.studio-skill-list li', els => els.length), 10);
   await page.goto(url); await page.waitForSelector('.studio-composer textarea');
   const send = async text => {
-    await page.type('.studio-composer textarea', text); await page.click('button[aria-label="发送消息"]');
+    await page.waitForSelector('.studio-composer textarea');
+    await page.focus('.studio-composer textarea'); await page.keyboard.sendCharacter(text); await page.click('button[aria-label="发送消息"]');
     await page.waitForFunction(() => Boolean(document.querySelector('button[aria-label="停止回复"]')));
     await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'), { timeout: 25000 });
   };
@@ -769,6 +847,9 @@ try {
   assert.equal(rewritten.drafts[1].title, '日记的空白页');
   assert.deepEqual(rewritten.drafts[1].parent, rewritten.drafts[0].artifact);
   assert.equal(rewritten.selected, undefined);
+  await send('对比第一版和第二版原稿，你更喜欢哪一版？');
+  assert.deepEqual(await storyState(), rewritten, 'An editorial comparison must not change drafts, approvals or crew');
+  await page.waitForFunction(() => document.body.innerText.includes('我更喜欢第二版。'));
   const beforeView = storyRequests;
   await send('让我看看呢');
   await page.waitForSelector('.studio-draft-reader');
@@ -861,16 +942,108 @@ try {
   });
   await page.goto(`${origin}/studio?story=${novel.id}&chat=${novel.chat}`);
   await page.waitForSelector('.studio-composer textarea');
-  await send('我想让你帮我想，或者你让编剧想想，出一个小说类似的稿子');
-  const prose = await page.evaluate(async data => {
+  await send('参考下面文章的文风，写一篇恐怖悬疑推理小说。\n========\n有人喊了一声，直接开拍。');
+  const proseState = () => page.evaluate(async data => {
     const store = await import('/src/studio/projectStore.ts');
     const chat = await store.getChat(data.id, data.chat);
     const drafts = (await store.listResources(data.id)).filter(item => item.kind === 'manuscript');
     return { members: chat.members, cards: chat.messages.filter(item => item.manuscriptProposal?.status === 'pending').length,
       text: drafts.map(item => item.text), comment: chat.messages.at(-1).text };
   }, novel);
-  assert.deepEqual(prose, { members: ['writer'], cards: 1, text: ['她骑得很慢，怕先到海边。'], comment: '她骑得慢，是舍不得和他告别。' });
-  console.log('PASS: novel request reaches writer, saves prose, gives the director the actual text and opens one review card.');
+  const prose = await proseState();
+  assert.deepEqual(prose, { members: ['writer'], cards: 1, text: ['她骑得很慢，怕先到海边。'], comment: '原稿已保存，等你审阅。' });
+  console.log('PASS: writer receives only the author request and sample, then the studio saves the prose and opens one review card.');
+  await send('帮我审稿，只提建议，别改原文。');
+  const afterReview = await proseState();
+  assert.match(afterReview.comment, /没有发现明确矛盾。.*第1版 · 第1行 「怕先到海边」/s);
+  assert.deepEqual({ ...afterReview, comment: prose.comment }, prose);
+  console.log('PASS: editorial reading and comparison cite the selected drafts, preserve the originals and omit writing samples.');
+  await send('只按编辑第二条修改，其他不要改。');
+  const edited = await proseState();
+  assert.deepEqual(edited.text.sort(), ['她骑得很慢，怕先到海边。', '她把脚从踏板上拿下来，怕先到海边。'].sort());
+  assert.equal(edited.cards, 1);
+  console.log('PASS: the writer gets only the selected grounded note and saves a separate prose revision.');
+  await send('用第二版原稿，先给我一份拍摄方案。拍成一页骑行日记，只用已有素材。');
+  const draftPlan = '.studio-design-card';
+  await page.waitForSelector(draftPlan);
+  if (await page.$(`${draftPlan} [aria-expanded=false]`)) await page.click(`${draftPlan} [aria-expanded=false]`);
+  await page.click(`${draftPlan} .studio-design-actions button:last-child`);
+  await page.waitForSelector('.studio-proposal', { timeout: 18000 });
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止回复"]'));
+  assert.equal(manuscriptTrials, 2);
+  const rehearsal = await page.evaluate(async ({ id, chat }) => {
+    const store = await import('/src/studio/projectStore.ts');
+    const saved = await store.getChat(id, chat);
+    const [episode] = await store.listEpisodes(id);
+    const shots = saved.messages.flatMap(message => message.proposal ? [message.proposal] : []);
+    const source = (await store.listResources(id)).find(item => item.kind === 'manuscript' && item.text.includes('踏板'));
+    const plan = saved.messages.find(message => message.designPlan).designPlan;
+    return { count: shots.length, pending: shots[0].status, script: shots[0].script, coverage: shots[0].checkReport.evidence.coverage,
+      applied: Boolean(episode.script || episode.selectedManuscriptId), source: plan.manuscript?.id === source.id };
+  }, novel);
+  assert.deepEqual(rehearsal, { count: 1, pending: 'pending', script: diaryCut, coverage: 'full', applied: false, source: true });
+  console.log('PASS: a selected prose revision reaches rehearsal without the sample or critique, recovers from a bad operation and stays unapproved.');
+  const sequelChat = await page.evaluate(async ({ id }) => {
+    const store = await import('/src/studio/projectStore.ts');
+    const [episode] = await store.listEpisodes(id);
+    const draft = (await store.listResources(id)).find(item => item.kind === 'manuscript' && item.text === '她骑得很慢，怕先到海边。');
+    await store.selectEpisodeManuscript(id, episode.id, draft.id);
+    const { chat } = await store.createEpisode(id, '再等一等', '');
+    const author = crypto.randomUUID();
+    await store.updateChat(id, chat.id, row => ({ ...row, messages: [{ id: author, role: 'assistant', member: 'director', text: '新稿' }] }));
+    await store.saveAgentManuscript(id, chat.id, author, crypto.randomUUID(),
+      { title: '再等一等', markdown: '她下车等他。', scenes: [], idempotencyKey: crypto.randomUUID() });
+    return chat.id;
+  }, novel);
+  await page.goto(`${origin}/studio?story=${novel.id}&chat=${sequelChat}`);
+  await send('核对这版和上一集定稿，有没有穿帮？');
+  const continuity = await page.evaluate(async (id, chat) => {
+    const store = await import('/src/studio/projectStore.ts');
+    return (await store.getChat(id, chat)).messages.at(-1);
+  }, novel.id, sequelChat);
+  assert.equal(continuity.failure, undefined);
+  assert.match(continuity.text, /第1集定稿 · 第1行 「她骑得很慢，怕先到海边。」/);
+  console.log('PASS: the editor reads the approved previous episode alongside the current draft.');
+  let firstContinuation;
+  for (const revised of [false, true]) {
+    const next = await page.evaluate(async (id, revised) => {
+      const store = await import('/src/studio/projectStore.ts');
+      const [first] = await store.listEpisodes(id);
+      const source = (await store.listResources(id)).find(item => item.kind === 'manuscript' &&
+        item.text.startsWith(revised ? '她把脚从踏板上拿下来' : '她骑得很慢'));
+      if (revised) await store.selectEpisodeManuscript(id, first.id, source.id);
+      const { chat } = await store.createEpisode(id, revised ? '推着车' : '日落', '');
+      return { chat: chat.id, source: source.artifact };
+    }, novel.id, revised);
+    await page.goto(`${origin}/studio?story=${novel.id}&chat=${next.chat}`);
+    await send('参考第一集定稿，写一篇小说。');
+    const result = await page.evaluate(async (id, chat) => {
+      const store = await import('/src/studio/projectStore.ts');
+      const saved = await store.getChat(id, chat);
+      const drafts = (await store.listResources(id)).filter(item => item.kind === 'manuscript');
+      const current = drafts.find(item => item.chatId === chat);
+      return { current, all: drafts.map(item => item.text), last: saved.messages.at(-1).text };
+    }, novel.id, next.chat);
+    assert.equal(result.current?.text, revised ? '她推着车走。' : '他终于追上了她。', result.last);
+    assert.deepEqual(result.current.episodeSources, [{ episodeNumber: 1, artifact: next.source }]);
+    assert.equal(result.current.parent, undefined);
+    assert.ok(result.all.includes('他终于追上了她。'));
+    const note = '.creation-paper .studio-manuscript-sources';
+    await page.waitForSelector(note, { timeout: 4000 });
+    assert.equal(await page.$eval(note, el => el.innerText), `续写时参考了第 1 集 V${revised ? 2 : 1}`);
+    if (!revised) firstContinuation = result.current;
+  }
+  await page.goto(`${origin}/studio?story=${novel.id}&chat=${firstContinuation.chatId}`);
+  await page.waitForSelector('.creation-paper .studio-manuscript-sources strong');
+  assert.match(await page.$eval('.creation-paper .studio-manuscript-sources', el => el.innerText), /第 1 集 V1（已换稿）/);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'continuation.png') });
+  await page.goto(`${origin}/studio/episodes?story=${novel.id}&episode=${encodeURIComponent(firstContinuation.artifact.episodeId)}`);
+  const draftTab = '.studio-episode-sectionbar [role="tab"]:last-child';
+  await page.waitForSelector(draftTab);
+  await page.click(draftTab);
+  await page.waitForSelector('.studio-episode-drafts .studio-manuscript-sources strong');
+  assert.match(await page.$eval('.studio-episode-drafts .studio-manuscript-sources', el => el.innerText), /第 1 集 V1（已换稿）/);
+  console.log('PASS: changing the approved episode changes only the next continuation and preserves earlier prose.');
   const design = await page.evaluate(async () => {
     const store = await import('/src/studio/projectStore.ts');
     const id = 'local-design';
@@ -1422,7 +1595,11 @@ try {
   throw error;
 } finally {
   releaseCrew();
+  // Edge's updater can inherit the test browser's pipes after the browser exits.
+  const child = browser?.process();
   await browser?.close();
+  child?.stdout?.destroy();
+  child?.stderr?.destroy();
   if (vite.exitCode === null && vite.signalCode === null) {
     const exited = once(vite, 'exit');
     vite.kill('SIGTERM');

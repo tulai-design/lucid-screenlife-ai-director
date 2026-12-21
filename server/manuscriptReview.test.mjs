@@ -9,7 +9,7 @@ import { attachEpisodeScript } from '../src/director/handoffProtocol.ts';
 import { editManuscript } from '../src/director/manuscriptEditing.ts';
 import { roleReferences } from '../src/director/productionContext.ts';
 import { contextHistory, prepareContextInput } from '../src/studio/chatContext.ts';
-import { reviewState, reviewTarget, reviewVersions } from '../src/studio/manuscriptReview.ts';
+import { continuationInfo, planDraft, planningConversation, reviewState, reviewTarget, reviewVersions } from '../src/studio/manuscriptReview.ts';
 import { CREW_ROLES } from '../src/director/crewProtocol.ts';
 import { id, makeArtifact, manuscriptBody, scope } from './fixtures/productionContracts.mjs';
 
@@ -23,6 +23,50 @@ const card = (artifact, status = 'pending') => ({ id: crypto.randomUUID(), role:
   manuscriptProposal: { artifact, resourceId: artifact.id, status, automatic: true } });
 const resources = [draft, v2].map((artifact, i) => ({ artifact, title: `稿子${i + 1}`, createdAt: i, kind: 'manuscript', id: artifact.id, projectId: scope.projectId, text: '正文' }));
 const user = text => ({ id: crypto.randomUUID(), role: 'user', text });
+
+test('a later draft remembers the actual source even after a change of selection or removal', () => {
+  const next = { projectId: scope.projectId, episodeSources: [{ episodeNumber: 1, artifact: draft }] };
+  const show = (selectedManuscriptId, all = resources) =>
+    continuationInfo(next, [{ ...episode, selectedManuscriptId }], all);
+  assert.deepEqual(continuationInfo(resources[0], [episode], resources), []);
+  assert.deepEqual(show(draft.id), [{ label: '第 1 集 V1', change: '' }]);
+  assert.deepEqual(show(v2.id), [{ label: '第 1 集 V1', change: '已换稿' }]);
+  assert.deepEqual(show(undefined), [{ label: '第 1 集 V1', change: '已取消定稿' }]);
+  assert.deepEqual(show(v2.id, [resources[1]]), [{ label: '第 1 集', change: '原稿已移除' }]);
+  assert.deepEqual(continuationInfo(next, [], resources), [{ label: '第 1 集', change: '已移除' }]);
+  assert.deepEqual(show(draft.id), [{ label: '第 1 集 V1', change: '' }]);
+});
+
+test('a shooting plan can point to a draft without confusing it with approval or an unrelated idea', () => {
+  const pick = (text, approved, messages = [card(v2)]) => planDraft(reviewTarget(messages, resources, episode, text), text, approved);
+  assert.deepEqual(pick('按第一版原稿给我一版分镜。'), draft);
+  assert.deepEqual(pick('用这篇小说做拍摄方案'), v2);
+  assert.deepEqual(pick('按《稿子1》出一版方案。'), draft);
+  for (const text of ['按第一版原稿给我一版分镜。', '用这篇小说做拍摄方案', '按《稿子1》出一版方案。', '先出拍摄方案。']) {
+    assert.equal(creativeMode(input(text, { reviewDraft: v2 })), 'plan', text);
+  }
+  const followup = '先出拍摄方案。';
+  assert.deepEqual(pick(followup, undefined, [card(v2), user(followup)]), v2);
+  assert.equal(pick(followup, undefined, [card(v2, 'rejected'), user(followup)]), undefined);
+  assert.equal(pick(followup, undefined, [card(v2), user('新故事，主角捡到了一把钥匙。'), user(followup)]), undefined);
+  assert.equal(pick(followup, draft), undefined);
+  assert.throws(() => pick('按第九版出方案。'), /版本/);
+  assert.throws(() => pick('按这版出分镜。', undefined, []), /版本/);
+  assert.throws(() => pick('按第一版原稿出方案。', v2), /定稿/);
+  assert.equal(pick('给我一个拍摄方案，主角在海边捡到一把钥匙。'), undefined);
+});
+
+test('an adaptation keeps the new direction, without the writing sample, other drafts or review round', () => {
+  const read = user('请比较第一版和第二版');
+  const latest = '用第二版原稿，先出拍摄方案。';
+  const after = [user('不要配乐。'), { role: 'assistant', member: 'director', text: '只听见雨。' }];
+  const turns = [user('参考范文，写一篇小说。\n======\n不能传给导演的范文'), card(draft),
+    { role: 'assistant', member: 'writer', text: '未选用的另一篇' }, card(v2), read,
+    { role: 'assistant', member: 'director', roundId: read.id, text: '上一轮编辑结论', editorialNotes: [{}] },
+    ...after, user(latest)];
+  assert.deepEqual(planningConversation(turns, latest),
+    [{ role: 'user', text: '不要配乐。' }, after[1], { role: 'user', text: latest }]);
+});
 
 test('the director discusses a premise, remembers author choices and waits for an order to write', () => {
   const idea = '打磨一个青春小说的剧本，我有个大致的方向。男主一直在记录，可以是写日记。\n名字叫做：空信封';
@@ -130,4 +174,30 @@ test('a single targeted edit preserves all other beats, dialogue metadata, scene
   assert.throws(() => editManuscript(body, { edits: [{ ...dialogue, beatId: 'Beat 01' }] }, '没有手绘贴纸这件事，改用颜文字。'), /修改位置/);
   const raw = { title: '手稿', scenes: [], markdown: '日落。\n\n下雨了。' };
   assert.equal(editManuscript(raw, { edits: [{ field: 'markdown', before: '日落', after: '日出' }] }, '把日落换成日出').markdown, '日出。\n\n下雨了。');
+});
+
+test('short prose edits all use the original text, even when one replacement matches another excerpt', async () => {
+  const { proseEditCall, proseMessages, standaloneProse } = await import('./proseWriting.ts');
+  const markdown = '在码头。\n\n手套在这里。\n\n在港口。';
+  const source = { title: '周三', scenes: [], markdown };
+  const request = '修改第一版小说里的两处地名，其他地方不要改。';
+  const job = input(request, { reviewDraft: draft, revisingProse: true });
+  assert.equal(creativeMode(job), 'revise');
+  assert.ok(standaloneProse(job));
+  assert.equal(standaloneProse({ ...job, revisingProse: false }), false);
+  assert.equal(capabilitiesFor('writer', job).skills.length, 0);
+  assert.ok(proseMessages(job, markdown).at(-1).content.includes(markdown));
+  const edit = (before, after) => ({ before, after });
+  const apply = (...edits) => editManuscript(source, JSON.parse(proseEditCall(JSON.stringify({ edits })).function.arguments), request);
+  const a = edit('码头', '港口'), b = edit('港口', '第$&号站台');
+  assert.equal(apply(a, b).markdown, '在港口。\n\n手套在这里。\n\n在第$&号站台。');
+  assert.deepEqual(apply(a, b), apply(b, a));
+  for (const edits of [[a, a], [a, edit('在码头', '渡轮上')], [a, edit('在', '是')],
+    [edit('码头', '站台'), edit('站台', '饭店')], [a, edit('手套', '手套')], [edit('码头。\n\n手套', '一切')]]) {
+    assert.throws(() => apply(...edits));
+  }
+  for (const invalid of ['只改一句就好', JSON.stringify(source), '{"edits":[]}', '{"edits":[{"before":"码头","after":"岛","field":"title"}]}']) {
+    assert.throws(() => proseEditCall(invalid), /定位/);
+  }
+  assert.equal(source.markdown, markdown);
 });
