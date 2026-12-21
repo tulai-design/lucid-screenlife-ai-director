@@ -1,5 +1,20 @@
 import { useState } from 'react';
-import { SegmentedControl, Slider, Switch } from 'glisse';
+import {
+  Button as GlassButton,
+  ContextMenu,
+  Input,
+  Menu,
+  ScrollArea,
+  SearchField,
+  SegmentedControl,
+  Select,
+  Slider,
+  Switch,
+  Toolbar,
+  ToolbarTitle,
+  type MenuEntry,
+} from 'glisse';
+import { MacLayout, Locations } from './MacLayout';
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,7 +27,8 @@ import {
   Music2,
   Plus,
   RotateCw,
-  Search,
+  Settings2,
+  Info,
   Share,
   Star,
   Trash,
@@ -20,7 +36,6 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import type { Mac, Folder as Place } from './useMac';
 import { appIds, apps, icon, photos, self, songs, wallpapers, weekdays } from './desktop';
@@ -66,74 +81,103 @@ export function Finder({ m }: Props) {
     record([...history, m.folder]);
     m.files(folder);
   }
+  const file = shown.find((f) => f.name === selected);
+  const viewActions: MenuEntry[] = [
+    { label: '显示为图标', icon: <Grid2X2 />, onSelect: () => view('icons') },
+    { label: '显示为列表', icon: <List />, onSelect: () => view('list') },
+    'separator',
+    { label: '新建备忘录', icon: <Plus />, onSelect: m.newNote },
+  ];
+  const actions: MenuEntry[] = file
+    ? [{ label: '打开“' + file.name + '”', onSelect: file.open }, 'separator', ...viewActions]
+    : viewActions;
   return (
-    <div className="ma-work">
-      <aside className="ma-side">
-        <h4>个人收藏</h4>
-        {folders.map((f, i) => {
-          const Icon = [Clock, Grid2X2, Monitor, Download, Image, Music2, Trash][i];
-          return (
-            <Button key={f} aria-pressed={m.folder === f} onClick={() => go(f)}>
-              <Icon size={17} />
-              {f}
-            </Button>
-          );
-        })}
-      </aside>
+    <MacLayout
+      className="ma-work ma-finder"
+      label="访达边栏"
+      sidebar={
+        <Locations
+          title="个人收藏"
+          rows={folders.map((f, i) => {
+            const Icon = [Clock, Grid2X2, Monitor, Download, Image, Music2, Trash][i];
+            return { label: f, icon: <Icon />, active: m.folder === f, select: () => go(f) };
+          })}
+        />
+      }
+    >
       <section>
         <header>
-          <Button
-            aria-label="上一个文件夹"
-            disabled={!history.length}
-            onClick={() => {
-              query('');
-              m.files(history.at(-1)!);
-              record(history.slice(0, -1));
+          <Toolbar
+            aria-label="访达工具栏"
+            items={[
+              [
+                {
+                  label: '上一个文件夹',
+                  icon: <ChevronLeft />,
+                  disabled: !history.length,
+                  onSelect: () => {
+                    query('');
+                    choose('');
+                    m.files(history.at(-1)!);
+                    record(history.slice(0, -1));
+                  },
+                },
+              ],
+              <ToolbarTitle key="title" title={q ? '正在搜索' : m.folder} />,
+              'spacer',
+              <SegmentedControl
+                key="view"
+                aria-label="显示方式"
+                size="sm"
+                items={[
+                  { value: 'icons', label: <Grid2X2 size={16} /> },
+                  { value: 'list', label: <List size={16} /> },
+                ]}
+                value={layout}
+                onValueChange={view}
+              />,
+              <Menu key="more" aria-label="访达操作" items={viewActions} />,
+              <SearchField key="search" aria-label="搜索文件" value={q} onValueChange={query} placeholder="搜索" />,
+            ]}
+          />
+        </header>
+        <ScrollArea>
+          <ContextMenu
+            className="ma-files"
+            data-layout={layout}
+            items={actions}
+            aria-label="文件快捷菜单"
+            onPointerDownCapture={(e) => {
+              if (e.currentTarget.contains(e.target as Element))
+                choose((e.target as Element).closest('[data-file]')?.getAttribute('data-file') ?? '');
             }}
           >
-            <ChevronLeft />
-          </Button>
-          <b>{q ? '正在搜索' : m.folder}</b>
-          <SegmentedControl
-            aria-label="显示方式"
-            size="sm"
-            items={[
-              { value: 'icons', label: <Grid2X2 size={16} /> },
-              { value: 'list', label: <List size={16} /> },
-            ]}
-            value={layout}
-            onValueChange={view}
-          />
-          <label>
-            <Search size={15} />
-            <Input aria-label="搜索文件" value={q} onChange={(e) => query(e.target.value)} placeholder="搜索" />
-          </label>
-        </header>
-        <div className="ma-files" data-layout={layout}>
-          {shown.map((file, i) => (
-            <Button
-              key={file.src + file.name + i}
-              aria-pressed={file.name === selected}
-              onClick={(e) => {
-                choose(file.name);
-                if (!e.detail || e.detail === 2 || m.area.scale < 0.75) file.open();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === ' ') {
-                  e.preventDefault();
-                  file.open();
-                }
-              }}
-            >
-              <img src={file.src} alt="" />
-              <span>{file.name}</span>
-            </Button>
-          ))}
-          {!shown.length && <p>{m.folder === '废纸篓' && !q ? '废纸篓是空的' : '没有找到符合条件的项目'}</p>}
-        </div>
+            {shown.map((file, i) => (
+              <Button
+                key={file.src + file.name + i}
+                data-file={file.name}
+                aria-pressed={file.name === selected}
+                onClick={(e) => {
+                  choose(file.name);
+                  if (!e.detail || e.detail === 2 || m.area.scale < 0.75) file.open();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === ' ') {
+                    e.preventDefault();
+                    file.open();
+                  }
+                }}
+              >
+                <img src={file.src} alt="" />
+                <span>{file.name}</span>
+              </Button>
+            ))}
+            {!shown.length && <p>{m.folder === '废纸篓' && !q ? '废纸篓是空的' : '没有找到符合条件的项目'}</p>}
+          </ContextMenu>
+        </ScrollArea>
         <footer>{shown.length} 个项目</footer>
       </section>
-    </div>
+    </MacLayout>
   );
 }
 export function Preview({ m }: Props) {
@@ -149,33 +193,44 @@ export function Preview({ m }: Props) {
     <div className="ma-work ma-preview">
       <section>
         <header>
-          <b>{file.name}</b>
-          <Button aria-label="上一张" onClick={() => skip(-1)}>
-            <ChevronLeft />
-          </Button>
-          <Button aria-label="下一张" onClick={() => skip(1)}>
-            <ChevronRight />
-          </Button>
-          <Button aria-label="缩小" onClick={() => set(Math.max(0.5, zoom - 0.25))}>
-            <ZoomOut />
-          </Button>
-          <Button aria-label="放大" onClick={() => set(Math.min(3, zoom + 0.25))}>
-            <ZoomIn />
-          </Button>
-          <Button aria-label="旋转" onClick={() => turn(rotate + 90)}>
-            <RotateCw />
-          </Button>
-          <Button
-            aria-label="分享给夏澄"
-            title="通过微信发送给夏澄"
-            onClick={() => {
-              const chat = m.threads.wechat.find((t) => t.name === '夏澄')!;
-              m.chat('wechat', chat.name);
-              m.message('wechat', chat, { photo: m.photo, text: '' });
-            }}
-          >
-            <Share />
-          </Button>
+          <Toolbar
+            aria-label="预览工具栏"
+            items={[
+              <ToolbarTitle key="title" title={file.name} />,
+              'spacer',
+              [
+                { label: '上一张', icon: <ChevronLeft />, onSelect: () => skip(-1) },
+                { label: '下一张', icon: <ChevronRight />, onSelect: () => skip(1) },
+              ],
+              <Select
+                aria-label="缩放比例"
+                key="zoom"
+                size="sm"
+                value={String(zoom)}
+                onValueChange={(value) => set(Number(value))}
+                items={Array.from({ length: 11 }, (_, i) => ({
+                  value: String(0.5 + i / 4),
+                  label: 50 + i * 25 + '%',
+                }))}
+              />,
+              [
+                { label: '缩小', icon: <ZoomOut />, disabled: zoom <= 0.5, onSelect: () => set(zoom - 0.25) },
+                { label: '放大', icon: <ZoomIn />, disabled: zoom >= 3, onSelect: () => set(zoom + 0.25) },
+              ],
+              [
+                { label: '旋转', icon: <RotateCw />, onSelect: () => turn(rotate + 90) },
+                {
+                  label: '分享给夏澄',
+                  icon: <Share />,
+                  onSelect: () => {
+                    const chat = m.threads.wechat.find((t) => t.name === '夏澄')!;
+                    m.chat('wechat', chat.name);
+                    m.message('wechat', chat, { photo: m.photo, text: '' });
+                  },
+                },
+              ],
+            ]}
+          />
         </header>
         <div className="ma-canvas">
           <img
@@ -193,79 +248,93 @@ export function Photos({ m }: Props) {
   const { favoritePhotos: fav, setFavoritePhotos: like } = m;
   const [only, set] = useState(false);
   return (
-    <div className="ma-work">
-      <aside className="ma-side">
-        <h4>照片</h4>
-        <Button aria-pressed={!only} onClick={() => set(false)}>
-          <Image size={17} />
-          图库
-        </Button>
-        <Button aria-pressed={only} onClick={() => set(true)}>
-          <Star size={17} />
-          个人收藏
-        </Button>
-      </aside>
+    <MacLayout
+      className="ma-work"
+      label="照片边栏"
+      sidebar={
+        <Locations
+          title="照片"
+          rows={[
+            { label: '图库', icon: <Image />, active: !only, select: () => set(false) },
+            { label: '个人收藏', icon: <Star />, active: only, select: () => set(true) },
+          ]}
+        />
+      }
+    >
       <section>
         <header>
           <b>{only ? '个人收藏' : '所有照片'}</b>
         </header>
-        <div className="ma-photos">
-          {photos.map(
-            (p, i) =>
-              (!only || fav.includes(i)) && (
-                <div key={p.src}>
-                  <Button aria-label={p.name} onClick={() => m.preview(i)}>
-                    <img src={p.src} alt="" />
-                  </Button>
-                  <Button
-                    aria-label={'收藏' + p.name}
-                    aria-pressed={fav.includes(i)}
-                    onClick={() => like(fav.includes(i) ? fav.filter((n) => n !== i) : [...fav, i])}
-                  >
-                    <Star size={16} fill={fav.includes(i) ? 'white' : 'none'} />
-                  </Button>
-                </div>
-              ),
-          )}
-        </div>
+        <ScrollArea>
+          <div className="ma-photos">
+            {photos.map(
+              (p, i) =>
+                (!only || fav.includes(i)) && (
+                  <div key={p.src}>
+                    <Button aria-label={p.name} onClick={() => m.preview(i)}>
+                      <img src={p.src} alt="" />
+                    </Button>
+                    <Button
+                      aria-label={'收藏' + p.name}
+                      aria-pressed={fav.includes(i)}
+                      onClick={() => like(fav.includes(i) ? fav.filter((n) => n !== i) : [...fav, i])}
+                    >
+                      <Star size={16} fill={fav.includes(i) ? 'white' : 'none'} />
+                    </Button>
+                  </div>
+                ),
+            )}
+          </div>
+        </ScrollArea>
         <footer>{only ? fav.length : photos.length} 张照片</footer>
       </section>
-    </div>
+    </MacLayout>
   );
 }
 export function Notes({ m }: Props) {
   const [query, set] = useState('');
   function add() {
-    m.writeNotes([...m.notes, '']);
-    m.documentAt(m.notes.length);
+    m.newNote();
     set('');
   }
   return (
-    <div className="ma-work ma-notes">
-      <aside className="ma-side">
-        <h3>
-          备忘录 <small>{m.notes.length}</small>
-        </h3>
-        {m.notes.map(
-          (text, i) =>
-            text.includes(query) && (
-              <Button key={i} aria-pressed={i === m.note} onClick={() => m.documentAt(i)}>
-                <b>{text.split('\n')[0] || '新建备忘录'}</b>
-                <small>{text.split('\n').slice(1).join(' ') || '无附加文本'}</small>
-              </Button>
-            ),
-        )}
-      </aside>
+    <MacLayout
+      className="ma-work ma-notes"
+      label="备忘录边栏"
+      sidebar={
+        <>
+          <h3>
+            备忘录 <small>{m.notes.length}</small>
+          </h3>
+          {m.notes.map(
+            (text, i) =>
+              text.includes(query) && (
+                <Button key={i} aria-pressed={i === m.note} onClick={() => m.documentAt(i)}>
+                  <b>{text.split('\n')[0] || '新建备忘录'}</b>
+                  <small>{text.split('\n').slice(1).join(' ') || '无附加文本'}</small>
+                </Button>
+              ),
+          )}
+        </>
+      }
+    >
       <section>
         <header>
-          <Button aria-label="新建备忘录" onClick={add}>
-            <Plus />
-          </Button>
-          <b>备忘录</b>
-          <label>
-            <Search size={15} />
-            <Input aria-label="搜索备忘录" value={query} onChange={(e) => set(e.target.value)} placeholder="搜索" />
-          </label>
+          <Toolbar
+            aria-label="备忘录工具栏"
+            items={[
+              [{ label: '新建备忘录', icon: <Plus />, onSelect: add }],
+              <ToolbarTitle key="title" title="备忘录" />,
+              'spacer',
+              <SearchField
+                key="search"
+                aria-label="搜索备忘录"
+                value={query}
+                onValueChange={set}
+                placeholder="搜索"
+              />,
+            ]}
+          />
         </header>
         <small>2025年10月21日</small>
         <Textarea
@@ -276,7 +345,7 @@ export function Notes({ m }: Props) {
           onChange={(e) => m.writeNotes(m.notes.map((v, i) => (i === m.note ? e.target.value : v)))}
         />
       </section>
-    </div>
+    </MacLayout>
   );
 }
 export function Calendar({ m }: Props) {
@@ -294,68 +363,73 @@ export function Calendar({ m }: Props) {
     write('');
   }
   return (
-    <div className="ma-work ma-agenda">
-      <aside className="ma-side">
-        <h3>
-          {num}月{m.day}日
-        </h3>
-        {items[key] ? (
-          <div>
-            <b>{items[key]}</b>
-            {key === '9/21' && (
-              <>
-                <p>
-                  17:30 – 19:00
-                  <br />
-                  青岛 · 栈桥
-                </p>
-                <Button onClick={() => m.chat('feishu', '秋日影像计划')}>打开飞书群聊</Button>
-              </>
-            )}
-          </div>
-        ) : (
-          <p>没有日程</p>
-        )}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (draft.trim()) {
-              change({ ...items, [key]: draft.trim() });
-              write('');
-            }
-          }}
-        >
-          <Input
-            aria-label="日程标题"
-            placeholder={items[key] ? '更改日程标题' : '新建日程'}
-            value={draft}
-            onChange={(e) => write(e.target.value)}
-          />
-          <Button type="submit" disabled={!draft.trim()}>
-            {items[key] ? '保存' : '添加'}
-          </Button>
-        </form>
-      </aside>
-      <section>
-        <header>
-          <b>
-            {year}年 {num}月
-          </b>
-          <Button aria-label="上个月" onClick={() => move(-1)}>
-            <ChevronLeft />
-          </Button>
-          <Button
-            onClick={() => {
-              set(9);
-              m.selectDay(21);
-              write('');
+    <MacLayout
+      className="ma-work ma-agenda"
+      label="日历边栏"
+      sidebar={
+        <>
+          <h3>
+            {num}月{m.day}日
+          </h3>
+          {items[key] ? (
+            <div>
+              <b>{items[key]}</b>
+              {key === '9/21' && (
+                <>
+                  <p>
+                    17:30 – 19:00
+                    <br />
+                    青岛 · 栈桥
+                  </p>
+                  <Button onClick={() => m.chat('feishu', '秋日影像计划')}>打开飞书群聊</Button>
+                </>
+              )}
+            </div>
+          ) : (
+            <p>没有日程</p>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (draft.trim()) {
+                change({ ...items, [key]: draft.trim() });
+                write('');
+              }
             }}
           >
-            今天
-          </Button>
-          <Button aria-label="下个月" onClick={() => move(1)}>
-            <ChevronRight />
-          </Button>
+            <Input
+              aria-label="日程标题"
+              placeholder={items[key] ? '更改日程标题' : '新建日程'}
+              value={draft}
+              onValueChange={write}
+            />
+            <GlassButton size="sm" type="submit" disabled={!draft.trim()}>
+              {items[key] ? '保存' : '添加'}
+            </GlassButton>
+          </form>
+        </>
+      }
+    >
+      <section>
+        <header>
+          <Toolbar
+            aria-label="日历工具栏"
+            items={[
+              <ToolbarTitle key="title" title={year + '年 ' + num + '月'} />,
+              'spacer',
+              [
+                { label: '上个月', icon: <ChevronLeft />, onSelect: () => move(-1) },
+                {
+                  label: '今天',
+                  onSelect: () => {
+                    m.meeting();
+                    write('');
+                  },
+                },
+                { label: '下个月', icon: <ChevronRight />, onSelect: () => move(1) },
+              ],
+            ]}
+          />
         </header>
         <div className="ma-month">
           {Array.from(weekdays).map((v) => (
@@ -380,27 +454,33 @@ export function Calendar({ m }: Props) {
           )}
         </div>
       </section>
-    </div>
+    </MacLayout>
   );
 }
 export function Settings({ m }: Props) {
   const s = m.settings;
   return (
-    <div className="ma-work ma-settings">
-      <aside className="ma-side">
-        <section>
-          <img src={self} alt="" />
-          <b>
-            张宁<small>Apple 账户</small>
-          </b>
-        </section>
-        <Button aria-pressed>
-          <Monitor size={17} />
-          外观与桌面
-        </Button>
-        <Button onClick={() => m.toggle('control')}>控制中心</Button>
-        <Button onClick={() => m.toggle('about')}>关于本机</Button>
-      </aside>
+    <MacLayout
+      className="ma-work ma-settings"
+      label="系统设置边栏"
+      sidebar={
+        <>
+          <section>
+            <img src={self} alt="" />
+            <b>
+              张宁<small>Apple 账户</small>
+            </b>
+          </section>
+          <Locations
+            rows={[
+              { label: '外观与桌面', icon: <Monitor />, active: true, select: () => m.open('settings') },
+              { label: '控制中心', icon: <Settings2 />, select: () => m.toggle('control') },
+              { label: '关于本机', icon: <Info />, select: () => m.toggle('about') },
+            ]}
+          />
+        </>
+      }
+    >
       <section>
         <header>
           <b>外观与桌面</b>
@@ -444,6 +524,6 @@ export function Settings({ m }: Props) {
           </article>
         </div>
       </section>
-    </div>
+    </MacLayout>
   );
 }

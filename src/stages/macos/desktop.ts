@@ -15,7 +15,48 @@ export const apps = {
 };
 export type App = keyof typeof apps;
 export const appIds = Object.keys(apps) as App[];
-export const icon = (id: App | 'trash' | 'downloads' | 'apps' | 'folder') => '/macos/icons/' + id + '.png';
+type DockItem = App | 'apps' | 'downloads' | 'trash';
+export const icon = (id: DockItem | 'folder') => '/macos/icons/' + id + '.png';
+const pinned: DockItem[] = [
+  'finder',
+  'apps',
+  'safari',
+  'messages',
+  'mail',
+  'photos',
+  'facetime',
+  'calendar',
+  'notes',
+  'music',
+  'settings',
+];
+
+// Keep minimize targets and popovers aligned when Preview appears or the screen narrows.
+export function dockLayout(screenWidth: number, preview: boolean) {
+  const groups: DockItem[][] = [
+    pinned,
+    preview ? ['wechat', 'feishu', 'preview'] : ['wechat', 'feishu'],
+    ['downloads', 'trash'],
+  ];
+  const inset = 8;
+  const gap = 26;
+  const fixed = 2 * inset + (groups.length - 1) * gap;
+  const count = groups.flat().length;
+  const pitch = Math.min(58, Math.floor((screenWidth - fixed - 16) / count));
+  const width = count * pitch + fixed;
+  let x = inset - width / 2 + pitch / 2;
+  const tiles = groups.flatMap((group, i) =>
+    group.map((id, j) => {
+      const divider = i > 0 && j === 0;
+      if (divider) x += gap;
+      const tile = { id, x, divider };
+      x += pitch;
+      return tile;
+    }),
+  );
+  return { tiles, width, pitch, gap };
+}
+
 export const wallpapers = ['/macos/tahoe.jpg', '/macos/tahoe-dark.jpg', '/wallpapers/win7-nature.webp'];
 export const pad = (n: number) => String(Math.floor(n)).padStart(2, '0');
 export const hour = (d: Date) => pad(d.getHours()) + ':' + pad(d.getMinutes());

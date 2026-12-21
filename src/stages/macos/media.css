@@ -1,17 +1,14 @@
 .ma-web { height:100%; display:flex; flex-direction:column; }
-.ma-web header,.ma-music header { height:58px; padding:0 15px 0 90px; flex:none; display:flex; gap:10px; align-items:center; }
-.ma-web header>button,.ma-web header>div { background:var(--glass); border-radius:30px; padding:7px; box-shadow:0 1px 4px #0001; }
-.ma-web header>div { display:flex; gap:8px; }
-.ma-web header svg { width:18px; height:18px; stroke-width:1.8; }
-.ma-web header label { margin:0 3%; flex:1; display:flex; align-items:center; gap:8px; padding:0 12px; background:var(--paper); height:35px; border-radius:23px; color:var(--muted); }
-.ma-web header label:focus-within { box-shadow:0 0 0 3px #278dff70; }
-.ma-web header input { flex:1; color:var(--ink); text-align:center; user-select:text; }
+.ma-web header { height:58px; padding:0 15px 0 90px; flex:none; display:flex; align-items:center; }
+.ma-web header>.lg-toolbar { width:100%; }
+.ma-web header .lg-toolbar-slot:has(.lg-input) { flex:1; min-width:0; margin:0 3%; }
+.ma-web header .lg-input { flex:1; width:100%; max-width:none; }
+.ma-web header input { text-align:center; user-select:text; }
 .ma-web header input:focus { text-align:left; }
-.ma-web header label svg { width:14px; height:14px; }
-.ma-tabs { display:flex; padding:0 9px 7px; gap:6px; }
-.ma-tabs section { display:flex; min-width:0; flex:1; border-radius:11px; padding:6px 10px; }
-.ma-tabs [data-current=true] { background:var(--glass); }
-.ma-tabs button:last-child { flex:1; overflow:hidden; }
+.ma-tabs { display:flex; padding:0 14px 8px; gap:10px; align-items:center; }
+.ma-tab-strip { flex:1; min-width:0; display:flex; overflow:auto; scrollbar-width:none; container-type:inline-size; padding:8px 0; margin:-8px 0; }
+.ma-tab-strip .lg-tab-bar { flex:none; --lg-tab-width:max(96px,calc((100cqw - 2 * var(--lg-tab-inset)) / var(--tab-count))); }
+.ma-tab-strip .lg-tab-text { max-width:calc(var(--lg-tab-width) - 22px); text-box:normal; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 .ma-web>div:last-child { flex:1; min-height:0; display:flex; }
 .ma-web aside { width:190px; padding:12px; overflow:auto; }
 .ma-web aside h4 { color:var(--muted); margin:12px 9px 3px; }
@@ -35,21 +32,20 @@
 .ma-browser article>p { padding:28px 10%; }
 .ma-browser article>button { margin:0 10% 24px; padding:9px 18px; background:var(--blue); color:white; border-radius:25px; }
 .ma-music { display:flex; height:100%; --accent:#fa2d55; }
-.ma-music>section { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--paper); }
-.ma-music header { padding:0 17px; gap:13px; border-bottom:1px solid var(--line); height:77px; }
-.ma-music header>button svg { width:18px; fill:currentColor; }
-.ma-music header>button:nth-child(2) svg { width:24px; }
-.ma-music header>button:last-child svg { fill:none; }
-.ma-playing { flex:1; margin:0 3%; display:flex; background:var(--wash); height:55px; overflow:hidden; border-radius:10px; }
-.ma-playing img { width:55px; height:55px; }
+.ma-music .lg-sidebar-inset>section { position:relative; }
+.ma-music .ma-transport { position:absolute; left:16px; right:16px; bottom:14px; z-index:2; display:flex; align-items:center; gap:8px; }
+.ma-music .ma-transport .lg-toolbar { width:auto; }
+.ma-music .ma-transport .lg-toolbar svg { fill:currentColor; }
+.ma-playing { flex:1; display:flex; align-items:center; height:55px; border-radius:22px; padding:4px; }
+.ma-playing img { width:47px; height:47px; border-radius:18px; }
 .ma-playing>div { flex:1; text-align:center; padding:3px 9px; min-width:0; }
 .ma-playing b,.ma-playing small { display:block; line-height:16px; }
 .ma-playing small,.ma-covers small,.ma-song small { color:var(--muted); }
 .ma-playing time { font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; }
 .ma-playing>div>div,.ma-volume { display:flex; align-items:center; gap:7px; height:17px; }
 .ma-playing>div>div>:nth-child(2),.ma-volume>:last-child { flex:1; min-width:0; }
-.ma-volume { width:125px; }
-.ma-music>section>div { flex:1; min-height:0; overflow:auto; padding:18px 28px 40px; }
+.ma-volume { width:130px; height:40px; padding:8px 12px; border-radius:26px; }
+.ma-library { padding:22px 26px 5px; }
 .ma-music h1 { font-size:26px; margin-bottom:16px; }
 .ma-music h2 { font-size:19px; margin:20px 0 10px; }
 .ma-music .ma-album { height:173px; width:100%; overflow:hidden; border-radius:13px; display:flex; flex-direction:column; align-items:start; color:white; position:relative; isolation:isolate; background:#623456; padding:20px 26px; gap:2px; }

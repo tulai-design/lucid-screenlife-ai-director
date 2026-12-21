@@ -4,6 +4,7 @@ import { access } from 'node:fs/promises';
 import {
   appIds,
   conversations,
+  dockLayout,
   fit,
   icon,
   photos,
@@ -11,6 +12,30 @@ import {
   wallpapers,
   windows,
 } from '../src/stages/macos/desktop.ts';
+
+test('Dock keeps its group spacing and window targets aligned as Preview opens', () => {
+  const { tiles } = dockLayout(1366, false);
+  assert.equal(tiles[1].x - tiles[0].x, 58);
+  assert.deepEqual(
+    tiles.filter((tile) => tile.divider).map((tile) => tile.id),
+    ['wechat', 'downloads'],
+  );
+  for (const screen of [970, 1024, 1366]) {
+    for (const preview of [false, true]) {
+      const dock = dockLayout(screen, preview);
+      assert.ok(dock.width <= screen - 16);
+      assert.equal(
+        dock.tiles.some((tile) => tile.id === 'preview'),
+        preview,
+      );
+      assert.equal(dock.tiles[0].x, -dock.tiles.at(-1).x);
+      for (let i = 1; i < dock.tiles.length; i++) {
+        const tile = dock.tiles[i];
+        assert.equal(tile.x - dock.tiles[i - 1].x, dock.pitch + (tile.divider ? 26 : 0));
+      }
+    }
+  }
+});
 
 test('Mac window focus and minimization preserve the restored frame and stacking order', () => {
   const area = { width: 1280, height: 800 };

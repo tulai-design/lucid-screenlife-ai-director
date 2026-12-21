@@ -62,6 +62,42 @@ try {
   await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click(link)]);
   await page.waitForSelector('.mac-wall');
   await capture('desktop');
+  const contextMenu = async (selector) => {
+    await page.click(selector, { button: 'right' });
+    await page.waitForSelector('.lg-context-menu-card .lg-menu-item', { visible: true });
+    await wait(350);
+    return page.$eval('.lg-context-menu-card', (el) => el.textContent);
+  };
+  assert.match(await contextMenu('.mac-files [data-file*="栈桥"]'), /打开“栈桥/);
+  await click('.lg-context-menu-card .lg-menu-item:first-of-type');
+  await front('preview');
+  await hit('关闭窗口');
+  const finderIcon = '.mac-dock [data-app=finder]';
+  const iconSize = () => page.$eval(finderIcon + ' img', (el) => el.getBoundingClientRect().width);
+  const dockBox = await page.$eval('.mac-dock', (el) => el.getBoundingClientRect().toJSON());
+  assert.equal(dockBox.height, 74);
+  assert.equal(dockBox.bottom, 846);
+  await page.hover(finderIcon);
+  await page.waitForFunction(
+    (s) => getComputedStyle(document.querySelector(s)).opacity === '1',
+    {},
+    finderIcon + ' em',
+  );
+  assert.equal(await iconSize(), 54);
+  assert.match(await contextMenu(finderIcon), /程序坞设置/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.lg-context-menu-card', { hidden: true });
+  await dock('downloads');
+  const tip = await page.$eval(
+    '.mac-downloads',
+    (el) => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).getPropertyValue('--anchor')),
+  );
+  const center = await page.$eval('.mac-dock [data-app=downloads]', (el) => {
+    const r = el.getBoundingClientRect();
+    return r.left + r.width / 2;
+  });
+  assert.ok(Math.abs(tip - center) < 1);
+  await page.keyboard.press('Escape');
   await dock('wechat');
   await front('wechat');
   const original = await bounds();
@@ -75,12 +111,14 @@ try {
   await hit('还原窗口');
   await hit('打开照片');
   await front('preview');
+  assert.ok(await page.$('.mac-dock [data-app=preview][data-open=true]'));
   await capture('preview');
   await hit('放大');
   await hit('关闭窗口');
   await front('wechat');
+  assert.equal(await page.$('.mac-dock [data-app=preview]'), null);
   await hit('演示打字');
-  await click('.ma-script button');
+  await hit('开始打字');
   await page.waitForFunction(() => document.querySelector('.ma-compose textarea').value.includes('老地方见。'));
   await capture('wechat');
   await hit('发送');
@@ -105,7 +143,7 @@ try {
   await page.keyboard.press('Enter');
   await hit('关闭窗口');
   await dock('calendar');
-  assert.match(await page.$eval('.ma-agenda aside', (el) => el.textContent), /日落取景/);
+  assert.match(await page.$eval('.ma-agenda .ma-side', (el) => el.textContent), /日落取景/);
   await hit('关闭窗口');
   await hit('关闭窗口');
   await dock('music');
@@ -127,6 +165,13 @@ try {
   await capture('sea');
   await hit('挂断');
   await page.waitForFunction(() => !document.querySelector('.mac audio').paused);
+  await click('.ma-ft header button:nth-of-type(2)');
+  await click(label('联系人'));
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await click('.ma-newcall .lg-button');
+  await page.waitForSelector('.ma-call');
+  await hit('挂断');
   await hit('关闭窗口');
   await dock('safari');
   await capture('safari');
@@ -136,9 +181,19 @@ try {
   await page.waitForSelector('.ma-results button');
   await click('.ma-results button');
   await capture('website');
+  const tab = '.ma-tabs .lg-tab';
+  await click(tab);
+  await page.waitForSelector('.ma-start');
+  await click(tab + ':nth-child(2)');
+  await page.waitForSelector('.ma-browser article');
+  await page.waitForFunction(() => {
+    const label = document.querySelector('.ma-tabs .lg-tab[data-selected]').getBoundingClientRect();
+    const tint = document.querySelector('.ma-tabs .lg-tab-tint').getBoundingClientRect();
+    return Math.abs(label.x - tint.x) < 1 && Math.abs(label.width - tint.width) < 1;
+  });
   await hit('后退');
   await hit('前进');
-  await click('.ma-tabs [data-current=true] ' + label('关闭标签页'));
+  await hit('关闭标签页');
   assert.ok(await page.$('.ma-start'));
   await page.keyboard.down('Control');
   await page.keyboard.press('k');
@@ -149,15 +204,38 @@ try {
   await page.keyboard.press('Enter');
   await front('finder');
   await capture('finder');
+  await hit('访达操作');
+  await click('.ma-finder .lg-menu-item:nth-of-type(2)');
+  await page.waitForSelector('.ma-files[data-layout=list]');
+  assert.match(await contextMenu('.ma-files [data-file]'), /打开“/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.lg-context-menu-card', { hidden: true });
   await dock('settings');
   await hit('深色外观');
   await hit('深色墙纸');
   await capture('settings');
+  await hit('程序坞放大');
+  await page.hover(finderIcon);
+  await page.waitForFunction(
+    (s) => document.querySelector(s).getBoundingClientRect().width > 70,
+    {},
+    finderIcon + ' img',
+  );
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await page.waitForFunction(
+    (s) => document.querySelector(s).getBoundingClientRect().width === 54,
+    {},
+    finderIcon + ' img',
+  );
+  await page.mouse.move(16, 350);
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   await click(label('控制中心'));
   await capture('control');
+  await click(label('切换无线局域网'));
+  assert.equal(await page.$eval(label('切换无线局域网'), (el) => el.getAttribute('aria-pressed')), 'false');
   await page.keyboard.press('Escape');
   await click(label('苹果菜单'));
-  await click('.mac-drop button:nth-child(3)');
+  await click('.mac-drop ::-p-text(锁定屏幕)');
   assert.equal(await page.$eval('.mac-session', (el) => el.getClientRects().length), 0);
   await capture('lock');
   await click(label('解锁'));
@@ -171,6 +249,15 @@ try {
   const mobile = await bounds();
   assert.ok(mobile.x >= -1 && mobile.right <= 391);
   await capture('mobile');
+  await page.tap('.mac-dock [data-app=facetime]');
+  await front('facetime');
+  await page.tap('.ma-ft header ::-p-text(新建通话)');
+  await page.waitForSelector('dialog[open] .ma-newcall', { visible: true });
+  await page.waitForFunction(() => {
+    const sheet = document.querySelector('dialog[open] .lg-sheet-panel')?.getBoundingClientRect();
+    return sheet && sheet.left >= 0 && sheet.right <= innerWidth && sheet.bottom <= innerHeight && sheet.top > 0;
+  });
+  await capture('mobile-call');
   assert.deepEqual(errors, []);
   console.log('macOS desktop, windows, chat, rehearsal, media, FaceTime, Safari, dark appearance and touch passed');
 } finally {

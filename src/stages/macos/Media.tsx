@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Slider } from 'glisse';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { Input, SearchField, ScrollArea, Slider, Toolbar, Glass, TabBar, Button as GlassButton } from 'glisse';
+import { MacLayout, Locations } from './MacLayout';
 import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
 import {
   Bookmark,
   ChevronLeft,
@@ -88,6 +88,12 @@ export function Safari({ m }: { m: Mac }) {
   const tab = tabs[index],
     page = tab.entries[tab.step],
     site = sites[page.id];
+  const tabBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabBar.current
+      ?.querySelector('.lg-tab[data-selected]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [index, tabs.length]);
   const seen = useRef(m.site.key);
   useEffect(() => {
     if (m.site.key === seen.current) return;
@@ -126,83 +132,91 @@ export function Safari({ m }: { m: Mac }) {
   return (
     <div className="ma-web">
       <header>
-        <Button aria-label="显示书签" onClick={() => side(!sidebar)}>
-          <PanelLeft />
-        </Button>
-        <div>
-          <Button
-            aria-label="后退"
-            disabled={tab.step === 0}
-            onClick={() => replace({ ...tab, step: tab.step - 1 })}
-          >
-            <ChevronLeft />
-          </Button>
-          <Button
-            aria-label="前进"
-            disabled={tab.step === tab.entries.length - 1}
-            onClick={() => replace({ ...tab, step: tab.step + 1 })}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-        <label>
-          {page.id ? <LockKeyhole size={12} /> : <Search size={15} />}
-          <Input
-            aria-label="地址与搜索"
-            value={editing ?? address}
-            placeholder="搜索本地网页或输入网址"
-            onFocus={(e) => {
-              edit(address);
-              e.target.select();
-            }}
-            onBlur={() => edit(undefined)}
-            onChange={(e) => edit(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === 'Enter') {
-                submit();
-                e.currentTarget.blur();
+        <Toolbar
+          aria-label="Safari 工具栏"
+          items={[
+            [{ label: '显示书签', icon: <PanelLeft />, onSelect: () => side(!sidebar), pressed: sidebar }],
+            [
+              {
+                label: '后退',
+                icon: <ChevronLeft />,
+                disabled: tab.step === 0,
+                onSelect: () => replace({ ...tab, step: tab.step - 1 }),
+              },
+              {
+                label: '前进',
+                icon: <ChevronRight />,
+                disabled: tab.step === tab.entries.length - 1,
+                onSelect: () => replace({ ...tab, step: tab.step + 1 }),
+              },
+            ],
+            <Input
+              key="address"
+              icon={page.id ? <LockKeyhole /> : <Search />}
+              trailing={
+                <Button aria-label="重新载入" onClick={() => reload(revision + 1)}>
+                  <RotateCw size={14} />
+                </Button>
               }
-              if (e.key === 'Escape') e.currentTarget.blur();
-            }}
-          />
-          <Button aria-label="重新载入" onClick={() => reload(revision + 1)}>
-            <RotateCw size={14} />
-          </Button>
-        </label>
-        <Button
-          aria-label="收藏网页"
-          disabled={!page.id}
-          onClick={() => save(starred ? bookmarks.filter((id) => id !== page.id) : [...bookmarks, page.id])}
-        >
-          <Star fill={starred ? 'currentColor' : 'none'} />
-        </Button>
-        <Button
-          aria-label="新建标签页"
-          onClick={() => {
-            pick(tabs.length);
-            set([...tabs, fresh()]);
-          }}
-        >
-          <Plus />
-        </Button>
+              aria-label="地址与搜索"
+              value={editing ?? address}
+              placeholder="搜索本地网页或输入网址"
+              onFocus={(e) => {
+                edit(address);
+                e.target.select();
+              }}
+              onBlur={() => edit(undefined)}
+              onValueChange={edit}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Enter') {
+                  submit();
+                  e.currentTarget.blur();
+                }
+                if (e.key === 'Escape') e.currentTarget.blur();
+              }}
+            />,
+            [
+              {
+                label: '收藏网页',
+                icon: <Star />,
+                disabled: !page.id,
+                pressed: starred,
+                onSelect: () => save(starred ? bookmarks.filter((id) => id !== page.id) : [...bookmarks, page.id]),
+              },
+              {
+                label: '新建标签页',
+                icon: <Plus />,
+                onSelect: () => {
+                  pick(tabs.length);
+                  set([...tabs, fresh()]);
+                },
+              },
+            ],
+          ]}
+        />
       </header>
       {tabs.length > 1 && (
         <div className="ma-tabs">
-          {tabs.map((t, i) => (
-            <section key={i} data-current={i === index}>
-              <Button
-                aria-label="关闭标签页"
-                onClick={() => {
-                  set(tabs.filter((_, n) => n !== i));
-                  pick(i < index ? index - 1 : Math.min(tabs.length - 2, index));
-                }}
-              >
-                <X size={12} />
-              </Button>
-              <Button onClick={() => pick(i)}>{title(t.entries[t.step])}</Button>
-            </section>
-          ))}
+          <div className="ma-tab-strip">
+            <TabBar
+              ref={tabBar}
+              style={{ '--tab-count': tabs.length } as CSSProperties}
+              aria-label="标签页"
+              value={String(index)}
+              onValueChange={(v) => pick(Number(v))}
+              items={tabs.map((t, i) => ({ value: String(i), label: title(t.entries[t.step]) }))}
+            />
+          </div>
+          <GlassButton
+            size="sm"
+            icon={<X />}
+            aria-label="关闭标签页"
+            onClick={() => {
+              set(tabs.filter((_, i) => i !== index));
+              pick(Math.min(index, tabs.length - 2));
+            }}
+          />
         </div>
       )}
       <div>
@@ -306,44 +320,47 @@ export function Music({ m }: { m: Mac }) {
     .filter((i) => (tab !== 4 || hearts.includes(i)) && (songs[i].title + songs[i].artist).includes(query));
   if (tab === 1) ids.reverse();
   if (tab === 2) ids.sort((a, b) => songs[a].artist.localeCompare(songs[b].artist));
+  const rows = library.map((label, i) => {
+    const Icon = [Home, Clock, Disc3, Music2, Heart][i];
+    return {
+      label,
+      icon: <Icon />,
+      active: i === tab,
+      select: () => {
+        set(i);
+        filter('');
+      },
+    };
+  });
   return (
-    <div className="ma-music">
-      <aside className="ma-side">
-        <label>
-          <Search size={14} />
-          <Input placeholder="搜索" aria-label="搜索音乐" value={query} onChange={(e) => filter(e.target.value)} />
-        </label>
-        {library.map((v, i) => {
-          const Icon = [Home, Clock, Disc3, Music2, Heart][i];
-          return (
-            <div key={v}>
-              {i === 1 && <h4>资料库</h4>}
-              <Button
-                aria-pressed={i === tab}
-                onClick={() => {
-                  set(i);
-                  filter('');
-                }}
-              >
-                <Icon size={17} />
-                {v}
-              </Button>
-            </div>
-          );
-        })}
-      </aside>
+    <MacLayout
+      className="ma-music"
+      label="音乐边栏"
+      sidebar={
+        <>
+          <SearchField aria-label="搜索音乐" value={query} onValueChange={filter} placeholder="搜索" />
+          <Locations rows={rows.slice(0, 1)} />
+          <Locations title="资料库" rows={rows.slice(1)} />
+        </>
+      }
+    >
       <section>
-        <header>
-          <Button aria-label="上一首" onClick={() => m.track(m.song - 1)}>
-            <SkipBack />
-          </Button>
-          <Button aria-label={m.playing ? '暂停' : '播放'} onClick={() => m.play(!m.playing)}>
-            {m.playing ? <Pause /> : <Play />}
-          </Button>
-          <Button aria-label="下一首" onClick={() => m.track(m.song + 1)}>
-            <SkipForward />
-          </Button>
-          <div className="ma-playing">
+        <footer className="ma-transport">
+          <Toolbar
+            aria-label="音乐播放"
+            items={[
+              [
+                { label: '上一首', icon: <SkipBack />, onSelect: () => m.track(m.song - 1) },
+                {
+                  label: m.playing ? '暂停' : '播放',
+                  icon: m.playing ? <Pause /> : <Play />,
+                  onSelect: () => m.play(!m.playing),
+                },
+                { label: '下一首', icon: <SkipForward />, onSelect: () => m.track(m.song + 1) },
+              ],
+            ]}
+          />
+          <Glass className="ma-playing" variant="regular">
             <img src={photos[song.art].src} alt="" />
             <div>
               <b>{song.title}</b>
@@ -361,8 +378,8 @@ export function Music({ m }: { m: Mac }) {
                 <time>{elapsed(m.length)}</time>
               </div>
             </div>
-          </div>
-          <div className="ma-volume">
+          </Glass>
+          <Glass className="ma-volume" variant="regular">
             <Volume2 size={16} />
             <Slider
               min={0}
@@ -371,57 +388,57 @@ export function Music({ m }: { m: Mac }) {
               onValueChange={(volume) => m.change({ volume })}
               aria-label="音乐音量"
             />
+          </Glass>
+          <GlassButton aria-label="播放列表" icon={<ListMusic />} onClick={() => set(tab === 3 ? 0 : 3)} />
+        </footer>
+        <ScrollArea foot={86}>
+          <div className="ma-library">
+            <h1>{query ? '搜索结果' : library[tab]}</h1>
+            {!tab && !query && (
+              <>
+                <Button className="ma-album" onClick={() => m.track(1)}>
+                  <img src={photos[4].src} alt="" />
+                  <small>精选歌单</small>
+                  <b>骑车去看日落吧</b>
+                  <span>天台乐队</span>
+                  <i>
+                    <Play size={14} fill="currentColor" />
+                    播放
+                  </i>
+                </Button>
+                <h2>最近播放</h2>
+                <section className="ma-covers">
+                  {[m.song, ...ids.filter((i) => i !== m.song)].map((i) => (
+                    <Button key={i} onClick={() => m.track(i)}>
+                      <img src={photos[songs[i].art].src} alt="" />
+                      <b>{songs[i].title}</b>
+                      <small>{songs[i].artist}</small>
+                    </Button>
+                  ))}
+                </section>
+                <h2>歌曲</h2>
+              </>
+            )}
+            {ids.map((i) => (
+              <div key={i} className="ma-song" data-current={i === m.song}>
+                <Button onClick={() => m.track(i)}>
+                  <img src={photos[songs[i].art].src} alt="" />
+                  {songs[i].title}
+                  <small>{songs[i].artist}</small>
+                </Button>
+                <Button
+                  aria-label={'喜欢' + songs[i].title}
+                  aria-pressed={hearts.includes(i)}
+                  onClick={() => like(hearts.includes(i) ? hearts.filter((k) => k !== i) : [...hearts, i])}
+                >
+                  <Heart fill={hearts.includes(i) ? 'currentColor' : 'none'} size={16} />
+                </Button>
+              </div>
+            ))}
+            {!ids.length && <p>没有歌曲</p>}
           </div>
-          <Button aria-label="播放列表" onClick={() => set(tab === 3 ? 0 : 3)}>
-            <ListMusic />
-          </Button>
-        </header>
-        <div>
-          <h1>{query ? '搜索结果' : library[tab]}</h1>
-          {!tab && !query && (
-            <>
-              <Button className="ma-album" onClick={() => m.track(1)}>
-                <img src={photos[4].src} alt="" />
-                <small>精选歌单</small>
-                <b>骑车去看日落吧</b>
-                <span>天台乐队</span>
-                <i>
-                  <Play size={14} fill="currentColor" />
-                  播放
-                </i>
-              </Button>
-              <h2>最近播放</h2>
-              <section className="ma-covers">
-                {[m.song, ...ids.filter((i) => i !== m.song)].map((i) => (
-                  <Button key={i} onClick={() => m.track(i)}>
-                    <img src={photos[songs[i].art].src} alt="" />
-                    <b>{songs[i].title}</b>
-                    <small>{songs[i].artist}</small>
-                  </Button>
-                ))}
-              </section>
-              <h2>歌曲</h2>
-            </>
-          )}
-          {ids.map((i) => (
-            <div key={i} className="ma-song" data-current={i === m.song}>
-              <Button onClick={() => m.track(i)}>
-                <img src={photos[songs[i].art].src} alt="" />
-                {songs[i].title}
-                <small>{songs[i].artist}</small>
-              </Button>
-              <Button
-                aria-label={'喜欢' + songs[i].title}
-                aria-pressed={hearts.includes(i)}
-                onClick={() => like(hearts.includes(i) ? hearts.filter((k) => k !== i) : [...hearts, i])}
-              >
-                <Heart fill={hearts.includes(i) ? 'currentColor' : 'none'} size={16} />
-              </Button>
-            </div>
-          ))}
-          {!ids.length && <p>没有歌曲</p>}
-        </div>
+        </ScrollArea>
       </section>
-    </div>
+    </MacLayout>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import {
   baseTime,
   conversations,
+  dockLayout,
   hour,
   initialNotes,
   people,
@@ -34,7 +35,6 @@ export type Panel =
   | 'about'
   | 'sound'
   | 'network'
-  | 'context'
   | 'battery';
 function viewport() {
   const scale = Math.min(1, innerWidth / 970, innerHeight / 650);
@@ -54,7 +54,7 @@ export function useMac() {
     wifi: true,
     bluetooth: true,
     focus: false,
-    magnify: true,
+    magnify: false,
     widgets: true,
   });
   const change = (patch: Partial<typeof settings>) => setSettings((s) => ({ ...s, ...patch }));
@@ -137,6 +137,10 @@ export function useMac() {
   function preview(i: number) {
     showPhoto(i);
     open('preview');
+  }
+  function newNote() {
+    writeNotes([...notes, '']);
+    documentAt(notes.length);
   }
   function documentAt(i: number) {
     selectNote(i);
@@ -258,6 +262,10 @@ export function useMac() {
       : 0;
   return {
     area,
+    dock: dockLayout(
+      area.width,
+      stack.some((w) => w.id === 'preview'),
+    ),
     stack,
     active,
     send,
@@ -287,6 +295,7 @@ export function useMac() {
     writeNotes,
     note,
     documentAt,
+    newNote,
     day,
     selectDay,
     month,

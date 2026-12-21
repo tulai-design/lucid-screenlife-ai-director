@@ -27,7 +27,20 @@ import {
   VideoOff,
   X,
 } from 'lucide-react';
-import { Button as GlassButton } from 'glisse';
+import {
+  Button as GlassButton,
+  Checkbox,
+  Combobox,
+  Glass,
+  Input as GlassInput,
+  Modal,
+  RadioGroup,
+  ScrollArea,
+  Sheet,
+  Spinner,
+  Stepper,
+} from 'glisse';
+import { MacLayout } from './MacLayout';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
@@ -76,6 +89,7 @@ export function Chat({ m, app }: { m: Mac; app: IM }) {
   const [history, find] = useState('');
   const [script, edit] = useState(false);
   const [line, write] = useState('五点半，老地方见。');
+  const [rate, setRate] = useState(9);
   const [running, perform] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -96,9 +110,9 @@ export function Chat({ m, app }: { m: Mac; app: IM }) {
     const timer = window.setInterval(() => {
       change(draft + chars.slice(0, ++i).join(''));
       if (i >= chars.length) perform(false);
-    }, 115);
+    }, 1000 / rate);
     return () => window.clearInterval(timer);
-  }, [running, t.name]);
+  }, [running, t.name, rate]);
   useEffect(() => {
     perform(false);
     find('');
@@ -282,28 +296,27 @@ export function Chat({ m, app }: { m: Mac; app: IM }) {
             </div>
           )}
           {script && (
-            <div className="ma-script">
-              <Input
-                autoFocus
-                aria-label="演示台词"
-                value={line}
-                onChange={(e) => write(e.target.value)}
-                maxLength={300}
-              />
-              <Button
-                disabled={!line.trim()}
-                onClick={() => {
-                  perform(true);
-                  edit(false);
-                  editor.current?.focus();
-                }}
-              >
-                开始打字
-              </Button>
-              <Button aria-label="关闭演示" onClick={() => edit(false)}>
-                <X size={14} />
-              </Button>
-            </div>
+            <Glass variant="regular" className="ma-script">
+              <GlassInput autoFocus aria-label="演示台词" value={line} onValueChange={write} maxLength={300} />
+              <div>
+                <span>{rate} 字/秒</span>
+                <Stepper size="sm" aria-label="打字速度" min={1} max={20} value={rate} onValueChange={setRate} />
+                <GlassButton
+                  size="sm"
+                  variant="filled"
+                  aria-label="开始打字"
+                  disabled={!line.trim()}
+                  onClick={() => {
+                    perform(true);
+                    edit(false);
+                    editor.current?.focus();
+                  }}
+                >
+                  开始打字
+                </GlassButton>
+                <GlassButton size="sm" aria-label="关闭演示" onClick={() => edit(false)} icon={<X />} />
+              </div>
+            </Glass>
           )}
           <div>
             <Button aria-label="表情" onClick={() => show(tray === 'emoji' ? undefined : 'emoji')}>
@@ -356,14 +369,15 @@ export function Chat({ m, app }: { m: Mac; app: IM }) {
 
 export function FaceTime({ m }: { m: Mac }) {
   const c = m.call;
-  const [query, filter] = useState('');
+  const [contact, choose] = useState<string | null>(null);
+  const [mode, setMode] = useState('video');
   const [muted, mute] = useState(false);
   const [camera, setCamera] = useState(true);
   const [sea, flip] = useState(false);
   const [picker, pick] = useState(false);
   const time = c ? elapsed(Math.max(0, (m.now - c.started) / 1000)) : '';
   useEffect(() => {
-    mute(false);
+    if (!c) mute(false);
     setCamera(true);
     flip(false);
     pick(false);
@@ -378,7 +392,10 @@ export function FaceTime({ m }: { m: Mac }) {
           <div>
             <img className="ma-remote" src={pic(c.name)} alt="" />
             <h1>{c.name}</h1>
-            <p>{c.phase === 'incoming' ? 'FaceTime 来电' : c.phase === 'dialing' ? '正在呼叫…' : time}</p>
+            <p>
+              {c.phase === 'dialing' && <Spinner size="sm" aria-label="呼叫中" />}
+              {c.phase === 'incoming' ? 'FaceTime 来电' : c.phase === 'dialing' ? '正在呼叫…' : time}
+            </p>
           </div>
         )}
         {sea && (
@@ -387,36 +404,48 @@ export function FaceTime({ m }: { m: Mac }) {
           </strong>
         )}
         {!c.audioOnly && camera && <img className="ma-local" src={self} alt="本机画面" />}
-        <footer>
+        <footer data-theme="dark">
           {c.phase === 'incoming' ? (
-            <Button className="ma-green" aria-label="接听视频" onClick={m.answer}>
-              <Video />
-            </Button>
+            <GlassButton
+              icon={<Video />}
+              variant="filled"
+              tint="#2bc958"
+              aria-label="接听视频"
+              onClick={m.answer}
+            />
           ) : (
             <>
-              <Button aria-label="静音" aria-pressed={muted} onClick={() => mute(!muted)}>
-                {muted ? <MicOff /> : <Mic />}
-              </Button>
+              <GlassButton
+                icon={muted ? <MicOff /> : <Mic />}
+                aria-label="静音"
+                aria-pressed={muted}
+                onClick={() => mute(!muted)}
+              />
               {!c.audioOnly && (
                 <>
-                  <Button aria-label="切换摄像头" aria-pressed={!camera} onClick={() => setCamera(!camera)}>
-                    {camera ? <Video /> : <VideoOff />}
-                  </Button>
-                  <Button aria-label="切换对方画面" disabled={c.phase !== 'live'} onClick={() => flip(!sea)}>
-                    <Camera />
-                  </Button>
+                  <GlassButton
+                    icon={camera ? <Video /> : <VideoOff />}
+                    aria-label="切换摄像头"
+                    aria-pressed={!camera}
+                    onClick={() => setCamera(!camera)}
+                  />
+                  <GlassButton
+                    icon={<Camera />}
+                    aria-label="切换对方画面"
+                    disabled={c.phase !== 'live'}
+                    onClick={() => flip(!sea)}
+                  />
                 </>
               )}
             </>
           )}
-          <Button className="ma-red" aria-label="挂断" onClick={m.end}>
-            <PhoneOff />
-          </Button>
+          <GlassButton variant="filled" tint="#ff3b32" icon={<PhoneOff />} aria-label="挂断" onClick={m.end} />
         </footer>
       </section>
     );
+  const CallPicker = m.area.width * m.area.scale < 630 ? Sheet : Modal;
   return (
-    <section className="ma-ft">
+    <section className="ma-ft" data-theme="dark">
       <header>
         <h2>FaceTime 通话</h2>
         <GlassButton size="md" onClick={m.ring}>
@@ -432,28 +461,54 @@ export function FaceTime({ m }: { m: Mac }) {
           新建通话
         </GlassButton>
       </header>
-      {picker && (
+      <CallPicker
+        title="新建通话"
+        open={picker}
+        onOpenChange={(open) => {
+          pick(open);
+          if (!open) mute(false);
+        }}
+        data-theme="dark"
+      >
         <div className="ma-newcall">
+          <Combobox
+            aria-label="联系人"
+            placeholder="输入姓名"
+            icon={<Search />}
+            empty="未找到联系人"
+            value={contact}
+            onValueChange={choose}
+            items={Object.keys(people)
+              .filter((name) => name !== '张宁')
+              .map((value) => ({ value }))}
+          />
+          <RadioGroup
+            aria-label="通话方式"
+            orientation="horizontal"
+            value={mode}
+            onValueChange={setMode}
+            items={[
+              { label: '视频通话', value: 'video' },
+              { label: '语音通话', value: 'audio' },
+            ]}
+          />
           <label>
-            <Search size={15} />
-            <Input
-              autoFocus
-              value={query}
-              onChange={(e) => filter(e.target.value)}
-              placeholder="姓名、电子邮件或电话号码"
-            />
+            <Checkbox checked={muted} onCheckedChange={mute} />
+            接通时静音
           </label>
-          {Object.keys(people)
-            .filter((name) => name !== '张宁' && name.includes(query))
-            .map((name) => (
-              <Button key={name} onClick={() => m.dial(name)}>
-                <img src={pic(name)} alt="" />
-                {name}
-                <Video size={16} />
-              </Button>
-            ))}
+          <GlassButton
+            icon={mode === 'audio' ? <Phone /> : <Video />}
+            variant="filled"
+            tint="#22ac49"
+            disabled={!contact}
+            onClick={() => {
+              if (contact) m.dial(contact, mode === 'audio');
+            }}
+          >
+            发起通话
+          </GlassButton>
         </div>
-      )}
+      </CallPicker>
       <h3>最近通话</h3>
       <div>
         {m.recent.map((name, i) => (
@@ -485,32 +540,39 @@ export function Mail({ m }: { m: Mac }) {
   const [i, set] = useState(0);
   const [from, title, body, id] = letters[i];
   return (
-    <div className="ma-mail">
-      <aside>
-        <h3>
-          <Inbox size={18} />
-          收件箱
-        </h3>
-        {letters.map(([name, subject], n) => (
-          <Button key={name} aria-pressed={n === i} onClick={() => set(n)}>
-            <b>{name}</b>
-            {subject}
+    <MacLayout
+      className="ma-mail"
+      label="邮件边栏"
+      sidebar={
+        <>
+          <h3>
+            <Inbox size={18} />
+            收件箱
+          </h3>
+          {letters.map(([name, subject], n) => (
+            <Button key={name} aria-pressed={n === i} onClick={() => set(n)}>
+              <b>{name}</b>
+              {subject}
+            </Button>
+          ))}
+        </>
+      }
+    >
+      <ScrollArea>
+        <article>
+          <h2>{title}</h2>
+          <strong>{from}</strong>
+          <small>收件人：张宁</small>
+          <p>{body}</p>
+          <Button aria-label="查看附件" onClick={() => m.preview(id)}>
+            <img src={photos[id].src} alt="" />
           </Button>
-        ))}
-      </aside>
-      <article>
-        <h2>{title}</h2>
-        <strong>{from}</strong>
-        <small>收件人：张宁</small>
-        <p>{body}</p>
-        <Button aria-label="查看附件" onClick={() => m.preview(id)}>
-          <img src={photos[id].src} alt="" />
-        </Button>
-        <Button onClick={() => m.chat('wechat', from)}>
-          <MessageCircle size={16} />
-          在微信中回复
-        </Button>
-      </article>
-    </div>
+          <Button onClick={() => m.chat('wechat', from)}>
+            <MessageCircle size={16} />
+            在微信中回复
+          </Button>
+        </article>
+      </ScrollArea>
+    </MacLayout>
   );
 }

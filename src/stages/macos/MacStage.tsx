@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { Glass } from 'glisse';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Button as GlassButton, ContextMenu, Glass, type MenuEntry } from 'glisse';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   BatteryFull,
   CirclePlay,
@@ -18,7 +18,6 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import {
   apps,
-  appIds,
   elapsed,
   fit,
   hour,
@@ -77,6 +76,7 @@ function MacWindow({ m, win, z, reduce }: { m: Mac; win: WindowState; z: number;
   function down(e: PointerEvent<HTMLElement>) {
     if (!e.isPrimary || e.button !== 0) return;
     const el = e.target as Element;
+    if (!e.currentTarget.contains(el) || el.closest('dialog,[role=menu]')) return;
     m.send({ type: 'focus', id });
     const resize = !!el.closest('.mac-resize');
     if (
@@ -111,10 +111,10 @@ function MacWindow({ m, win, z, reduce }: { m: Mac; win: WindowState; z: number;
     start.current = undefined;
     drag(false);
   }
-  const dockTarget = width / 2 + (dockItems.findIndex((item) => item === id) - 7) * 54;
+  const dockTarget = m.dock.tiles.find((tile) => tile.id === id)?.x ?? 0;
   const minimized = {
-    y: height - rect.y - rect.h / 2 - 48,
-    x: (id === 'preview' ? width / 2 + 325 : dockTarget) - rect.x - rect.w / 2,
+    y: height - rect.y - rect.h / 2 - 41,
+    x: width / 2 + dockTarget - rect.x - rect.w / 2,
     scale: 0.09,
     opacity: 0,
   };
@@ -184,67 +184,105 @@ function MacWindow({ m, win, z, reduce }: { m: Mac; win: WindowState; z: number;
   );
 }
 
-const dockItems = [
-  'finder',
-  'apps',
-  'safari',
-  'messages',
-  'mail',
-  'photos',
-  'facetime',
-  'calendar',
-  'notes',
-  'music',
-  'settings',
-  'wechat',
-  'feishu',
-  'downloads',
-  'trash',
-] as const;
-function Dock({ m }: { m: Mac }) {
-  const [over, hover] = useState(-1);
-  const items: ((typeof dockItems)[number] | 'preview')[] = [...dockItems];
-  if (m.stack.some((w) => w.id === 'preview')) items.splice(-2, 0, 'preview');
+function Dock({ m, reduce }: { m: Mac; reduce: boolean }) {
+  const { width, tiles, pitch, gap } = m.dock;
+  const [pointer, pointAt] = useState<number>();
+  const [menu, setMenu] = useState<string>();
+  const magnify = m.settings.magnify && !reduce && !m.panel && !menu;
+  // Use resting positions to avoid moving the hover target under the mouse.
+  const spread = magnify && pointer !== undefined ? Math.min(27, (m.area.width - width) / 2 - 6) : 0;
+  const shift = (x: number) => Math.tanh((x - (pointer ?? 0)) / (pitch * 1.25));
+  const left = spread * shift(-width / 2);
+  const right = spread * shift(width / 2);
   return (
-    <nav className="mac-dock" aria-label="程序坞" onPointerLeave={() => hover(-1)}>
-      <Glass className="mac-dock-glass" variant="regular" />
-      {items.map((id, i) => {
+    <nav
+      className="mac-dock"
+      aria-label="程序坞"
+      data-labels={!m.panel && !menu}
+      style={{ width, '--pitch': pitch + 'px', '--divider': -gap / 2 + 'px' } as CSSProperties}
+      onPointerMove={(e) => {
+        if (!magnify || e.pointerType !== 'mouse') return;
+        const bounds = e.currentTarget.getBoundingClientRect();
+        pointAt((e.clientX - bounds.left - bounds.width / 2) / m.area.scale);
+      }}
+      onPointerLeave={() => pointAt(undefined)}
+      onPointerCancel={() => pointAt(undefined)}
+    >
+      <Glass
+        className="mac-dock-glass"
+        variant="clear"
+        style={{
+          transform: 'translateX(' + (left + right) / 2 + 'px) scaleX(' + (1 + (right - left) / width) + ')',
+        }}
+      />
+      {tiles.map(({ id, x, divider }) => {
         const label =
           id === 'apps' ? '应用程序' : id === 'downloads' ? '下载' : id === 'trash' ? '废纸篓' : apps[id];
-        const run = id === 'finder' || m.stack.some((w) => w.id === id);
+        const run =
+          id === 'finder' ||
+          m.stack.some((w) => w.id === id) ||
+          (id === 'music' && m.playing) ||
+          (id === 'facetime' && !!m.call);
         const badge = id in apps ? m.unread(id as App) : 0;
-        const dist = Math.abs(i - over);
-        const magnify = m.settings.magnify && over >= 0 ? Math.max(0, 1 - dist / 2.6) : 0;
+        const offset = shift(x);
+        const zoom = ((1 - offset * offset) * spread) / 27;
+        const launch = () => {
+          if (id === 'apps' || id === 'downloads') m.toggle(id);
+          else if (id === 'trash') m.files('废纸篓');
+          else m.open(id);
+        };
+        const win = m.stack.find((w) => w.id === id);
+        const actions: MenuEntry[] = [{ label: win ? '显示窗口' : '打开', onSelect: launch }];
+        if (id === 'downloads') actions.push({ label: '在访达中打开', onSelect: () => m.files('下载') });
+        if (win && !win.mini)
+          actions.push({ label: '最小化', onSelect: () => m.send({ type: 'minimize', id: win.id }) });
+        if (win) actions.push({ label: '关闭窗口', onSelect: () => m.send({ type: 'close', id: win.id }) });
+        actions.push(
+          'separator',
+          {
+            label: m.settings.magnify ? '关闭放大' : '打开放大',
+            onSelect: () => m.change({ magnify: !m.settings.magnify }),
+          },
+          { label: '程序坞设置…', onSelect: () => m.open('settings') },
+        );
         return (
-          <Button
-            className="mac-dock-icon"
+          <ContextMenu
             key={id}
-            aria-label={label}
-            data-open={run}
-            data-app={id}
-            onPointerEnter={(e) => {
-              if (e.pointerType === 'mouse') hover(i);
+            className="mac-dock-slot"
+            items={actions}
+            aria-label={label + '快捷菜单'}
+            onOpenChange={(open) => {
+              if (open) {
+                m.setPanel(undefined);
+                pointAt(undefined);
+                setMenu(id);
+              } else setMenu((current) => (current === id ? undefined : current));
             }}
-            style={{ '--mag': magnify } as CSSProperties}
-            onClick={() => {
-              if (id === 'apps' || id === 'downloads') m.toggle(id);
-              else if (id === 'trash') m.files('废纸篓');
-              else m.open(id);
-            }}
+            style={{ left: 'calc(50% + ' + (x + offset * spread) + 'px)', '--mag': zoom } as CSSProperties}
           >
-            <span>
-              {id === 'calendar' ? (
-                <span className="mac-date-icon">
-                  <b>周{weekdays[m.date.getDay()]}</b>
-                  {m.date.getDate()}
-                </span>
-              ) : (
-                <img src={icon(id)} alt="" />
-              )}
-              {!!badge && <i>{badge}</i>}
-            </span>
-            <em>{label}</em>
-          </Button>
+            <Button
+              className="mac-dock-icon"
+              aria-label={label}
+              aria-expanded={id === 'apps' || id === 'downloads' ? m.panel === id : undefined}
+              data-open={run}
+              data-app={id}
+              data-divider={divider}
+              onClick={launch}
+            >
+              <span>
+                {id === 'calendar' ? (
+                  <span className="mac-date-icon">
+                    <b>周{weekdays[m.date.getDay()]}</b>
+                    {m.date.getDate()}
+                  </span>
+                ) : (
+                  <img src={icon(id)} alt="" />
+                )}
+                {!!badge && <i>{badge}</i>}
+              </span>
+              <em aria-hidden="true">{label}</em>
+            </Button>
+          </ContextMenu>
         );
       })}
     </nav>
@@ -321,11 +359,39 @@ function Desktop({ m }: { m: Mac }) {
     [photos[0].name, photos[0].src, () => m.preview(0)],
     ['拍摄清单', icon('notes'), () => m.documentAt(0)],
   ];
+  const file = entries.find(([name]) => name === selected);
+  const actions: MenuEntry[] = file
+    ? [
+        { label: '打开“' + file[0] + '”', onSelect: file[2] },
+        { label: '在访达中显示', onSelect: () => m.files('桌面') },
+        'separator',
+      ]
+    : [{ label: '新建备忘录', onSelect: m.newNote }, 'separator'];
+  actions.push(
+    { label: '更改墙纸…', onSelect: () => m.open('settings') },
+    {
+      label: m.settings.widgets ? '隐藏小组件' : '显示小组件',
+      onSelect: () => m.change({ widgets: !m.settings.widgets }),
+    },
+    {
+      label: m.settings.dark ? '使用浅色外观' : '使用深色外观',
+      onSelect: () => m.change({ dark: !m.settings.dark }),
+    },
+    'separator',
+    { label: '聚焦搜索', onSelect: () => m.toggle('spotlight') },
+    { label: '显示桌面', onSelect: () => m.send({ type: 'desktop' }) },
+  );
   return (
-    <div
+    <ContextMenu
       className="mac-desktop"
-      onPointerDown={(e) => {
-        if (!(e.target as Element).closest('button')) set('');
+      aria-label="桌面快捷菜单"
+      items={actions}
+      onOpenChange={(open) => {
+        if (open) m.setPanel(undefined);
+      }}
+      onPointerDownCapture={(e) => {
+        const target = e.target as Element;
+        if (e.currentTarget.contains(target)) set(target.closest('[data-file]')?.getAttribute('data-file') ?? '');
       }}
     >
       {m.settings.widgets && (
@@ -348,6 +414,7 @@ function Desktop({ m }: { m: Mac }) {
         {entries.map(([name, src, action]) => (
           <Button
             key={name}
+            data-file={name}
             aria-pressed={name === selected}
             onClick={(e) => {
               set(name);
@@ -359,30 +426,32 @@ function Desktop({ m }: { m: Mac }) {
           </Button>
         ))}
       </div>
-    </div>
+    </ContextMenu>
   );
 }
 function Alerts({ m }: { m: Mac }) {
   const n = m.notices[0];
   if (m.call?.phase === 'incoming')
     return (
-      <aside className="mac-alert mac-ring">
+      <Glass className="mac-alert mac-ring" variant="regular">
         <img src={peoplePhoto(m.call.name)} alt="" />
         <b>
           {m.call.name}
           <small>FaceTime 视频通话</small>
         </b>
-        <Button aria-label="拒接" onClick={m.end}>
-          <PhoneOff size={19} />
-        </Button>
-        <Button aria-label="接听" onClick={m.answer}>
-          <Video size={19} fill="white" />
-        </Button>
-      </aside>
+        <GlassButton variant="filled" tint="#ff3b32" icon={<PhoneOff />} aria-label="拒接" onClick={m.end} />
+        <GlassButton
+          variant="filled"
+          tint="#28c866"
+          icon={<Video fill="white" />}
+          aria-label="接听"
+          onClick={m.answer}
+        />
+      </Glass>
     );
   if (n && !m.settings.focus && m.now - n.at < 4600 && m.panel !== 'notifications')
     return (
-      <aside className="mac-alert" key={n.at}>
+      <Glass className="mac-alert" variant="regular" key={n.at}>
         <Button onClick={() => m.chat(n.app, n.name)}>
           <img src={icon(n.app)} alt="" />
           <b>
@@ -393,7 +462,7 @@ function Alerts({ m }: { m: Mac }) {
         <Button aria-label="关闭通知" onClick={() => m.notify(m.notices.slice(1))}>
           <X size={14} />
         </Button>
-      </aside>
+      </Glass>
     );
   return null;
 }
@@ -402,13 +471,18 @@ function peoplePhoto(name: string) {
 }
 export default function MacStage() {
   const m = useMac();
-  const reduce = !!useReducedMotion();
-  const [point, setPoint] = useState({ x: 0, y: 0 });
+  const [motionPreference] = useState(() => matchMedia('(prefers-reduced-motion: reduce)'));
+  const [reduce, setReduce] = useState(motionPreference.matches);
+  useEffect(() => {
+    const update = () => setReduce(motionPreference.matches);
+    motionPreference.addEventListener('change', update);
+    return () => motionPreference.removeEventListener('change', update);
+  }, [motionPreference]);
   const { area, active, panel } = m;
   const { dark, brightness, wallpaper } = m.settings;
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.isComposing || e.keyCode === 229) return;
+      if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return;
       if (m.locked) {
         if (e.key === 'Enter' || e.key === ' ') m.lock(false);
         return;
@@ -439,19 +513,14 @@ export default function MacStage() {
     <main
       className="mac"
       data-dark={dark}
+      data-theme={dark ? 'dark' : 'light'}
       style={{ width: area.width, height: area.height, transform: 'scale(' + area.scale + ')' }}
       onPointerDownCapture={(e) => {
-        if (panel && !(e.target as Element).closest('.mac-popover,.mac-menubar,.mac-dock')) m.setPanel(undefined);
-      }}
-      onContextMenu={(e) => {
-        if ((e.target as Element).closest('.mac-desktop,.mac-dock-icon')) {
-          e.preventDefault();
-          setPoint({ x: e.clientX / area.scale, y: e.clientY / area.scale });
-          m.setPanel('context');
-        }
+        if (panel && !(e.target as Element).closest('.mac-popover,.mac-menubar,.mac-dock,dialog'))
+          m.setPanel(undefined);
       }}
     >
-      <img className="mac-wall" data-glisse-backdrop src={wallpapers[wallpaper]} alt="" />
+      <img className="mac-wall" src={wallpapers[wallpaper]} alt="" />
       <audio
         ref={m.audio}
         src={songs[m.song].src}
@@ -470,8 +539,8 @@ export default function MacStage() {
           ))}
         </AnimatePresence>
         <Bar m={m} />
-        <Dock m={m} />
-        {panel && <Panels m={m} key={panel} panel={panel} point={point} />}
+        <Dock m={m} reduce={reduce} />
+        {panel && <Panels m={m} key={panel} panel={panel} />}
         <Alerts m={m} />
       </div>
       {m.locked && (
