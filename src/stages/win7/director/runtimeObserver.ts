@@ -35,6 +35,9 @@ export class RuntimeObserver {
   private frame = 0;
   private bytes = 0;
   private signature = '';
+  private nextMessage = 0;
+  private messages = new WeakMap<HTMLElement, { key: string; id: string }>();
+  private documents = new WeakMap<HTMLElement, string>();
   private locations: { line: number; sceneId: string; beatId: string; atMs: number }[] = [];
   private location = { line: 1, sceneId: 'Scene 01', beatId: 'Beat 01' };
   private detach: () => void;
@@ -46,7 +49,8 @@ export class RuntimeObserver {
       const triggerId = event.triggerId ?? (event.triggerAt === null ? null : `ui:${this.data.sounds.length}`);
       if (!event.triggerId && event.triggerAt !== null) this.data.events.push({ id: triggerId!, atMs: Math.max(0,Math.round(event.triggerAt-this.start)), line: location.line, sceneId: location.sceneId, beatId: location.beatId });
       this.data.sounds.push({ triggerId, line: location.line, sceneId: location.sceneId, beatId: location.beatId, source: event.source, triggerMs: event.triggerAt === null ? null : Math.max(0, Math.round(event.triggerAt - this.start)),
-        startMs: event.startAt === null ? null : Math.max(0, Math.round(event.startAt - this.start)), running: event.running });
+        startMs: event.startAt === null ? null : Math.max(0, Math.round(event.startAt - this.start)), running: event.running,
+        ...(soundEngine.sceneMuted && { sceneMuted: true as const }) });
     });
     this.tick();
   }
@@ -64,16 +68,18 @@ export class RuntimeObserver {
   private sample() {
     if (document.hidden || this.bytes > 900_000 || this.data.samples.length >= 5999) { this.data.complete = false; return; }
     if (!soundEngine.sceneMuted && [...document.querySelectorAll<HTMLMediaElement>('audio,video')].some(media => !media.paused && !media.muted && media.volume > 0)) this.data.unobservedMedia = true;
-    const textElements = [...document.querySelectorAll<HTMLElement>('[data-director-id]')].filter(el => /input|textarea|lastMsg|ie\.block|cmd\.output|xunlei\.task/.test(el.dataset.directorSubid || el.dataset.directorId || ''));
+    const textElements = [...document.querySelectorAll<HTMLElement>('[data-director-id]')].filter(el =>
+      !el.dataset.directorMsgId && /input|textarea|ie\.block|cmd\.output|xunlei\.task/.test(el.dataset.directorSubid || el.dataset.directorId || ''));
     const visibleMsgElements = [...document.querySelectorAll<HTMLElement>('[data-director-msg-id]')].filter(el => {
-      if (el.dataset.directorId === 'qq.chat.lastMsg') return false;
       const box = el.getBoundingClientRect();
       const scroller = el.closest<HTMLElement>('.qq-chat-messages');
       if (!scroller) return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight;
       const sBox = scroller.getBoundingClientRect();
       return box.width > 0 && box.height > 0 && box.bottom > sBox.top && box.top < sBox.bottom;
-    }).slice(-10);
+    });
     const windows = [...document.querySelectorAll<HTMLElement>('[data-director-id^="window:"]')].filter(el => !el.dataset.directorId?.includes('.'));
+    const curtain = document.querySelector<HTMLElement>('[data-director-curtain]');
+    const covered = curtain && Number(getComputedStyle(curtain).opacity) >= 0.95;
     const read = (el: HTMLElement, anchor: string) => {
       const box = el.getBoundingClientRect(), style = getComputedStyle(el);
       if (!box.width || !box.height || style.visibility !== 'visible' || Number(style.opacity) === 0) return null;
@@ -85,10 +91,14 @@ export class RuntimeObserver {
       const ownZ = ownWindow ? Number(getComputedStyle(ownWindow).zIndex) || 0 : Infinity;
       const bounds = anchor === 'subtitle' ? rect(box) : textBounds(el, raw, box);
       const videoCover = anchor !== 'subtitle' && [...document.querySelectorAll<HTMLVideoElement>('[data-director-video]')].some(video => {
+        if (video.style.visibility === 'hidden') return false;
         const cover = video.getBoundingClientRect();
         return cover.width > 0 && cover.height > 0 && hasGeometricOcclusion(bounds, rect(cover));
       });
-      const obscured = videoCover || bounds.x < Math.max(0,box.left) - 2 || bounds.y < Math.max(0,box.top) - 2 || bounds.x+bounds.width > Math.min(innerWidth,box.right) + 2 || bounds.y+bounds.height > Math.min(innerHeight,box.bottom) + 2 || windows.some(window => {
+      const scroller = el.closest<HTMLElement>('.qq-chat-messages')?.getBoundingClientRect();
+      const obscured = covered || videoCover || bounds.x < Math.max(0,box.left,scroller?.left ?? 0) - 2 || bounds.y < Math.max(0,box.top,scroller?.top ?? 0) - 2 ||
+        bounds.x+bounds.width > Math.min(innerWidth,box.right,scroller?.right ?? innerWidth) + 2 ||
+        bounds.y+bounds.height > Math.min(innerHeight,box.bottom,scroller?.bottom ?? innerHeight) + 2 || windows.some(window => {
         if (window === ownWindow || window.contains(el) || (Number(getComputedStyle(window).zIndex) || 0) <= ownZ) return false;
         const cover = window.getBoundingClientRect();
         return cover.width > 0 && cover.height > 0 && hasGeometricOcclusion(bounds, rect(cover));
@@ -96,8 +106,29 @@ export class RuntimeObserver {
       return { anchor, text: text.slice(0,2000), bounds, obscured };
     };
     const texts = [
-      ...textElements.flatMap(el => read(el, (el.dataset.directorSubid || el.dataset.directorId || 'text').slice(0,250)) ?? []),
-      ...visibleMsgElements.flatMap(el => read(el, `qq.msg:${el.dataset.directorMsgId || ''}`.slice(0,250)) ?? []),
+      ...textElements.flatMap(el => {
+        const entry = read(el, (el.dataset.directorSubid || el.dataset.directorId || 'text').slice(0,250));
+        if (!entry || entry.anchor !== 'notepad.textarea') return entry ?? [];
+        const instanceId = this.documents.get(el) ?? `document-${++this.nextMessage}`;
+        this.documents.set(el, instanceId);
+        return [{ ...entry, instanceId }];
+      }),
+      ...visibleMsgElements.flatMap(el => {
+        // lastMsg changes with every arrival. The message and its body stay on
+        // screen, and the sender name and timestamp are not part of the draft.
+        const body = el.querySelector<HTMLElement>('.qq-msg-content > div') ?? el;
+        const entry = read(body, `qq.msg:${el.dataset.directorMsgId || ''}`.slice(0,250));
+        if (!entry) return [];
+        const chat = el.closest<HTMLElement>('.qq-chat-messages')?.dataset.directorSubid;
+        const key = JSON.stringify([chat, el.dataset.directorMsgId, entry.text]);
+        let identity = this.messages.get(el);
+        if (identity?.key !== key) {
+          identity = { key, id: String(++this.nextMessage) };
+          this.messages.set(el, identity);
+        }
+        const from = el.dataset.directorSentFrom;
+        return [{ ...entry, instanceId: identity.id, ...(from && { continuedFrom: from.slice(0, 250) }) }];
+      }),
     ];
     if (texts.length > 40) this.data.complete = false;
     const subtitle = document.querySelector<HTMLElement>('.director-subtitle-box');

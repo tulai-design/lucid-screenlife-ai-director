@@ -46,6 +46,16 @@ export interface DirectorEngineCallbacks {
   onLog?: (msg: string) => void;
 }
 
+export function cameraWithFade(prev: CameraState, step: Extract<DirectorStep, { op: 'camera.fade' }>): CameraState {
+  return {
+    ...prev,
+    fadeOpacity: Math.max(0, Math.min(1, step.opacity)),
+    fadeDurationMs: step.duration ?? defaultDuration[step.op],
+    fadeText: step.text !== undefined ? step.text : step.opacity === 0 ? '' : prev.fadeText,
+    fadeSubtext: step.subtext !== undefined ? step.subtext : step.opacity === 0 ? '' : prev.fadeSubtext,
+  };
+}
+
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
@@ -71,6 +81,16 @@ export class DirectorEngine {
   private pauseResolve: (() => void) | null = null;
   private subtitleTimer: number | null = null;
   private lastHoveredEl: HTMLElement | null = null;
+  // The studio's non-interactive check frame can reject native focus. Keep
+  // the last explicit editing target for the same run without focusing Studio.
+  private editTarget: HTMLElement | null = null;
+  private keyboardTarget() {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) return active;
+    if (this.editTarget?.isConnected && this.editTarget.getClientRects().length &&
+        !this.editTarget.matches(':disabled') && getComputedStyle(this.editTarget).visibility === 'visible') return this.editTarget;
+    return document.body;
+  }
   private storyBaseUrl: string | null = null;
   private validating = false;
   private logicalTimeMs = 0;
@@ -140,6 +160,7 @@ export class DirectorEngine {
   }
 
   public stop() {
+    this.editTarget = null;
     soundEngine.setSceneMuted(false);
     this.mediaAbort.abort(new Error('__DIRECTOR_ABORT__'));
     this.videos.stop();
@@ -194,6 +215,7 @@ export class DirectorEngine {
   }
 
   public async play(steps: ParsedDirectorStep[], validate = false, capture?: EvidenceRunInput): Promise<DirectorRunResult> {
+    this.editTarget = null;
     this.mediaAbort.abort(new Error('__DIRECTOR_ABORT__'));
     this.mediaAbort = new AbortController();
     soundEngine.setSceneMuted(false);
@@ -234,6 +256,8 @@ export class DirectorEngine {
         if (item.step.op.startsWith('camera.')) this.runtimeObserver?.motion(beforeCamera, this.evidenceCamera(), runtimeStart);
         const duration = declaredStepDuration(item.step as unknown as Record<string, unknown>);
         this.logicalTimeMs += Math.max(0, Math.round(duration.ms));
+        // Estimated camera and typing times cannot establish that audio has ended.
+        if (validate && duration.timing === 'exact') soundEngine.advanceValidation(duration.ms);
         if (this.evidence && capture && location) {
           // Let state mutations reach React before sampling the committed desktop.
           await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -633,6 +657,9 @@ export class DirectorEngine {
 
   private async executeStep(step: DirectorStep, myRun: number): Promise<void> {
     await this.checkPauseAndAbort(myRun);
+    if (this.editTarget && /^(scene$|os\.(?:open|focus|close|dialog|boot|shutdown|layout)|qq\.(?:login|logout|resetData)|cursor\.(?:click|dblclick|drag))/.test(step.op)) {
+      this.editTarget = null;
+    }
 
     switch (step.op) {
       case 'scene': {
@@ -849,7 +876,7 @@ export class DirectorEngine {
       case 'qq.friends': {
         const resolvedFriends = (step.friends || []).map((f) => ({
           ...f,
-          avatarUrl: f.avatarUrl !== undefined ? this.resolveAsset(f.avatarUrl) : undefined,
+          ...(f.avatarUrl !== undefined && { avatarUrl: this.resolveAsset(f.avatarUrl) }),
         }));
         this.bridge.setQQFriends(resolvedFriends, step.mode || 'replace');
         return;
@@ -997,6 +1024,9 @@ export class DirectorEngine {
             this.dispatchMouseOn(clickEl, 'contextmenu', 2, clickCoords);
           } else {
             clickEl.click();
+            if (btn === 0 && (clickEl instanceof HTMLInputElement || clickEl instanceof HTMLTextAreaElement || clickEl.isContentEditable)) {
+              this.editTarget = clickEl;
+            }
           }
         } else {
           await this.sleep(75, myRun);
@@ -1137,6 +1167,7 @@ export class DirectorEngine {
           }
 
           await this.animateCursorTo(startPt.x, startPt.y, 400, undefined, myRun, el);
+          this.editTarget = el;
           el.focus({ preventScroll: true });
           el.setSelectionRange(startIdx, startIdx);
           this.cb.setCursor((p) => ({ ...p, clicking: true, variant: 'text' }));
@@ -1326,14 +1357,16 @@ export class DirectorEngine {
             }
           }
         } else {
-          el = document.activeElement as HTMLElement | null;
+          el = this.keyboardTarget();
         }
         if (!el) return;
 
         const inputEl = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
-        if (this.validating && ((!inputEl && !el.isContentEditable) || inputEl?.disabled || inputEl?.readOnly)) {
-          throw new StageCheckFailure('目标无法输入文本', { code: 'step', target: step.target });
+        if ((!inputEl && !el.isContentEditable) || inputEl?.disabled || inputEl?.readOnly) {
+          if (this.validating || this.evidence) throw new StageCheckFailure('目标无法输入文本', { code: 'step', target: step.target });
+          return;
         }
+        this.editTarget = el;
         const existingVal = inputEl ? inputEl.value : el.textContent || '';
         const playSound = step.sound !== false;
         let currentVal = existingVal;
@@ -1515,7 +1548,7 @@ export class DirectorEngine {
       }
 
       case 'key': {
-        const targetEl = (document.activeElement as HTMLElement) || window;
+        const targetEl = this.keyboardTarget();
         targetEl.dispatchEvent(
           new KeyboardEvent('keydown', {
             key: step.key,
@@ -1937,13 +1970,7 @@ export class DirectorEngine {
 
       case 'camera.fade': {
         const durationMs = step.duration ?? defaultDuration[step.op];
-        this.cb.setCamera((prev) => ({
-          ...prev,
-          fadeOpacity: Math.max(0, Math.min(1, step.opacity)),
-          fadeDurationMs: durationMs,
-          fadeText: step.text !== undefined ? step.text : step.opacity === 0 ? '' : prev.fadeText,
-          fadeSubtext: step.subtext !== undefined ? step.subtext : step.opacity === 0 ? '' : prev.fadeSubtext,
-        }));
+        this.cb.setCamera(prev => cameraWithFade(prev, step));
         await this.sleep(durationMs, myRun);
         if (soundEngine.offlineSink && durationMs > 0) {
           // Leave one frame for the final opacity before an immediately following fade reverses it.

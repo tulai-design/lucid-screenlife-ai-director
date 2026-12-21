@@ -39,19 +39,37 @@
 }
 
 /* ==================== CINEMATIC SUBTITLE BAR ==================== */
+/* Standalone exports use the whole portrait viewport. The same frame may also
+   be inset in a landscape monitor. Scale dialogue with the actual film width. */
+[data-film-ratio="9:16"] {
+  --portrait-caption: max(14px, min(4.2vw, 2.3625vh));
+}
+@media (orientation: portrait) {
+  [data-film-ratio="full"] {
+    --portrait-caption: max(14px, 4.2vw);
+  }
+}
+[data-film-ratio] {
+  --portrait-title: calc(var(--portrait-caption) * 1.42);
+  --portrait-subtitle: calc(var(--portrait-caption) * .86);
+  --portrait-caption-gap: calc(var(--portrait-caption) * .62);
+  --portrait-subtitle-bottom: calc(var(--portrait-caption) * 4.6);
+  --portrait-subtitle-top: calc(var(--portrait-caption) * 2.8);
+  --portrait-caption-width: calc(var(--portrait-caption) * 20);
+}
 .director-subtitle-wrap {
   position: fixed;
   left: 0;
   right: 0;
   display: flex;
   justify-content: center;
-  padding: 0 40px;
+  padding: 0 var(--portrait-caption, 40px);
 }
 .director-subtitle-wrap.pos-bottom {
-  bottom: 58px;
+  bottom: var(--portrait-subtitle-bottom, 58px);
 }
 .director-subtitle-wrap.pos-top {
-  top: 28px;
+  top: var(--portrait-subtitle-top, 28px);
 }
 .director-subtitle-wrap.pos-center {
   top: 50%;
@@ -59,32 +77,35 @@
 }
 
 .director-subtitle-box {
-  max-width: 780px;
-  padding: 9px 20px;
-  border-radius: 6px;
+  max-width: var(--portrait-caption-width, 780px);
+  padding: .56em 1.15em;
+  border-radius: .38em;
   background: rgba(9, 9, 11, 0.82);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   color: #FAFAFA;
-  font-size: 16px;
+  font-size: var(--portrait-caption, 16px);
   line-height: 1.5;
   letter-spacing: 0.3px;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: .5em;
+  overflow-wrap: anywhere;
   animation: directorSubIn 220ms ease-out;
 }
 
 .director-subtitle-speaker {
-  padding: 1px 7px;
-  border-radius: 4px;
+  flex: none;
+  max-width: 32%;
+  padding: .08em .58em;
+  border-radius: .33em;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #E4E4E7;
-  font-size: 12px;
+  font-size: .78em;
   font-weight: 600;
 }
 

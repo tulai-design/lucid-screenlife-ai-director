@@ -66,6 +66,8 @@ export interface QQGroupMember {
   nickname: string;
   qqNumber: string;
   avatarId: number;
+  avatarUrl?: string;
+  friendId?: string;
   role: 'owner' | 'admin' | 'member';
   online: boolean;
 }
@@ -80,6 +82,7 @@ export interface QQGroup {
   totalCount: number;
   unreadCount: number;
   members: QQGroupMember[];
+  scriptedRoster?: boolean;
 }
 
 export interface QQFontStyle {

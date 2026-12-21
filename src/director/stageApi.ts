@@ -150,6 +150,8 @@ export interface StageFrames {
 
 export interface DirectorStageApi {
   prepareFrames?(script: string): Promise<StageFrames>;
+  /** Paint the initial composition before real-time recording, without advancing playback. */
+  prepareRecording?(script: string): Promise<void>;
   readonly stageId: ProductionStageId;
   readonly engineVersion: string;
   readonly capabilityVersion: string;

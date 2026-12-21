@@ -185,7 +185,44 @@ try {
     const outputGain = hiddenAudio.soundEngine.getAudioRouting().out.gain.value;
     const playback = await playing;
     const playbackFrameRemoved = !document.querySelector(checkFrame);
+    // In an inert preview frame the browser can leave activeElement on BODY.
+    // Explicit typing and Enter must still address the same conversation.
+    const keyboardScript = [
+      { op: 'scene', phase: 'desktop', clearWindows: true },
+      { op: 'qq.friends', friends: ['one', 'two'].map(id => ({ id, nickname: id, status: 'online' })) },
+      { op: 'qq.login' }, { op: 'wait', ms: 250 },
+      { op: 'os.open', appId: 'qq-chat', payload: { targetId: 'one', targetType: 'friend' } },
+      { op: 'wait', ms: 280 },
+      { op: 'type', target: 'qq.chat.input:one', text: 'send', cps: 30, ime: false, noCursor: true },
+      { op: 'wait', ms: 150 }, { op: 'key', key: 'Enter' }, { op: 'wait', ms: 200 },
+      { op: 'type', target: 'qq.chat.input:one', text: 'draft', cps: 30, ime: false, noCursor: true },
+      { op: 'os.open', appId: 'qq-chat', payload: { targetId: 'two', targetType: 'friend' } },
+      { op: 'wait', ms: 250 }, { op: 'key', key: 'Enter' }, { op: 'wait', ms: 250 },
+    ].map(step => JSON.stringify(step)).join('\n');
+    const keyboard = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: keyboardScript, mode: 'playback' }, context, AbortSignal.timeout(15000));
+    if (keyboard.status !== 'passed') throw Error(JSON.stringify(keyboard.issues));
+    const messages = keyboard.evidence.observation.samples.at(-1).texts;
+    if (!messages.some(item => item.text === 'send' && item.continuedFrom === 'qq.chat.input:one') ||
+      !messages.some(item => item.text === 'draft' && item.anchor === 'qq.chat.input:one') ||
+      messages.some(item => item.text === 'draft' && item.continuedFrom)) throw Error(JSON.stringify(messages));
     const { soundEngine: studioAudio } = await import('/src/stages/win7/utils/sound.ts');
+    // A decoded 100 ms one-shot may still be fading during accelerated validation.
+    const oneShot = { op: 'audio.play', id: 'room', src: `asset:${audioId}` };
+    const adjust = { op: 'audio.volume', id: 'room', volume: .35, duration: 20 };
+    const validateSound = async (pass, ...ops) => {
+      const result = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), mode: 'validation',
+        script: ops.map(op => JSON.stringify(op)).join('\n') }, context, AbortSignal.timeout(15000));
+      if (pass ? result.status !== 'passed' : result.status !== 'failed' || !result.issues.some(issue => issue.message.includes('音轨不存在或已结束'))) {
+        throw Error(JSON.stringify({ ops, status: result.status, issues: result.issues }));
+      }
+      return result.evidence;
+    };
+    const faded = await validateSound(true, oneShot, { op: 'wait', ms: 35 }, adjust);
+    if (faded.sceneStates.at(-1).audioTracks[0]?.volume !== .35) throw Error('非循环音轨淡变未保留');
+    await validateSound(false, oneShot, { op: 'wait', ms: 120 }, adjust);
+    await validateSound(false, { ...oneShot, wait: true }, adjust);
+    await validateSound(false, oneShot, { op: 'audio.stop', id: 'room' }, adjust);
+    await validateSound(true, oneShot, { ...oneShot, loop: true }, { op: 'wait', ms: 120 }, adjust);
     library.set(audioId, { id: audioId, name: 'broken.wav', type: 'audio/wav', file: new Blob([new Uint8Array(10)], { type: 'audio/wav' }) });
     const brokenAudio = await checkStagePlayback({ stageBinding, checkId: crypto.randomUUID(), script: JSON.stringify({ op: 'audio.play', src: `asset:${audioId}`, loop: true }) }, context, AbortSignal.timeout(15000));
     return { full, partial, brokenAudio, unaligned, createdForRejectedTrial, outputGain, playback, playbackFrameRemoved, studioOutputMuted: studioAudio.outputMuted,

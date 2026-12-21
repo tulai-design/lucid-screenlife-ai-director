@@ -33,7 +33,7 @@
   - `my-documents`
     - `initialPath` — 打开时显示的文档路径。
   - `ie6`
-    - `url` — 编排搜索时省略此字段。从模拟首页向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。
+    - `url` — 编排搜索时省略此字段。设置 pageId 为 baidu，向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。
     - `pageId` — 可选。打开已注册的自定义模拟网页 ID，或内置站点 hao123、baidu、tieba、discuz、aisland、qq、qzone、sohu、bing。
     - `tabId` — 可选。初始标签页的稳定 ID，供 ie.tab 后续切换。
   - `notepad`
@@ -264,6 +264,7 @@
   - `groupNumber` — 显示群号，字符串；省略自动生成。
   - `name` — 必填。群名称。
   - `announcement` — 群公告；新增默认“欢迎加入本群！”。
+  - `friendIds` — 其他群成员的好友 ID 数组，先用 qq.friends 建立。自动包含本人，在线数与头像跟随好友状态。merge 省略时保留原名单。
   - `unreadCount` — 初始未读数，新增默认 0。
 
 ## `qq.history`

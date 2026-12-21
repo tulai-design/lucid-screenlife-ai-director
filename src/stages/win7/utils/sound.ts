@@ -23,6 +23,14 @@ class SoundEngine {
   private customGains = new Map<string, GainNode>();
   private trackLoads = new Map<string, object>();
   private storyTracks = new Map<string, StageAudioState>();
+  // Validation decodes without creating a playing source or firing onended.
+  private validationRemaining = new Map<string, number>();
+  public advanceValidation(elapsedMs: number) {
+    for (const [id, remaining] of this.validationRemaining) {
+      if (elapsedMs < remaining) this.validationRemaining.set(id, remaining - elapsedMs);
+      else this.stopCustomUrl(id);
+    }
+  }
   public getStoryTracks() { return [...this.storyTracks.values()].map(track => ({ ...track,
     volume: this.customGains.has(track.trackId) && this.volume > 0 ? Math.max(0, Math.min(1, this.customGains.get(track.trackId)!.gain.value / this.volume)) : track.volume,
   })); }
@@ -380,7 +388,13 @@ class SoundEngine {
 
     if (this.trackLoads.get(trackId) !== load) return;
     this.trackLoads.delete(trackId);
-    if (opts?.validation) { if (opts.loop) this.storyTracks.set(trackId, metadata); return; }
+    if (opts?.validation) {
+      if (!opts.wait) {
+        this.storyTracks.set(trackId, metadata);
+        if (!opts.loop) this.validationRemaining.set(trackId, Math.ceil(buf.duration * 1000));
+      }
+      return;
+    }
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -418,7 +432,8 @@ class SoundEngine {
     this.offlineSink?.stop(id);
     if (id) { this.trackLoads.delete(id); this.customGains.delete(id); }
     else { this.trackLoads.clear(); this.customGains.clear(); }
-    if (id) this.storyTracks.delete(id); else this.storyTracks.clear();
+    if (id) { this.storyTracks.delete(id); this.validationRemaining.delete(id); }
+    else { this.storyTracks.clear(); this.validationRemaining.clear(); }
     if (id) {
       const node = this.activeCustomTracks.get(id);
       if (node) {

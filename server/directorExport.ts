@@ -302,6 +302,7 @@ async function recordVideo(job: Job, origin: string, executablePath: string, ffm
       if (log) reportExport(job, log.message, log.line);
     });
     stage = '启动录制';
+    await page.evaluate(source => window.__SIM_DIRECTOR__!.prepareRecording?.(source), script);
     const recorder = await page.record({ audio: true, frameRate: captureFrameRate, maxWidth: capture.width, maxHeight: capture.height });
     // Puppeteer uses the DOM typings for the same Web Streams used by Node.
     const captureStream = Writable.toWeb(createWriteStream(join(directory, 'capture.mp4'))) as unknown as WritableStream<Uint8Array>;

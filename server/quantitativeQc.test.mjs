@@ -31,8 +31,41 @@ test('reading uses visible intervals for subtitles and drafts, not total wait du
 test('typing must leave the completed text readable, and sending the same text continues its exposure', async () => {
   const typing = quantitativeQc(await evidence({ samples: [sample(0,[text('你')]), sample(9000,[text('你是谁')]), sample(9300)] }));
   assert.equal(typing.rules.reading.status, 'fail');
-  const sent = quantitativeQc(await evidence({ samples: [sample(0,[text('你好','qq.chat.input:lin')]), sample(600,[text('你好','qq.chat.lastMsg:lin')]), sample(1300)] }));
+  const input = text('你好','qq.chat.input:lin');
+  const bubble = { ...text('你好', 'qq.msg:hello'), continuedFrom: input.anchor };
+  const sent = quantitativeQc(await evidence({ samples: [sample(0,[input]), sample(600,[bubble]), sample(1300)] }));
   assert.equal(sent.rules.reading.status, 'pass');
+  assert.equal(sent.evidence.filter(item => item.description.includes('你好')).length, 1);
+  for (const continuedFrom of [undefined, 'qq.chat.input:other']) {
+    const unrelated = quantitativeQc(await evidence({ samples: [sample(0,[input]), sample(600,[{ ...bubble, continuedFrom }]), sample(1300)] }));
+    assert.equal(unrelated.rules.reading.status, 'fail');
+  }
+  const gap = quantitativeQc(await evidence({ samples: [sample(0,[input]), sample(500), sample(600,[bubble]), sample(1300)] }));
+  assert.equal(gap.rules.reading.status, 'fail');
+});
+test('a stable page can be read before the next line is added to the same visible document', async () => {
+  const line = '早上在茶馆见。';
+  const doc = (value, instanceId = 'page') => ({ ...text(value), instanceId });
+  const check = async (samples, extra = {}) => quantitativeQc(await evidence({ samples, ...extra }));
+  const start = sample(0, [doc(line)]);
+  const append = sample(2400, [doc(line + '\n好。')]);
+  const end = sample(3600);
+  const full = await check([start, append, end]);
+  assert.equal(full.rules.reading.status, 'pass');
+  assert.deepEqual(full.evidence.filter(item => item.description.includes('可见')).map(item => item.interval),
+    [{ startMs: 0, endMs: 2400 }, { startMs: 2400, endMs: 3600 }]);
+  assert.match(full.evidence[1].description, /新增行「好。」/);
+  const two = await check([start, append, sample(3600, [doc(line + '\n好。\n回头见。')]), sample(5100)]);
+  assert.equal(two.rules.reading.status, 'pass');
+  for (const frames of [
+    [start, sample(2400, [doc(line + '好。')]), end],
+    [start, sample(2400, [doc(line + '\n好。', 'other')]), end],
+    [start, sample(2300), append, end],
+    [start, sample(2100, [{ ...doc(line), obscured: true }]), append, end],
+    [start, sample(600, [doc(line + '\n好。')]), sample(1900)],
+    [start, append, sample(3000)],
+    [start, { ...append, sceneId: 'Scene 02' }, end],
+  ]) assert.notEqual((await check(frames)).rules.reading.status, 'pass');
 });
 test('sampling uncertainty, hidden text and partial evidence cannot become PASS', async () => {
   const frames = { samples: [sample(0,[text('你是谁')]), sample(1200)], maxSampleGapMs: 60 };
@@ -41,6 +74,19 @@ test('sampling uncertainty, hidden text and partial evidence cannot become PASS'
   assert.equal(quantitativeQc(await evidence({ samples: [sample(0,[{...text('你是谁'),obscured:true}])]})).rules.reading.status, 'unavailable');
   const partial = await evidence({ samples: [sample(0,[text('你是谁')])] }); partial.coverage = 'partial'; partial.limitations = ['partial_coverage'];
   assert.equal(quantitativeQc(partial).rules.reading.status, 'unavailable');
+});
+test('a covered message needs one uninterrupted reading of that instance, scene and text', async () => {
+  const message = { ...text('你好', 'qq.msg:1'), instanceId:'first' };
+  const hidden = { ...message, obscured:true };
+  const status = async samples => quantitativeQc(await evidence({ samples })).rules.reading.status;
+  assert.equal(await status([sample(0,[hidden]),sample(150,[message]),sample(1500,[hidden])]), 'pass');
+  assert.equal(await status([sample(0,[message]),sample(600,[hidden]),sample(1000,[message]),sample(1600)]), 'fail');
+  for (const different of [{ instanceId: 'next' }, { text: '再见' }, { anchor: 'qq.msg:2' }]) {
+    assert.equal(await status([sample(0,[message]),sample(1500,[{ ...hidden, ...different }])]), 'unavailable');
+  }
+  assert.equal(await status([sample(0,[message]),{ ...sample(1500,[hidden]),sceneId:'Scene 02' }]), 'unavailable');
+  assert.equal(await status([sample(0,[message]),sample(600,[{...message,instanceId:'next'}]),sample(1200)]), 'fail');
+  assert.equal(await status([sample(0,[message,{ ...hidden, instanceId:'second' }]),sample(1500)]), 'unavailable');
 });
 test('large camera moves use the half-open six second rolling window and viewport distance', async () => {
   const move = atMs => ({ ...location, atMs, from: camera, to: { ...camera, scale: 1.25 } });
@@ -104,6 +150,16 @@ test('missing audio association and malformed event references cannot be marked 
   const audit = quantitativeQc(observed);
   assert.equal(audit.rules.audio_sync.status,'unavailable');
   assert.ok(audit.issues.some(issue=>issue.rule==='capability' && issue.severity==='P0'));
+});
+test('deliberate scene silence covers automatic interface sounds only', async () => {
+  const muted = { ...location, source:'app', triggerId:'ui:0', triggerMs:10, startMs:null, running:false, sceneMuted:true };
+  const cue = { ...location, source:'ding', triggerId:'ding', triggerMs:800, startMs:850, running:true };
+  const status = async sounds => quantitativeQc(await evidence({ sounds })).rules.audio_sync.status;
+  assert.equal(await status([muted]), 'not_applicable');
+  assert.equal(await status([muted, cue]), 'pass');
+  assert.equal(await status([{ ...muted, sceneMuted:undefined }, cue]), 'unavailable');
+  assert.equal(await status([{ ...muted, triggerId:'arrival' }, cue]), 'unavailable');
+  assert.equal(await status([muted, { ...cue, startMs:1400 }]), 'fail');
 });
 test('core dialogue must occur in actual script text fields, not comments or app identifiers', async () => {
   const fixture = await finalFixture(); const manuscript=structuredClone(fixture.manuscript);

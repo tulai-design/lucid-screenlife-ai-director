@@ -13,7 +13,7 @@ type Beat = { line: number; displays: Display[]; actions: Set<ScreenAction> };
 const actionHints: Record<ScreenAction, string> = {
   image: '用 qq.incoming.imageUrl、照片查看器或壁纸展示已有图片', audio: '用 audio.play 播放已有音源',
   sound_effect: '用 audio.sfx 或 audio.play 播放声音', video: '用 video.play 播放已有视频',
-  search: '打开 ie6 后向 ie.search 输入搜索词', rename: '用 os.desktop.addFile 保留同一 id 并更新 label',
+  search: '打开 ie6 的 baidu 页后向 ie.search 输入搜索词', rename: '用 os.desktop.addFile 保留同一 id 并更新 label',
 };
 const builtinEffects = new Set<string>(Object.values(SOUND_URLS));
 const deliveryHints = { sent: '已发送的对白', draft: '保留的草稿', deleted_draft: '逐字删除的草稿（type.draft）', onscreen: '可读的屏幕文字' };

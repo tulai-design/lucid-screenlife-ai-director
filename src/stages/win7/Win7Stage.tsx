@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { SIMULATOR_PATH, type StageProps } from '../registry';
@@ -76,7 +77,7 @@ import {
   INITIAL_SUBTITLE_STATE,
 } from './director/CameraStage';
 import { SogouStatusBar } from './components/xp/SogouIme';
-import { DirectorEngine } from './director/DirectorEngine';
+import { cameraWithFade, DirectorEngine } from './director/DirectorEngine';
 import { parseDirectorScript } from './director/parser';
 import { SAMPLE_STORIES } from './director/sampleStories';
 import { loadStoryProject } from '../../director/storyLoader';
@@ -110,6 +111,7 @@ import { musicPlayer } from './utils/musicPlayer';
 import { QQLogin, SavedQQAccount } from './components/qq/QQLogin';
 import { QQMainPanel } from './components/qq/QQMainPanel';
 import { QQChatWindow } from './components/qq/QQChatWindow';
+import { groupPresence, groupRoster } from './director/groupRoster';
 import { QQFindDialog } from './components/qq/QQFindDialog';
 import {
   QQAboutDialog,
@@ -289,7 +291,8 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
   const [qqSkinId, setQqSkinId] = useState<QQ2010SkinId>('color_1'); // Default QQ 2010 classic sky-blue (#1EA9E0)
   const [qqProfile, setQqProfile] = useState<QQUserProfile>(DEFAULT_USER_PROFILE);
   const [friends, setFriends] = useState<QQFriend[]>(INITIAL_QQ_FRIENDS);
-  const [groups, setGroups] = useState<QQGroup[]>(INITIAL_QQ_GROUPS);
+  const [groupList, setGroups] = useState<QQGroup[]>(INITIAL_QQ_GROUPS);
+  const groups = useMemo(() => groupPresence(groupList, qqProfile, friends), [groupList, qqProfile, friends]);
   const [messagesMap, setMessagesMap] = useState<Record<string, QQMessage[]>>(INITIAL_MESSAGES);
   const [recentIds, setRecentIds] = useState<string[]>(['f-2', 'f-3', 'g-1']);
   const [typingMap, setTypingMap] = useState<Record<string, boolean>>({});
@@ -1926,22 +1929,20 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
       }
     },
     setQQGroups: (configs, mode) => {
-      const curProfile = qqProfileRef.current;
-      const toGroup = (c: (typeof configs)[number], idx: number): QQGroup => ({
+      // Resolve references before scheduling React state updates so a bad ID
+      // reaches the stage's line diagnostics without a partially changed list.
+      const rosters = configs.map(c => groupRoster(c.friendIds ?? [], qqProfileRef.current, friendsRef.current));
+      const toGroup = (c: (typeof configs)[number], idx: number, offset = 0): QQGroup => ({
         id: c.id,
-        groupNumber: c.groupNumber || String(88000000 + idx * 11111),
+        groupNumber: c.groupNumber || String(88000000 + (offset + idx) * 11111),
         name: c.name,
         notice: c.announcement || '欢迎加入本群！',
         groupIcon: '/qq2010/group/normal_group_40.png',
-        onlineCount: 12,
-        totalCount: 38,
         unreadCount: c.unreadCount ?? 0,
-        members: [
-          { nickname: curProfile.nickname, qqNumber: curProfile.qqNumber, avatarId: curProfile.avatarId, role: 'member', online: true },
-        ],
+        ...rosters[idx],
       });
       if (mode === 'replace') {
-        setGroups(configs.map(toGroup));
+        setGroups(configs.map((c, idx) => toGroup(c, idx)));
       } else {
         setGroups((prev) => {
           const map = new Map(prev.map((g) => [g.id, g]));
@@ -1956,8 +1957,9 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
                     groupNumber: c.groupNumber ?? existing.groupNumber,
                     notice: c.announcement ?? existing.notice,
                     unreadCount: c.unreadCount ?? existing.unreadCount,
+                    ...(c.friendIds && rosters[idx]),
                   }
-                : toGroup(c, prev.length + idx)
+                : toGroup(c, idx, prev.length)
             );
           });
           return Array.from(map.values());
@@ -2374,6 +2376,16 @@ export default function Win7Stage({ mode: stageUse }: StageProps) {
 
     const api: DirectorStageApi = {
       stageId: win7.id, engineVersion: win7.engineVersion, capabilityVersion: win7.capabilityVersion,
+      prepareRecording: async (script) => {
+        if (engine.getStatus() !== 'idle') throw new Error('已有剧本在回放');
+        const { steps, errors } = parseDirectorScript(script);
+        const first = steps[0]?.step;
+        // Only a zero-time opening curtain belongs to the initial frame. A timed
+        // fade must still start on the desktop, and run() owns all script events.
+        if (errors.length || first?.op !== 'camera.fade' || first.duration !== 0) return;
+        flushSync(() => setCameraState(prev => cameraWithFade(prev, first)));
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      },
       run: async (script, options) => {
         if (engine.getStatus() !== 'idle') return { status: 'failed', line: 0, message: '已有剧本在回放' };
         const { steps, errors } = parseDirectorScript(script);

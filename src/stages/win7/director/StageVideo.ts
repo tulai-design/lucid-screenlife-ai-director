@@ -2,17 +2,18 @@ import { soundEngine } from '../utils/sound';
 import type { DirectorStep } from './types';
 
 type VideoStep = Extract<DirectorStep, { op: 'video.play' }>;
-type VideoTrack = { element: HTMLVideoElement; abort: AbortController; finish?: () => void; disconnect?: () => void; paused: boolean; error?: string };
+type VideoTrack = { element: HTMLVideoElement; abort: AbortController; resumeLoad?: () => void; finish?: () => void; disconnect?: () => void; paused: boolean; error?: string };
 export class StageVideo {
   private tracks = new Map<string, VideoTrack>();
+  private loading = new Map<string, VideoTrack>();
+  private paused = false;
   constructor(private root: () => HTMLElement | null) {}
 
   async play(step: VideoStep, src: string, validation: boolean, parentSignal: AbortSignal) {
-    this.stop(step.id);
+    this.cancelLoad(step.id);
     const root = this.root();
     if (!root) throw new Error('舞台尚未就绪');
     const element = document.createElement('video');
-    element.dataset.directorId = 'video:' + step.id;
     element.dataset.directorVideo = step.id;
     element.dataset.directorVideoStart = String(performance.now());
     element.playsInline = true;
@@ -23,11 +24,14 @@ export class StageVideo {
     element.volume = step.volume ?? 1;
     Object.assign(element.style, { position: 'absolute', left: (step.x ?? 0) + 'px', top: (step.y ?? 0) + 'px',
       width: step.width === undefined ? '100%' : step.width + 'px', height: step.height === undefined ? '100%' : step.height + 'px',
-      objectFit: 'contain', background: '#000', zIndex: '9999', pointerEvents: 'none' });
+      // Above the simulated taskbar, below the camera cursor, subtitles and fade.
+      objectFit: 'contain', background: '#000', visibility: 'hidden', zIndex: '99978', pointerEvents: 'none' });
     const abort = new AbortController();
     const signal = AbortSignal.any([parentSignal, abort.signal]);
     const track: VideoTrack = { element, abort, paused: false };
-    this.tracks.set(step.id, track);
+    // The offline clock waits for videos in the DOM. Don't cover the current
+    // picture or remove a same-id predecessor until the first frame is decoded.
+    this.loading.set(step.id, track);
     root.append(element);
     try {
       await new Promise<void>((resolve, reject) => {
@@ -41,7 +45,25 @@ export class StageVideo {
         if (deadline.aborted) { fail(); return; }
         element.src = src;
       });
+      // A decode can finish while the viewer is studying the previous frame.
+      // Keep it offscreen until playback resumes or the load is cancelled.
+      while (this.paused && !signal.aborted) {
+        await new Promise<void>(resolve => {
+          const release = () => {
+            signal.removeEventListener('abort', release);
+            track.resumeLoad = undefined;
+            resolve();
+          };
+          track.resumeLoad = release;
+          signal.addEventListener('abort', release, { once: true });
+        });
+      }
       signal.throwIfAborted();
+      this.loading.delete(step.id);
+      this.stopTrack(step.id);
+      this.tracks.set(step.id, track);
+      element.dataset.directorId = 'video:' + step.id;
+      element.style.visibility = 'visible';
       if (validation) { element.pause(); return; }
       element.dataset.directorVideoStart = String(performance.now());
       if (soundEngine.offlineSink) {
@@ -75,13 +97,16 @@ export class StageVideo {
       }
     } catch (error) {
       const wasStopped = abort.signal.aborted;
-      if (this.tracks.get(step.id) === track) this.stop(step.id);
+      if (this.loading.get(step.id) === track) this.cancelLoad(step.id);
+      if (this.tracks.get(step.id) === track) this.stopTrack(step.id);
       if (parentSignal.aborted) throw parentSignal.reason;
       if (!wasStopped) throw error;
     }
   }
 
   pause() {
+    if (this.paused) return;
+    this.paused = true;
     for (const track of this.tracks.values()) {
       track.paused = !track.element.paused || Boolean(soundEngine.offlineSink);
       track.element.pause();
@@ -89,6 +114,8 @@ export class StageVideo {
     }
   }
   resume() {
+    this.paused = false;
+    for (const track of this.loading.values()) track.resumeLoad?.();
     for (const track of this.tracks.values()) {
       if (!track.paused) continue;
       const pausedAt = Number(track.element.dataset.directorVideoPausedAt);
@@ -102,6 +129,19 @@ export class StageVideo {
     for (const track of this.tracks.values()) if (track.error) throw new Error(track.error);
   }
   stop(id?: string) {
+    if (id === undefined) this.paused = false;
+    this.cancelLoad(id);
+    this.stopTrack(id);
+  }
+  private cancelLoad(id?: string) {
+    for (const [key, track] of this.loading) {
+      if (id !== undefined && key !== id) continue;
+      track.abort.abort(new Error('视频已停止'));
+      track.element.removeAttribute('src'); track.element.load(); track.element.remove();
+      this.loading.delete(key);
+    }
+  }
+  private stopTrack(id?: string) {
     for (const [key, track] of this.tracks) {
       if (id !== undefined && key !== id) continue;
       track.finish?.();

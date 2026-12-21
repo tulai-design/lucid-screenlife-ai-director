@@ -41,21 +41,34 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
   };
   const unavailable = (rule: Rule, reason: string) => { rules[rule] = { status: 'unavailable', reason }; };
   if (runtime && evidence.mode === 'playback') {
-    type Reading = { location: Location; text: string; start: number; end: number; anchor: string; obscured: boolean; erasing: boolean };
+    type Reading = { location: Location; text: string; readThrough?: number; start: number; end: number; anchor: string; instanceId?: string; continuedFrom?: string; obscured: boolean; erasing: boolean };
+    const unread = (entry: Reading) => entry.text.slice(entry.readThrough ?? 0).trim();
     const active = new Map<string, Reading>(), readings: Reading[] = [];
     const occlusions = new Map<string, QcAssessment['evidence'][number]>();
     for (const [sampleIndex, sample] of runtime.samples.entries()) {
       const seen = new Set<string>();
       for (const text of [...sample.texts, ...sample.subtitle ? [sample.subtitle] : []]) {
-        seen.add(text.anchor); relevant.reading = true;
-        const prior = active.get(text.anchor);
-        if (prior && text.text.startsWith(prior.text) && prior.location.sceneId === sample.sceneId && !prior.obscured && !text.obscured && !prior.erasing) {
-          if (text.text !== prior.text) prior.start = sample.atMs;
+        const identity = JSON.stringify([text.anchor, text.instanceId]);
+        seen.add(identity); relevant.reading = true;
+        const prior = active.get(identity);
+        if (prior && text.text.startsWith(prior.text) && prior.location.sceneId === sample.sceneId && prior.obscured === text.obscured && !prior.erasing) {
+          if (text.text !== prior.text) {
+            // An appended line in the same visible document does not erase a
+            // complete reading of the previous lines. Never credit partial words.
+            if (prior.instanceId && !prior.obscured && text.text.startsWith(prior.text + '\n') &&
+                sample.atMs - prior.start - runtime.maxSampleGapMs * 2 >= minimumReadingMs(unread(prior))) {
+              readings.push({ ...prior, end: sample.atMs });
+              prior.readThrough = prior.text.length;
+              prior.location = sample;
+            }
+            prior.start = sample.atMs;
+          }
           prior.text = text.text; prior.end = sample.atMs;
         } else {
           const erasing = Boolean(prior && prior.text.startsWith(text.text) && prior.text !== text.text);
           if (prior) { prior.end = sample.atMs; if (!prior.erasing) readings.push(prior); }
-          active.set(text.anchor, { location: sample, text: text.text, start: sample.atMs, end: sample.atMs, anchor: text.anchor, obscured: text.obscured, erasing });
+          active.set(identity, { location: sample, text: text.text, start: sample.atMs, end: sample.atMs, anchor: text.anchor, instanceId: text.instanceId,
+            continuedFrom: text.continuedFrom, obscured: text.obscured, erasing });
         }
       }
       for (const [anchor, prior] of active) if (!seen.has(anchor)) { prior.end = sample.atMs; if (!prior.erasing) readings.push(prior); active.delete(anchor); }
@@ -77,13 +90,28 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
     // Sending an unchanged draft into a chat bubble continues its visible interval.
     const merged: Reading[] = [];
     for (const entry of readings.sort((a,b) => a.start-b.start)) {
-      const prior = [...merged].reverse().find(item => item.text === entry.text && item.location.sceneId === entry.location.sceneId && entry.start <= item.end && item.obscured === entry.obscured && (item.anchor === entry.anchor || productionStage.review.continuesReading(item.anchor, entry.anchor)));
-      if (prior) prior.end = Math.max(prior.end, entry.end); else merged.push({ ...entry });
+      const prior = [...merged].reverse().find(item => item.text === entry.text && item.location.sceneId === entry.location.sceneId &&
+        item.obscured === entry.obscured && (item.anchor === entry.anchor && item.instanceId === entry.instanceId && entry.start <= item.end ||
+          entry.start === item.end && productionStage.review.continuesReading(item.anchor, entry.anchor, entry.continuedFrom)));
+      if (prior) {
+        prior.anchor = entry.anchor;
+        prior.instanceId = entry.instanceId;
+        prior.end = Math.max(prior.end, entry.end);
+      } else merged.push({ ...entry });
     }
+    // Panning away or covering a previously readable message does not erase
+    // its evidence. Never add exposures across a gap, windows or scenes.
+    const identity = (entry: Reading) => JSON.stringify([entry.location.sceneId, entry.anchor, entry.instanceId, entry.text]);
+    const readInFull = new Set(merged.filter(entry => entry.instanceId && !entry.obscured &&
+      entry.end - entry.start - runtime.maxSampleGapMs * 2 >= minimumReadingMs(unread(entry))).map(identity));
     for (const entry of merged) {
-      if (entry.obscured) { unavailable('reading', '正文被遮挡或超出画幅，无法确认完整阅读时段'); continue; }
-      const required = minimumReadingMs(entry.text), observed = Math.max(0, entry.end-entry.start);
-      const id = proof('reading', entry.location, entry.start, entry.end, `${entry.anchor}「${entry.text.slice(0,100)}」可见 ${observed} ms，规则要求 ${required} ms`);
+      if (entry.obscured) {
+        if (!entry.instanceId || !readInFull.has(identity(entry))) unavailable('reading', '正文被遮挡或超出画幅，无法确认完整阅读时段');
+        continue;
+      }
+      const remaining = unread(entry);
+      const required = minimumReadingMs(remaining), observed = Math.max(0, entry.end-entry.start);
+      const id = proof('reading', entry.location, entry.start, entry.end, `${entry.anchor}${entry.readThrough ? ' 新增行' : ''}「${remaining.slice(0,100)}」可见 ${observed} ms，规则要求 ${required} ms`);
       if (observed + runtime.maxSampleGapMs * 2 < required) fail('reading', entry.location, id, `阅读停留不足：${observed} / ${required} ms`, '延长文字实际可见时间，在切换画面或清除文字前留足阅读时间', required);
       else if (observed - runtime.maxSampleGapMs * 2 < required) unavailable('reading', '文字停留处于采样误差边界，请增加少量稳定停留后复验');
     }
@@ -99,8 +127,12 @@ export function quantitativeQc(evidence: StageEvidence): QcAssessment {
     if (runtime.motions.length && !large.length) proof('motion', runtime.motions[0], 0, runtime.durationMs, '未出现达到 1.25 倍变焦或半幅对角线距离的运动');
     if (relevant.occlusion && !ids.occlusion.length && runtime.samples.length) proof('occlusion', runtime.samples[0], 0, runtime.durationMs, '运行态采样中字幕与可见正文没有达到阈值的重叠');
     if (runtime.unobservedMedia) unavailable('audio_sync', '舞台存在未接入节点事件采样的媒体播放，无法确认音画同步');
-    relevant.audio_sync = runtime.unobservedMedia || runtime.sounds.length > 0 || evidence.steps.some(step => step.audioEvents.some(event => event.action !== 'stop'));
-    for (const sound of runtime.sounds) {
+    // Keep intentionally muted UI noises in the record. They have no audible
+    // cue to align. Explicit cues and missing start events still need proof.
+    const cues = runtime.sounds.filter(sound => !(sound.sceneMuted && !sound.running && sound.startMs === null &&
+      sound.triggerId?.startsWith('ui:') && !evidence.steps.some(step => step.line === sound.line && step.audioEvents.length)));
+    relevant.audio_sync = runtime.unobservedMedia || cues.length > 0 || evidence.steps.some(step => step.audioEvents.some(event => event.action !== 'stop'));
+    for (const sound of cues) {
       relevant.audio_sync = true;
       const trigger = runtime.events.find(event => event.id === sound.triggerId && event.atMs === sound.triggerMs);
       if (!trigger && sound.running && sound.startMs !== null) {

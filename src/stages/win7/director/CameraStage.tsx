@@ -207,6 +207,7 @@ export const CameraStage: React.FC<CameraStageProps> = ({
           if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
           if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
         }}
+        data-film-ratio={camera.aspectRatio}
         style={frameStyle}
       >
         {/* Micro-Motion Wrapper (Impact Shake + Handheld Breathing Drift — decoupled from main CSS transition) */}
@@ -347,6 +348,7 @@ export const CameraStage: React.FC<CameraStageProps> = ({
 
         {/* Cinematic Fade-to-Black & Title Card Curtain */}
         <div
+          data-director-curtain=""
           style={{
             position: 'absolute',
             inset: 0,
@@ -359,7 +361,7 @@ export const CameraStage: React.FC<CameraStageProps> = ({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 10,
+            gap: 'var(--portrait-caption-gap, 10px)',
             padding: '0 24px',
             textAlign: 'center',
           }}
@@ -368,7 +370,7 @@ export const CameraStage: React.FC<CameraStageProps> = ({
             <div
               style={{
                 color: '#F2F6FA',
-                fontSize: camera.aspectRatio === '9:16' ? 22 : 28,
+                fontSize: 'var(--portrait-title, 28px)',
                 fontWeight: 300,
                 letterSpacing: 3,
                 textShadow: '0 2px 14px rgba(100,180,255,0.35)',
@@ -382,7 +384,7 @@ export const CameraStage: React.FC<CameraStageProps> = ({
             <div
               style={{
                 color: 'rgba(210, 226, 244, 0.78)',
-                fontSize: camera.aspectRatio === '9:16' ? 12 : 14,
+                fontSize: 'var(--portrait-subtitle, 14px)',
                 letterSpacing: 1.8,
                 lineHeight: 1.6,
                 fontFamily: "'Segoe UI', 'Microsoft YaHei', sans-serif",

@@ -52,6 +52,16 @@ function stepError(input: unknown): string | null {
   }
   const arrayField = REQUIRED_ARRAYS[op];
   if (arrayField && !Array.isArray(step[arrayField])) return `${op} 的 ${arrayField} 需要数组`;
+  if (op === 'qq.groups' && Array.isArray(step.groups)) {
+    for (const group of step.groups) {
+      if (!group || typeof group.id !== 'string' || !group.id.trim() || typeof group.name !== 'string' || !group.name.trim()) {
+        return 'qq.groups 需要有效的群 ID 和群名称';
+      }
+      const ids = group.friendIds;
+      if (ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim()) ||
+          new Set(ids).size !== ids.length)) return 'qq.groups 的 friendIds 需要不重复的好友 ID 数组';
+    }
+  }
   const booleanField = REQUIRED_BOOLEANS[op];
   if (booleanField && typeof step[booleanField] !== 'boolean') return `${op} 的 ${booleanField} 需要 true 或 false`;
   const numberField = REQUIRED_NUMBERS[op];

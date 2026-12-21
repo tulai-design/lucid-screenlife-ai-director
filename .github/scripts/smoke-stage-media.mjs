@@ -23,6 +23,23 @@ try {
   browser = await launch({ executablePath: process.env.CREW_BROWSER || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', headless: true, pipe: true });
   const page = await browser.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.setViewport({ width: 1440, height: 960 }); await page.goto(`${origin}/stage/win7`); await page.waitForFunction(() => Boolean(window.__SIM_DIRECTOR__));
+  const opening = await page.evaluate(async () => {
+    const director = window.__SIM_DIRECTOR__;
+    const curtain = document.querySelector('[data-director-curtain]');
+    const fade = duration => JSON.stringify({ op: 'camera.fade', duration, opacity: 1, text: '第一幕', subtext: '门外' });
+    const prepare = async script => {
+      await director.prepareRecording(script);
+      return [getComputedStyle(curtain).opacity, curtain.textContent, director.getStatus()];
+    };
+    const timed = await prepare(fade(200));
+    const later = await prepare('{"op":"wait","ms":50}\n' + fade(0));
+    const instant = await prepare('// ===== Scene 01 =====\n' + fade(0));
+    await director.run('{"op":"camera.fade","duration":0,"opacity":0}');
+    return { timed, later, instant };
+  });
+  assert.deepEqual(opening, {
+    timed: ['0', '', 'idle'], later: ['0', '', 'idle'], instant: ['1', '第一幕门外', 'idle'],
+  });
   const clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=440:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', '-']);
   const wave = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=220:d=2', '-f', 'wav', '-']);
   await writeFile('public/stage-media-smoke.mp4', clip);
@@ -50,6 +67,37 @@ try {
   await page.waitForFunction(() => window.mediaResult);
   assert.equal(await page.evaluate(() => window.mediaResult.status), 'completed');
   assert.equal(await page.$('[data-director-video]'), null);
+  const swap = await page.evaluate(async () => {
+    const { StageVideo } = await import('/src/stages/win7/director/StageVideo.ts');
+    const plane = document.querySelector('.director-camera-plane');
+    const videos = new StageVideo(() => plane);
+    const step = { op: 'video.play', id: 'full', src: '/stage-media-smoke.mp4', muted: true };
+    const signal = new AbortController().signal;
+    const play = () => videos.play(step, step.src, true, signal);
+    const visible = () => [...plane.querySelectorAll('[data-director-video]')].filter(el => getComputedStyle(el).visibility === 'visible');
+    try {
+      await play();
+      const current = visible()[0];
+      const coversTaskbar = Number(getComputedStyle(current).zIndex) > Number(getComputedStyle(plane.querySelector('.w7-taskbar')).zIndex);
+      const replacement = videos.play(step, step.src, false, signal);
+      const keptFrame = visible().length === 1 && visible()[0] === current;
+      videos.pause();
+      const next = [...plane.querySelectorAll('[data-director-video]')].at(-1);
+      if (next.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        await new Promise(resolve => next.addEventListener('loadeddata', resolve, { once: true }));
+      }
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const heldWhilePaused = next.paused && visible().length === 1 && visible()[0] === current;
+      videos.resume();
+      await replacement;
+      const replaced = !current.isConnected && visible().length === 1 && visible()[0].readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+      const cancelled = play();
+      videos.stop('full');
+      await cancelled;
+      return { coversTaskbar, keptFrame, heldWhilePaused, replaced, pending: plane.querySelectorAll('[data-director-video]').length };
+    } finally { videos.stop(); }
+  });
+  assert.deepEqual(swap, { coversTaskbar: true, keptFrame: true, heldWhilePaused: true, replaced: true, pending: 0 });
   const waiting = await page.evaluate(async () => window.__SIM_DIRECTOR__.run([
     { op: 'video.play', id: 'wait', src: '/stage-media-smoke.mp4', muted: true, wait: true },
     { op: 'video.stop' },

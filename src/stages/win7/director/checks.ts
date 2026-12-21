@@ -16,7 +16,7 @@ export function visitMedia(
   // A simulated browser address is navigation, never an image to fetch.
   if (record.op === 'os.open' && record.appId === 'ie6') {
     const url = (record.payload as { url?: unknown } | undefined)?.url;
-    if (typeof url === 'string' && url.trim()) reject({ target: 'ie.search', message: '舞台只提供模拟搜索，无法访问真实地图或外部网页。请省略 payload.url，从首页向 ie.search 输入关键词，再点击 ie.search.submit。' });
+    if (typeof url === 'string' && url.trim()) reject({ target: 'ie.search', message: '舞台只提供模拟搜索，无法访问真实地图或外部网页。请省略 payload.url，设置 payload.pageId 为 baidu，向 ie.search 输入关键词，再点击 ie.search.submit。' });
     return;
   }
   for (const [key, value] of Object.entries(record)) {
@@ -37,7 +37,7 @@ export const review = {
   hasInterfaceSound(op: string) {
     return op === 'type' || /^(qq\.|os\.)/.test(op);
   },
-  continuesReading(from: string, to: string) {
-    return /input/.test(from) && /lastMsg/.test(to);
+  continuesReading(from: string, to: string, continuedFrom?: string) {
+    return from.startsWith('qq.chat.input:') && from === continuedFrom && to.startsWith('qq.msg:');
   },
 };

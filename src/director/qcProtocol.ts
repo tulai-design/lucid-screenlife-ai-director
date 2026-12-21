@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { beatRefSchema, contentHashSchema, framingSchema, lineRangeSchema, msSchema, rectSchema, sceneIdSchema, textSchema, timeRangeSchema, uuidSchema } from './productionContract.ts';
 
 export const QC_RULES = {
-  version: 'screenlife-qc/1', readingCharactersPerSecond: 5, readingBufferMs: 600,
+  version: 'screenlife-qc/2', readingCharactersPerSecond: 5, readingBufferMs: 600,
   motionWindowMs: 6000, maxLargeMoves: 2, largeZoomRatio: 1.25, largePanDiagonalShare: .5,
   occlusionAreaShare: .1, maxAudioDelayMs: 300, maxSampleGapMs: 160,
 } as const;

@@ -35,8 +35,8 @@ export const STAGE_CAPABILITIES = {
   },
   qq: {
     name: 'QQ2010', windows: ['qq-login', 'qq-main', 'qq-chat', 'qq-msgmgr'],
-    actions: `可设置好友、头像、在线状态和历史消息。qq.history 的每条消息及 qq.incoming 可指定唯一 id；qq.recall 用 friendId/messageId 撤回该消息，保留原位置并显示撤回提示。配合 qq.scrollLock 可锁定阅读位置（新消息/正在输入时不抢滚），用 scroll 将 qq.msg:<消息ID> 滚入视野。支持 qq.file 展示与更新文件传输进度卡、qq.call 展示语音/视频通话来电与接通界面。先 qq.history 填入指定好友记录，再打开聊天窗口。支持收发消息、对方正在输入和窗口抖动。${QQ_DRAFT_GUIDANCE}`,
-    anchors: ['desktop.icon:qq', 'qq.login.submit', 'qq.friend:<好友ID>', 'qq.chat.left:<好友ID>', 'qq.chat.messages:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.msg:<消息ID>', 'qq.file:<文件ID>', 'qq.call.panel:<好友ID>', 'qq.call.accept:<好友ID>', 'qq.call.hangup:<好友ID>', 'qq.chat.typing', 'qq.chat.history-toggle:<好友ID>', 'qq.chat.history-panel:<好友ID>', 'window:qq-msgmgr'],
+    actions: `qq.groups 的 friendIds 填其他人的好友 ID，自动包含本人。qq.friends 用 merge 修改状态，群里对应成员的在线数、头像同步改变。qq.history 的每条消息及 qq.incoming 可指定唯一 id；qq.recall 用 friendId/messageId 撤回该消息，保留原位置并显示撤回提示。配合 qq.scrollLock 可锁定阅读位置（新消息/正在输入时不抢滚），用 scroll 将 qq.msg:<消息ID> 滚入视野。支持 qq.file 展示与更新文件传输进度卡、qq.call 展示语音/视频通话来电与接通界面。先 qq.history 填入指定好友记录，再打开聊天窗口。支持收发消息、对方正在输入和窗口抖动。${QQ_DRAFT_GUIDANCE}`,
+    anchors: ['desktop.icon:qq', 'qq.login.submit', 'qq.friend:<好友ID>', 'qq.group.member:<群ID>:<好友ID>', 'qq.chat.left:<好友ID>', 'qq.chat.messages:<好友ID>', 'qq.chat.input:<好友ID>', 'qq.chat.lastMsg:<好友ID>', 'qq.msg:<消息ID>', 'qq.file:<文件ID>', 'qq.call.panel:<好友ID>', 'qq.call.accept:<好友ID>', 'qq.call.hangup:<好友ID>', 'qq.chat.typing', 'qq.chat.history-toggle:<好友ID>', 'qq.chat.history-panel:<好友ID>', 'window:qq-msgmgr'],
     limits: '消息记录侧栏仅在聊天窗口打开且启用消息记录后可定位。独立消息管理器可通过 payload.initialTargetId 选择好友。',
     example: [
       '// ===== QQ 对话 =====',
@@ -109,8 +109,8 @@ export const STAGE_CAPABILITIES = {
   ie6: {
     name: 'Internet Explorer', windows: ['ie6'], anchors: ['ie.search', 'ie.search.submit', 'ie.viewport', 'ie.tab:<标签ID>', 'ie.tab.close:<标签ID>', 'ie.new-tab', 'ie.block:<块ID>', 'ie.back', 'ie.forward', 'window:ie6'],
     actions: '在模拟搜索页输入关键词，或用 ie.page 注册自定义模拟网页（帖子、新闻、搜索结果、空间日志），用 ie.tab 按稳定 ID 打开/切换/关闭标签页，各标签独立保留滚动位置。可用 scroll 滚动 ie.viewport 或定位 ie.block:<块ID>。',
-    limits: '只显示内置站点或 ie.page 注册的模拟页面，不能访问真实网络。用 os.open 打开搜索时省略 payload.url，打开自定义页使用 payload.pageId 或 ie.tab。',
-    example: '{"op":"os.open","appId":"ie6"}\n{"op":"type","target":"ie.search","text":"沿海公路 日落"}\n{"op":"cursor.click","target":"ie.search.submit"}',
+    limits: '只显示内置站点或 ie.page 注册的模拟页面，不能访问真实网络。用 os.open 打开搜索时设置 payload.pageId 为 baidu，省略 payload.url，打开自定义页使用 payload.pageId 或 ie.tab。',
+    example: '{"op":"os.open","appId":"ie6","payload":{"pageId":"baidu"}}\n{"op":"type","target":"ie.search","text":"沿海公路 日落"}\n{"op":"cursor.click","target":"ie.search.submit"}',
   },
   notepad: {
     name: '记事本', windows: ['notepad'],

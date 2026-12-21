@@ -54,6 +54,7 @@ const groupFields = {
   groupNumber: '显示群号，字符串；省略自动生成。',
   name: '必填。群名称。',
   announcement: '群公告；新增默认“欢迎加入本群！”。',
+  friendIds: '其他群成员的好友 ID 数组，先用 qq.friends 建立。自动包含本人，在线数与头像跟随好友状态。merge 省略时保留原名单。',
   unreadCount: '初始未读数，新增默认 0。',
 } satisfies Record<keyof DirectorGroupConfig, string>;
 
@@ -460,7 +461,7 @@ const openPayload = {
   'my-computer': { initialPath: '打开时显示的系统路径，省略打开计算机。' },
   'my-documents': { initialPath: '打开时显示的文档路径。' },
   ie6: {
-    url: '编排搜索时省略此字段。从模拟首页向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。',
+    url: '编排搜索时省略此字段。设置 pageId 为 baidu，向 ie.search 输入关键词，再点击 ie.search.submit。无法访问真实地图或外部网页。',
     pageId: '可选。打开已注册的自定义模拟网页 ID，或内置站点 hao123、baidu、tieba、discuz、aisland、qq、qzone、sohu、bing。',
     tabId: '可选。初始标签页的稳定 ID，供 ie.tab 后续切换。',
   },
@@ -523,6 +524,23 @@ export function describeScriptOperation(op: string) {
   const key = op as DirectorStep['op'];
   const nested = nestedParameters[key];
   return { op: key, ...SCRIPT_OPERATIONS[key], ...(nested && { nestedParameters: nested }) };
+}
+
+// The first trial already includes all anchors and sound IDs. Don't ask for a
+// lookup tool that isn't part of this turn, or repeat the same point schema.
+export function trialOperations() {
+  const inline = (text: string) => text.replace(anchor, '已打开且可见的舞台锚点。')
+    .replace('，调用 inspect_stage({app:"audio"}) 查询。', '，见内置声音目录。')
+    .replace(asset, '见 asset。').replace(triggerEvent, '见 triggerEvent。');
+  const operations = Object.fromEntries(Object.entries(SCRIPT_OPERATIONS).map(([op, entry]) => {
+    const fields = { ...entry.parameters } as Record<string, string>;
+    const usesPoint = Object.entries(point).every(([field, description]) => fields[field] === description);
+    if (usesPoint) for (const field of Object.keys(point)) delete fields[field];
+    const params = Object.fromEntries(Object.entries(fields).map(([field, description]) => [field, inline(description)]));
+    const nested = nestedParameters[op as DirectorStep['op']];
+    return [op, { summary: entry.summary, ...(usesPoint && { includes: 'point' }), ...params, ...(nested && { nested }) }];
+  }));
+  return { common: { point: { ...point, target: inline(point.target) }, asset, triggerEvent }, operations };
 }
 
 export function renderScriptReferenceMarkdown() {

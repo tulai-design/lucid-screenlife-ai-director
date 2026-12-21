@@ -83,7 +83,10 @@ async function verifySmokeExport() {
     preset: '16:9',
     baseUrl: null,
     script: [
+      { op: 'camera.fade', opacity: 1, duration: 0 },
       { op: 'scene', phase: 'desktop', wallpaperUrl: `asset:${assetId}` },
+      { op: 'wait', ms: 180 },
+      { op: 'camera.fade', opacity: 0, duration: 150 },
       { op: 'subtitle', text: '入戏 · Lucid MP4 导出验证', duration: 1000 },
       { op: 'audio.sfx', sound: 'qq-msg' },
       { op: 'wait', ms: 2000 },
@@ -111,6 +114,11 @@ async function verifySmokeExport() {
   const downloaded = await (await fetch(jobUrl, { headers: auth })).json();
   assert.ok(downloaded.expiresAt < job.expiresAt);
   assert.ok(downloaded.expiresAt <= Date.now() + 5 * 60 * 1000);
+  const opening = execFileSync('ffmpeg', [
+    '-v', 'error', '-i', path, '-frames:v', '1', '-vf', 'scale=64:36', '-f', 'rawvideo', '-pix_fmt', 'gray', '-',
+  ]);
+  assert.equal(opening.length, 64 * 36);
+  assert.ok(opening.every(value => value < 12), 'The recorder exposed the desktop before the opening curtain');
   const videoCheck = execFileSync('ffmpeg', [
     '-v', 'error', '-ss', '1.6', '-i', path, '-frames:v', '1', '-vf', 'scale=320:180', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
   ]);

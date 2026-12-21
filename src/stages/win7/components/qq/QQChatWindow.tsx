@@ -574,6 +574,7 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                   <div
                     key={m.id}
                     data-director-msg-id={m.id}
+                    data-director-sent-from={isMe && activePeerId ? `qq.chat.input:${activePeerId}` : undefined}
                     data-director-id={isLastMsg ? 'qq.chat.lastMsg' : undefined}
                     data-director-subid={isLastMsg && activePeerId ? `qq.chat.lastMsg:${activePeerId}` : undefined}
                     className="qq-msg-block"
@@ -1115,7 +1116,8 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                     <div style={{ flex: 1, overflowY: 'auto', padding: 4 }}>
                       {group.members.map((mem) => (
                         <div
-                          key={mem.qqNumber}
+                          key={mem.friendId ? `friend:${mem.friendId}` : `number:${mem.qqNumber}`}
+                          data-director-subid={mem.friendId ? `qq.group.member:${group.id}:${mem.friendId}` : undefined}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -1126,7 +1128,9 @@ export const QQChatWindow: React.FC<QQChatWindowProps> = ({
                             opacity: mem.online ? 1 : 0.7,
                           }}
                         >
-                          <QQAvatar avatarId={mem.avatarId} size={18} />
+                          <span style={{ display: 'flex', filter: mem.online ? undefined : 'grayscale(1)' }}>
+                            <QQAvatar avatarId={mem.avatarId} avatarUrl={mem.avatarUrl} size={18} />
+                          </span>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                             {mem.role === 'owner' ? (
                               <RiVipCrownFill size={12} color="#E69A00" />

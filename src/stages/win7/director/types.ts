@@ -40,6 +40,7 @@ export interface DirectorGroupConfig {
   name: string;
   announcement?: string;
   unreadCount?: number;
+  friendIds?: string[];
 }
 
 export interface DirectorHistoryMessage {
