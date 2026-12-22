@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { ArrowUpRight, Check, ChevronUp, CircleGauge, LogOut, PauseCircle, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronUp, CircleGauge, LogOut, PauseCircle, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { StudioTierIcon } from './StudioTierIcon';
 import { Popover } from 'radix-ui';
 import { Button } from '@/components/ui/button';
 import { creditText, rateText, type StudioIdentity, type TulaiTier, type TurnReceipt } from '../director/tulai';
@@ -180,7 +181,7 @@ export function TulaiModels({ models }: { models: ReturnType<typeof useDirectorM
         {models.profiles.map(({ tulai: tier }) => tier && <Button key={tier.id} variant="ghost" className="studio-tulai-tier"
           aria-label={'导演使用' + tier.tier} title={'为导演选择' + tier.tier} aria-pressed={models.roles.director?.profileId === tier.id}
           onClick={() => models.configureRole('director', { profileId: tier.id })}>
-          <Sparkles size={18} aria-hidden="true" />
+          <StudioTierIcon tier={tier.tier} size={21} />
           <span><strong>{tier.tier}</strong><small>{tariff(tier)}</small>
             <small>{tier.chat.context && '上下文 ' + tier.chat.context.toLocaleString() + ' · '}最多输出 {tier.chat.maxOutput.toLocaleString()} Token</small></span>
           {models.roles.director?.profileId === tier.id && <Check aria-hidden="true" size={18} />}

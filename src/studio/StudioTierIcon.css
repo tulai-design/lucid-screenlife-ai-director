@@ -1,0 +1,26 @@
+.studio-tier-icon {
+  --wing-light: light-dark(#17bdb1, #6deedf);
+  --wing-edge: light-dark(#80ebdf, #b8fff4);
+  --wing-mid: light-dark(#008b9e, #18b5c3);
+  --wing-shadow: light-dark(#116575, #068293);
+  --pair-light: light-dark(#859aff, #a7c6ff);
+  --pair-mid: light-dark(#5267e9, #778bff);
+  --pair-deep: light-dark(#3739b1, #5956e5);
+  --gem-light: light-dark(#ffd076, #ffe2a2);
+  --gem-edge: light-dark(#ffaf45, #ffc469);
+  --gem-mid: light-dark(#f07930, #ff9251);
+  --gem-deep: light-dark(#c94926, #f05b3c);
+  display: block;
+  flex: none;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .studio-tier-icon { transition: transform .18s cubic-bezier(.2,.7,.2,1); }
+  :is([data-model-selector-panel] [role=radio], .studio-tulai-tier):is(:hover,:focus-visible) .studio-tier-icon {
+    transform: translateY(-1px) scale(1.08);
+  }
+}
+
+@media (forced-colors: active) {
+  .studio-tier-icon path { fill: CanvasText; }
+}

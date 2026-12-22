@@ -1,10 +1,10 @@
 import { tulaiWorkspace } from './demoConfig';
-import { Sparkles } from 'lucide-react';
+import { StudioTierIcon } from './StudioTierIcon';
 import { ModelIcon, ProviderIcon } from '@lobehub/icons';
 import type { ModelProviderId } from '../director/modelProviders';
 
 export function StudioModelIcon({ model, size = 18 }: { model: string; size?: number }) {
-  if (tulaiWorkspace) return <span className="studio-model-mark" aria-hidden="true"><Sparkles size={size} /></span>;
+  if (tulaiWorkspace) return <span className="studio-model-mark" aria-hidden="true"><StudioTierIcon tier={model} size={size} /></span>;
   return <span className="studio-model-mark" aria-hidden="true"><ModelIcon model={model} type="color" size={size} /></span>;
 }
 
