@@ -6,6 +6,8 @@
 
 ## Docker Compose
 
+以下是独立部署方式。若在已登记的图来应用上启用统一登录，请使用[图来导演台部署说明](tulai-studio.md)。两种模式共用前端构建，采用独立的服务配置和数据卷。
+
 1. 把 [docker-compose.yml](../docker-compose.yml) 放进部署目录。它会拉取 `ghcr.io/tulai-design/lucid-screenlife-ai-director:latest`，无需在服务器克隆整个仓库。
 2. 在同目录的 `.env` 设置 `DIRECTOR_STUDIO_PASSWORD`。可用 `openssl rand -hex 24` 生成一条密码。含 `$` 的值可用单引号保留原文。其他可选项见[环境变量示例](../.env.example)。
 3. 在部署目录启动服务。默认端口为 `8080`，健康检查路径为 `/healthz`。

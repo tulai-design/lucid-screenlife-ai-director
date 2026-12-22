@@ -2,6 +2,7 @@ node_modules
 .pnpm-store
 dist
 dist-ssr
+**/product-client.mjs
 .git
 .github
 .idea

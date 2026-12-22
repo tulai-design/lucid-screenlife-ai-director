@@ -140,6 +140,8 @@ JSONL 每行写一个动作。第一场里，聊天窗口打开后，下面这�
 
 ## 部署导演台
 
+自建默认使用自己的站点密码、模型和工具。无需图来账号或私有依赖。图来运营的站点可在服务端独立启用[图来登录、创作档位和立绘订单](docs/tulai-studio.md)。
+
 部署自己的站点，使用仓库里的 [docker-compose.yml](docker-compose.yml)。在同目录的 `.env` 里设置 `DIRECTOR_STUDIO_PASSWORD`，可用 `openssl rand -hex 24` 生成密码。然后运行下面两条命令。
 
 ```sh
