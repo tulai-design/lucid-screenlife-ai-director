@@ -1,0 +1,37 @@
+.studio-portrait-dialog .studio-modal-body { display: grid; gap: 12px; }
+.studio-portrait-dialog .studio-modal-body [data-slot="textarea"] {
+  min-height: 118px; max-height: 32dvh; resize: none; line-height: 1.65; margin-bottom: 8px;
+}
+.studio-portrait-dialog [data-slot="select-trigger"] { width: 100%; min-height: 42px; }
+.studio-portrait-dialog .studio-dialog-error { padding-inline: 0; }
+.studio-portrait-dialog .studio-portrait-prompt {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24dvh; overflow: auto;
+  border-radius: 16px; font-size: 15px; line-height: 1.7; padding: 15px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--sheet));
+}
+.studio-portrait-hint, .studio-portrait-empty { font-size: 13px; color: var(--studio-muted); }
+.studio-portrait-empty, .studio-portrait-quote > div {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between;
+  font-size: 14px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; padding: 6px 0;
+}
+.studio-portrait-quote span { color: var(--studio-muted); }
+.studio-portrait-quote strong { color: var(--studio-ink); font-weight: 550; }
+.studio-portrait-dialog .studio-portrait-preview { width: 100%; max-height: 52dvh; object-fit: contain; border-radius: 15px; }
+.studio-portrait-jobs { display: grid; gap: 8px; margin-block: 8px 18px; }
+.studio-portrait-job {
+  display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px 16px;
+  background: color-mix(in srgb, var(--studio-ink) 4%, transparent); border-radius: 16px; font-size: 14px;
+}
+.studio-portrait-job > svg { color: var(--studio-muted); flex: none; }
+.studio-portrait-job > div:first-of-type { min-width: 0; flex: 1; }
+.studio-portrait-job strong { display: block; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.studio-portrait-job a { display: inline-flex; align-items: center; gap: 4px; padding: 0; font-size: 12px; color: var(--studio-muted); margin-top: 3px; }
+.studio-portrait-job a:hover { color: var(--studio-ink); }
+.studio-portrait-actions { display: flex; align-items: center; gap: 4px; }
+.studio-portrait-job .studio-dialog-error { font-size: 13px; margin-top: 4px; }
+@media (max-width: 520px) {
+  .studio-portrait-job { flex-wrap: wrap; gap: 6px; }
+  .studio-portrait-job > div:first-of-type { min-width: 72%; }
+  .studio-portrait-actions { margin-inline-start: auto; }
+  .studio-portrait-dialog.studio-modal [data-slot='dialog-footer'] button { padding-inline: 14px; font-size: 13px; }
+}

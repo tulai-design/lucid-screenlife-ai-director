@@ -114,7 +114,9 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
         // The server might have accepted the charge before the response was lost.
         // Never resubmit a confirmation or synthesize a new order to find out.
         signal.throwIfAborted();
-        row = await client.tasks({ action: 'details', id: quote.id }).catch(() => { throw error; });
+        const original = await client.tasks({ action: 'details', id: quote.id }).catch(() => { throw error; });
+        if (original.kind !== 'chat') throw new BodyError(changed);
+        row = original;
       }
       if (row.id !== quote.id || !validReceipt(row, tier, request)) throw new BodyError(changed);
       let received = '';
@@ -146,7 +148,7 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
       if (submitted && signal.aborted && !lifetime.signal.aborted && quote) {
         const id = quote.id;
         void client.tasks({ action: 'details', id }).then(row => {
-          if (row.id === id && validReceipt(row, tier, request) && row.canCancel) return client.tasks({ action: 'cancel', id });
+          if (row.kind === 'chat' && row.id === id && validReceipt(row, tier, request) && row.canCancel) return client.tasks({ action: 'cancel', id });
         }).catch(() => {});
       }
       signal.throwIfAborted();
@@ -171,7 +173,7 @@ export function createTulaiChat(session: StudioSession) {
       const services = await session.client.tasks({ action: 'services' });
       if (services.productId !== 'lucid') throw new BodyError(disconnected);
       lifetime.signal.throwIfAborted();
-      return services.items.filter(t => t.available && t.kind === 'chat' && t.chat?.tools &&
+      return services.items.filter(t => t.kind === 'chat').filter(t => t.available && t.chat?.tools &&
         (t.rate.mode === 'fixed' || t.rate.mode === 'meter' && t.rate.unit === '千 Token'))
         .map(({ id, tier, deliveryVersion, rate, chat }) => ({ id, tier, deliveryVersion, rate, chat }));
     } catch (error) { throw explain(error); }

@@ -9,7 +9,8 @@ import { createDirectorAgentHandler } from './directorAgent';
 import { createDirectorExportService } from './directorExport';
 import { BodyError, json } from './localHttp';
 import { createStudioAuth, writeAuthError } from './studioAuth';
-import { TULAI_AUTH } from '../src/director/tulai';
+import { TULAI_AUTH, TULAI_PORTRAITS } from '../src/director/tulai';
+import { servePortraits } from './tulaiPortraits';
 import { tulaiConfig } from './tulaiClient';
 import { createTulaiStudio } from './tulaiStudio';
 import { tulaiRoute } from './tulaiChat';
@@ -118,6 +119,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       if (!sameOrigin(request, publicOrigin!)) { json(response, 403, { message: '请从当前导演台操作。' }); return; }
       const current = tulai.view(request, response);
       if (!current) return;
+      if (path === TULAI_PORTRAITS) {
+        // The scoped SDK checks the active grant on every operation.
+        await servePortraits(current, request, response);
+        return;
+      }
       const subpath = path.slice(AGENT_PATH.length) || '/';
       // Static capabilities have no account data. Model cards come directly
       // from the scoped services endpoint. All other private reads, runs and

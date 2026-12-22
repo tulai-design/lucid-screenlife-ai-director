@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { TULAI_CALLBACK, type TulaiTier, type TulaiRate } from '../src/director/tulai.ts';
+import { TULAI_CALLBACK, type TulaiTier, type TulaiRate, type PortraitRequest, type PortraitQuote, type PortraitStatus } from '../src/director/tulai.ts';
 
 // Structural boundary to the optional, server-only product SDK. Self-hosted
 // builds never resolve the private package or contact the account service.
@@ -22,7 +22,7 @@ export interface ChatRequest {
   maxOutput?: number;
 }
 interface Receipt {
-  id: string; serviceId: string; productId: string; kind: string; tier: string;
+  id: string; serviceId: string; productId: string; kind: 'chat'; tier: string;
   turnId: string; turnLimit: number; deliveryVersion: number; rate: TulaiRate; units: number;
   turn: { id: string; limit: number; charged: number; remaining: number; held: number };
 }
@@ -34,17 +34,31 @@ export interface ChatDelivery extends Receipt {
   text: string | null; finishReason?: 'stop' | 'tool_calls'; toolCalls?: Call[];
   usage?: { input: number; output: number };
 }
+interface PortraitFields {
+  kind: 'portrait'; productId: string; editing?: true; panels?: unknown; batch?: unknown;
+}
+type Service = (TulaiTier & { kind: 'chat'; available: boolean })
+  | (Omit<PortraitFields, 'productId'> & { id: string; tier: string; spec: string; available: boolean;
+      rate: { mode: 'fixed' | 'piece'; units: number } })
+  | { kind: 'rewrite' | 'speech' | 'music' | 'sound' | 'video'; available: boolean };
+export type PortraitDelivery = Omit<PortraitStatus, 'saved'> & PortraitFields & { savedAt: string | null };
+export type Delivery = ChatDelivery | PortraitDelivery | { id: string; kind: 'rewrite' | 'speech' | 'music' | 'sound' | 'video' };
+
 export interface ProductSession {
   info(): Promise<TulaiUser>;
   close(): Promise<void>;
   enterWorkspace(): Promise<boolean>;
   expiresAt: number;
-  tasks(command: { action: 'services' }): Promise<{ productId: string; items: (TulaiTier & { kind: string; available: boolean })[] }>;
+  tasks(command: { action: 'services' }): Promise<{ productId: string; items: Service[] }>;
   tasks(command: { action: 'list' }): Promise<{ tasks: {
     kind: string; id: string; productId: string; tier: string; turn?: Receipt['turn'];
     status: string; charged: number; refundedAt: string | null;
   }[] }>;
-  tasks(command: { action: 'details' | 'cancel'; id: string }): Promise<ChatDelivery>;
+  tasks(command: { action: 'details' | 'cancel' | 'save'; id: string }): Promise<Delivery>;
+  tasks(command: { action: 'confirm'; quoteId: string; requestKey: string; serviceId: string;
+    input: { kind: 'portrait'; prompt: string } }): Promise<Delivery>;
+  quoteImage(input: PortraitRequest): Promise<PortraitQuote & PortraitFields & { uid: string }>;
+  downloadFile(input: { action: 'download'; id: string }): Promise<{ data: Uint8Array; mime: string }>;
   quoteChat(input: ChatRequest): Promise<ChatQuote>;
   confirmChat(input: ChatRequest & { quoteId: string }): Promise<ChatDelivery>;
   streamChat(input: { id: string; onText: (delta: string) => void; received?: string; signal: AbortSignal }): Promise<ChatDelivery>;

@@ -1,4 +1,7 @@
-import { demoWorkspace } from './demoConfig';
+import { demoWorkspace, tulaiWorkspace } from './demoConfig';
+import { PortraitDialog, PortraitJobs } from './TulaiPortraits';
+import type { PortraitJob, PortraitScope } from './tulaiPortraitJobs';
+import type { PortraitStatus } from '../director/tulai';
 import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
 import { CatalogSearch } from './StudioCatalog';
@@ -7,7 +10,7 @@ import { ContextMenu } from '@base-ui/react/context-menu';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ChevronRight, Code2, Copy, Download, Ellipsis, ExternalLink, Eye, FileText,
-  FolderOpen, Globe, Image, LayoutGrid, Link2, List, MonitorPlay, Plus, Upload, Trash2,
+  FolderOpen, Globe, Image, LayoutGrid, Link2, List, MonitorPlay, Plus, Upload, Trash2, WandSparkles,
 } from 'lucide-react';
 import { episodeLabel } from './EpisodeLibrary';
 import { formatUpdated } from './projectGallery';
@@ -103,6 +106,8 @@ type Deletion = { id: string; label: string; kind: Extract<DeleteTargetKind, 'as
 
 interface Props {
   project: StudioProject;
+  portraitScope?: PortraitScope;
+  onPortraitSaved(asset: ProjectAsset): void;
   episodes: StudioEpisode[];
   resources: ProjectResource[];
   assets: ProjectAsset[];
@@ -396,6 +401,7 @@ function ResourceTile(props: FileProps) {
 }
 
 export default function ResourceLibrary({
+  portraitScope, onPortraitSaved,
   project, episodes, resources, assets, projectPicker, projectOptions, onOpenProject, loading, folder, initialManuscriptId, imageLink, onImageLinkHandled,
   onFolderChange, onOpenEpisode, onUpload, onSaveResearch, onDeleteResource, onDeleteAsset, onNotice,
 }: Props) {
@@ -406,6 +412,8 @@ export default function ResourceLibrary({
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [mediaDialog, setMediaDialog] = useState<'upload' | 'image' | 'research'>();
+  const [painting, setPainting] = useState(() => tulaiWorkspace && new URLSearchParams(location.search).get('portrait') === 'new');
+  const [submitted, setSubmitted] = useState<{ job: PortraitJob; status?: PortraitStatus }>();
   const [quickLookFileId, setQuickLookFileId] = useState(initialManuscriptId ? `manuscript:${initialManuscriptId}` : undefined);
   const [deleting, setDeleting] = useState<Deletion>();
   const atProjects = folder === 'projects';
@@ -609,6 +617,7 @@ export default function ResourceLibrary({
     </Menu.Trigger>
     <Menu.Portal><Menu.Positioner align="end" sideOffset={6} className="z-50"><Menu.Popup className="studio-project-menu">
       <Menu.Item onClick={() => requestAnimationFrame(() => setMediaDialog('upload'))}><Upload />上传素材</Menu.Item>
+      {portraitScope && <Menu.Item onClick={() => requestAnimationFrame(() => setPainting(true))}><WandSparkles />生成立绘</Menu.Item>}
       <Menu.Item onClick={() => requestAnimationFrame(() => setMediaDialog('image'))}><Link2 />导入图片链接</Menu.Item>
       <Menu.Item onClick={() => requestAnimationFrame(() => setMediaDialog('research'))}><Globe />添加参考资料</Menu.Item>
     </Menu.Popup></Menu.Positioner></Menu.Portal>
@@ -653,6 +662,13 @@ export default function ResourceLibrary({
           <Button variant="ghost" aria-pressed={!folder} onClick={() => onFolderChange(undefined)}>全部</Button>
           {folders.map(group => <Button variant="ghost" key={group.key} aria-pressed={folder === group.key} onClick={() => onFolderChange(group.key)}>{group.name}</Button>)}
         </nav>}
+        {tulaiWorkspace && !atProjects && !loading && <PortraitJobs projectId={project.id} submitted={submitted} onSaved={asset => {
+          onPortraitSaved(asset);
+          setQuery('');
+          setMediaType('全部');
+          onFolderChange('media');
+          onNotice('立绘已存入「媒体素材」');
+        }} />}
         {loading ? <p role="status" className="studio-index-empty">正在读取资源…</p> : atProjects ? <>
           <h2 className="studio-page-subheading">全部项目</h2>
           <div className="studio-library-projects">{visibleProjects.map(item => <Button variant="ghost" key={item.id} onClick={() => { setQuery(''); onOpenProject(item.id); }}>
@@ -720,6 +736,16 @@ export default function ResourceLibrary({
       onClose={() => setDeleting(undefined)} />}
 
     {/* Upload & Link/Research Dialogs */}
+    {painting && portraitScope && !locked && <PortraitDialog target={{ ...portraitScope, title: project.title }}
+      close={() => {
+        setPainting(false);
+        const url = new URL(location.href);
+        if (url.searchParams.has('portrait')) {
+          url.searchParams.delete('portrait');
+          history.replaceState(history.state, '', url);
+        }
+      }}
+      onQueued={(job, status) => { setSubmitted({ job, status }); setQuery(''); }} />}
     {mediaDialog === 'upload' && <Dialog open onOpenChange={open => { if (!open) setMediaDialog(undefined); }}>
       <StudioModal className="studio-library-upload">
         <DialogHeader>

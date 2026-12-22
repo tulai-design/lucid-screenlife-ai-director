@@ -1,6 +1,7 @@
 export const TULAI_AUTH = '/api/studio-auth';
 export const TULAI_CALLBACK = TULAI_AUTH + '/callback';
 export const TULAI_VIEW = 'x-lucid-view';
+export const TULAI_PORTRAITS = '/api/director/portraits';
 
 // These are public, product-scoped fields. No login credential is sent to JS.
 export interface StudioIdentity {
@@ -47,3 +48,38 @@ export interface TurnReceipt {
 }
 export type TulaiEvent = TurnReview | TurnReceipt;
 export const maxTurnUnits = 99_999_999;
+
+export interface PortraitTier {
+  id: string;
+  tier: string;
+  spec: string;
+  units: number;
+}
+export interface PortraitQuote {
+  id: string;
+  requestKey: string;
+  serviceId: string;
+  tier: string;
+  spec: string;
+  units: number;
+  available: number;
+  expiresAt: string;
+  retentionDays: number;
+}
+export interface PortraitStatus {
+  id: string;
+  serviceId: string;
+  status: 'queued' | 'submitting' | 'running' | 'receiving' | 'delivered' | 'failed' | 'cancelled' | 'stopped';
+  held: number;
+  charged: number;
+  released: number;
+  available: boolean;
+  canCancel: boolean;
+  saved: boolean;
+  expiresAt: string | null;
+}
+export type PortraitRequest = { requestKey: string; serviceId: string; prompt: string };
+export type PortraitCommand =
+  | { action: 'quote' } & PortraitRequest
+  | { action: 'confirm'; id: string } & PortraitRequest
+  | { action: 'details' | 'cancel' | 'file' | 'save'; id: string };

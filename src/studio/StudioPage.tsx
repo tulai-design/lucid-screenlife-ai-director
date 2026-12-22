@@ -1006,6 +1006,9 @@ export default function StudioPage() {
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={notify} />}
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} episodes={projects.episodes} resources={projects.resources}
+          portraitScope={tulaiWorkspace && episode && chat && chat.episodeId === episode.id
+            ? { projectId: project.id, episodeId: episode.id, chatId: chat.id } : undefined}
+          onPortraitSaved={projects.receivePortrait}
           assets={projects.assets} projectPicker={projectPicker('resources')} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab} initialManuscriptId={route.initialManuscriptId}
           imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onFolderChange={resourceTab => navigate('resources', { resourceTab })}
           onOpenEpisode={(episodeId, targetView = 'script') => {
