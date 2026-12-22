@@ -40,11 +40,12 @@ if ((!stage || stage.mode === 'simulator') && path !== STUDIO_LOGIN_PATH && !dem
 
 async function mount() {
   const root = document.getElementById('root')!;
+  let app: ReactDOM.Root | undefined;
   let retry = false;
   if (tulaiWorkspace && path !== STUDIO_LOGIN_PATH) {
     try {
       const { openTulai } = await import('./studio/tulaiSession');
-      if (!await openTulai()) return;
+      if (!await openTulai(() => app?.unmount())) return;
     } catch { retry = true; }
   }
   if (window.parent !== window && stage?.mode === 'offline-export') {
@@ -52,7 +53,8 @@ async function mount() {
     if (!prepare) throw new Error('该舞台暂不支持浏览器导出');
     window.__LUCID_OFFLINE_STAGE__ = await prepare(root);
   }
-  ReactDOM.createRoot(root).render(
+  app = ReactDOM.createRoot(root);
+  app.render(
     <React.StrictMode>
       <Suspense fallback={null}><Root retry={retry} /></Suspense>
     </React.StrictMode>,

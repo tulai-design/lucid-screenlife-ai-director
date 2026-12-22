@@ -33,7 +33,7 @@ export async function signOutTulai() {
   window.dispatchEvent(new CustomEvent(STUDIO_SESSION_EXPIRED, { detail: 'signed-out' }));
 }
 
-export async function openTulai() {
+export async function openTulai(unmount: () => void) {
   const response = await fetch(STUDIO_SESSION_PATH, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12_000) });
   if (response.status === 401) { location.replace(studioLoginUrl(here())); return false; }
   if (!response.ok) throw Error('无法核对账号。');
@@ -44,9 +44,15 @@ export async function openTulai() {
     if (ended) return;
     ended = true;
     document.documentElement.style.visibility = 'hidden';
-    closeWorkspace();
-    closeWorkspaceDatabase();
-    location.replace(switched ? studioLoginUrl('/studio') : studioLoginUrl(here()) + '&reason=expired');
+    const next = switched ? studioLoginUrl('/studio') : studioLoginUrl(here()) + '&reason=expired';
+    // During a slow navigation the old tree could still render a wallet
+    // update. Detach its subscriptions before invalidating this identity.
+    try { unmount(); }
+    finally {
+      closeWorkspace();
+      closeWorkspaceDatabase();
+      location.replace(next);
+    }
   }
   window.addEventListener(STUDIO_SESSION_EXPIRED, event => leave((event as CustomEvent).detail === 'signed-out'));
   window.addEventListener('storage', event => {
