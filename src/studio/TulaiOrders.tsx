@@ -3,7 +3,7 @@ import { ArrowUpRight, Check, ChevronUp, CircleGauge, LogOut, PauseCircle, Refre
 import { StudioTierIcon } from './StudioTierIcon';
 import { Popover } from 'radix-ui';
 import { Button } from '@/components/ui/button';
-import { creditText, rateText, type StudioIdentity, type TulaiTier, type TurnReceipt } from '../director/tulai';
+import { creditText, rateText, tokenPriceRows, type StudioIdentity, type TulaiTier, type TurnReceipt } from '../director/tulai';
 import { studioIdentity } from './demoConfig';
 import { beginTulai } from './tulaiSession';
 import { currentWallet, latestOrders, observeOrders, refreshOrders, refreshWallet } from './tulaiOrderStore';
@@ -145,9 +145,19 @@ export function CreditNotice({ low, onResume }: { low: boolean; onResume?: () =>
 
 function tariff(tier: TulaiTier) {
   const rate = tier.rate;
-  const parts = rate.mode === 'fixed' ? [rateText(rate)] : [rateText(rate), rate.minimum && creditText(rate.minimum) + ' 起扣',
-    '单次最高 ' + creditText(rate.cap)];
-  return <span className="studio-tulai-tariff">{parts.map(part => part && <span key={part}>{part}</span>)}</span>;
+  const parts = [
+    rate.mode !== 'tokens' && rateText(rate),
+    rate.mode !== 'fixed' && rate.minimum && creditText(rate.minimum) + ' 起扣',
+    rate.mode !== 'fixed' && '单次最高 ' + creditText(rate.cap),
+  ];
+  return <span className="studio-tulai-tariff">
+    {rate.mode === 'tokens' && tokenPriceRows(rate).map(({ label, prices }) =>
+      <span className="studio-token-band" key={label}>
+        {label && <span>{label}</span>}
+        {prices.map(price => <span key={price}>{price}</span>)}
+      </span>)}
+    {parts.map(part => part && <span key={part}>{part}</span>)}
+  </span>;
 }
 
 export function TulaiModels({ models }: { models: ReturnType<typeof useDirectorModels> }) {
@@ -182,7 +192,8 @@ export function TulaiModels({ models }: { models: ReturnType<typeof useDirectorM
           aria-label={'导演使用' + tier.tier} title={'为导演选择' + tier.tier} aria-pressed={models.roles.director?.profileId === tier.id}
           onClick={() => models.configureRole('director', { profileId: tier.id })}>
           <StudioTierIcon tier={tier.tier} size={21} />
-          <span><strong>{tier.tier}</strong><small>{tariff(tier)}</small>
+          <span><strong>{tier.tier}{tier.rate.mode === 'tokens' && <span className="studio-token-unit">积分 / 千 Token</span>}</strong>
+            <small>{tariff(tier)}</small>
             <small>{tier.chat.context && '上下文 ' + tier.chat.context.toLocaleString() + ' · '}最多输出 {tier.chat.maxOutput.toLocaleString()} Token</small></span>
           {models.roles.director?.profileId === tier.id && <Check aria-hidden="true" size={18} />}
         </Button>)}

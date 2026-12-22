@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chatMessages, createTulaiChat, invocation, tulaiRoute } from './tulaiChat.ts';
-import { chatTerms, CreditPause, maxTurnUnits, tierTerms } from '../src/director/tulai.ts';
+import { chatTerms, CreditPause, maxTurnUnits, tierTerms, rateText, tokenPriceRows } from '../src/director/tulai.ts';
 import { streamReply } from './agentModelLoop.ts';
 
 const tier = { id: 'tier-3', tier: '轻快', deliveryVersion: 2, rate: { mode: 'meter', units: 30, unit: '千 Token',
@@ -10,7 +10,7 @@ const tier = { id: 'tier-3', tier: '轻快', deliveryVersion: 2, rate: { mode: '
 const input = [{ role: 'user', content: '塔顶有什么？' }];
 const tools = [{type:'function',function:{name:'read_note',description:'读取笔记',parameters:{type:'object',additionalProperties:false,properties:{},required:undefined}}}];
 const suggest = { id: 'call_0', name: 'read_note', arguments: {} };
-function site(efforts) {
+function site(efforts, rate = tier.rate) {
   const state = { count:0, confirms:0, events:[], status:[], actions:[], requests:[] };
   const session = {
     identity:{tasks:true,uid:'100001',available:500,sharedUnits:100,exclusiveUnits:400,expiresAt:Date.now()+300000},
@@ -19,7 +19,7 @@ function site(efforts) {
       async tasks({action,id}) {
         state.actions.push(action);
         if (action === 'services') return {productId:'lucid',items:[
-          {kind:'chat',available:true,...tier,...(efforts && {chat:{...tier.chat,efforts}})},
+          {kind:'chat',available:true,...tier,rate,...(efforts && {chat:{...tier.chat,efforts}})},
           {kind:'chat',available:false,...tier,id:'tier-4'},
           {kind:'rewrite',available:true,...tier,id:'tier-5'},
           {kind:'chat',available:true,...tier,id:'tier-6',chat:{...tier.chat,tools:false}},
@@ -33,7 +33,7 @@ function site(efforts) {
         state.requests.push(request);
         const {turnId,turnLimit,requestKey,serviceId} = request;
         const quote = {id:randomUUID(), productId:'lucid', requestKey,uid:'100001',available:500,
-          kind:'chat',tier:tier.tier,rate:tier.rate,units:100,deliveryVersion:2,serviceId,turnId,turnLimit,
+          kind:'chat',tier:tier.tier,rate,units:100,deliveryVersion:2,serviceId,turnId,turnLimit,
           turn:{id:turnId,limit:turnLimit,charged:0,remaining:turnLimit,held:0},expiresAt:new Date(Date.now()+60000).toISOString()};
         state.row = {...quote,available:false,canCancel:true,charged:0,status:'queued'};
         return {...quote,...state.override};
@@ -292,5 +292,29 @@ test('a tool outside the allowed definitions is never passed to a local executor
   const {state,run}=site();
   state.suggest={...suggest,name:'unexpected'};
   await assert.rejects(run(),/停止执行/);
+  assert.equal(state.confirms,1);
+});
+
+test('split tariffs keep full precision and recheck even a changed cached rate before confirmation', async () => {
+  const rate = { mode:'tokens', minimum:1, cap:100, expectedInput:900, expectedOutput:100,
+    bands:[{above:'0', rates:{input:'250', output:'1200', cached:'0.00000123'}},
+      {above:'10000', rates:{input:'1000', output:'2000', cached:'500'}}] };
+  const {chat, state, signal, send} = site(undefined, rate);
+  const [selected] = await chat.list();
+  assert.deepEqual(selected.rate, rate);
+  assert.equal(rateText(selected.rate), '输入 0.25 · 输出 1.2 积分 / 千 Token · 分档');
+  assert.deepEqual(tokenPriceRows(selected.rate), [
+    {label:'基础价', prices:['输入 0.25','输出 1.2','缓存读取 0.00000000123']},
+    {label:'输入超过 10,000 Token', prices:['输入 1','输出 2','缓存读取 0.5']},
+  ]);
+  const terms = chatTerms([{tulai:selected}], selected.id);
+  const provider = (await chat.prepare(selected.id, {}, terms, send, signal)).get(selected.id);
+  await provider.invokeTulai(input, tools, signal, () => {});
+  assert.equal(state.confirms,1);
+  const changed = structuredClone(rate);
+  changed.bands[1].rates.cached = '600';
+  await assert.rejects(chat.prepare(selected.id,{},[{...terms[0],rate:changed}],send,signal), /变化/);
+  state.override = { rate:changed };
+  await assert.rejects(provider.invokeTulai(input,tools,signal,()=>{}), /变化/);
   assert.equal(state.confirms,1);
 });

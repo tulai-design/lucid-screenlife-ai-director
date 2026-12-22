@@ -193,7 +193,7 @@ export function createTulaiChat(session: StudioSession) {
       if (services.productId !== 'lucid') throw new BodyError(disconnected);
       lifetime.signal.throwIfAborted();
       return services.items.filter(t => t.kind === 'chat').filter(t => t.available && t.chat?.tools &&
-        (t.rate.mode === 'fixed' || t.rate.mode === 'meter' && t.rate.unit === '千 Token'))
+        (t.rate.mode === 'fixed' || t.rate.mode === 'tokens' || t.rate.mode === 'meter' && t.rate.unit === '千 Token'))
         .map(({ id, tier, deliveryVersion, rate, chat }) => ({ id, tier, deliveryVersion, rate, chat }));
     } catch (error) { throw explain(error); }
   }

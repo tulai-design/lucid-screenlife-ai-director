@@ -24,7 +24,15 @@ export interface StudioIdentity {
   notice?: string;
 }
 
-export type TulaiRate = { mode: 'fixed'; units: number }
+const tokenNames = {
+  input: '输入', output: '输出', cached: '缓存读取', write5m: '写入 5 分钟', write30m: '写入 30 分钟',
+  write1h: '写入 1 小时', write12h: '写入 12 小时', reasoning: '推理输出',
+};
+type TokenPrices = { input: string; output: string } & Partial<Record<keyof typeof tokenNames, string>>;
+type SplitRate = { mode: 'tokens'; bands: { above: string; rates: TokenPrices }[]; expectedInput: number;
+  expectedOutput: number; minimum?: number; cap: number };
+export type TulaiRate = SplitRate
+  | { mode: 'fixed'; units: number }
   | { mode: 'meter'; unit: '千 Token'; units: number; minimum?: number; expected: number; cap: number };
 export interface TulaiTier {
   id: string;
@@ -35,7 +43,29 @@ export interface TulaiTier {
 }
 export const creditText = (units: number) => (units / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + ' 积分';
 export const maximumCharge = (rate: TulaiRate) => rate.mode === 'fixed' ? rate.units : rate.cap;
-export const rateText = (rate: TulaiRate) => creditText(rate.units) + (rate.mode === 'fixed' ? ' / 次' : ' / 千 Token');
+// The platform quotes decimal credits per million. Move the decimal point
+// for display without rounding small cache prices or changing the terms.
+function perThousand(price: string) {
+  const [whole, fraction = ''] = price.split('.');
+  const digits = whole.padStart(4, '0');
+  const rest = (digits.slice(-3) + fraction).replace(/0+$/, '');
+  return digits.slice(0, -3) + (rest ? '.' + rest : '');
+}
+export function rateText(rate: TulaiRate) {
+  if (rate.mode !== 'tokens') return creditText(rate.units) + (rate.mode === 'fixed' ? ' / 次' : ' / 千 Token');
+  const { input, output } = rate.bands[0].rates;
+  return '输入 ' + perThousand(input) + ' · 输出 ' + perThousand(output) + ' 积分 / 千 Token' +
+    (rate.bands.length > 1 ? ' · 分档' : '');
+}
+export function tokenPriceRows(rate: SplitRate) {
+  return rate.bands.map(({ above, rates }) => ({
+    label: above === '0' ? (rate.bands.length === 1 ? '' : '基础价') : '输入超过 ' + Number(above).toLocaleString('zh-CN') + ' Token',
+    prices: (Object.keys(tokenNames) as (keyof TokenPrices)[]).flatMap(key => {
+      const price = rates[key];
+      return price === undefined ? [] : [tokenNames[key] + ' ' + perThousand(price)];
+    }),
+  }));
+}
 
 // Only send the terms a user selected. The server loads the authoritative
 // catalog again, including before starting a queued message.
