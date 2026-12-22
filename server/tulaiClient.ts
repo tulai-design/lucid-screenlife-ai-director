@@ -40,6 +40,10 @@ export interface ProductSession {
   enterWorkspace(): Promise<boolean>;
   expiresAt: number;
   tasks(command: { action: 'services' }): Promise<{ productId: string; items: (TulaiTier & { kind: string; available: boolean })[] }>;
+  tasks(command: { action: 'list' }): Promise<{ tasks: {
+    kind: string; id: string; productId: string; tier: string; turn?: Receipt['turn'];
+    status: string; charged: number; refundedAt: string | null;
+  }[] }>;
   tasks(command: { action: 'details' | 'cancel'; id: string }): Promise<ChatDelivery>;
   quoteChat(input: ChatRequest): Promise<ChatQuote>;
   confirmChat(input: ChatRequest & { quoteId: string }): Promise<ChatDelivery>;

@@ -30,6 +30,25 @@ export function workspaceKey(key: string) {
   return tulaiWorkspace ? key + ':tulai:' + studioIdentity()!.workspace : key;
 }
 
+// Only a tab's unsent text survives the round trip to the account centre.
+// File objects stay in the tab's memory, outside the login request and URL.
+export function draftForChat(id: string) {
+  if (!tulaiWorkspace || closed) return;
+  try {
+    const text = sessionStorage.getItem(workspaceKey('lucid:draft:' + id));
+    if (text) return { text, files: [] as File[] };
+  } catch { /* Local storage may be disabled. */ }
+}
+
+export function rememberDraft(id: string, text = '') {
+  if (!tulaiWorkspace || closed) return;
+  try {
+    const key = workspaceKey('lucid:draft:' + id);
+    if (text) sessionStorage.setItem(key, text);
+    else sessionStorage.removeItem(key);
+  } catch { /* The in-memory draft is still available until navigation. */ }
+}
+
 // Demo tabs never share browser preferences, even when the owner is signed in.
 const preferences = new Map<string, string>();
 export const studioPreferences = {

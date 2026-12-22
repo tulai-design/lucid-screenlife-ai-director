@@ -1,3 +1,4 @@
+import { tulaiWorkspace } from './demoConfig';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Layers2 } from 'lucide-react';
 import AIContextMeter, { contextPercent, type ContextSegment } from '@/components/kokonutui/ai-context-meter';
@@ -153,7 +154,7 @@ export default function StudioContextMeter({ context, chat, draft, model, models
         <span>容量来自 {capacity.contextWindowSource}</span>
         {!upstreamChanged && <Button variant="ghost" size="xs" onClick={() => configureCapacity(running?.profileId ?? model?.id)}>调整容量</Button>}
       </div>}
-      {!directorWindow && (upstreamChanged
+      {!tulaiWorkspace && !directorWindow && (upstreamChanged
         ? <p className="studio-context-help">供应商返回的模型与配置不同，当前请求的容量未知。</p>
         : <Button variant="outline" size="xs" onClick={() => configureCapacity(running ? running.profileId : model?.id)}>配置模型容量</Button>)}
       <div className="studio-context-member-usage">
@@ -165,7 +166,7 @@ export default function StudioContextMeter({ context, chat, draft, model, models
             <summary><MemberIcon member={item.member} /><span>{STUDIO_ROLES[item.member].name}</span><small>{total.toLocaleString()} Token{limit ? ` · ${contextPercent(total / limit)}` : ''}</small><ChevronRight size={12} /></summary>
             <UsageDetails usage={item} active={Boolean(runs.current?.contextUsage?.[item.member] && active)} />
             {limit && <p className="studio-context-help">剩余约 {Math.max(0, limit - total).toLocaleString()} / {limit.toLocaleString()} Token{contextWindowSource && ` · ${contextWindowSource}`}</p>}
-            {!limit && (!item.resolvedModel || item.resolvedModel === item.model) && models.some(profile => profile.id === item.profileId && profile.model === item.model) &&
+            {!tulaiWorkspace && !limit && (!item.resolvedModel || item.resolvedModel === item.model) && models.some(profile => profile.id === item.profileId && profile.model === item.model) &&
               <Button variant="ghost" size="xs" onClick={() => configureCapacity(item.profileId)}>配置模型容量</Button>}
             <dl className="studio-context-breakdown">
               {meterSegments(displayedContext(item)).filter(segment => segment.tokens > 0).map(segment => <div key={segment.id}><dt>{segment.label}</dt><dd>{segment.tokens.toLocaleString()}</dd></div>)}

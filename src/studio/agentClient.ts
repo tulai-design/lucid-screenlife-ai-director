@@ -1,4 +1,7 @@
-import { directorFetch, demoWorkspace } from './demoConfig.ts';
+import { directorFetch, demoWorkspace, tulaiWorkspace } from './demoConfig.ts';
+import { recordReceipt, requestReview, ReviewCancelled } from './tulaiOrderStore.ts';
+import type { TulaiEvent } from '../director/tulai.ts';
+import { DEFAULT_IMAGE_OPTIONS, SEARCH_SERVICES } from '../director/capabilities.ts';
 import type { ReceiptBinding } from '../director/recoveryProtocol.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
 import type { WorkspaceResult } from '../director/workspaceTools';
@@ -64,7 +67,14 @@ export async function fetchAvailableModels(config: ModelCatalogRequest, signal: 
 
 export async function getToolSettings(signal?: AbortSignal) {
   if (demoWorkspace) return (await import('./demoServices')).tools;
-  return readResponse<ToolSettings>(await directorFetch(`${AGENT_PATH}/tools`, { cache: 'no-store', signal }));
+  const settings = await readResponse<ToolSettings>(await directorFetch(`${AGENT_PATH}/tools`, { cache: 'no-store', signal }));
+  if (!tulaiWorkspace) return settings;
+  const unavailable = { configured: false, hasKey: false, baseUrl: '' };
+  return {
+    disabled: settings.disabled, agentTiming: settings.agentTiming, searchService: 'tavily',
+    search: Object.fromEntries(SEARCH_SERVICES.map(service => [service, unavailable])) as ToolSettings['search'],
+    image: { ...DEFAULT_IMAGE_OPTIONS, ...unavailable },
+  } satisfies ToolSettings;
 }
 
 export async function saveToolSettings(change: ToolSettingChange) {
@@ -198,7 +208,20 @@ async function requestAgentEvents(path: string, input: AgentInput | CompactionIn
       for (const line of lines) {
         if (!line) continue;
         if (updateFailed) throw updateError;
-        const event: AgentEvent = JSON.parse(line);
+        const event: AgentEvent | TulaiEvent = JSON.parse(line);
+        if (event.type === 'tulai-review' || event.type === 'tulai-receipt') {
+          if (!tulaiWorkspace) throw Error('当前工作区无法使用图来积分。');
+          if (event.type === 'tulai-receipt') { recordReceipt(event); continue; }
+          const subject = 'messages' in input ? input.messages.at(-1)?.text ?? input.title : '整理历史对话';
+          const limit = await requestReview(event, subject, signal);
+          signal.throwIfAborted();
+          const decision = await directorFetch(`${AGENT_PATH}/review/${encodeURIComponent(event.id)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit }), signal,
+          });
+          if (!limit && (decision.ok || decision.status === 410)) throw new ReviewCancelled();
+          await readResponse(decision);
+          continue;
+        }
         if (event.type === 'done') {
           await Promise.all(pending);
           if (updateFailed) throw updateError;

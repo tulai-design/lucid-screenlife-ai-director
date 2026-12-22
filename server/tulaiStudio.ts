@@ -38,6 +38,7 @@ function unavailable(response: ServerResponse) {
 export function createTulaiStudio({ connect, options }: { connect: Connect; options: Omit<ProductOptions, 'tasks'> }) {
   const pending = new Map<string, Pending>();
   const sessions = new Map<string, StudioSession>();
+  const verifying = new WeakMap<StudioSession, Promise<TulaiUser>>();
   const prefix = options.development ? 'lucid-' : '__Host-lucid-';
   const sessionName = prefix + 'session';
   const loginName = prefix + 'login';
@@ -69,17 +70,32 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
     if (user.product_id !== options.productId || user.application_id !== options.clientId || !user.product_user_id) throw Error('应用身份不匹配');
     return createHash('sha256').update(JSON.stringify([options.origin, user.product_id, user.product_user_id])).digest('hex');
   }
+  function view(request: IncomingMessage, response: ServerResponse) {
+    const session = active(request);
+    if (!session || request.headers[TULAI_VIEW] !== session.identity.view) { required(response); return; }
+    return session;
+  }
   async function verify(request: IncomingMessage, response: ServerResponse, requireView = true) {
     const s = active(request);
     if (!s || (requireView && request.headers[TULAI_VIEW] !== s.identity.view)) { required(response); return; }
     try {
-      const user = await s.client.info();
+      // Coalesce concurrent reads only. A later request must see revocation.
+      let checking = verifying.get(s);
+      if (!checking) {
+        checking = s.client.info().finally(() => verifying.delete(s));
+        verifying.set(s, checking);
+      }
+      const user = await checking;
       if (active(request) === s && workspace(user) === s.identity.workspace && user.uid === s.identity.uid && user.tasks === s.identity.tasks) {
         s.identity.nickname = user.nickname;
         s.identity.available = user.benefits.totalUnits;
         return s;
       }
     } catch (error) {
+      if ((error as { status?: number })?.status === 429) {
+        json(response, 429, { message: '账号服务繁忙，请稍后再试。' });
+        return;
+      }
       if (![401, 403].includes((error as { status?: number })?.status ?? 0)) { unavailable(response); return; }
     }
     forget(cookie(request, sessionName));
@@ -133,7 +149,7 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
       const seconds = Math.floor((client.expiresAt - Date.now()) / 1000);
       if (seconds <= 0 || active(request) !== prior || user.tasks !== !!prior ||
           (prior && (prior.identity.workspace !== space || prior.identity.uid !== user.uid))) throw Error('账号或权限已变化');
-      const identity = { uid: user.uid, nickname: user.nickname, workspace: space, tasks: user.tasks, available: user.benefits.totalUnits,
+      const identity = { uid: user.uid, nickname: user.nickname, workspace: space, tasks: user.tasks, available: user.benefits.totalUnits, account: options.origin,
         view: randomUUID(), expiresAt: client.expiresAt };
       const key = opaque();
       forget(cookie(request, sessionName));
@@ -156,7 +172,8 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
       return;
     }
     if (request.method === 'POST' && path === TULAI_AUTH + '/enter') {
-      const s = await verify(request, response);
+      // The entry endpoint validates the product grant itself.
+      const s = view(request, response);
       if (!s) return;
       await s.client.enterWorkspace();
       json(response, 200, { success: true });
@@ -178,5 +195,5 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
     pending.clear();
     for (const key of sessions.keys()) forget(key);
   }
-  return { active, verify, handle, close };
+  return { active, view, verify, handle, close };
 }

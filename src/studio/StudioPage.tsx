@@ -1,4 +1,4 @@
-import { studioPreferences, demoWorkspace, studioBasePath, tulaiWorkspace, studioIdentity } from './demoConfig';
+import { studioPreferences, demoWorkspace, studioBasePath, tulaiWorkspace, studioIdentity, draftForChat, rememberDraft } from './demoConfig';
 import { clock, cutArtwork, shotCue, shotReference, stepSummary, type ShotReference } from './shotReference';
 import { reviewDubbing } from './dubbingReview';
 import StudioMediaPlayer from './StudioMediaPlayer';
@@ -45,6 +45,7 @@ import { useMediaExports } from './useMediaExports';
 import { browserMp4Supported, chooseBrowserMp4, renderBrowserMp4 } from './browserMp4';
 import { useStudioProjects } from './useStudioProjects';
 import ModelsPage, { MODELS_PAGE_TITLE } from './ModelsPage';
+import { TulaiConfirmation } from './TulaiOrders';
 import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import { byLastEdit, latestProjectChats } from './projectGallery';
@@ -132,7 +133,7 @@ const SECTION_PATH = {
 
 function readSection(): StudioSection {
   const path = location.pathname.replace(/\/$/, '');
-  if (demoWorkspace && path === SECTION_PATH.publications) return 'create';
+  if ((demoWorkspace || tulaiWorkspace) && path === SECTION_PATH.publications) return 'create';
   if (path === `${studioBasePath}/assets`) return 'resources';
   return (Object.keys(SECTION_PATH) as StudioSection[]).find(section => SECTION_PATH[section] === path) ?? 'create';
 }
@@ -276,7 +277,8 @@ export default function StudioPage() {
   const [previewingProposal, setPreviewingProposal] = useState<ProposalPreview>();
   const [videoDefaults, setVideoSettings] = useState(readVideoSettings);
   const productionStage = productionStageFor(project.stageId);
-  const exportMethod = supportsExport(project.stageId, preferredExportMethod) ? preferredExportMethod : productionStage.exports[0];
+  const exportMethod = tulaiWorkspace && supportsExport(project.stageId, 'browser') ? 'browser' :
+    supportsExport(project.stageId, preferredExportMethod) ? preferredExportMethod : productionStage.exports[0];
   const fixedFraming = 'fixedFraming' in productionStage ? productionStage.fixedFraming : undefined;
   const canPublish = !demoWorkspace && !tulaiWorkspace && supportsPublication(project.stageId);
   const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing, ...fixedFraming }), [videoDefaults, episode?.framing, fixedFraming]);
@@ -362,6 +364,7 @@ export default function StudioPage() {
     if (runs.isRunning(target.id)) throw new Error('请先停止正在生成的对话。');
     const result = await projects.removeChat(target.projectId, target.id);
     drafts.current.delete(target.id);
+    rememberDraft(target.id);
     if (route.chatId === target.id || chat?.id === target.id) {
       const nextChatId = result.replacement?.id ?? projects.chats.find(item => item.episodeId === episode?.id && item.id !== target.id)?.id;
       if (section === 'create') navigate('create', { episodeId: episode?.id, chatId: nextChatId });
@@ -926,6 +929,7 @@ export default function StudioPage() {
   const trialPreview = scenePreview ?? (view === 'conversation' ? runs.current?.stageCheck : undefined);
   return (
     <main className="studio" data-focus-stage={section === 'create' && view === 'stage' && focusMode || undefined}>
+      {tulaiWorkspace && <TulaiConfirmation />}
       {section === 'create' && trialPreview && <StageCheckPreview key={trialPreview.id} check={trialPreview} />}
       <StudioNavigation section={section} pageTitle={pageTitle}
         projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
@@ -1011,14 +1015,14 @@ export default function StudioPage() {
           }}
           onUpload={uploadProjectFiles} onSaveResearch={source => projects.saveResearch(project.id, source)}
           onDeleteResource={deleteResource} onDeleteAsset={deleteAsset} onNotice={notify} />}
-        {section === 'publications' && !demoWorkspace && <PublicationsPage onOpenEpisodes={() => navigate('episodes')} onNotice={notify} />}
+        {section === 'publications' && !demoWorkspace && !tulaiWorkspace && <PublicationsPage onOpenEpisodes={() => navigate('episodes')} onNotice={notify} />}
         {section === 'settings' && <ModelsPage models={models} capabilities={capabilities} />}
         {section === 'skills' && <Suspense fallback={<p className="studio-empty">正在打开技能库…</p>}><SkillsPage capabilities={capabilities} roles={models.roles} /></Suspense>}
         {section === 'tools' && <Suspense fallback={<p className="studio-empty">正在打开工具配置…</p>}><ToolsPage capabilities={capabilities} roles={models.roles} onSpeech={episode && !loadingProject ? () => setDubbingEpisode(episode.id) : undefined} /></Suspense>}
         {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
-              dubbingCard={view === 'conversation' && review && (review.rows.length > 0 || chat.messages.some(item =>
+              dubbingCard={!tulaiWorkspace && view === 'conversation' && review && (review.rows.length > 0 || chat.messages.some(item =>
                 item.role === 'user' && /配音|音色|试音|声音档案|fish\s*audio/i.test(item.text))) && <Suspense fallback={null}>
                 <ChatDubbing key={episode.id} review={review} episode={episode} projects={projects} capabilities={capabilities}
                   disabled={exportBusy || runs.activeChats.has(chat.id)} />
@@ -1058,7 +1062,8 @@ export default function StudioPage() {
                 <Button variant="ghost" size="sm" aria-label="舞台" title="舞台" disabled={loadingProject} onClick={() => changeView('stage')}><MonitorPlay size={16} aria-hidden="true" /><span>舞台</span></Button>
               </div>}
               onChatList={button => { chatListOpener.current = button; setChatListOpen(true); }}
-              draft={drafts.current.get(chat.id)} onDraftChange={draft => { drafts.current.set(chat.id, draft); }}
+              draft={drafts.current.get(chat.id) ?? draftForChat(chat.id)}
+              onDraftChange={draft => { drafts.current.set(chat.id, draft); rememberDraft(chat.id, draft.text); }}
               onRename={title => projects.commitChat(project.id, chat.id, stored => ({ ...stored, title }))}
               onDeleteChat={() => setDeletingChat(chat)}
               projectPicker={side => <div className="studio-composer-scope" role="group" aria-label="当前项目和剧集">
@@ -1066,7 +1071,7 @@ export default function StudioPage() {
                 <EpisodePicker side={side} projectTitle={project.title} episode={episode} episodes={projects.episodes} loading={loadingProject} onSelect={chooseEpisode} /></div>}
               onSettings={() => navigate('settings')} onAddFiles={uploadProjectFiles}
               onConfigureCapacity={profileId => {
-                if (!demoWorkspace && models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);
+                if (!demoWorkspace && !tulaiWorkspace && models.available && models.profiles.some(profile => profile.id === profileId)) setCapacityModelId(profileId);
                 else navigate('settings');
               }}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status, proposal) => projects.decide(project.id, chat.id, id, status, proposal)}
@@ -1155,7 +1160,7 @@ export default function StudioPage() {
                   <ChevronDown />{exportOpen ? '导出设置' : `${resolution} · 导出设置`}
                 </Button>
                 <div className="studio-render-resolution" id="creation-render-options" hidden={!exportOpen}>
-                  <Select value={exportMethod} disabled={exportBusy || productionStage.exports.length < 2} onValueChange={value => {
+                  {!tulaiWorkspace && <Select value={exportMethod} disabled={exportBusy || productionStage.exports.length < 2} onValueChange={value => {
                     if (value === 'browser' || value === 'server') setExportMethod(value);
                   }}>
                     <SelectTrigger className="studio-render-select" aria-label="MP4 导出方式"><SelectValue /></SelectTrigger>
@@ -1164,7 +1169,7 @@ export default function StudioPage() {
                         {method === 'browser' ? '本机逐帧渲染' : 'serverRender' in productionStage ? '服务器逐帧渲染' : '服务器录制'}
                       </SelectItem>)}
                     </SelectContent>
-                  </Select>
+                  </Select>}
                   <Select value={resolution} onValueChange={value => {
                     if (isExportResolution(value)) setVideoSettings(settings => ({ ...settings, resolution: value }));
                   }} disabled={exportBusy}>
@@ -1191,7 +1196,7 @@ export default function StudioPage() {
                     disabled={Boolean(exportBlocker)} title={exportBlocker} aria-describedby={exportBlocker ? 'studio-export-blocker' : undefined}
                     onClick={() => void exportEpisode('mp4')}><RiFilmLine size={16} /> 导出 MP4</ParticleButton>
                 </div>
-                {audio && <div className="studio-mix-export">
+                {audio && !tulaiWorkspace && <div className="studio-mix-export">
                   <p id="studio-mix-coverage" title="48 kHz · 16 位立体声">{audio.coverage}{review && review.unverified > 0 && ` · ${review.unverified} 句待核对`}
                     {exportMethod === 'browser' && serverBlocker && ` · ${serverBlocker}`}</p>
                   <div className="studio-mix-controls">

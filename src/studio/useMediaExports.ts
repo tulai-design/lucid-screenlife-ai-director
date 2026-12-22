@@ -1,4 +1,4 @@
-import { demoWorkspace, workspaceKey } from './demoConfig';
+import { demoWorkspace, tulaiWorkspace, workspaceKey } from './demoConfig';
 import { useEffect, useState } from 'react';
 import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
 import { getEpisodeForExport, type ProjectAsset } from './projectStore';
@@ -28,6 +28,7 @@ function restoreJob(key: string, format: Format): ExportJobState | null {
 export function useMediaExports() {
   const [availability, setAvailability] = useState<ExportAvailability | null>(null);
   useEffect(() => {
+    if (tulaiWorkspace) { setAvailability({ available: false, message: '当前舞台暂不支持本机导出' }); return; }
     if (demoWorkspace) { setAvailability({ available: false, message: '自由体验不连接导出服务' }); return; }
     const controller = new AbortController();
     void apiRequest<ExportAvailability>(EXPORT_PATH, { signal: controller.signal }).then(setAvailability, (failure: unknown) => {

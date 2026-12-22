@@ -62,7 +62,10 @@ import { BodyError, json, localOrigin, readJson } from './localHttp';
 import { type ToolCall } from './chatCompletion';
 import { type ProviderMessage } from './modelRequest';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
-import { openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
+import { createTulaiChat, hostedProfile, tulaiRoute } from './tulaiChat.ts';
+import type { StudioSession } from './tulaiStudio.ts';
+import type { TulaiEvent } from '../src/director/tulai.ts';
+import { localTools, openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
 import { recoverGeneratedImage, searchWeb, toolUpstreamDiagnostic } from './directorToolServices';
 import { workspaceRequests, type RequestWorkspace } from './workspaceRequests';
 import { isWorkspaceTool, parseWorkspaceCommand, workspaceToolLabel } from '../src/director/workspaceTools';
@@ -603,6 +606,7 @@ async function runAgent(
     input: () => ({ ...input, scriptCandidates: [...candidates.values()], team: { roles, members: [...members], removedMembers: [...removedMembers], mentions: input.team?.mentions ?? [] } }),
     provider, providers, config, signal, emit, invite, request: requestWorkspace, execute: executeTool,
     recoverTools:async(role,id,access,taskSignal)=>{
+      if (config.localOnly) return;
       const operations=(await imageTasks.list(input.artifactScope)).filter(operation=>operation.actor===role&&operation.taskId===id);
       for(const operation of operations) {const output=await executeTool({id:operation.id,type:'function',function:{name:'generate_image',arguments:JSON.stringify(operation.args)}},id,0,access,taskSignal);if(output.error)throw Error(output.error);}
       for (const operation of (await generatedMediaTasks.list(input.artifactScope)).filter(operation => operation.actor === role && operation.taskId === id)) {
@@ -1314,7 +1318,7 @@ async function runAgent(
     return;
   }
 
-  if(input.recovery) {
+  if(input.recovery && !config.localOnly) {
     for (const operation of (await generatedMediaTasks.list(input.artifactScope)).filter(operation => operation.actor === 'director')) {
       const id = startDirectorMessage();
       const output = await executeTool({ id: operation.id, type: 'function', function: { name: 'generate_media', arguments: JSON.stringify({ generation: operation.input }) } }, id, 0, director, signal);
@@ -1517,39 +1521,59 @@ function agentEvents(response: ServerResponse) {
   response.flushHeaders();
   const heartbeat = setInterval(() => { if (!response.destroyed && !response.writableNeedDrain) response.write('\n'); }, 15000);
   return {
-    emit(event: AgentEvent) { if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`); },
+    emit(event: AgentEvent | TulaiEvent) { if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`); },
     close() { clearInterval(heartbeat); response.end(); },
   };
 }
 
-export function createDirectorAgentHandler() {
-  const models = openModelStore();
-  const tools = openToolStore();
+export function createDirectorAgentHandler(session?: StudioSession) {
+  const hosted = session && createTulaiChat(session);
+  const models = hosted ? undefined : openModelStore();
+  const tools = hosted ? undefined : openToolStore();
   const checks = stageChecks();
   const manuscripts = manuscriptSaves();
   const workspace = workspaceRequests();
   const bindings = new ReceiptBindings();
   const videoExports = agentVideoExports();
-  const settings = async (): Promise<ModelSettings> => ({ protocolVersion: PRODUCTION_PROTOCOL, available: true, profiles: [...(await models.load()).values()].map(publicProfile) });
+  const settings = async (): Promise<ModelSettings> => ({ protocolVersion: PRODUCTION_PROTOCOL, available: true,
+    profiles: hosted ? (await hosted.list()).map(hostedProfile) : [...(await models!.load()).values()].map(publicProfile) });
 
   return (request: IncomingMessage, response: ServerResponse, pathAndQuery: string) => {
     void (async () => {
       const { pathname: path, searchParams } = new URL(`http://localhost${pathAndQuery}`);
+      if (hosted) {
+        if (!tulaiRoute(request.method, path)) { json(response, 404, { message: '当前工作区不支持此操作。' }); return; }
+        if (request.method === 'GET' && path === '/receipts') {
+          json(response, 200, await hosted.receipts());
+          return;
+        }
+        const reviewId = /^\/review\/([a-f0-9-]{36})$/.exec(path)?.[1];
+        if (request.method === 'POST' && reviewId) {
+          hosted.decide(reviewId, await readJson(request, 256));
+          json(response, 200, { accepted: true });
+          return;
+        }
+        if (request.method === 'GET' && path === '/tools') {
+          const info = publicTools(localTools());
+          json(response, 200, { disabled: info.disabled, agentTiming: info.agentTiming });
+          return;
+        }
+      }
       if (path === '/config' && request.method === 'GET') { json(response, 200, await settings()); return; }
       if (path === '/config' && request.method === 'PUT') {
-        json(response, 200, publicProfile(await models.save(await readJson(request, 12000))));
+        json(response, 200, publicProfile(await models!.save(await readJson(request, 12000))));
         return;
       }
       if (path === '/config' && request.method === 'DELETE') {
-        await models.remove(searchParams.get('id'));
+        await models!.remove(searchParams.get('id'));
         json(response, 200, await settings());
         return;
       }
-      if (path === '/tools' && request.method === 'GET') { json(response, 200, publicTools(await tools.load())); return; }
+      if (path === '/tools' && request.method === 'GET') { json(response, 200, publicTools(await tools!.load())); return; }
       if (path === '/speech' && request.method === 'POST') {
         const controller = new AbortController();
         response.once('close', () => controller.abort());
-        const audio = await synthesizeSpeech(await tools.load(), await readJson(request, 16_000), controller.signal);
+        const audio = await synthesizeSpeech(await tools!.load(), await readJson(request, 16_000), controller.signal);
         response.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'no-store' });
         response.end(audio);
         return;
@@ -1558,11 +1582,11 @@ export function createDirectorAgentHandler() {
         const controller = new AbortController();
         response.once('close', () => controller.abort());
         const input = await readJson(request, 4000);
-        json(response, 200, await manageVoiceAccount((await tools.load()).image, input, controller.signal));
+        json(response, 200, await manageVoiceAccount((await tools!.load()).image, input, controller.signal));
         return;
       }
-      if (path === '/tools' && request.method === 'PUT') { json(response, 200, await tools.save(await readJson(request, 12000))); return; }
-      if (path === '/models' && request.method === 'POST') { json(response, 200, { models: await models.catalog(await readJson(request, 12000)) }); return; }
+      if (path === '/tools' && request.method === 'PUT') { json(response, 200, await tools!.save(await readJson(request, 12000))); return; }
+      if (path === '/models' && request.method === 'POST') { json(response, 200, { models: await models!.catalog(await readJson(request, 12000)) }); return; }
       if (path === '/context/compact' && request.method === 'POST') {
         const value = await readJson(request, 900_000) as { profileId?: unknown; previous?: unknown; transcript?: unknown } | null;
         if (!value || typeof value.profileId !== 'string' || typeof value.transcript !== 'string' || !value.transcript.trim() ||
@@ -1570,14 +1594,16 @@ export function createDirectorAgentHandler() {
             (value.previous !== undefined && (typeof value.previous !== 'string' || value.previous.length > MAX_CONTEXT_SUMMARY_CHARS))) {
           throw new BodyError('待压缩的上下文无效或超过单次大小上限');
         }
-        const [providers, config] = await Promise.all([models.load(), tools.load()]);
-        const provider = providers.get(value.profileId);
-        if (!provider || !providerReady(provider)) throw new BodyError('压缩需要已连接的模型', 412);
         const controller = new AbortController();
         response.once('close', () => controller.abort());
+        const signal = session ? AbortSignal.any([controller.signal, session.lifetime.signal]) : controller.signal;
+        const config = hosted ? localTools() : await tools!.load();
+        const local = hosted ? undefined : (await models!.load()).get(value.profileId);
+        if (!hosted && (!local || !providerReady(local))) throw new BodyError('压缩需要已连接的模型', 412);
         const stream = agentEvents(response);
-        const deadline = startAgentDeadline(controller.signal, config.agentTiming.roundMaxMinutes * 60_000, '压缩上下文达到运行时限');
+        const deadline = startAgentDeadline(signal, config.agentTiming.roundMaxMinutes * 60_000, '压缩上下文达到运行时限');
         try {
+          const provider = hosted ? (await hosted.prepare(value.profileId, undefined, 'summary', stream.emit, deadline.signal)).get(value.profileId)! : local!;
           const result = await compactContext(provider, { previous: value.previous as string | undefined, transcript: value.transcript }, deadline.signal, config.agentTiming.modelIdleSeconds);
           stream.emit({ type: 'context-summary', id: randomUUID(), result });
           stream.emit({ type: 'done' });
@@ -1621,7 +1647,7 @@ export function createDirectorAgentHandler() {
       if (path === '/image-recovery' && request.method === 'POST') {
         const input = await readJson(request, 1000) as { taskId?: unknown } | null;
         if (typeof input?.taskId !== 'string' || !APIMART_TASK_ID.test(input.taskId)) throw new BodyError('APIMart 任务号无效');
-        const config = await tools.load();
+        const config = await tools!.load();
         if (!config.image.apiKey) throw new BodyError('请先配置原任务所用的 APIMart API Key', 412);
         const controller = new AbortController();
         response.once('close', () => controller.abort());
@@ -1638,20 +1664,25 @@ export function createDirectorAgentHandler() {
       for (const candidate of input.scriptCandidates ?? []) {
         if (candidate.report.evidence?.sourceHash !== await hashContract(candidate.script)) throw new BodyError('候选凭证不对应剧本原文');
       }
-      const [providers, toolConfig] = await Promise.all([models.load(), tools.load()]);
-      const provider = providers.get(input.profileId);
-      if (!provider || !providerReady(provider)) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }
-      if (isReasoningEffort(input.reasoningEffort) && !supportedEffort(provider, input.reasoningEffort)) {
-        throw new BodyError('所选模型和接口不支持此思考档位，请重新选择');
-      }
       const controller = new AbortController();
       response.once('close', () => controller.abort());
+      const signal = session ? AbortSignal.any([controller.signal, session.lifetime.signal]) : controller.signal;
+      const [local, toolConfig] = hosted ? [undefined, localTools()] as const : await Promise.all([models!.load(), tools!.load()]);
+      const primary = local?.get(input.profileId);
+      if (!hosted && (!primary || !providerReady(primary))) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }
+      if (isReasoningEffort(input.reasoningEffort) && (!primary || !supportedEffort(primary, input.reasoningEffort))) {
+        throw new BodyError('所选模型和接口不支持此思考档位，请重新选择');
+      }
+      if (hosted && input.assets.some(asset => asset.image)) throw new BodyError('当前图来对话只支持文字，请移除图片附件后重试。');
       const stream = agentEvents(response);
       const bound=bindings.scope(input.runFence!,stream.emit);
       const emit = bound.emit;
       const { roundMaxMinutes } = toolConfig.agentTiming;
-      const deadline = startAgentDeadline(controller.signal, roundMaxMinutes * 60_000, `本轮群聊达到 ${roundMaxMinutes} 分钟的总时限`);
-      try { await runAgent(provider, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit)); }
+      const deadline = startAgentDeadline(signal, roundMaxMinutes * 60_000, `本轮群聊达到 ${roundMaxMinutes} 分钟的总时限`);
+      try {
+        const providers = hosted ? await hosted.prepare(input.profileId, input.team?.roles, 'chat', stream.emit, deadline.signal) : local!;
+        await runAgent(providers.get(input.profileId)!, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit));
+      }
       catch (error) {
         if (!controller.signal.aborted) emit({ type: 'error', message: error instanceof Error ? error.message : '模型调用失败' });
       } finally {

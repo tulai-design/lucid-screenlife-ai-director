@@ -1,4 +1,5 @@
 import { demoWorkspace } from './demoConfig';
+import { ReviewCancelled } from './tulaiOrderStore';
 import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { checkBeatResult, locateBeat, targetsBeat, type BeatRange } from '../director/beatRevision';
 import { editorialDrafts, planDraft, planningConversation, reviewState, reviewTarget, selectedEditorialNotes } from './manuscriptReview';
@@ -872,9 +873,11 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
       try { await persist(); finished = true; }
       catch { error = '当前回复尚未保存到浏览器。'; }
     }
-    status = stopSignal.aborted ? 'stopped' : 'failed';
-    if (!stopSignal.aborted) error ||= failure instanceof Error ? failure.message : '导演请求失败';
-    if(fence)await settleRun(fence,status==='stopped'?'paused':'failed',error||'已手动停止，可从检查点继续').catch(()=>{});
+    const cancelled = failure instanceof ReviewCancelled;
+    status = stopSignal.aborted || cancelled ? 'stopped' : 'failed';
+    if (status === 'failed') error ||= failure instanceof Error ? failure.message : '导演请求失败';
+    const reason = cancelled ? failure.message : error || '已手动停止，可从检查点继续';
+    if(fence)await settleRun(fence,status==='stopped'?'paused':'failed',reason).catch(()=>{});
   } finally {
     releaseLease?.();
     cancelTimers();

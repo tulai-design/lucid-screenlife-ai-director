@@ -1,4 +1,4 @@
-import { studioPreferences } from './demoConfig';
+import { studioPreferences, tulaiWorkspace } from './demoConfig';
 import { useEffect, useRef, useState } from 'react';
 import type { ModelProfile, RoleSettings, StudioRole } from '../director/agentProtocol';
 import { isContextWindow } from '../director/contextProtocol';
@@ -16,6 +16,7 @@ function read<T>(key: string, fallback: T): T {
 }
 
 function cachedProfiles(): ModelProfile[] {
+  if (tulaiWorkspace) return [];
   const saved = read<unknown>(PROFILES_KEY, []);
   if (!Array.isArray(saved)) return [];
   return saved.filter((item): item is ModelProfile => Boolean(item && typeof item.id === 'string' && typeof item.label === 'string' && typeof item.baseUrl === 'string' && typeof item.model === 'string'))
@@ -38,6 +39,13 @@ export function useDirectorModels(report: (message: string) => void) {
   const currentRoles = useRef(roles);
   const [available, setAvailable] = useState(false);
   const [connectionError, setConnectionError] = useState('');
+  const [generation, setGeneration] = useState(0);
+  function refresh() {
+    setConnectionError('');
+    setAvailable(false);
+    setProfiles([]);
+    setGeneration(n => n + 1);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,7 +57,7 @@ export function useDirectorModels(report: (message: string) => void) {
       if (!controller.signal.aborted) setConnectionError(failure instanceof Error ? failure.message : '无法加载导演服务的模型配置');
     });
     return () => controller.abort();
-  }, []);
+  }, [generation]);
 
   function persist(next: ModelProfile[]) {
     setProfiles(next);
@@ -83,5 +91,5 @@ export function useDirectorModels(report: (message: string) => void) {
     saveRoles(Object.fromEntries(Object.entries(currentRoles.current).map(([role, config]) => [role, config.profileId === id ? { ...config, profileId: undefined } : config])));
   }
 
-  return { profiles, roles, configureRole, available, connectionError, upsert, remove };
+  return { profiles, roles, configureRole, available, connectionError, upsert, remove, refresh };
 }

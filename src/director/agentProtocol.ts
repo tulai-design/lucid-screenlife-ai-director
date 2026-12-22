@@ -46,6 +46,7 @@ export function isSpecialistRole(value: unknown): value is SpecialistRole {
 }
 
 export interface ModelProfile extends ContextCapacity {
+  tulai?: import('./tulai').TulaiTier;
   id: string;
   label: string;
   configured: boolean;

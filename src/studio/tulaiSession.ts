@@ -28,7 +28,7 @@ export async function signOutTulai() {
   const response = await directorFetch(STUDIO_AUTH_PATH + '/sign-out', { method: 'POST' });
   if (!response.ok) throw Error('未能退出登录，请重试。');
   announce('');
-  window.dispatchEvent(new Event(STUDIO_SESSION_EXPIRED));
+  window.dispatchEvent(new CustomEvent(STUDIO_SESSION_EXPIRED, { detail: 'signed-out' }));
 }
 
 export async function openTulai() {
@@ -47,7 +47,7 @@ export async function openTulai() {
     closeWorkspaceDatabase();
     location.replace(studioLoginUrl(switched ? '/studio' : here()));
   }
-  window.addEventListener(STUDIO_SESSION_EXPIRED, () => leave());
+  window.addEventListener(STUDIO_SESSION_EXPIRED, event => leave((event as CustomEvent).detail === 'signed-out'));
   window.addEventListener('storage', event => {
     if (event.key === viewKey && event.newValue !== user.view) leave(true);
   });

@@ -4,6 +4,7 @@ import { BodyError } from './localHttp.ts';
 import type { ToolConfig } from './directorToolSettings.ts';
 
 export function fishKey(config: ToolConfig) {
+  if (config.localOnly) return '';
   return config.fishKey || process.env.FISH_API_KEY?.trim() || '';
 }
 

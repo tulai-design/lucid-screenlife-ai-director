@@ -1,4 +1,6 @@
-import { demoWorkspace } from './demoConfig';
+import { demoWorkspace, tulaiWorkspace } from './demoConfig';
+import { TulaiModels } from './TulaiOrders';
+import { rateText } from '../director/tulai';
 import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
 import { CREW_ROLES, MODEL_TIER_LABELS, ROLE_PRESETS } from '../director/crewProtocol';
@@ -99,7 +101,8 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
   const [filter, setFilter] = useState('');
   const matches = (text: string) => text.toLowerCase().includes(filter.trim().toLowerCase());
   const visibleSkills = capabilities.skills.filter(skill => matches(`${skill.name} ${skill.description}`));
-  const visibleTools = toolsForRole(role).filter(id => matches(`${DIRECTOR_TOOLS[id].name} ${DIRECTOR_TOOLS[id].description}`));
+  const visibleTools = toolsForRole(role).filter(id => (!tulaiWorkspace || (capabilities.settings && !capabilities.settings.disabled.includes(id))) &&
+    matches(`${DIRECTOR_TOOLS[id].name} ${DIRECTOR_TOOLS[id].description}`));
 
   function search(kind: string) {
     return <div className="studio-permission-filter">
@@ -178,7 +181,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
   const [removing, setRemoving] = useState<ModelProfile>();
   const [busy, setBusy] = useState(false);
   const [change, setChange] = useState<{ role: StudioRole; revision: number }>();
-  const fallback = models.profiles.find(profile => profile.configured) ?? models.profiles[0];
+  const fallback = tulaiWorkspace ? undefined : models.profiles.find(profile => profile.configured) ?? models.profiles[0];
   const byId = (id: string) => models.profiles.find(profile => profile.id === id);
   const director = models.roles.director?.profileId ? byId(models.roles.director.profileId) : fallback;
   const following = SPECIALIST_ROLES.filter(role => !models.roles[role]?.profileId);
@@ -196,7 +199,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
   return <>
     <StudioPageFrame className="studio-models-page" title={MODELS_PAGE_TITLE}
       tools={<small className="studio-model-overview" aria-live="polite">{followHint}</small>}
-      action={<Button className="studio-page-action" variant="secondary" onClick={() => setEditing({})} disabled={demoWorkspace || !models.available}><Plus />添加模型</Button>}>
+      action={!tulaiWorkspace && <Button className="studio-page-action" variant="secondary" onClick={() => setEditing({})} disabled={demoWorkspace || !models.available}><Plus />添加模型</Button>}>
       <div className="studio-model-layout" data-empty={!models.profiles.length}>
         <section className="studio-model-crew" aria-label="制作团队">
           <h2 className="studio-page-subheading">制作团队 <small aria-live="polite">{followHint}</small></h2>
@@ -205,8 +208,9 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
             const assigned = models.roles[role]?.profileId;
             const inherits = role !== 'director' && !assigned;
             const profile = assigned ? byId(assigned) : director;
-            const label = profile?.label ?? (assigned || models.roles.director?.profileId ? '配置待连接' : '未配置模型');
-            const mode = inherits ? '跟随导演' : assigned ? '独立指定' : '自动选择';
+            const label = profile?.label ?? (tulaiWorkspace ? (assigned || models.roles.director?.profileId ? '档位不可用' : '选择档位') :
+              assigned || models.roles.director?.profileId ? '配置待连接' : '未配置模型');
+            const mode = inherits ? '跟随导演' : assigned ? '独立指定' : tulaiWorkspace ? '图来 AI' : '自动选择';
             const changed = change?.role === role || (change?.role === 'director' && inherits);
             return <div className="studio-role-row" data-role={role} data-follows={inherits} key={role}>
               <Button variant="ghost" className="studio-role-edit" aria-label={`配置${entry.name}角色`} title={`配置${entry.name}的技能、工具和职责`}
@@ -218,7 +222,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
                 </span>
                 <SlidersHorizontal size={16} />
               </Button>
-              <Select value={assigned || 'auto'} onValueChange={value => {
+              <Select disabled={tulaiWorkspace && !models.profiles.length} value={assigned || 'auto'} onValueChange={value => {
                 models.configureRole(role, { profileId: value === 'auto' ? undefined : value });
                 setChange(previous => ({ role, revision: (previous?.revision ?? 0) + 1 }));
               }}>
@@ -233,10 +237,10 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent position="popper" align="end" className="studio-model-options studio-settings-options">
-                  <SelectItem value="auto">{role === 'director' ? `自动选择${fallback ? ` · ${fallback.label}` : ''}` : `跟随导演${director ? ` · ${director.label}` : ''}`}</SelectItem>
-                  {assigned && !profile && <SelectItem value={assigned}>配置待连接</SelectItem>}
+                  <SelectItem value="auto">{role === 'director' ? tulaiWorkspace ? '暂不选择' : `自动选择${fallback ? ` · ${fallback.label}` : ''}` : `跟随导演${director ? ` · ${director.label}` : ''}`}</SelectItem>
+                  {assigned && !profile && <SelectItem value={assigned} disabled={tulaiWorkspace}>{tulaiWorkspace ? '档位不可用' : '配置待连接'}</SelectItem>}
                   {models.profiles.map(item => <SelectItem value={item.id} key={item.id} textValue={item.label}>
-                    <span className="studio-model-choice"><StudioModelIcon model={item.model} size={16} />{item.label}{!item.configured && '（待连接）'}</span>
+                    <span className="studio-model-choice"><StudioModelIcon model={item.model} size={16} />{item.label}{item.tulai && ' · ' + rateText(item.tulai.rate)}{!item.configured && '（待连接）'}</span>
                   </SelectItem>)}
                 </SelectContent>
               </Select>
@@ -244,7 +248,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
           })}
           <p className="studio-model-note">角色分配仅保存在当前浏览器。</p>
         </section>
-        <div className="studio-model-services">
+        {tulaiWorkspace ? <TulaiModels models={models} /> : <div className="studio-model-services">
           <section aria-label="模型配置">
             <h2 className="studio-page-subheading">我的模型 <small>{models.profiles.length}</small></h2>
             {!models.available && <p className="studio-model-note" role={models.connectionError ? 'alert' : 'status'}>{models.connectionError || '正在读取模型配置…'}</p>}
@@ -282,7 +286,7 @@ export default function ModelsPage({ models, capabilities }: { models: ReturnTyp
             </Button>
             {timingSaved && <p className="studio-model-note" role="status">已保存，从下一轮群聊起生效。</p>}
           </section>
-        </div>
+        </div>}
       </div>
     </StudioPageFrame>
     {removing && <Dialog open onOpenChange={open => { if (!open && !busy) setRemoving(undefined); }}>

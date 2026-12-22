@@ -9,7 +9,7 @@ import { useStudioTheme } from './useStudioTheme';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { STUDIO_NAME, SUPPORT_PATH } from '../branding';
-import { demoWorkspace } from './demoConfig';
+import { demoWorkspace, studioIdentity, tulaiWorkspace } from './demoConfig';
 import { SIMULATOR_PATH, STUDIO_PATH, STUDIO_DEMO_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
@@ -118,7 +118,7 @@ export default function StudioNavigation({
       </div>
       <nav className="studio-main-nav" aria-label="导演台导航">
         {NAVIGATION.map(({ section: item, label, Icon }) => {
-          if (demoWorkspace && item === 'publications') return null;
+          if ((demoWorkspace || tulaiWorkspace) && item === 'publications') return null;
           const iconLabel = <><Icon size={17} aria-hidden="true" /><span>{label}</span></>;
           const current = section === item ? 'page' : undefined;
           return loading
@@ -140,6 +140,11 @@ export default function StudioNavigation({
         onDeleteChat={chat => { setOpen(false); onDeleteChat(chat); }} />
     </div>
     <div className="studio-sidebar-footer">
+      {tulaiWorkspace && <Button asChild variant="ghost" className="studio-desktop-link studio-linked-user">
+        <a href={href('settings')} onClick={event => choose('settings', event)} title={'图来 UID ' + studioIdentity()!.uid}>
+          <span>{studioIdentity()!.nickname}</span>
+        </a>
+      </Button>}
       {demoWorkspace && <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="选择模拟器">
         <RiComputerLine size={17} aria-hidden="true" /> <span>体验模拟器</span>
       </a></Button>}

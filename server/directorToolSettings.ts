@@ -19,6 +19,7 @@ const SEARCH_URLS: Record<SearchService, string> = {
 
 export interface SearchConnection { baseUrl: string; apiKey: string }
 export interface ToolConfig {
+  localOnly?: boolean;
   fishKey?: string;
   disabled: DirectorToolId[];
   searchService: SearchService;
@@ -34,6 +35,17 @@ function defaults(): ToolConfig {
     image: { ...DEFAULT_IMAGE_OPTIONS, apiKey: '', baseUrl: MODEL_PROVIDERS.apimart.urls[0] },
     agentTiming: { ...DEFAULT_AGENT_TIMING },
   };
+}
+
+export function localTools(): ToolConfig {
+  const config = defaults();
+  config.localOnly = true;
+  config.disabled = ['web_search', 'generate_image', 'generate_speech', 'generate_media', 'manage_custom_voice',
+    'estimate_media_cost', 'inspect_media_generation', 'set_publication_artwork',
+    'export_mp4', 'export_wav', 'prepare_episode_publication'];
+  for (const service of SEARCH_SERVICES) config.search[service].baseUrl = '';
+  config.image.baseUrl = '';
+  return config;
 }
 
 export function loopbackUrl(url: URL) {
@@ -57,7 +69,7 @@ export function publicTools(settings: ToolConfig): ToolSettings {
   })) as ToolSettings['search'];
   const { apiKey, ...options } = settings.image;
   return {
-    fish: { configured: !!fishKey(settings), hasKey: !!settings.fishKey, environment: !!process.env.FISH_API_KEY?.trim() },
+    fish: { configured: !!fishKey(settings), hasKey: !!settings.fishKey, environment: !settings.localOnly && !!process.env.FISH_API_KEY?.trim() },
     disabled: settings.disabled, searchService: settings.searchService, search,
     image: { ...options, hasKey: Boolean(apiKey), configured: Boolean(apiKey) }, agentTiming: settings.agentTiming,
   };

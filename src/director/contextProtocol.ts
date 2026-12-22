@@ -39,6 +39,8 @@ export interface ContextUsage extends ContextCapacity {
   startedAt?: number;
   endedAt?: number;
   cost?: import('./modelDiagnostics').CostEstimate;
+  /** Settled product credits in tenths, independent of supplier cost. */
+  tulai?: { order: string; units: number };
   member: StudioRole;
   profileId: string;
   model: string;

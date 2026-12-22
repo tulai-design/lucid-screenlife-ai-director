@@ -1,4 +1,4 @@
-import { demoWorkspace } from './demoConfig';
+import { demoWorkspace, tulaiWorkspace } from './demoConfig';
 import CustomVoiceManager from './CustomVoiceManager';
 import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
@@ -180,6 +180,7 @@ export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?
   }
   function matches(id: DirectorToolId) {
     const info = DIRECTOR_TOOLS[id];
+    if (tulaiWorkspace && (!settings || settings.disabled.includes(id) || info.group === 'service')) return false;
     if (filter === '已停用' && !settings?.disabled.includes(id)) return false;
     if (filter === '外部服务' && info.group !== 'service' || filter === '项目工具' && info.group !== 'project' || filter === '团队协作' && info.group !== 'team') return false;
     const provider = id === 'web_search' ? SEARCH_NAMES[settings?.searchService ?? 'tavily']
@@ -197,7 +198,7 @@ export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?
       tools={<CatalogSearch label="搜索工具或角色" query={query} onChange={setQuery} />}>
       <div className="studio-tool-layout">
         <div className="studio-catalog-filters" role="group" aria-label="筛选工具">
-          {filters.map(value => <Button variant="ghost" key={value} aria-pressed={value === filter} onClick={() => setFilter(value)}>{value}</Button>)}
+          {filters.filter(value => !tulaiWorkspace || (value !== '外部服务' && value !== '已停用')).map(value => <Button variant="ghost" key={value} aria-pressed={value === filter} onClick={() => setFilter(value)}>{value}</Button>)}
         </div>
         {(toolError || error) && <p className="studio-dialog-error" role="alert">{error || toolError}</p>}
         {!settings && !toolError && <p className="studio-index-empty" role="status">正在读取工具配置…</p>}
@@ -248,7 +249,7 @@ export default function ToolsPage({ capabilities, roles, onSpeech }: { onSpeech?
             return <li key={id} className="studio-capability-row">
               <Icon />
               <div><strong>{info.name}</strong><p>{info.description}</p><small>{usage(id)}</small></div>
-              {toggle(id)}
+              {!tulaiWorkspace && toggle(id)}
             </li>;
           })}</ul>
         </section>)}

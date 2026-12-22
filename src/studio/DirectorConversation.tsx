@@ -1,4 +1,7 @@
-import { demoWorkspace, studioPreferences } from './demoConfig';
+import { demoWorkspace, studioPreferences, tulaiWorkspace, studioIdentity } from './demoConfig';
+import { rateText } from '../director/tulai';
+import { ReplyCredits } from './TulaiOrders';
+import { ReviewCancelled } from './tulaiOrderStore';
 import { demoScripts, guide, sampleProject } from './demoFlow';
 import DemoGuide from './DemoGuide';
 import { productionStageFor } from '../stages/production';
@@ -259,7 +262,7 @@ function ToolTrace({ tools, inheritedSources, savedUrls, onSave, onRecover, onOp
       state: tool.state === 'running' ? 'input-available' : tool.state === 'done' ? 'output-available' : 'output-error' };
   })} />}
     {activeImage && <p className="studio-tool-progress" role="status">{activeImage.detail}</p>}
-    {failedImage && taskId?.startsWith('task_') && APIMART_TASK_ID.test(taskId) && <div className="studio-tool-recovery">
+    {!tulaiWorkspace && failedImage && taskId?.startsWith('task_') && APIMART_TASK_ID.test(taskId) && <div className="studio-tool-recovery">
       <Button variant="ghost" size="xs" disabled={recovering} onClick={() => void recover(failedImage, taskId)}>
         {recovering ? '正在取回图片…' : '取回原图'}
       </Button>
@@ -369,7 +372,7 @@ export default function DirectorConversation({
   const panelOpener = useRef<HTMLElement | null>(null);
   const imageRecovery = useRef<AbortController | null>(null);
   const directorProfile = roles.director?.profileId;
-  const model = directorProfile ? models.find(profile => profile.id === directorProfile) : models.find(profile => profile.configured) ?? models[0];
+  const model = directorProfile ? models.find(profile => profile.id === directorProfile) : tulaiWorkspace ? undefined : models.find(profile => profile.configured) ?? models[0];
   function effortFor(profile: ModelProfile | undefined): ReasoningEffort | 'default' | undefined {
     const picked = profile && effortByModel.get(profile.id);
     return picked === 'default' ? picked : supportedEffort(profile, picked);
@@ -377,7 +380,7 @@ export default function DirectorConversation({
   const selectorOptions = models.map(profile => {
     const levels = modelReasoning(profile)?.efforts ?? [];
     const defaultEffort = supportedEffort(profile, profile.reasoningEffort);
-    return { id: profile.id, name: profile.label, description: profile.model, status: profile.configured ? undefined : '待连接',
+    return { id: profile.id, name: profile.label, description: profile.tulai ? rateText(profile.tulai.rate) : profile.model, status: profile.configured ? undefined : '待连接',
       icon: <StudioModelIcon model={profile.model} />,
       defaultEffort: effortFor(profile) ?? defaultEffort ?? 'default',
       efforts: [{ id: 'default', label: '自动', hint: '使用模型和接口的默认思考强度。' },
@@ -592,8 +595,12 @@ export default function DirectorConversation({
   function compress(profile: ModelProfile) {
     setError('');
     runs.start(chat.id, async (signal, publish) => {
-      await compactChat(chat, profile.id, profile.contextWindow, signal,
-        (completed, total) => publish({ compacting: { completed, total } }), requestCompaction, onCommit);
+      try {
+        await compactChat(chat, profile.id, profile.contextWindow, signal,
+          (completed, total) => publish({ compacting: { completed, total } }), requestCompaction, onCommit);
+      } catch (failure) {
+        if (!(failure instanceof ReviewCancelled)) throw failure;
+      }
     });
   }
 
@@ -743,6 +750,7 @@ export default function DirectorConversation({
       <MemberIcon member={member} working={streaming} animated={streaming} />
       <strong>{STUDIO_ROLES[member].name}</strong>
       {item.modelLabel && <span className="studio-byline-model">{item.modelLabel}</span>}
+      {tulaiWorkspace && !streaming && item.modelUsage && <ReplyCredits usage={item.modelUsage} />}
       {!streaming && copyText?.trim() && <Button variant="ghost" size="icon-xs" className="studio-message-copy"
         aria-label={copied ? '已复制' : '复制回复'} title={copied ? '已复制' : '复制回复'}
         onClick={() => void copyReply(item.id, copyText)}>
@@ -981,7 +989,7 @@ export default function DirectorConversation({
             {!inline && <Button size="sm" disabled={stale || applying} onClick={() => void decide(item, 'applied')}>应用到本集剧本</Button>}
             {proposal.roughCut && <>
               {!proposal.kept && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'keep')}>保留粗剪</Button>}
-              {!demoWorkspace && supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
+              {!demoWorkspace && !tulaiWorkspace && supportsPublication(project.stageId) && <Button variant="outline" size="sm" disabled={stale || applying} onClick={() => void decide(item, 'preview')}>应用并打开发布预览</Button>}
             </>}
           </>}
           {proposal.exportAfterApply && !stale && <p className="studio-review-state">应用这版后可确认导出 {proposal.exportAfterApply.format === 'wav' ? 'WAV' : 'MP4'}。</p>}
@@ -1074,8 +1082,8 @@ export default function DirectorConversation({
       composer={<div className="studio-conversation-footer">
         {!model?.configured && <div className="studio-connect-banner" role="status">
           <Settings2 size={15} aria-hidden="true" />
-          <span>连接导演模型，让剧组开始创作。</span>
-          <Button variant="outline" size="xs" onClick={onSettings}><Plug size={13} /> 配置模型</Button>
+          <span>{tulaiWorkspace ? studioIdentity()!.tasks ? '为导演选择创作档位。' : '使用图来 AI 与剧组一起创作。' : '连接导演模型，让剧组开始创作。'}</span>
+          <Button variant="outline" size="xs" onClick={onSettings}><Plug size={13} /> {tulaiWorkspace ? '角色与模型' : '配置模型'}</Button>
         </div>}
         {waitingImage && <Button size="xs" variant="outline" onClick={() => jumpToMessage(waitingImage.taskId)}>
           {waitingImage.status === 'pending' ? '前往选图' : '查看退回的图片'}
@@ -1130,7 +1138,7 @@ export default function DirectorConversation({
               if (selected) setEffortByModel(previous => new Map(previous).set(id, selected));
             }} /> : <div className="studio-composer-model-selector">
               <Button variant="ghost" data-model-selector-trigger="" aria-label="配置导演模型" onClick={onSettings}>
-                <span><Plug aria-hidden="true" /></span><span data-model-name="">配置模型</span>
+                <span><Plug aria-hidden="true" /></span><span data-model-name="">{tulaiWorkspace ? '选择档位' : '配置模型'}</span>
               </Button>
             </div>}
           inlineFooter={phone}

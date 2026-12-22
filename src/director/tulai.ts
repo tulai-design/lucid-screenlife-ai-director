@@ -4,6 +4,7 @@ export const TULAI_VIEW = 'x-lucid-view';
 
 // These are public, product-scoped fields. No login credential is sent to JS.
 export interface StudioIdentity {
+  account: string;
   uid: string;
   nickname: string;
   workspace: string;
@@ -26,3 +27,23 @@ export interface TulaiTier {
 export const creditText = (units: number) => (units / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + ' 积分';
 export const maximumCharge = (rate: TulaiRate) => rate.mode === 'fixed' ? rate.units : rate.cap;
 export const rateText = (rate: TulaiRate) => creditText(rate.units) + (rate.mode === 'fixed' ? ' / 次' : ' / 千 Token');
+
+export interface TurnReview {
+  type: 'tulai-review';
+  id: string;
+  kind: 'chat' | 'summary';
+  tiers: TulaiTier[];
+  available: number;
+  expiresAt: number;
+}
+export interface TurnReceipt {
+  type: 'tulai-receipt';
+  order: string;
+  turn: string;
+  tier: string;
+  status: 'pending' | 'delivered' | 'closed' | 'refunded';
+  charged: number;
+  total: number;
+}
+export type TulaiEvent = TurnReview | TurnReceipt;
+export const maxTurnUnits = 99_999_999;

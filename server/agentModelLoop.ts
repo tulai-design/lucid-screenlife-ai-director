@@ -23,7 +23,6 @@ export async function streamReply(
 ) {
   const { emit, id, member, step, idleSeconds } = trace;
   const baseCounts = measureContext(messages, tools);
-  const initialRequest = buildModelRequest(provider, messages, tools, !usageUnsupported.has(provider));
   let thoughtStart: number | undefined;
   let writing = false;
   const finishThought = () => {
@@ -45,10 +44,34 @@ export async function streamReply(
   };
   const idle = startAgentDeadline(parentSignal, idleSeconds * 1000, `模型连续 ${idleSeconds} 秒未返回进展，已停止等待`);
   const { signal } = idle;
+  if (provider.tulai) {
+    const startedAt = Date.now();
+    let usage: ContextUsage = {
+      requestKey: randomUUID(),
+      member, profileId: provider.id, model: provider.label, modelLabel: provider.label,
+      contextWindow: provider.contextWindow, step, counts: baseCounts, startedAt,
+      cacheStatus: 'not_reported', status: 'streaming', updatedAt: startedAt,
+    };
+    emit({ type: 'context-usage', id, usage });
+    try {
+      const result = await provider.tulai(messages, tools, signal, delta => { idle.refresh(); onDelta('text', delta); });
+      signal.throwIfAborted();
+      const toolCalls = (result.toolCalls ?? []).map(call => ({
+        id: call.id, type: 'function' as const, function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+      }));
+      usage = { ...usage, status: 'complete', tulai: { order: result.id, units: result.charged },
+        reportedInputTokens: result.usage?.input, reportedOutputTokens: result.usage?.output };
+      return { content: result.text ?? '', text, toolCalls, continuation: {}, finishReason: result.finishReason ?? null };
+    } finally {
+      idle.clear();
+      if (usage.status === 'streaming') usage = { ...usage, status: 'interrupted' };
+      emit({ type: 'context-usage', id, usage: { ...usage, updatedAt: Date.now(), endedAt: Date.now() } });
+    }
+  }
   let requestId: string | undefined;
-  let request = initialRequest;
   let attempt = 0;
   try {
+    let request = buildModelRequest(provider, messages, tools, !usageUnsupported.has(provider));
     let retryAllowed = true;
     for (;;) {
       requestId = undefined;

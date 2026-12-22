@@ -12,6 +12,7 @@ import { createStudioAuth, writeAuthError } from './studioAuth';
 import { TULAI_AUTH } from '../src/director/tulai';
 import { tulaiConfig } from './tulaiClient';
 import { createTulaiStudio } from './tulaiStudio';
+import { tulaiRoute } from './tulaiChat';
 import { createPortfolioStore } from './portfolioStore';
 import { PORTFOLIO_API, PUBLISH_API } from '../src/portfolio/publication';
 
@@ -27,6 +28,7 @@ const product = await tulaiConfig(process.env, publicOrigin);
 const tulai = product && createTulaiStudio(product);
 const studioAuth = password ? await createStudioAuth(password, publicOrigin) : undefined;
 const handleAgent = tulai ? undefined : createDirectorAgentHandler();
+const sessions = new WeakMap<import('./tulaiStudio').StudioSession, ReturnType<typeof createDirectorAgentHandler>>();
 const exportService = createDirectorExportService({ restricted: true, inContainer: process.env.DIRECTOR_CONTAINER_RENDER === '1' });
 const portfolio = createPortfolioStore();
 const renderOrigin = new URL(`http://${host === '::' || host === '::1' ? '[::1]' : '127.0.0.1'}:${port}`).origin;
@@ -114,9 +116,22 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (inRoute(path, '/api/director')) {
     if (tulai) {
       if (!sameOrigin(request, publicOrigin!)) { json(response, 403, { message: '请从当前导演台操作。' }); return; }
-      const session = await tulai.verify(request, response);
+      const current = tulai.view(request, response);
+      if (!current) return;
+      const subpath = path.slice(AGENT_PATH.length) || '/';
+      // Static capabilities have no account data. Model cards come directly
+      // from the scoped services endpoint. All other private reads, runs and
+      // receipts require a current identity before they can start.
+      const route = inRoute(path, AGENT_PATH) && tulaiRoute(request.method, subpath);
+      if (!route) { json(response, 404, { message: '当前工作区不支持此操作。' }); return; }
+      const session = route === 'catalog' ? current : await tulai.verify(request, response);
       if (!session) return;
-      json(response, 404, { message: '图来模式未开放这项服务。' });
+      let handler = sessions.get(session);
+      if (!handler) {
+        handler = createDirectorAgentHandler(session);
+        sessions.set(session, handler);
+      }
+      handler(request, response, subpath + search);
       return;
     }
     const exporting = inRoute(path, EXPORT_PATH);
