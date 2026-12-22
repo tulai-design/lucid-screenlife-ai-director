@@ -21,7 +21,8 @@ async function site(t) {
   const options = { clientId: 'dev_lucid', productId: 'lucid', origin: 'http://127.0.0.1:5020', redirectUri: 'http://localhost:5010/api/studio-auth/callback', development: true };
   const state = { user: 'one', count: 0, closed: 0, entries: 0, rejected: 0 };
   const auth = createTulaiStudio({
-    options, async connect({tasks}) {
+    options, async connect({tasks,renewable}) {
+      assert.equal(renewable,true);
       return { async begin() {
         const id = randomUUID();
         return { state: id, url: new URL('/login?state=' + id, options.origin), expiresAt: Date.now() + 60_000,

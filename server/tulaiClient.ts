@@ -69,7 +69,7 @@ export interface Login {
   complete(callback: URL): Promise<ProductSession>;
 }
 export interface ProductOptions {
-  origin: string; clientId: string; productId: 'lucid'; redirectUri: string; development: boolean; tasks: boolean;
+  origin: string; clientId: string; productId: 'lucid'; redirectUri: string; development: boolean; tasks: boolean; renewable?: boolean;
 }
 export type Connect = (options: ProductOptions) => Promise<{ begin(choose?: boolean): Promise<Login> }>;
 

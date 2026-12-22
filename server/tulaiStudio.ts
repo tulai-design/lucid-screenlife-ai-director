@@ -39,7 +39,7 @@ function unavailable(response: ServerResponse) {
 }
 
 // One local, browser-bound session per login. The SDK holds the verifier and
-// access token in memory. Never send either in HTML, cookies, URLs or logs.
+// access and rotating refresh tokens in memory. Never send either in HTML, cookies, URLs or logs.
 export function createTulaiStudio({ connect, options }: { connect: Connect; options: Omit<ProductOptions, 'tasks'> }) {
   const pending = new Map<string, Pending>();
   const sessions = new Map<string, StudioSession>();
@@ -122,7 +122,7 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
     prune();
     if (pending.size >= 500 || sessions.size >= 2000) { unavailable(response); return; }
     try {
-      const login = await (await connect({ ...options, tasks })).begin();
+      const login = await (await connect({ ...options, tasks, renewable: true })).begin();
       if (login.url.origin !== options.origin || active(request) !== prior || !login.state || login.expiresAt <= Date.now()) {
         unavailable(response); return;
       }
