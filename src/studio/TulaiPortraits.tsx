@@ -94,7 +94,7 @@ export function PortraitDialog({ target, close, onQueued }: {
         const next = new URL(location.href);
         next.searchParams.set('story', target.projectId);
         next.searchParams.set('portrait', 'new');
-        await beginTulai(next.pathname + next.search, true);
+        await beginTulai(next.pathname + next.search, 'tasks');
         return;
       }
       if (!choice || !prompt) return;
@@ -266,7 +266,7 @@ function PortraitRow({ job, initial, onSaved, onRemove }: JobProps) {
       {error && !preview && <p role="alert" className="studio-dialog-error">{error}</p>}
     </div>
     <div className="studio-portrait-actions">
-      {!identity.tasks ? <Button size="sm" variant="outline" onClick={() => void beginTulai(undefined, true).catch(f => setError(message(f)))}>重新授权</Button> :
+      {!identity.tasks ? <Button size="sm" variant="outline" onClick={() => void beginTulai(undefined, 'tasks').catch(f => setError(message(f)))}>重新授权</Button> :
         local ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void act('save')}>同步状态</Button> :
         row?.available && row.status === 'delivered' ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act('file')}>
           <ImageIcon />查看立绘</Button> :

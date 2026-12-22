@@ -181,6 +181,23 @@ export default function StudioPage() {
     if (initialNotice.current) { notify(initialNotice.current); initialNotice.current = undefined; }
   }, []);
   const [signingOut, setSigningOut] = useState(false);
+  const [expiring, setExpiring] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+  useEffect(() => {
+    if (!tulaiWorkspace) return;
+    const timer = setTimeout(() => setExpiring(true), Math.max(0, studioIdentity()!.expiresAt - Date.now() - 120_000));
+    return () => clearTimeout(timer);
+  }, []);
+
+  async function renewSession() {
+    if (renewing || signingOut) return;
+    setRenewing(true);
+    try { await (await import('./tulaiSession')).beginTulai(undefined, 'renew'); }
+    catch (error) {
+      setRenewing(false);
+      notify(error instanceof Error ? error.message : '请稍后重试。', 'error');
+    }
+  }
   const [mobileActivityAnchor, setMobileActivityAnchor] = useState<HTMLDivElement | null>(null);
   const [canExportLocally] = useState(browserMp4Supported);
   const [preferredExportMethod, setExportMethod] = useState<'browser' | 'server'>(canExportLocally ? 'browser' : 'server');
@@ -885,6 +902,14 @@ export default function StudioPage() {
   });
   const currentChatId = section === 'create' && view === 'conversation' ? chat?.id : undefined;
   const currentChatRunning = currentChatId !== undefined && runs.activeChats.has(currentChatId);
+  if (expiring) {
+    const working = projects.saving || projects.saveError || runs.activeChats.size > 0 || exportBusy;
+    const until = new Date(studioIdentity()!.expiresAt).toLocaleTimeString('zh-CN', { hour12: false });
+    activityTasks.push({ id: 'tulai-identity', status: 'waiting', persistent: true, dismissible: false,
+      label: renewing ? '正在连接图来账号' : '图来登录即将到期',
+      detail: until + ' 到期' + (working ? ' · 请先完成当前操作' : ' · 已保存的项目会保留'),
+      action: working || renewing ? undefined : { label: '继续登录', onClick: () => void renewSession() } });
+  }
   if (projects.saving && !pendingTasks.length && !currentChatRunning) activityTasks.push({ id: 'saving', status: 'running', label: '正在保存工作区' });
   if (projects.saveError) activityTasks.push({ id: `save-error:${project.id}`, status: 'error', label: '有改动未能保存', persistent: true });
   if (section === 'create' && view !== 'conversation' && parsed.errors.length) {

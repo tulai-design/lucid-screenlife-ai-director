@@ -116,7 +116,7 @@ export function TulaiModels({ models }: { models: ReturnType<typeof useDirectorM
   async function authorize() {
     setPending(true);
     setError('');
-    try { await beginTulai(undefined, true); }
+    try { await beginTulai(undefined, 'tasks'); }
     catch (e) {
       setError(e instanceof Error ? e.message : '暂时无法连接图来账号。');
       setPending(false);

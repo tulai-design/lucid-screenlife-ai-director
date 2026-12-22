@@ -113,6 +113,8 @@ test('temporary outage preserves the workspace, revocation closes the applicatio
   const {api,start,state,current}=await site(t);
   await api(await start());
   const owner = await current();
+  state.rejected = 429;
+  assert.equal((await api('auth/get-session')).status,429);
   state.rejected = 503;
   const unavailable = await api('auth/get-session');
   assert.equal(unavailable.status,503);
@@ -124,4 +126,30 @@ test('temporary outage preserves the workspace, revocation closes the applicatio
   state.rejected = 0;
   assert.equal((await api('auth/get-session')).status,401);
   assert.equal(state.closed,1);
+});
+
+test('renewal keeps the same project scope and never adds task access to a reader',async t=>{
+  const {api,start,current,state}=await site(t);
+  await api(await start());
+  const renew=async view=>{
+    const next=await api('studio-auth/begin',{renew:true,tasks:true,next:'/studio/resources'},view);
+    if(next.status!==200)return next;
+    return api('studio-auth/callback'+new URL(next.data.url).search);
+  };
+  const first=await current();
+  assert.equal((await renew()).status,401);
+  assert.equal((await renew(first.view)).location,'/studio/resources');
+  const second=await current();
+  assert.notEqual(first.view,second.view);
+  assert.equal(second.tasks,false);
+  assert.equal(first.workspace,second.workspace);
+  await api(await start(second.view));
+  const writer=await current();
+  assert.equal(writer.tasks,true);
+  await renew(writer.view);
+  const renewed=await current();
+  assert.equal(renewed.tasks,true);
+  state.user='other';
+  await renew(renewed.view);
+  assert.equal((await current()).view,renewed.view);
 });

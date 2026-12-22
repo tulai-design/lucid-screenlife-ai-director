@@ -6,14 +6,15 @@ import { closeWorkspaceDatabase } from './workspaceDatabase';
 const viewKey = 'lucid:current-view';
 const here = () => location.pathname + location.search + location.hash;
 
-export async function beginTulai(next = here(), tasks = false) {
+export async function beginTulai(next = here(), purpose: 'login' | 'tasks' | 'renew' = 'login') {
   if (!tulaiWorkspace) throw Error('请从图来版导演台进入。');
-  const send = tasks ? directorFetch : fetch;
+  const send = purpose === 'login' ? fetch : directorFetch;
   const response = await send(TULAI_AUTH + '/begin', {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ next, tasks }), signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ next, tasks: purpose === 'tasks', renew: purpose === 'renew' }), signal: AbortSignal.timeout(15_000),
   }).catch(() => { throw Error('暂时无法连接图来账号，请重试。'); });
   if (response.status === 409) { location.reload(); return; }
+  if (response.status === 429) throw Error('请求较多，请稍后再试。');
   if (!response.ok) throw Error('暂时无法连接图来账号，请重试。');
   const { url } = await response.json();
   location.assign(url);
@@ -45,7 +46,7 @@ export async function openTulai() {
     document.documentElement.style.visibility = 'hidden';
     closeWorkspace();
     closeWorkspaceDatabase();
-    location.replace(studioLoginUrl(switched ? '/studio' : here()));
+    location.replace(switched ? studioLoginUrl('/studio') : studioLoginUrl(here()) + '&reason=expired');
   }
   window.addEventListener(STUDIO_SESSION_EXPIRED, event => leave((event as CustomEvent).detail === 'signed-out'));
   window.addEventListener('storage', event => {

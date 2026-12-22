@@ -8,6 +8,7 @@ import type { Connect, Login, ProductOptions, ProductSession, TulaiUser } from '
 interface Pending {
   login: Login;
   next: string;
+  tasks: boolean;
   prior?: StudioSession;
 }
 export interface StudioSession {
@@ -102,12 +103,15 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
     required(response);
   }
   async function begin(request: IncomingMessage, response: ServerResponse) {
-    const body = await readJson(request, 4096) as { next?: unknown; tasks?: unknown } | null;
+    const body = await readJson(request, 4096) as { next?: unknown; tasks?: unknown; renew?: unknown } | null;
     const next = studioReturnPath(typeof body?.next === 'string' ? body.next : null);
-    const tasks = body?.tasks === true;
-    const prior = tasks ? await verify(request, response) : undefined;
-    if (tasks && !prior) return;
-    if (!tasks && active(request)) { json(response, 409, { message: '已有登录，请刷新页面。' }); return; }
+    const renew = body?.renew === true;
+    const signedIn = renew || body?.tasks === true;
+    const prior = signedIn ? await verify(request, response) : undefined;
+    if (signedIn && !prior) return;
+    if (!signedIn && active(request)) { json(response, 409, { message: '已有登录，请刷新页面。' }); return; }
+    // Renew only the current grants. Adding AI access is a separate action.
+    const tasks = renew ? prior!.identity.tasks : body?.tasks === true;
     prune();
     if (pending.size >= 500 || sessions.size >= 2000) { unavailable(response); return; }
     try {
@@ -117,7 +121,7 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
       }
       pending.delete(cookie(request, loginName));
       const id = opaque();
-      pending.set(id, { login, prior, next });
+      pending.set(id, { login, prior, next, tasks });
       response.setHeader('Set-Cookie', issue(loginName, id, 300));
       json(response, 200, { url: login.url.href });
     } catch { unavailable(response); }
@@ -147,7 +151,7 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
       const user = await client.info();
       const space = workspace(user);
       const seconds = Math.floor((client.expiresAt - Date.now()) / 1000);
-      if (seconds <= 0 || active(request) !== prior || user.tasks !== !!prior ||
+      if (seconds <= 0 || active(request) !== prior || user.tasks !== flow.tasks ||
           (prior && (prior.identity.workspace !== space || prior.identity.uid !== user.uid))) throw Error('账号或权限已变化');
       const identity = { uid: user.uid, nickname: user.nickname, workspace: space, tasks: user.tasks, available: user.benefits.totalUnits, account: options.origin,
         view: randomUUID(), expiresAt: client.expiresAt };
