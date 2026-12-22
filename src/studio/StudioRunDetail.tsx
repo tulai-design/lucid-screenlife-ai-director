@@ -22,6 +22,7 @@ const KIND = { model:'模型请求', reply: '成员回复', tool: '工具调用'
 const STATUS = { active: '进行中', done: '已完成', failed: '失败', stopped: '已停止' };
 const number = new Intl.NumberFormat('zh-CN');
 const duration = (ms?: number) => ms === undefined ? '—' : `${(Math.max(0, ms) / 1000).toFixed(1)} 秒`;
+const precise = (ms: number) => ms < 1000 ? `${ms} 毫秒` : `${(ms / 1000).toFixed(2)} 秒`;
 const timestamp = (ms?: number) => ms === undefined ? '—' : new Date(ms).toLocaleString('zh-CN', { hour12: false });
 
 function stepsFor(message: ProjectMessage, running: boolean): RunStep[] {
@@ -109,6 +110,7 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
   const selected = steps.find(item => item.id === stepId) ?? steps.find(item => item.kind !== 'reply' && item.state === 'active')
     ?? steps.slice().reverse().find(item => item.state === 'failed' && item.upstream)
     ?? steps.find(item => item.state === 'failed' && item.kind !== 'reply') ?? steps[0];
+  const stream = selected?.usage?.stream;
   const StepIcon = selected?.kind === 'tool' ? Wrench : selected?.kind === 'thought' || selected?.kind === 'model' ? Brain : Activity;
   const failures = steps.filter(item => item.state === 'failed').length;
   const toolFailures = steps.filter(item => item.kind === 'tool' && item.state === 'failed').length;
@@ -120,7 +122,7 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
     if(!selected)return;
     const diagnostic=selected.diagnostic;
     const content = JSON.stringify(diagnostic ?? { step: selected.label, state: selected.state, error: selected.error,
-      stack: selected.stack, input: selected.input, output: selected.output, tokens: selected.tokens, cost: tulaiWorkspace ? undefined : selected.cost, upstream: selected.upstream }, null, 2);
+      stack: selected.stack, input: selected.input, output: selected.output, tokens: selected.tokens, stream, cost: tulaiWorkspace ? undefined : selected.cost, upstream: selected.upstream }, null, 2);
     try{await navigator.clipboard.writeText(content);setCopyFeedback('已复制诊断信息');}catch{setCopyFeedback('复制失败');}
   }
 
@@ -212,6 +214,14 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
       </div>
       <dl className="ui-ard-props"><dt>开始</dt><dd className="ui-ard-num">{selected.start !== undefined && origin !== undefined ? `+${duration(selected.start - origin)}` : '—'}</dd>
         <dt>用时</dt><dd className="ui-ard-num">{duration(selected.start !== undefined && (selected.end !== undefined || selected.state === 'active') ? (selected.end ?? now) - selected.start : undefined)}</dd>
+        {stream?.responseMs !== undefined && <><dt>模型首帧</dt><dd className="ui-ard-num">{precise(stream.responseMs)}</dd></>}
+        {stream?.firstReasoningMs !== undefined && <><dt>首段思考</dt><dd className="ui-ard-num">{precise(stream.firstReasoningMs)}</dd></>}
+        {stream?.toolMs !== undefined && <><dt>工具请求</dt><dd className="ui-ard-num">{precise(stream.toolMs)}</dd></>}
+        {stream?.upstream && <><dt>模型正文</dt><dd className="ui-ard-num">{stream.upstream.chunks} 段 · {precise(stream.upstream.firstMs)}
+          {stream.upstream.chunks > 1 && ` – ${precise(stream.upstream.lastMs)}`}</dd></>}
+        {stream?.firstTextMs !== undefined && <><dt>入戏首段</dt><dd className="ui-ard-num">{precise(stream.firstTextMs)} · 共 {stream.textChunks} 段</dd></>}
+        {stream?.maxGapMs !== undefined && <><dt>最长间隔</dt><dd className="ui-ard-num">{precise(stream.maxGapMs)}</dd></>}
+        {stream?.fallback && <><dt>补齐方式</dt><dd>{stream.fallback === 'receipt' ? '交付回执' : '进度快照'}</dd></>}
         <dt>Token</dt><dd className="ui-ard-num">{selected.tokens ?? '—'}</dd>
         {!tulaiWorkspace && <><dt>估算费用</dt><dd className="ui-ard-num">{selected.cost??'未知'}</dd></>}
       </dl>

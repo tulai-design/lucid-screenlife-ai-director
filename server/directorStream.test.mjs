@@ -8,6 +8,28 @@ function modelStream(events) {
   });
 }
 
+test('split UTF-8, CRLF and empty keepalives preserve each visible NDJSON prefix before completion', async t => {
+  let controller;
+  const response = new Response(new ReadableStream({ start(value) { controller = value; } }),
+    { headers: { 'Content-Type': 'application/x-ndjson' } });
+  t.mock.method(globalThis, 'fetch', async () => response);
+  const updates = [];
+  const visible = Promise.withResolvers();
+  const running = requestDirector({}, AbortSignal.timeout(3000), event => {
+    updates.push(event);
+    if (event.type === 'reasoning-delta') visible.resolve();
+  });
+  const thought = { type: 'reasoning-delta', id: 'd', delta: '先看地图' };
+  for (const byte of Buffer.from('\r\n\n' + JSON.stringify(thought) + '\r\n')) controller.enqueue(Uint8Array.of(byte));
+  await Promise.race([visible.promise,running.then(()=>assert.fail('missing summary'))]);
+  assert.deepEqual(updates,[thought]);
+  const text = { type: 'text-delta', id: 'd', delta: '看见了码头。' };
+  controller.enqueue(Buffer.from(JSON.stringify(text)+'\n\r\n{"type":"done"}\n'));
+  controller.close();
+  await running;
+  assert.deepEqual(updates,[thought,text]);
+});
+
 test('member output keeps streaming while a browser tool is awaiting its reply', async t => {
   t.mock.method(globalThis, 'fetch', async () => modelStream([
     { type: 'stage-check', id: 'script' },

@@ -1517,9 +1517,13 @@ async function runAgent(
 }
 
 function agentEvents(response: ServerResponse, controller: AbortController) {
-  response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+  // Keep short NDJSON records out of proxy compression buffers.
+  response.writeHead(200, {
+    'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform',
+    'X-Accel-Buffering': 'no', 'Content-Encoding': 'identity',
+  });
   response.flushHeaders();
-  const heartbeat = setInterval(() => { if (!response.destroyed && !response.writableNeedDrain) response.write('\n'); }, 15000);
+  const heartbeat = setInterval(() => { if (!response.destroyed && !response.writableNeedDrain) response.write('\n'); }, 10000);
   return {
     emit(event: AgentEvent | TulaiEvent) {
       if (response.destroyed || controller.signal.aborted) return;
@@ -1671,7 +1675,7 @@ export function createDirectorAgentHandler(session?: StudioSession) {
       const [local, toolConfig] = hosted ? [undefined, localTools()] as const : await Promise.all([models!.load(), tools!.load()]);
       const primary = local?.get(input.profileId);
       if (!hosted && (!primary || !providerReady(primary))) { json(response, 412, { message: '所选模型未连接，请前往模型设置' }); return; }
-      if (isReasoningEffort(input.reasoningEffort) && (!primary || !supportedEffort(primary, input.reasoningEffort))) {
+      if (!hosted && isReasoningEffort(input.reasoningEffort) && !supportedEffort(primary, input.reasoningEffort)) {
         throw new BodyError('所选模型和接口不支持此思考档位，请重新选择');
       }
       if (hosted && input.assets.some(asset => asset.image)) throw new BodyError('当前图来对话只支持文字，请移除图片附件后重试。');
@@ -1682,7 +1686,11 @@ export function createDirectorAgentHandler(session?: StudioSession) {
       const deadline = startAgentDeadline(signal, roundMaxMinutes * 60_000, `本轮群聊达到 ${roundMaxMinutes} 分钟的总时限`);
       try {
         const providers = hosted ? await hosted.prepare(input.profileId, input.team?.roles, body.tulaiTerms, stream.emit, deadline.signal) : local!;
-        await runAgent(providers.get(input.profileId)!, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit));
+        const director = providers.get(input.profileId)!;
+        if (hosted && isReasoningEffort(input.reasoningEffort) && !supportedEffort(director, input.reasoningEffort)) {
+          throw new BodyError('此档位已不支持所选思考强度，请刷新后重新选择。');
+        }
+        await runAgent(director, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit));
       }
       catch (error) {
         if (!controller.signal.aborted) emit({ type: 'error', message: error instanceof Error ? error.message : '模型调用失败' });

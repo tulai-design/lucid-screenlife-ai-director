@@ -3,14 +3,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { CreditPause, maximumCharge, maxTurnUnits, selectedTiers, tierTerms, type TulaiEvent, type TulaiTier } from '../src/director/tulai.ts';
 import type { AgentTool } from '../src/director/agentPrompts.ts';
 import type { ModelProfile, RoleSettings } from '../src/director/agentProtocol.ts';
-import type { ChatDelivery, ChatQuote, ChatRequest, Message } from './tulaiClient.ts';
+import type { ChatDelivery, ChatProgress, ChatQuote, ChatRequest, Message } from './tulaiClient.ts';
 import type { StudioSession } from './tulaiStudio.ts';
 import type { ProviderMessage } from './modelRequest.ts';
 import type { Provider } from './directorModels.ts';
 import { BodyError } from './localHttp.ts';
 
 export type TulaiInvocation = (messages: ProviderMessage[], tools: AgentTool[] | undefined, signal: AbortSignal,
-  onText: (delta: string) => void, onReasoning?: (delta: string) => void) => Promise<ChatDelivery>;
+  onText: (delta: string) => void, onReasoning?: (delta: string) => void, reasoningEffort?: ChatRequest['reasoningEffort'],
+  onProgress?: (progress: ChatProgress) => void) => Promise<ChatDelivery>;
 type Send = (event: TulaiEvent) => void;
 const disconnected = '创作授权已失效，请重新连接图来账号。';
 const changed = '档位或价格已变化，请刷新档位后重新选择。';
@@ -38,6 +39,7 @@ function explain(error: unknown, tierId?: string) {
     TASK_DENIED: disconnected, LOGIN_REQUIRED: disconnected,
     TURN_LIMIT_CHANGED: changed, TASK_CHANGED: changed,
     GENERATION_UNAVAILABLE: missing, TOOLS_UNAVAILABLE: missing,
+    EFFORT_UNAVAILABLE: '此档位已不支持所选思考强度，请刷新后重新选择。',
     QUOTE_EXPIRED: '报价已过期，请重新发起。', RATE_LIMITED: '请求较多，请稍后再试。',
   } as Record<string, string>)[failure?.message ?? ''];
   return new BodyError(typeof message === 'string' ? message : failure?.name === 'ZodError'
@@ -85,10 +87,12 @@ function validReceipt(row: ChatQuote | ChatDelivery, tier: TulaiTier, request: C
 
 export function invocation(session: StudioSession, tier: TulaiTier, turnId: string, turnLimit: number, send: Send): TulaiInvocation {
   const { client, lifetime, identity } = session;
-  return async (messages, tools, parent, onText, onReasoning) => {
+  return async (messages, tools, parent, onText, onReasoning, reasoningEffort, onProgress) => {
+    if (reasoningEffort && !tier.chat.efforts?.includes(reasoningEffort)) throw new BodyError('此档位不支持所选思考强度，请重新选择。');
     const signal = AbortSignal.any([parent, lifetime.signal]);
     const request: ChatRequest = {
       messages: chatMessages(messages), requestKey: randomUUID(), serviceId: tier.id, turnId, turnLimit,
+      ...(reasoningEffort && { reasoningEffort }),
       // Lucid's generated schemas can contain optional keys with undefined
       // values. Send the same JSON representation as the standalone client.
       ...(tools?.length && { tools: tools.map(tool => ({ name: tool.function.name,
@@ -126,6 +130,10 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
       let received = '', receivedReasoning = '';
       const stream = () => client.streamChat({
         id: quote!.id, received, receivedReasoning, signal,
+        onProgress: onProgress && (progress => {
+          signal.throwIfAborted();
+          onProgress(progress);
+        }),
         onReasoning: onReasoning && (delta => {
           signal.throwIfAborted();
           receivedReasoning += delta;
@@ -214,7 +222,7 @@ export function createTulaiChat(session: StudioSession) {
     const turn = randomUUID();
     return new Map<string, Provider>(tiers.map(tier => [tier.id, {
       ...hostedProfile(tier), apiKey: '', createdAt: Date.now(),
-      tulai: invocation(session, tier, turn, limit, send),
+      invokeTulai: invocation(session, tier, turn, limit, send),
     }]));
   }
   async function receipts() {

@@ -131,8 +131,17 @@ export function modelReasoning(connection: ModelConnection): ModelReasoning | un
   return undefined;
 }
 
-export function supportedEffort(connection: ModelConnection | undefined, effort: unknown) {
-  return isReasoningEffort(effort) && connection && modelReasoning(connection)?.efforts.includes(effort) ? effort : undefined;
+type SelectableModel = ModelConnection & { tulai?: import('./tulai.ts').TulaiTier };
+
+// Hosted labels are public display names. Only the tier can advertise levels,
+// even when its name happens to match a standalone model ID.
+export function effortLevels(connection: SelectableModel): readonly ReasoningEffort[] {
+  if (connection.tulai) return REASONING_EFFORTS.filter(level => connection.tulai!.chat.efforts?.includes(level));
+  return modelReasoning(connection)?.efforts ?? [];
+}
+
+export function supportedEffort(connection: SelectableModel | undefined, effort: unknown) {
+  return isReasoningEffort(effort) && connection && effortLevels(connection).includes(effort) ? effort : undefined;
 }
 
 export function reasoningParameters(connection: ModelConnection, effort: ReasoningEffort | undefined, hasTools: boolean) {

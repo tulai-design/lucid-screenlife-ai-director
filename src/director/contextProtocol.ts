@@ -33,7 +33,19 @@ export interface ContextCapacity {
   contextWindowSource?: 'models.dev' | 'AIHubMix';
 }
 
+// Relative timings only. The gateway and the Studio have separate clocks.
+export interface StreamTiming {
+  responseMs?: number;
+  toolMs?: number;
+  upstream?: { firstMs: number; lastMs: number; chunks: number };
+  fallback?: 'snapshot' | 'receipt';
+  firstTextMs?: number;
+  firstReasoningMs?: number;
+  textChunks: number;
+  maxGapMs?: number;
+}
 export interface ContextUsage extends ContextCapacity {
+  stream?: StreamTiming;
   requestKey?: string;
   requestAttempt?: number;
   startedAt?: number;

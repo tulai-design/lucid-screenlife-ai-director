@@ -1,3 +1,5 @@
+import type { ReasoningEffort } from './modelReasoning.ts';
+
 export const TULAI_AUTH = '/api/studio-auth';
 export const TULAI_CALLBACK = TULAI_AUTH + '/callback';
 export const TULAI_VIEW = 'x-lucid-view';
@@ -29,7 +31,7 @@ export interface TulaiTier {
   tier: string;
   deliveryVersion: number;
   rate: TulaiRate;
-  chat: { stream: boolean; tools: boolean; maxOutput: number; context?: number };
+  chat: { stream: boolean; tools: boolean; maxOutput: number; context?: number; efforts?: ReasoningEffort[] };
 }
 export const creditText = (units: number) => (units / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + ' 积分';
 export const maximumCharge = (rate: TulaiRate) => rate.mode === 'fixed' ? rate.units : rate.cap;

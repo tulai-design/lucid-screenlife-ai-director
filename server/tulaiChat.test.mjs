@@ -10,7 +10,7 @@ const tier = { id: 'tier-3', tier: '轻快', deliveryVersion: 2, rate: { mode: '
 const input = [{ role: 'user', content: '塔顶有什么？' }];
 const tools = [{type:'function',function:{name:'read_note',description:'读取笔记',parameters:{type:'object',additionalProperties:false,properties:{},required:undefined}}}];
 const suggest = { id: 'call_0', name: 'read_note', arguments: {} };
-function site() {
+function site(efforts) {
   const state = { count:0, confirms:0, events:[], status:[], actions:[], requests:[] };
   const session = {
     identity:{tasks:true,uid:'100001',available:500,sharedUnits:100,exclusiveUnits:400,expiresAt:Date.now()+300000},
@@ -19,7 +19,7 @@ function site() {
       async tasks({action,id}) {
         state.actions.push(action);
         if (action === 'services') return {productId:'lucid',items:[
-          {kind:'chat',available:true,...tier},
+          {kind:'chat',available:true,...tier,...(efforts && {chat:{...tier.chat,efforts}})},
           {kind:'chat',available:false,...tier,id:'tier-4'},
           {kind:'rewrite',available:true,...tier,id:'tier-5'},
           {kind:'chat',available:true,...tier,id:'tier-6',chat:{...tier.chat,tools:false}},
@@ -44,7 +44,8 @@ function site() {
         if (state.lost) throw TypeError('no response');
         return state.row;
       },
-      async streamChat({ id, received, onText, onReasoning, receivedReasoning }){
+      async streamChat({ id, received, onText, onReasoning, receivedReasoning, onProgress }){
+        if(state.progress) for(const item of state.progress)onProgress(item);
         if(state.thinking){
           assert.equal(receivedReasoning,received?'查阅灯塔记录':'');
           if(!received){onReasoning('查阅');onReasoning('灯塔记录');}
@@ -77,6 +78,36 @@ test('text projection combines system blocks, preserves tool results and rejects
   assert.throws(()=>chatMessages([...input,{role:'system',content:'late'}]),/位置/);
 });
 
+test('hosted effort stays with a tool turn, unsupported levels are refused before quoting, and timings contain no generated text',async()=>{
+  const {chat,state,signal,send}=site(['low','medium','high']);
+  const [selected]=await chat.list();
+  const terms=chatTerms([{tulai:selected}],selected.id);
+  const provider=(await chat.prepare(selected.id,{},terms,send,signal)).get(selected.id);
+  assert.deepEqual(selected.chat.efforts,['low','medium','high']);
+  await assert.rejects(provider.invokeTulai(input,tools,signal,()=>{},undefined,'max'),/不支持所选思考强度/);
+  assert.equal(state.count,0);
+  const log=[];
+  const trace={member:'director',step:0,emit:event=>log.push(event),idleSeconds:15,id:'a'};
+  const high={...provider,reasoningEffort:'high'};
+  state.thinking=true;
+  state.progress=[{phase:'response',elapsedMs:10},{phase:'tool',elapsedMs:21}];
+  state.suggest=suggest;
+  const first=await streamReply(high,input,signal,trace,'',tools);
+  state.suggest=undefined;
+  state.progress=[{phase:'response',elapsedMs:12},{phase:'text',firstMs:25,lastMs:55,chunks:4}];
+  await streamReply(high,[...input,{role:'assistant',content:null,tool_calls:first.toolCalls},
+    {role:'tool',content:'灯',tool_call_id:suggest.id}],signal,{...trace,step:1},'',tools);
+  assert.deepEqual(state.requests.map(r=>r.reasoningEffort),['high','high']);
+  assert.equal(state.requests[0].turnId,state.requests[1].turnId);
+  const usage=log.filter(e=>e.type==='context-usage'&&e.usage.status==='complete').map(e=>e.usage);
+  assert.equal(usage[0].stream.toolMs,21);
+  assert.equal(usage[1].stream.responseMs,12);
+  assert.equal(usage[1].stream.textChunks,1);
+  assert.deepEqual(usage[1].stream.upstream,{firstMs:25,lastMs:55,chunks:4});
+  assert.ok(usage[1].stream.firstReasoningMs>=0);
+  assert.doesNotMatch(JSON.stringify(usage),/灯塔|一盏灯/);
+});
+
 test('sending uses the selected tier and the same wallet snapshot for all tool steps without a review',async()=>{
   const {session,chat,state,signal,send} = site();
   assert.deepEqual(await chat.list(),[tier]);
@@ -97,6 +128,7 @@ test('sending uses the selected tier and the same wallet snapshot for all tool s
     {role:'tool',content:'灯',tool_call_id:suggest.id}],signal,trace,'',tools);
   assert.equal(state.requests[1].turnId,state.requests[0].turnId);
   assert.equal(state.requests[1].turnLimit,500);
+  assert.ok(state.requests.every(row=>!Object.hasOwn(row,'reasoningEffort')));
   assert.notEqual(state.requests[0].requestKey,state.requests[1].requestKey);
   assert.equal(log.find(e=>e.type==='text-delta').delta,'一盏灯');
   const usage=log.filter(e=>e.type==='context-usage').map(e=>e.usage);
@@ -112,7 +144,7 @@ test('sending uses the selected tier and the same wallet snapshot for all tool s
   assert.equal(report.available,488);
   assert.doesNotMatch(JSON.stringify(report),/private/);
   session.lifetime.abort();
-  await assert.rejects(provider.tulai(input,tools,signal,()=>{}));
+  await assert.rejects(provider.invokeTulai(input,tools,signal,()=>{}));
   assert.equal(state.count,2);
 });
 
@@ -170,8 +202,8 @@ test('a crew shares the account snapshot across selected tiers, regardless of ro
     {editor:roles.editor,writer:roles.writer,art_director:roles.writer});
   assert.deepEqual(terms.map(item=>item.id),[tier.id,other.id,last.id]);
   const providers=await chat.prepare(tier.id,roles,terms,send,signal);
-  await providers.get(tier.id).tulai(input,tools,signal,()=>{});
-  await providers.get(other.id).tulai(input,tools,signal,()=>{});
+  await providers.get(tier.id).invokeTulai(input,tools,signal,()=>{});
+  await providers.get(other.id).invokeTulai(input,tools,signal,()=>{});
   assert.equal(state.requests[0].turnId,state.requests[1].turnId);
   assert.equal(state.requests[0].turnLimit,state.requests[1].turnLimit);
   assert.notEqual(state.requests[0].serviceId,state.requests[1].serviceId);
@@ -197,10 +229,10 @@ test('low funds pause once without an order, and a user retry reads the replenis
   assert.deepEqual(state.events,[{type:'tulai-paused',reason:'credits',tierId:tier.id}]);
   assert.equal(state.count,0);
   session.identity.available=100;
-  await (await prepare()).get(tier.id).tulai(input,undefined,signal,()=>{});
+  await (await prepare()).get(tier.id).invokeTulai(input,undefined,signal,()=>{});
   assert.equal(state.requests[0].turnLimit,100);
   session.identity.available=maxTurnUnits+10;
-  await (await prepare()).get(tier.id).tulai(input,undefined,signal,()=>{});
+  await (await prepare()).get(tier.id).invokeTulai(input,undefined,signal,()=>{});
   assert.equal(state.requests[1].turnLimit,maxTurnUnits);
   session.lifetime.abort();
   await assert.rejects(prepare(),{name:'AbortError'});

@@ -208,7 +208,7 @@ async function requestAgentEvents(path: string, input: AgentInput | CompactionIn
       }
       partial = remainder ? [remainder] : [];
       for (const line of lines) {
-        if (!line) continue;
+        if (!line || line === '\r') continue;
         if (updateFailed) throw updateError;
         const event: AgentEvent | TulaiEvent = JSON.parse(line);
         if (event.type === 'tulai-paused' || event.type === 'tulai-receipt') {

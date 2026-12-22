@@ -53,7 +53,7 @@ import {
   type ModelProfile, type RoleSettings, type SearchSource, type SpecialistRole,
 } from '../director/agentProtocol';
 import type { DirectorSkill, ToolSettings } from '../director/capabilities';
-import { modelReasoning, REASONING_LABELS, supportedEffort, type ReasoningEffort } from '../director/modelReasoning';
+import { effortLevels, REASONING_LABELS, supportedEffort, type ReasoningEffort } from '../director/modelReasoning';
 import { ASSET_TYPES, MAX_PROJECT_ASSET_BYTES } from '../director/projectAssets';
 import { formatBytes, formatMimeLabel } from './MediaPreviewDialog';
 import { recoverImage, requestCompaction } from './agentClient';
@@ -377,12 +377,12 @@ export default function DirectorConversation({
     return picked === 'default' ? picked : supportedEffort(profile, picked);
   }
   const selectorOptions = models.map(profile => {
-    const levels = modelReasoning(profile)?.efforts ?? [];
+    const levels = effortLevels(profile);
     const defaultEffort = supportedEffort(profile, profile.reasoningEffort);
     return { id: profile.id, name: profile.label, description: profile.tulai ? undefined : profile.model, status: profile.configured ? undefined : '待连接',
       icon: <StudioModelIcon model={profile.model} />,
       defaultEffort: effortFor(profile) ?? defaultEffort ?? 'default',
-      efforts: [{ id: 'default', label: '自动', hint: '使用模型和接口的默认思考强度。' },
+      efforts: [{ id: 'default', label: '自动', hint: profile.tulai ? '使用此档位的默认思考强度。' : '使用模型和接口的默认思考强度。' },
         ...levels.map(level => ({ id: level, label: REASONING_LABELS[level], hint: EFFORT_HINTS[level] }))],
     };
   });
@@ -783,6 +783,15 @@ export default function DirectorConversation({
   function renderIdentity(item: ProjectMessage) {
     const member = item.member ?? 'director';
     const streaming = isStreaming(item);
+    const latest = item.modelUsage?.at(-1);
+    const active = tulaiWorkspace && latest?.status === 'streaming' ? latest : undefined;
+    const preparing = active?.stream?.toolMs !== undefined;
+    const waiting = active
+      ? preparing ? '正在准备工具调用…' : active.stream?.responseMs !== undefined ? '模型正在生成…' : '正在等待模型响应…'
+      : '正在接收回复…';
+    const showStatus = active ? !item.tools?.some(tool => tool.state === 'running')
+      && (preparing || !item.thoughts?.some(thought => thought.step === active.step))
+      : !item.thoughts?.length && !item.tools?.length;
     return <>
       {renderByline(item, item.text)}
       {item.task && <p className="studio-member-brief">{item.assignedBy === 'owner' ? '群主点名' : '导演派工'} · {item.task}</p>}
@@ -791,7 +800,7 @@ export default function DirectorConversation({
           task: messages.get(delivery.id)?.task,
           onOpen: () => openWork(delivery.id) }} />)}</div> : null}
       {item.thoughts?.length ? <ReasoningPanel thoughts={item.thoughts} streaming={streaming} /> : null}
-      {streaming && !item.text && !item.thoughts?.length && !item.tools?.length && !charges.some(request => request.taskId === item.id) && <p className="studio-review-state" role="status">正在接收回复…</p>}
+      {streaming && !item.text && !item.internalText && showStatus && !charges.some(request => request.taskId === item.id) && <p className="studio-review-state" role="status">{waiting}</p>}
     </>;
   }
 

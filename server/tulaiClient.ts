@@ -12,7 +12,12 @@ export type Call = { id: string; name: string; arguments: Record<string, unknown
 export type Message = { role: 'system' | 'user'; content: string }
   | { role: 'assistant'; content: string | null; toolCalls?: Call[] }
   | { role: 'tool'; content: string; callId: string };
+export type ChatProgress =
+  | { phase: 'response' | 'tool'; elapsedMs: number }
+  | { phase: 'snapshot' | 'receipt' }
+  | { phase: 'text'; firstMs: number; lastMs: number; chunks: number };
 export interface ChatRequest {
+  reasoningEffort?: import('../src/director/modelReasoning.ts').ReasoningEffort;
   serviceId: string;
   requestKey: string;
   turnId: string;
@@ -62,7 +67,8 @@ export interface ProductSession {
   quoteChat(input: ChatRequest): Promise<ChatQuote>;
   confirmChat(input: ChatRequest & { quoteId: string }): Promise<ChatDelivery>;
   streamChat(input: { id: string; onText: (delta: string) => void; received?: string;
-    onReasoning?: (delta: string) => void; receivedReasoning?: string; signal: AbortSignal }): Promise<ChatDelivery>;
+    onReasoning?: (delta: string) => void; receivedReasoning?: string;
+    onProgress?: (progress: ChatProgress) => void; signal: AbortSignal }): Promise<ChatDelivery>;
 }
 export interface Login {
   url: URL; state: string; expiresAt: number;

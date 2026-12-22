@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AgentEvent, StudioRole } from '../src/director/agentProtocol.ts';
 import type { AgentTool } from '../src/director/agentPrompts.ts';
-import { measureContext, type ContextUsage } from '../src/director/contextProtocol.ts';
+import { measureContext, type ContextUsage, type StreamTiming } from '../src/director/contextProtocol.ts';
 import type { RequestDiagnostic } from '../src/director/modelDiagnostics.ts';
 import { MODEL_PROTOCOL_LABELS } from '../src/director/modelReasoning.ts';
 import { AgentTimeoutError, startAgentDeadline } from './agentDeadline.ts';
@@ -44,19 +44,50 @@ export async function streamReply(
   };
   const idle = startAgentDeadline(parentSignal, idleSeconds * 1000, `模型连续 ${idleSeconds} 秒未返回进展，已停止等待`);
   const { signal } = idle;
-  if (provider.tulai) {
+  if (provider.invokeTulai) {
     const startedAt = Date.now();
+    const start = performance.now();
+    const elapsed = () => Math.round(performance.now() - start);
+    const stream: StreamTiming = { textChunks: 0 };
+    let previousTextMs: number | undefined;
     let usage: ContextUsage = {
       requestKey: randomUUID(),
-      member, profileId: provider.id, model: provider.label, modelLabel: provider.label,
+      member, profileId: provider.id, model: provider.label, modelLabel: provider.label, reasoningEffort: provider.reasoningEffort,
       contextWindow: provider.contextWindow, step, counts: baseCounts, startedAt,
       cacheStatus: 'not_reported', status: 'streaming', updatedAt: startedAt,
     };
     emit({ type: 'context-usage', id, usage });
     try {
-      const result = await provider.tulai(messages, tools, signal,
-        delta => { idle.refresh(); onDelta('text', delta); },
-        delta => { idle.refresh(); onDelta('reasoning', delta); });
+      const result = await provider.invokeTulai(messages, tools, signal,
+        delta => {
+          idle.refresh();
+          const ms = elapsed();
+          if (previousTextMs !== undefined) stream.maxGapMs = Math.max(stream.maxGapMs ?? 0, ms - previousTextMs);
+          stream.firstTextMs ??= ms;
+          stream.textChunks++;
+          previousTextMs = ms;
+          onDelta('text', delta);
+        },
+        delta => {
+          idle.refresh();
+          stream.firstReasoningMs ??= elapsed();
+          onDelta('reasoning', delta);
+        }, provider.reasoningEffort, progress => {
+          if (progress.phase === 'text') {
+            const { firstMs, lastMs, chunks } = progress;
+            stream.upstream = { firstMs, lastMs, chunks };
+            return;
+          }
+          if (progress.phase === 'snapshot' || progress.phase === 'receipt') {
+            stream.fallback ??= progress.phase;
+            return;
+          }
+          const key = progress.phase === 'tool' ? 'toolMs' : 'responseMs';
+          if (stream[key] !== undefined || !('elapsedMs' in progress)) return;
+          stream[key] = progress.elapsedMs;
+          idle.refresh();
+          emit({ type: 'context-usage', id, usage: { ...usage, stream: { ...stream }, updatedAt: Date.now() } });
+        });
       signal.throwIfAborted();
       const toolCalls = (result.toolCalls ?? []).map(call => ({
         id: call.id, type: 'function' as const, function: { name: call.name, arguments: JSON.stringify(call.arguments) },
@@ -68,7 +99,7 @@ export async function streamReply(
       finishThought();
       idle.clear();
       if (usage.status === 'streaming') usage = { ...usage, status: 'interrupted' };
-      emit({ type: 'context-usage', id, usage: { ...usage, updatedAt: Date.now(), endedAt: Date.now() } });
+      emit({ type: 'context-usage', id, usage: { ...usage, stream, updatedAt: Date.now(), endedAt: Date.now() } });
     }
   }
   let requestId: string | undefined;

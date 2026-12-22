@@ -19,8 +19,8 @@ const MAX_PROFILES = 30;
 const validId = (id: string) => id === ENVIRONMENT_ID || ASSET_ID.test(id);
 const missing = (error: unknown) => error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'protocol' | 'reasoningEffort'>, ContextCapacity {
-  tulai?: import('./tulaiChat.ts').TulaiInvocation;
+export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'protocol' | 'reasoningEffort' | 'tulai'>, ContextCapacity {
+  invokeTulai?: import('./tulaiChat.ts').TulaiInvocation;
   apiKey: string;
   createdAt: number;
 }
@@ -37,8 +37,8 @@ function providerUrl(raw: string) {
   return base;
 }
 
-export function providerReady({ model, apiKey, baseUrl, tulai }: Pick<Provider, 'model' | 'apiKey' | 'baseUrl' | 'tulai'>) {
-  return Boolean(model && (tulai || apiKey || LOOPBACK.has(new URL(baseUrl).hostname)));
+export function providerReady({ model, apiKey, baseUrl, invokeTulai }: Pick<Provider, 'model' | 'apiKey' | 'baseUrl' | 'invokeTulai'>) {
+  return Boolean(model && (invokeTulai || apiKey || LOOPBACK.has(new URL(baseUrl).hostname)));
 }
 
 function parseProvider(value: unknown) {
