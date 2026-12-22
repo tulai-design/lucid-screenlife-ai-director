@@ -248,7 +248,8 @@ export class MemberTasks {
         return await finish(makeOutcome('DONE', '原稿已保存，等你审阅。'));
       }
       const context = await memberContext(input, record.envelope, draft, `${model.id}/${model.model}/${model.protocol ?? 'chat-completions'}/${permissionHash}`, access.stage);
-      if (Array.isArray(context.dynamic.content) && await supportsImageInput(model.baseUrl, model.model) === false) {
+      if (Array.isArray(context.dynamic.content) && (model.tulai
+        ? !model.tulai.chat.vision : await supportsImageInput(model.baseUrl, model.model) === false)) {
         artifactFailure('CAPABILITY_MISSING', '当前美术模型不支持图片输入，请切换支持看图的模型。', ['image', 'model']);
       }
       const conversation: ProviderMessage[] = [memberSystemPrompt(member, input, access), context.stable, context.dynamic];

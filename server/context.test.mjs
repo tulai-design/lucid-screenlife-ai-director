@@ -89,6 +89,32 @@ test('large historical messages are split into complete, bounded compaction batc
   assert.equal(batches.join(''), '[消息 large]\n' + entries[0].text + '\n\n');
 });
 
+test('director sees only explicitly selected pictures on vision tiers, and text context stays free of image bytes', () => {
+  const attached = [
+    {ref:'asset:one',name:'立绘.webp',type:'image/webp',image:'data:image/jpeg;base64,QUJDRA=='},
+    {ref:'asset:sound',name:'录音.wav',type:'audio/wav'},
+    {ref:'asset:two',name:'附件.png',type:'image/png',image:'data:image/jpeg;base64,RUZHSA=='},
+  ];
+  const input = {stageBinding:stageBinding('win7'),profileId:'tier-3',title:'项目',script:'',assets:attached,
+    assetCatalog:[{ref:'asset:other',name:'旧图片',type:'image/jpeg'}],
+    messages:[{role:'user',text:'@立绘.webp 对比一下这两张图片。'}],team:{members:[],mentions:[],roles:{}}};
+  const access = capabilitiesFor('director', input);
+  const current = {assets:attached,members:[],manuscripts:[],deliveries:[],catalogSize:4};
+  const plain = directorMessages(input,access,current);
+  assert.equal(typeof plain.at(-1).content,'string');
+  assert.doesNotMatch(JSON.stringify(plain),/data:image/);
+  const visual = directorMessages(input,access,{...current,vision:true});
+  const prompt = visual.at(-1);
+  assert.equal(prompt.role,'user');
+  assert.match(prompt.content[0].text,/立绘\.webp.*附件\.png/);
+  assert.deepEqual(prompt.content.slice(1).map(p=>p.image_url.url),[attached[0].image,attached[2].image]);
+  assert.doesNotMatch(JSON.stringify([visual.slice(0,-1),prompt.contextParts,prompt.content[0]]),/data:image|QUJDRA==|RUZHSA==/);
+  const noPictures = {...prompt,content:prompt.content[0].text};
+  assert.equal(measureContext([prompt]).project-measureContext([noPictures]).project,2400);
+  const next = directorMessages({...input,assets:[]},access,{...current,assets:[],vision:true});
+  assert.equal(typeof next.at(-1).content,'string');
+});
+
 test('the shared prompt measures only payload actually sent and includes the historical summary for the director', () => {
   const input = { stageBinding: stageBinding('win7'), profileId: 'm', title: '秋天', script: 'not sent automatically', assets: [], messages: [{ role: 'user', text: '写下一场' }],
     contextSummary: '先前确认的故事背景', team: { members: ['writer'], mentions: [], roles: {} } };

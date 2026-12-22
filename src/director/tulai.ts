@@ -5,6 +5,7 @@ export const TULAI_CALLBACK = TULAI_AUTH + '/callback';
 export const TULAI_VIEW = 'x-lucid-view';
 export const TULAI_PICTURE = 'x-lucid-picture';
 export const TULAI_PORTRAITS = '/api/director/portraits';
+export const visionUnavailable = '当前档位不支持看图，请切换到支持视觉理解的档位。';
 
 // These are public, product-scoped fields. No login credential is sent to JS.
 export interface StudioIdentity {
@@ -39,7 +40,7 @@ export interface TulaiTier {
   tier: string;
   deliveryVersion: number;
   rate: TulaiRate;
-  chat: { stream: boolean; tools: boolean; maxOutput: number; context?: number; efforts?: ReasoningEffort[] };
+  chat: { stream: boolean; tools: boolean; vision?: true; maxOutput: number; context?: number; efforts?: ReasoningEffort[] };
 }
 export const creditText = (units: number) => (units / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + ' 积分';
 export const maximumCharge = (rate: TulaiRate) => rate.mode === 'fixed' ? rate.units : rate.cap;

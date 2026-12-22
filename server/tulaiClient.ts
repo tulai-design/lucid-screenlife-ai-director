@@ -9,7 +9,10 @@ export type TulaiUser = {
   product_user_id: string; tasks: boolean; benefits: { totalUnits: number; sharedUnits: number; exclusiveUnits: number };
 };
 export type Call = { id: string; name: string; arguments: Record<string, unknown> };
-export type Message = { role: 'system' | 'user'; content: string }
+export type UserPart = { type: 'text'; text: string }
+  | { type: 'image'; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; data: string };
+export type Message = { role: 'system'; content: string }
+  | { role: 'user'; content: string | UserPart[] }
   | { role: 'assistant'; content: string | null; toolCalls?: Call[] }
   | { role: 'tool'; content: string; callId: string };
 export type ChatProgress =

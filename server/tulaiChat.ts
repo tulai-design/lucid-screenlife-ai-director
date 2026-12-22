@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { CreditPause, maximumCharge, maxTurnUnits, selectedTiers, tierTerms, type TulaiEvent, type TulaiTier } from '../src/director/tulai.ts';
+import { CreditPause, maximumCharge, maxTurnUnits, selectedTiers, tierTerms, visionUnavailable, type TulaiEvent, type TulaiTier } from '../src/director/tulai.ts';
 import type { AgentTool } from '../src/director/agentPrompts.ts';
 import type { ModelProfile, RoleSettings } from '../src/director/agentProtocol.ts';
-import type { ChatDelivery, ChatProgress, ChatQuote, ChatRequest, Message } from './tulaiClient.ts';
+import type { ChatDelivery, ChatProgress, ChatQuote, ChatRequest, Message, UserPart } from './tulaiClient.ts';
 import type { StudioSession } from './tulaiStudio.ts';
 import type { ProviderMessage } from './modelRequest.ts';
 import type { Provider } from './directorModels.ts';
@@ -16,6 +16,7 @@ type Send = (event: TulaiEvent) => void;
 const disconnected = '创作授权已失效，请重新连接图来账号。';
 const changed = '档位或价格已变化，请刷新档位后重新选择。';
 const missing = '此档位已停用或暂不支持工具调用，请重新选择。';
+const invalidImage = '图片无法读取，请重新选择 JPEG、PNG 或 WebP 静态图片。';
 
 // This list is shared by the HTTP entry and the agent. New standalone
 // capabilities stay unavailable to hosted workspaces until explicitly scoped.
@@ -39,6 +40,7 @@ function explain(error: unknown, tierId?: string) {
     TASK_DENIED: disconnected, LOGIN_REQUIRED: disconnected,
     TURN_LIMIT_CHANGED: changed, TASK_CHANGED: changed,
     GENERATION_UNAVAILABLE: missing, TOOLS_UNAVAILABLE: missing,
+    VISION_UNAVAILABLE: visionUnavailable, INVALID_CHAT_IMAGE: invalidImage,
     EFFORT_UNAVAILABLE: '此档位已不支持所选思考强度，请刷新后重新选择。',
     QUOTE_EXPIRED: '报价已过期，请重新发起。', RATE_LIMITED: '请求较多，请稍后再试。',
   } as Record<string, string>)[failure?.message ?? ''];
@@ -49,18 +51,36 @@ function explain(error: unknown, tierId?: string) {
 
 // Strip provider-only reasoning, prompt annotations and native call metadata.
 // Leading system blocks carry different parts of Lucid's instructions.
-export function chatMessages(input: ProviderMessage[]) {
+export function chatMessages(input: ProviderMessage[], vision = false) {
   const messages: Message[] = [];
+  let imageCount = 0, imageChars = 0;
   for (const row of input) {
     if (row.role === 'system') {
       if (!messages.length) messages.push({ role: 'system', content: row.content });
       else if (messages.length === 1 && messages[0].role === 'system') messages[0].content += '\n\n' + row.content;
       else throw new BodyError('对话中的系统指令位置无效。');
     } else if (row.role === 'user') {
-      const content = typeof row.content === 'string' ? row.content : row.content.map(part => {
-        if (part.type !== 'text') throw new BodyError('当前图来对话只支持文字，请移除图片附件后重试。');
-        return part.text;
-      }).join('\n');
+      if (typeof row.content === 'string') {
+        messages.push({ role: 'user', content: row.content });
+        continue;
+      }
+      const parts = row.content.map((part): UserPart => {
+        if (part.type === 'text') return { type: 'text', text: part.text };
+        if (!vision) throw new BodyError(visionUnavailable);
+        const url = part.image_url.url;
+        const prefix = /^data:(image\/[a-z]+);base64,/.exec(url);
+        const mimeType = prefix?.[1];
+        if (!prefix || (mimeType !== 'image/jpeg' && mimeType !== 'image/png' && mimeType !== 'image/webp')) {
+          throw new BodyError(invalidImage);
+        }
+        const data = url.slice(prefix[0].length);
+        if (!data || data.length % 4 !== 0 || data.length > 2 * 1024 * 1024 ||
+            !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new BodyError(invalidImage);
+        imageChars += data.length;
+        if (++imageCount > 6 || imageChars > 8 * 1024 * 1024) throw new BodyError('图片过多或过大，请减少图片后重试。');
+        return { type: 'image', mimeType, data };
+      });
+      const content = parts.every(part => part.type === 'text') ? parts.map(part => part.text).join('\n') : parts;
       messages.push({ role: 'user', content });
     } else if (row.role === 'tool') {
       messages.push({ role: 'tool', callId: row.tool_call_id, content: row.content });
@@ -91,7 +111,7 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
     if (reasoningEffort && !tier.chat.efforts?.includes(reasoningEffort)) throw new BodyError('此档位不支持所选思考强度，请重新选择。');
     const signal = AbortSignal.any([parent, lifetime.signal]);
     const request: ChatRequest = {
-      messages: chatMessages(messages), requestKey: randomUUID(), serviceId: tier.id, turnId, turnLimit,
+      messages: chatMessages(messages, tier.chat.vision), requestKey: randomUUID(), serviceId: tier.id, turnId, turnLimit,
       ...(reasoningEffort && { reasoningEffort }),
       // Lucid's generated schemas can contain optional keys with undefined
       // values. Send the same JSON representation as the standalone client.
@@ -119,6 +139,10 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
       try { row = await client.confirmChat({ ...request, quoteId: quote.id }); }
       catch (error) {
         if (needsCredits(error)) throw error;
+        if (error instanceof Error && ['INVALID_CHAT_IMAGE', 'VISION_UNAVAILABLE'].includes(error.message)) {
+          receipt('closed');
+          throw error;
+        }
         // The server might have accepted the charge before the response was lost.
         // Never resubmit a confirmation or synthesize a new order to find out.
         signal.throwIfAborted();

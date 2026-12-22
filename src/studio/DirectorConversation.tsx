@@ -1,5 +1,5 @@
 import { demoWorkspace, studioPreferences, tulaiWorkspace, studioIdentity } from './demoConfig';
-import { chatTerms, CreditPause, maximumCharge, type ChatTerms } from '../director/tulai';
+import { chatTerms, CreditPause, maximumCharge, visionUnavailable, type ChatTerms } from '../director/tulai';
 import { CreditNotice, useStudioWallet } from './TulaiOrders';
 import { demoScripts, guide, sampleProject } from './demoFlow';
 import DemoGuide from './DemoGuide';
@@ -538,12 +538,23 @@ export default function DirectorConversation({
     }, signal, publish));
   }
 
+  function missingVision(profile: ModelProfile | undefined, message: ComposerMessage) {
+    if (!profile?.tulai || profile.tulai.chat.vision) return false;
+    return message.files.some(file => file.type.startsWith('image/')) || message.sources.some(source =>
+      source.kind === 'file' && (bundled.get(source.id) ?? assets.find(asset => asset.id === source.id))?.type.startsWith('image/'));
+  }
+
   function send(message: ComposerMessage) {
     setError('');
     setCompactPause(undefined);
     const started = !waitingForVisual(chat, message) && runs.start(chat.id, async (signal, publish) => {
-      if (!models.find(profile => profile.id === message.model)?.configured) {
+      const profile = models.find(item => item.id === message.model);
+      if (!profile?.configured) {
         publish({ error: '所选模型尚未连接，请打开模型设置。', unsent: { text: message.text, files: message.files } });
+        return { sent: false, status: 'failed' };
+      }
+      if (missingVision(profile, message)) {
+        publish({ error: visionUnavailable, unsent: { text: message.text, files: message.files } });
         return { sent: false, status: 'failed' };
       }
       if (message.text.trim().length > MAX_CHAT_MESSAGE_LENGTH) {
@@ -556,7 +567,7 @@ export default function DirectorConversation({
       }
       return runDirectorConversation(message, {
         ...context, tulaiTerms: termsFor(message.model),
-        reasoningEffort: effortFor(models.find(profile => profile.id === message.model)),
+        reasoningEffort: effortFor(profile),
         onAddFiles, onGeneratedImage, onSaveManuscript, onWorkspace, onCommit,
       }, signal, publish);
     });
@@ -568,6 +579,7 @@ export default function DirectorConversation({
   function queueMessage(message: ComposerMessage, mode: 'next' | 'immediate') {
     setError('');
     const profile = models.find(item => item.id === message.model);
+    if (missingVision(profile, message)) return Promise.reject(new Error(visionUnavailable));
     const effort = effortFor(profile) ?? supportedEffort(profile, profile?.reasoningEffort) ?? 'default';
     return messageQueues.enqueue(chat, message, effort, mode === 'immediate', termsFor(message.model));
   }

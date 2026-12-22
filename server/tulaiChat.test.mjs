@@ -19,7 +19,7 @@ function site(efforts, rate = tier.rate) {
       async tasks({action,id}) {
         state.actions.push(action);
         if (action === 'services') return {productId:'lucid',items:[
-          {kind:'chat',available:true,...tier,rate,...(efforts && {chat:{...tier.chat,efforts}})},
+          {kind:'chat',available:true,...tier,rate,chat:{...tier.chat,...(efforts && {efforts}),...(state.vision && {vision:true})}},
           {kind:'chat',available:false,...tier,id:'tier-4'},
           {kind:'rewrite',available:true,...tier,id:'tier-5'},
           {kind:'chat',available:true,...tier,id:'tier-6',chat:{...tier.chat,tools:false}},
@@ -74,8 +74,54 @@ test('text projection combines system blocks, preserves tool results and rejects
     {role:'tool',tool_call_id:suggest.id,content:'没有灯'}]);
   assert.deepEqual(result,[{role:'system',content:'创意\n\n约定'},{role:'user',content:'灯塔'},
     {role:'assistant',content:null,toolCalls:[suggest]},{role:'tool',callId:suggest.id,content:'没有灯'}]);
-  assert.throws(()=>chatMessages([{role:'user',content:[{type:'image_url',image_url:{url:'data:image/jpeg;base64,AA=='}}]}]),/移除图片/);
+  assert.throws(()=>chatMessages([{role:'user',content:[{type:'image_url',image_url:{url:'data:image/jpeg;base64,AA=='}}]}]),/视觉理解/);
   assert.throws(()=>chatMessages([...input,{role:'system',content:'late'}]),/位置/);
+});
+
+const photo = url => ({type:'image_url',image_url:{url}});
+const look = [{role:'user',content:[{type:'text',text:'图中有什么？'},photo('data:image/jpeg;base64,QUJDRA==')]}];
+
+test('hosted image parts pass through a tool call in order without entering receipts or timings',async()=>{
+  const {chat,state,signal,send}=site(['low']);
+  state.vision=true;
+  const [selected]=await chat.list();
+  assert.equal(selected.chat.vision,true);
+  const terms=chatTerms([{tulai:selected}],selected.id);
+  const provider=(await chat.prepare(selected.id,{},terms,send,signal)).get(selected.id);
+  const log=[];
+  const trace={member:'director',step:0,emit:event=>log.push(event),idleSeconds:15,id:'a'};
+  state.suggest=suggest;
+  const model={...provider,reasoningEffort:'low'};
+  const first=await streamReply(model,look,signal,trace,'',tools);
+  state.suggest=undefined;
+  await streamReply(model,[...look,{role:'assistant',content:null,tool_calls:first.toolCalls},
+    {role:'tool',content:'灯',tool_call_id:suggest.id}],signal,{...trace,step:1},'',tools);
+  assert.equal(state.confirms,2);
+  for(const request of state.requests){
+    assert.equal(request.reasoningEffort,'low');
+    assert.deepEqual(request.messages[0],{role:'user',content:[{type:'text',text:'图中有什么？'},
+      {type:'image',mimeType:'image/jpeg',data:'QUJDRA=='}]});
+  }
+  assert.equal(state.requests[1].messages.at(-1).callId,suggest.id);
+  assert.doesNotMatch(JSON.stringify([log,state.events]),/QUJDRA==|data:image/);
+});
+
+test('hosted text-only tiers and invalid references cannot quote or submit, lost responses stay distinct from rejected photos',async()=>{
+  const {state,session,signal,send}=site();
+  const call=invocation(session,tier,randomUUID(),300,send);
+  await assert.rejects(call(look,tools,signal,()=>{}),/视觉理解/);
+  const visual=invocation(session,{...tier,chat:{...tier.chat,vision:true}},randomUUID(),300,send);
+  for(const url of ['https://example.org/file.jpg','data:image/gif;base64,AAAA','data:image/webp;base64,123',
+    'data:image/png;base64,','data:image/png;base64,A!?C']){
+    await assert.rejects(visual([{role:'user',content:[photo(url)]}],tools,signal,()=>{}),/图片无法读取/);
+  }
+  await assert.rejects(visual([{role:'user',content:Array(7).fill(look[0].content[1])}],tools,signal,()=>{}),/图片过多/);
+  assert.equal(state.count,0);
+  session.client.confirmChat=async()=>{throw Error('INVALID_CHAT_IMAGE')};
+  await assert.rejects(visual(look,tools,signal,()=>{}),/图片无法读取/);
+  assert.equal(state.count,1);
+  assert.deepEqual(state.actions,[]);
+  assert.deepEqual(state.events.map(e=>e.status),['pending','closed']);
 });
 
 test('hosted effort stays with a tool turn, unsupported levels are refused before quoting, and timings contain no generated text',async()=>{

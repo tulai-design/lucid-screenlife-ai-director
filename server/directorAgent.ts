@@ -63,6 +63,7 @@ import { type ToolCall } from './chatCompletion';
 import { type ProviderMessage } from './modelRequest';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { createTulaiChat, hostedProfile, tulaiRoute } from './tulaiChat.ts';
+import { visionUnavailable } from '../src/director/tulai.ts';
 import type { StudioSession } from './tulaiStudio.ts';
 import type { TulaiEvent } from '../src/director/tulai.ts';
 import { localTools, openToolStore, publicTools, type ToolConfig } from './directorToolSettings';
@@ -1401,6 +1402,7 @@ async function runAgent(
     if (obstacle) return finishWithReason(`这次写作未完成，原稿保持不变。${obstacle}`);
   }
   const messages: ProviderMessage[] = directorMessages(input, director, {
+    vision: directorProvider.tulai?.chat.vision,
     members, assets, catalogSize: catalog.size, manuscripts: manuscriptCatalog.values(), deliveries: directMentions,
     audioNotes: audio ? JSON.stringify({ lines: audio.lines, voiced: audio.voiced, coverage: audio.coverage,
       ...(delivery === 'adapt' && { screenCues: audio.cues.slice(0, 30), unvoiced: audio.unvoiced.slice(0, 30) }) }).slice(0, 6000) : undefined,
@@ -1678,7 +1680,6 @@ export function createDirectorAgentHandler(session?: StudioSession) {
       if (!hosted && isReasoningEffort(input.reasoningEffort) && !supportedEffort(primary, input.reasoningEffort)) {
         throw new BodyError('所选模型和接口不支持此思考档位，请重新选择');
       }
-      if (hosted && input.assets.some(asset => asset.image)) throw new BodyError('当前图来对话只支持文字，请移除图片附件后重试。');
       const stream = agentEvents(response, controller);
       const bound=bindings.scope(input.runFence!,stream.emit);
       const emit = bound.emit;
@@ -1687,6 +1688,9 @@ export function createDirectorAgentHandler(session?: StudioSession) {
       try {
         const providers = hosted ? await hosted.prepare(input.profileId, input.team?.roles, body.tulaiTerms, stream.emit, deadline.signal) : local!;
         const director = providers.get(input.profileId)!;
+        if (hosted && input.assets.some(asset => asset.image) && !director.tulai?.chat.vision) {
+          throw new BodyError(visionUnavailable);
+        }
         if (hosted && isReasoningEffort(input.reasoningEffort) && !supportedEffort(director, input.reasoningEffort)) {
           throw new BodyError('此档位已不支持所选思考强度，请刷新后重新选择。');
         }

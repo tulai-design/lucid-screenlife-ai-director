@@ -4,7 +4,7 @@ import { QC_OBJECTIVE } from './creativeBrief.ts';
 import { designContext } from './designPlan.ts';
 import { artifactRef, sameArtifact, type ProductionArtifact, type ArtifactRef } from './artifactProtocol.ts';
 import { artifactFailure } from './artifactValidation.ts';
-import { estimateTokens, proseReferencePart, promptPart, userPrompt } from './contextProtocol.ts';
+import { estimateTokens, proseReferencePart, promptPart, userPrompt, withImages } from './contextProtocol.ts';
 import { PRODUCTION_BUDGET, hashContract } from './productionContract.ts';
 import { agentStageForBinding } from '../stages/agents.ts';
 import { type Delegation } from './handoffProtocol.ts';
@@ -145,7 +145,6 @@ export async function memberContext(input: AgentInput, envelope: HandoffEnvelope
     ]);
   return { prefixKey: await hashContract(prefix), l1Tokens: estimateTokens(l1),
     stable: { role: 'system' as const, content: `L1 已确认项目设定\n${prefix}`, cacheable: true },
-    dynamic: images.length ? { ...dynamic, content: [{ type: 'text' as const, text: dynamic.content },
-      ...images.map(asset => ({ type: 'image_url' as const, image_url: { url: asset.image! } }))] } : dynamic,
+    dynamic: withImages(dynamic, images),
   };
 }

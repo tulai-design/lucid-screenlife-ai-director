@@ -9,6 +9,7 @@ export const MAX_CONTEXT_HISTORY_CHARS = 600_000;
 export const MAX_CONTEXT_MESSAGES = 2000;
 export const MAX_CONTEXT_SUMMARY_CHARS = 12_000;
 export const MAX_COMPACTION_BATCH_CHARS = 90_000;
+export const IMAGE_TOKEN_ESTIMATE = 1200;
 
 export interface ContextSummary {
   id: string;
@@ -129,6 +130,13 @@ export function userPrompt(parts: PromptPart[]) {
   return { role: 'user' as const, content: contextParts.map(part => part.text).join('\n\n'), contextParts };
 }
 
+// Callers select the images this role may see. Keep bytes out of the text
+// and context annotations, including when the same turn returns tool results.
+export function withImages(prompt: ReturnType<typeof userPrompt>, images: readonly { image?: string }[]) {
+  const pictures = images.flatMap(asset => asset.image ? [{ type: 'image_url' as const, image_url: { url: asset.image } }] : []);
+  return pictures.length ? { ...prompt, content: [{ type: 'text' as const, text: prompt.content }, ...pictures] } : prompt;
+}
+
 // The estimate is derived from the actual payload, excluding base64 image
 // transport bytes. Image tokenisation is provider-specific; account for it
 // approximately until the provider reports the real input token total.
@@ -150,7 +158,7 @@ export function measureContext(messages: MeasuredPromptMessage[], tools?: unknow
     }
     if (Array.isArray(message.content)) {
       for (const part of message.content) {
-        if (part.type === 'image_url') add('project', 1200);
+        if (part.type === 'image_url') add('project', IMAGE_TOKEN_ESTIMATE);
       }
     }
     if (message.tool_calls) add('results', estimateTokens(JSON.stringify(message.tool_calls)));

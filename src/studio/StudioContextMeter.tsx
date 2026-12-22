@@ -1,4 +1,5 @@
 import { tulaiWorkspace } from './demoConfig';
+import { visionUnavailable } from '../director/tulai';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Layers2 } from 'lucide-react';
 import AIContextMeter, { contextPercent, type ContextSegment } from '@/components/kokonutui/ai-context-meter';
@@ -11,7 +12,7 @@ import { STUDIO_ROLES, isSpecialistRole, type AgentAsset, type AgentMessage, typ
 import { REASONING_LABELS } from '../director/modelReasoning';
 import { capabilitiesFor, directorMessages } from '../director/agentPrompts';
 import type { ToolSettings } from '../director/capabilities';
-import { CONTEXT_BUCKETS, displayedContext, measureContext, sumContext,
+import { CONTEXT_BUCKETS, IMAGE_TOKEN_ESTIMATE, displayedContext, measureContext, sumContext,
   type ContextCounts, type ContextUsage, type ContextBucket } from '../director/contextProtocol';
 import { passedCandidates, type ProjectResource, type StudioChat } from './projectStore';
 import { activeSummary, compactionPlan, contextHistory, historyTooLarge, prepareContextInput } from './chatContext';
@@ -64,6 +65,7 @@ function estimateNextContext(context: InputContext, chat: StudioChat, draft: Con
   const input = prepareContextInput(context, chat, model?.id ?? '', sentHistory, assets, research, mentions, candidates);
   const director = capabilitiesFor('director', input, settings);
   const counts = measureContext(directorMessages(input, director), director.tools);
+  if (model?.tulai?.chat.vision && imageCount) counts.project = (counts.project ?? 0) + imageCount * IMAGE_TOKEN_ESTIMATE;
   return { counts, imageCount, tooLarge: historyTooLarge(sentHistory) };
 }
 
@@ -143,7 +145,9 @@ export default function StudioContextMeter({ context, chat, draft, model, models
   function detail(): ReactNode {
     return <div className="studio-context-detail">
       {running && <UsageDetails usage={running} active={active} />}
-      {next && next.imageCount > 0 && <p className="studio-context-help">本轮 {next.imageCount} 张图片将由美术成员读取。</p>}
+      {next && next.imageCount > 0 && !model?.tulai?.chat.vision && <p className="studio-context-help">
+        {model?.tulai ? visionUnavailable : `本轮 ${next.imageCount} 张图片将由美术成员读取。`}
+      </p>}
       {summary && <div className="studio-context-summary-row">
         <span>已压缩 {summary.coveredMessages} 条消息</span>
         <Button size="xs" variant="ghost" onClick={() => { setExpanded(false); setError(''); setDialog('summary'); }}>查看摘要 <ChevronRight size={13} /></Button>
