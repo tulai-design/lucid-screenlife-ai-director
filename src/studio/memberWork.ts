@@ -4,6 +4,7 @@ import { isSpecialistRole, type SpecialistRole } from '../director/agentProtocol
 
 export function memberWorkStatus(message: ProjectMessage, running: boolean) {
   if (running) return message.assignedBy === 'owner' ? '收到你的点名' : '正在处理派工';
+  if (message.replyStatus === 'paused') return '已暂停';
   if (message.replyStatus === 'stopped') return '已停止';
   if (message.replyStatus === 'interrupted' || message.replyStatus === 'streaming') return '回复中断';
   if (message.handoff?.outcome?.status === 'REVISE') return '待返修';

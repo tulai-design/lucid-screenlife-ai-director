@@ -1,4 +1,5 @@
 import StudioModal from './StudioModal';
+import { AccountAvatar, useStudioWallet } from './TulaiOrders';
 import { MemberIcon, type Member } from './CrewPortrait';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Activity, Check, ChevronDown, Pencil, Plus, Settings2, Trash2, UserRoundMinus, Layers, X } from 'lucide-react';
@@ -44,6 +45,7 @@ export default function StudioTeam({ title, showActions, members, profiles, role
   const titleButton = useRef<HTMLButtonElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!open) { setEditing(false); setError(''); } }, [open]);
+  const user = useStudioWallet();
   const roster: Member[] = ['owner', 'director', ...members];
   const waiting = SPECIALIST_ROLES.filter(member => !members.includes(member));
 
@@ -156,6 +158,10 @@ export default function StudioTeam({ title, showActions, members, profiles, role
           <h3>群成员 <span>{roster.length}</span></h3>
           <ul className="studio-members-list" aria-label="已加入的成员">
             {roster.map(member => {
+              if (member === 'owner' && user) return <li key={member}>
+                <AccountAvatar user={user} />
+                <div><strong title={user.nickname}>{user.nickname}</strong><small>群主 · 你</small></div>
+              </li>;
               const role = member === 'owner' ? undefined : STUDIO_ROLES[member];
               const profile = member === 'owner' ? undefined : modelFor(member);
               const active = member !== 'owner' && working.has(member);

@@ -1,3 +1,4 @@
+import { tulaiWorkspace } from './demoConfig';
 import { Button } from '@/components/ui/button';
 import { messageUsages,summarizeRunUsage,tokenLabel,costLabel } from './runUsage';
 import { estimateTokens } from '../director/contextProtocol';
@@ -26,14 +27,14 @@ const timestamp = (ms?: number) => ms === undefined ? '—' : new Date(ms).toLoc
 function stepsFor(message: ProjectMessage, running: boolean): RunStep[] {
   const member = STUDIO_ROLES[message.member ?? 'director'].name;
   const state = message.failure || message.handoff?.state === 'blocked' || message.replyStatus === 'interrupted' ? 'failed'
-    : message.replyStatus === 'stopped' ? 'stopped' : message.replyStatus === 'streaming' ? running ? 'active' : 'failed' : 'done';
+    : message.replyStatus === 'stopped' || message.replyStatus === 'paused' ? 'stopped' : message.replyStatus === 'streaming' ? running ? 'active' : 'failed' : 'done';
   const usages = messageUsages(message);
   const summary = summarizeRunUsage([message]);
   const tokens = usages.length ? `${summary.estimated?'≈ ':''}${summary.input.toLocaleString()} 入 · ${summary.output.toLocaleString()} 出` : '未知';
   const models:RunStep[] = usages.map(usage=>{
     const diagnostic=message.modelRequests?.find(request=>request.id===usage.requestKey);
     return {id:usage.requestKey??`${message.id}:model:${usage.step}`,label:`${usage.resolvedModel??usage.model} · 第 ${usage.step+1} 步${usage.requestAttempt&&usage.requestAttempt>1?` · 尝试 ${usage.requestAttempt}`:''}`,kind:'model',
-      state:diagnostic?.status==='failed'?'failed':diagnostic?.status==='cancelled'?'stopped':usage.status==='streaming'?running?'active':'failed':usage.status==='interrupted'?'failed':'done',
+      state:diagnostic?.status==='failed'?'failed':diagnostic?.status==='cancelled'?'stopped':usage.status==='streaming'?running?'active':'failed':usage.status==='interrupted'?message.replyStatus==='paused'?'stopped':'failed':'done',
       start:diagnostic?.startedAt??usage.startedAt??message.startedAt,end:diagnostic?.endedAt??usage.endedAt,
       input:diagnostic?.request.text,output:diagnostic?.response?.text,tokens:tokenLabel(usage),cost:usage.cost?.status==='estimated'?`≈ ${costLabel(usage.cost.usd??0)}`:'未知',usage,diagnostic,
       error:diagnostic?.error?[diagnostic.error.message, diagnostic.error.cause, diagnostic.error.hint].filter(Boolean).join('\n\n'):undefined,
@@ -119,7 +120,7 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
     if(!selected)return;
     const diagnostic=selected.diagnostic;
     const content = JSON.stringify(diagnostic ?? { step: selected.label, state: selected.state, error: selected.error,
-      stack: selected.stack, input: selected.input, output: selected.output, tokens: selected.tokens, cost: selected.cost, upstream: selected.upstream }, null, 2);
+      stack: selected.stack, input: selected.input, output: selected.output, tokens: selected.tokens, cost: tulaiWorkspace ? undefined : selected.cost, upstream: selected.upstream }, null, 2);
     try{await navigator.clipboard.writeText(content);setCopyFeedback('已复制诊断信息');}catch{setCopyFeedback('复制失败');}
   }
 
@@ -153,9 +154,9 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
             {running && <Button variant="ghost" type="button" className="ui-ard-btn" onClick={onStop}><Square size={12} />停止</Button>}
           </span>
         </header>
-        <dl className="ui-ard-stats">
+        <dl className="ui-ard-stats" data-hosted={tulaiWorkspace || undefined}>
           <div className="ui-ard-stat"><dt>用时</dt><dd className="ui-ard-num">{duration(elapsed)}</dd></div>
-          <div className="ui-ard-stat"><dt>估算费用</dt><dd className="ui-ard-num">{cost}</dd><small>{totals.unknownCosts?`${totals.unknownCosts} 项未知`:'models.dev · USD'}</small></div>
+          {!tulaiWorkspace && <div className="ui-ard-stat"><dt>估算费用</dt><dd className="ui-ard-num">{cost}</dd><small>{totals.unknownCosts?`${totals.unknownCosts} 项未知`:'models.dev · USD'}</small></div>}
           <div className="ui-ard-stat"><dt>Token</dt><dd className="ui-ard-num">{tokens}</dd><small>{[totals.requests ? `${number.format(totals.input)} 入 / ${number.format(totals.output)} 出` : '', totals.estimated ? '含估算' : '', totals.missing ? `${totals.missing} 项缺失` : ''].filter(Boolean).join(' · ')}</small></div>
           <div className="ui-ard-stat" data-failed={failures > 0 || undefined}><dt>步骤</dt><dd className="ui-ard-num">{steps.length}{failures > 0 && ` · ${failures} 失败`}</dd>{failures > 0 && <small>{toolFailures} 次工具失败</small>}</div>
         </dl>
@@ -211,9 +212,11 @@ export default function StudioRunDetail({ messages, activeRoundId, active, now, 
       </div>
       <dl className="ui-ard-props"><dt>开始</dt><dd className="ui-ard-num">{selected.start !== undefined && origin !== undefined ? `+${duration(selected.start - origin)}` : '—'}</dd>
         <dt>用时</dt><dd className="ui-ard-num">{duration(selected.start !== undefined && (selected.end !== undefined || selected.state === 'active') ? (selected.end ?? now) - selected.start : undefined)}</dd>
-        <dt>Token</dt><dd className="ui-ard-num">{selected.tokens ?? '—'}</dd><dt>估算费用</dt><dd className="ui-ard-num">{selected.cost??'未知'}</dd></dl>
+        <dt>Token</dt><dd className="ui-ard-num">{selected.tokens ?? '—'}</dd>
+        {!tulaiWorkspace && <><dt>估算费用</dt><dd className="ui-ard-num">{selected.cost??'未知'}</dd></>}
+      </dl>
       {selected.tokenNote&&<p className="ui-ard-panel__sub">{selected.tokenNote}</p>}
-      {selected.usage?.cost&&<p className="ui-ard-panel__sub">{selected.usage.cost.status==='unknown'?selected.usage.cost.reason:`models.dev · ${selected.usage.cost.provider}/${selected.usage.cost.model} · ${selected.usage.cost.fetchedAt}`}<br/>{selected.usage.cost.notes.join('；')}</p>}
+      {!tulaiWorkspace && selected.usage?.cost&&<p className="ui-ard-panel__sub">{selected.usage.cost.status==='unknown'?selected.usage.cost.reason:`models.dev · ${selected.usage.cost.provider}/${selected.usage.cost.model} · ${selected.usage.cost.fetchedAt}`}<br/>{selected.usage.cost.notes.join('；')}</p>}
       {selected.upstream && <dl className="ui-ard-props">
         {selected.diagnostic && <><dt>协议</dt><dd>{selected.diagnostic.protocol}</dd></>}
         <dt>HTTP</dt><dd>{selected.upstream.httpStatus ?? '未收到响应'}</dd>

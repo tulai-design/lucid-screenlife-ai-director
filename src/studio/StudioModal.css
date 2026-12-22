@@ -95,9 +95,9 @@
 .studio-invite-list .studio-crew-role svg { width: 12px; height: 12px; stroke-width: 2.6; }
 .studio-members-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .studio-members-list li { display: flex; align-items: center; gap: 12px; padding-block: 8px; }
-.studio-members-list .studio-member-icon { width: 34px; height: 34px; }
+.studio-members-list :is(.studio-member-icon, .studio-account-avatar) { width: 34px; height: 34px; }
 .studio-members-list li > div { flex: 1; min-width: 0; }
-.studio-members-list strong { font-size: 14px; font-weight: 550; }
+.studio-members-list strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 550; }
 .studio-members-list small { display: block; color: var(--studio-muted); font-size: 12px; overflow-wrap: anywhere; }
 .studio-member-joined { color: var(--accent); font-size: 12px; }
 .studio-modal .studio-member-remove, .studio-modal .studio-chat-delete { width: 38px; height: 38px; border-radius: 50%; color: var(--studio-muted); }

@@ -30,7 +30,7 @@ export interface DesignPlan extends Pick<QueuedChatMessage, 'model' | 'reasoning
 export function planFields(plan: DesignPlan): PlanEdits {
   return { ...plan.sections, creativeIntent: plan.creativeBrief.creativeIntent, doNotDo: plan.creativeBrief.doNotDo.join('\n') };
 }
-export interface DesignChange { revision: number; edits: PlanEdits; shoot: boolean }
+export interface DesignChange { revision: number; edits: PlanEdits; shoot: boolean; tulaiTerms?: QueuedChatMessage['tulaiTerms'] }
 export interface DesignPick { planId: string; revision: number }
 export class DesignConflict extends Error {
   constructor(readonly latest: DesignPlan, readonly conflicts: PlanField[]) {
@@ -140,7 +140,7 @@ export async function saveDesignPlan(projectId: string, chatId: string, planId: 
       for (const ref of Object.values(refs)) await currentArtifact(tx, ref);
       let messageQueue = current.messageQueue;
       if (change.shoot) {
-        const entry: QueuedChatMessage = { id: crypto.randomUUID(), version: 0, model: live.model, reasoningEffort: live.reasoningEffort,
+        const entry: QueuedChatMessage = { id: crypto.randomUUID(), version: 0, model: live.model, reasoningEffort: live.reasoningEffort, tulaiTerms: change.tulaiTerms,
           text: `按第 ${versions.length} 版拍摄方案开拍。`, sources: [], files: [], designPick: { planId, revision: versions.length } };
         versions[versions.length - 1] = { ...version, continuationId: entry.id };
         messageQueue = { ...messageQueue, items: [entry, ...messageQueue?.items ?? []], paused: undefined };

@@ -1,7 +1,6 @@
 import { demoWorkspace, studioPreferences, tulaiWorkspace, studioIdentity } from './demoConfig';
-import { rateText } from '../director/tulai';
-import { ReplyCredits } from './TulaiOrders';
-import { ReviewCancelled } from './tulaiOrderStore';
+import { chatTerms, CreditPause, maximumCharge, type ChatTerms } from '../director/tulai';
+import { CreditNotice, useStudioWallet } from './TulaiOrders';
 import { demoScripts, guide, sampleProject } from './demoFlow';
 import DemoGuide from './DemoGuide';
 import { productionStageFor } from '../stages/production';
@@ -179,7 +178,7 @@ interface Props {
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
   onDecision(id: string, status: CutAction, expected: NonNullable<ProjectMessage['proposal']>): Promise<unknown>;
   onSaveDesign(id: string, change: DesignChange): Promise<StudioChat>;
-  onManuscriptDecision(id: string, action: DraftAction, card: NonNullable<ProjectMessage['manuscriptProposal']>): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
+  onManuscriptDecision(id: string, action: DraftAction, card: NonNullable<ProjectMessage['manuscriptProposal']>, terms?: ChatTerms[]): Promise<{ episode: StudioEpisode; chat: StudioChat }>;
   onPreview(script: string, options: { framing?: StageFraming; throughLine?: number; cutVersion?: number; positionMs?: number }): void;
   onViewScript(): void;
   onSaveExample?(base: StudioEpisode, script: string): Promise<StudioEpisode>;
@@ -380,7 +379,7 @@ export default function DirectorConversation({
   const selectorOptions = models.map(profile => {
     const levels = modelReasoning(profile)?.efforts ?? [];
     const defaultEffort = supportedEffort(profile, profile.reasoningEffort);
-    return { id: profile.id, name: profile.label, description: profile.tulai ? rateText(profile.tulai.rate) : profile.model, status: profile.configured ? undefined : '待连接',
+    return { id: profile.id, name: profile.label, description: profile.tulai ? undefined : profile.model, status: profile.configured ? undefined : '待连接',
       icon: <StudioModelIcon model={profile.model} />,
       defaultEffort: effortFor(profile) ?? defaultEffort ?? 'default',
       efforts: [{ id: 'default', label: '自动', hint: '使用模型和接口的默认思考强度。' },
@@ -415,6 +414,15 @@ export default function DirectorConversation({
   const [detailCutId, setDetailCutId] = useState<string>();
   const [compareCutId, setCompareCutId] = useState<string>();
   const recoveryRuns = useRecoveryRuns(project.id, chat.id, active, chat.updatedAt);
+  const [compactPause, setCompactPause] = useState<string>();
+  const recovery = recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status));
+  const wallet = useStudioWallet();
+  const paused = tulaiWorkspace && !active && recovery?.status === 'paused' && Boolean(recovery.pausedTier);
+  const pausedTier = paused ? models.find(profile => profile.id === recovery.pausedTier)?.tulai : undefined;
+  const low = Boolean(!active && wallet && model?.tulai && wallet.available < maximumCharge(model.tulai.rate));
+  const needCredits = pausedTier && wallet ? wallet.available < maximumCharge(pausedTier.rate) : low;
+  const summaryTier = compactPause && models.find(profile => profile.id === compactPause)?.tulai;
+  const summaryLow = Boolean(!active && wallet && summaryTier && wallet.available < maximumCharge(summaryTier.rate));
   const backgroundRuns = new Set(recoveryRuns.filter(row => row.status === 'background').map(row => row.id));
   const drafts = useMemo(() => reviewVersions(conversation, resources, episode), [conversation, resources, episode]);
   const cutVersions = useMemo(() => new Map(conversation.filter(item => item.proposal?.roughCut).map((item, i) => [item.id, i + 1])), [conversation]);
@@ -513,15 +521,26 @@ export default function DirectorConversation({
     onNotice(`已将${STUDIO_ROLES[member].name}移出群聊`);
   }
 
+  function termsFor(id: string) {
+    if (tulaiWorkspace) return chatTerms(models, id, chatRoles(roles, chat));
+  }
+
   function resumeRun(record:RecoveryRun) {
     setError('');
     const snapshot=record.snapshot;if(!snapshot)return;
     if(!models.find(profile=>profile.id===snapshot.profileId)?.configured){setError('原任务模型尚未连接，请先恢复模型配置');return;}
-    runs.start(chat.id,(signal,publish)=>runDirectorConversation({text:snapshot.messages.at(-1)?.text??'继续原任务',model:snapshot.profileId,sources:[],files:[]},{...context,resumeId:record.id,reasoningEffort:effortFor(models.find(profile=>profile.id===snapshot.profileId)),onAddFiles,onGeneratedImage,onSaveManuscript,onWorkspace,onCommit},signal,publish));
+    runs.start(chat.id, (signal, publish) => runDirectorConversation({
+      text: snapshot.messages.at(-1)?.text ?? '继续原任务', model: snapshot.profileId, sources: [], files: [],
+    }, {
+      ...context, resumeId: record.id, tulaiTerms: termsFor(snapshot.profileId),
+      reasoningEffort: effortFor(models.find(profile => profile.id === snapshot.profileId)),
+      onAddFiles, onGeneratedImage, onSaveManuscript, onWorkspace, onCommit,
+    }, signal, publish));
   }
 
   function send(message: ComposerMessage) {
     setError('');
+    setCompactPause(undefined);
     const started = !waitingForVisual(chat, message) && runs.start(chat.id, async (signal, publish) => {
       if (!models.find(profile => profile.id === message.model)?.configured) {
         publish({ error: '所选模型尚未连接，请打开模型设置。', unsent: { text: message.text, files: message.files } });
@@ -536,7 +555,7 @@ export default function DirectorConversation({
         return { sent: false, status: 'failed' };
       }
       return runDirectorConversation(message, {
-        ...context,
+        ...context, tulaiTerms: termsFor(message.model),
         reasoningEffort: effortFor(models.find(profile => profile.id === message.model)),
         onAddFiles, onGeneratedImage, onSaveManuscript, onWorkspace, onCommit,
       }, signal, publish);
@@ -550,7 +569,7 @@ export default function DirectorConversation({
     setError('');
     const profile = models.find(item => item.id === message.model);
     const effort = effortFor(profile) ?? supportedEffort(profile, profile?.reasoningEffort) ?? 'default';
-    return messageQueues.enqueue(chat, message, effort, mode === 'immediate');
+    return messageQueues.enqueue(chat, message, effort, mode === 'immediate', termsFor(message.model));
   }
 
   async function queueAction(action: () => Promise<unknown>) {
@@ -594,12 +613,15 @@ export default function DirectorConversation({
 
   function compress(profile: ModelProfile) {
     setError('');
+    setCompactPause(undefined);
     runs.start(chat.id, async (signal, publish) => {
       try {
         await compactChat(chat, profile.id, profile.contextWindow, signal,
-          (completed, total) => publish({ compacting: { completed, total } }), requestCompaction, onCommit);
+          (completed, total) => publish({ compacting: { completed, total } }),
+          (input, signal) => requestCompaction(input, signal, chatTerms([profile], profile.id)), onCommit);
       } catch (failure) {
-        if (!(failure instanceof ReviewCancelled)) throw failure;
+        if (!(failure instanceof CreditPause)) throw failure;
+        setCompactPause(failure.tierId);
       }
     });
   }
@@ -685,7 +707,7 @@ export default function DirectorConversation({
     setApplying(true);
     setError('');
     try {
-      await onManuscriptDecision(message.id, action, message.manuscriptProposal);
+      await onManuscriptDecision(message.id, action, message.manuscriptProposal, termsFor(message.manuscriptProposal.model));
       if (action !== 'rejected') signalDelivery(message.id);
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '无法处理定稿建议'); }
@@ -750,7 +772,6 @@ export default function DirectorConversation({
       <MemberIcon member={member} working={streaming} animated={streaming} />
       <strong>{STUDIO_ROLES[member].name}</strong>
       {item.modelLabel && <span className="studio-byline-model">{item.modelLabel}</span>}
-      {tulaiWorkspace && !streaming && item.modelUsage && <ReplyCredits usage={item.modelUsage} />}
       {!streaming && copyText?.trim() && <Button variant="ghost" size="icon-xs" className="studio-message-copy"
         aria-label={copied ? '已复制' : '复制回复'} title={copied ? '已复制' : '复制回复'}
         onClick={() => void copyReply(item.id, copyText)}>
@@ -916,7 +937,7 @@ export default function DirectorConversation({
         approval={approval} asset={assets.find(asset => `asset:${asset.id}` === approval.target.id)} busy={active}
         onDecision={async (action, reason) => {
           if ((action === 'cut' || action === 'redo') && !model?.configured) { onSettings(); return; }
-          await decideVisualApproval(approval, action, reason, model?.id);
+          await decideVisualApproval(approval, action, reason, model?.id, model && termsFor(model.id));
           await onCommit(stored => stored);
           if (action === 'select' || action === 'cut') signalDelivery(item.id);
         }} />)}
@@ -939,7 +960,7 @@ export default function DirectorConversation({
       {interrupted && <p className="studio-review-state">回复中断，已保留收到的内容</p>}
       {item.designPlan && <DesignPlanCard key={item.id} plan={item.designPlan} busy={active || applying}
         onSave={async change => {
-          const saved = await onSaveDesign(item.id, change);
+          const saved = await onSaveDesign(item.id, { ...change, tulaiTerms: termsFor(item.designPlan!.model) });
           signalDelivery(item.id);
           return saved.messages.find(entry => entry.id === item.id)!.designPlan!;
         }} />}
@@ -1104,7 +1125,7 @@ export default function DirectorConversation({
             }
             return messageQueues.edit(chat, id, text, mentioned);
           })} />
-        <AIComposer className="studio-composer" defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
+        <AIComposer className="studio-composer" sendDisabled={low} defaultValue={draft?.text ?? ''} defaultFiles={draft?.files} onDraftChange={next => { setContextDraft(next); onDraftChange(next); }}
           fieldBackdrop={fieldBackdrop} fieldOverlay={<>{fieldOverlay}{shot && <ShotQuote shot={shot} assets={assets} onRemove={() => onPinShot()} />}</>}
           example={guiding && !active && !queue?.items.length ? guide[guideStep]?.prompt : undefined}
           suggestion={activeSuggestion} onSuggestionUsed={() => { if (suggestion) onSuggestionUsed(); setLocalSeed(undefined); }}
@@ -1121,7 +1142,10 @@ export default function DirectorConversation({
                 if (cut) { jumpToMessage(cut.id); setActiveCut(cut.id); }
               }} />}
             {!guiding && dubbingCard}
-            <RunRecovery record={recoveryRuns.find(row => !['completed', 'superseded', 'background'].includes(row.status))} active={active} messages={conversation} onResume={resumeRun} />
+            {paused ? <CreditNotice low={needCredits} onResume={() => resumeRun(recovery)} /> : <>
+              <RunRecovery record={recovery} active={active} messages={conversation} onResume={resumeRun} />
+              {(low || summaryLow) && <CreditNotice low />}
+            </>}
             {active && working.size > 0 && <div className="studio-working-bar" aria-label="正在协作的成员">
               {[...working].map(role => <Button key={role} variant="outline" size="xs" className="studio-working-chip"
                 aria-current={role === activeRole || undefined}
@@ -1147,7 +1171,7 @@ export default function DirectorConversation({
           </div>}
           placeholder={conversation.length ? '发消息给创作群…' : demoWorkspace ? '试试「换个悬疑结尾」，或点「舞台」播放示例…' : '聊聊你想拍的故事，输入 @ 点名成员或引用素材…'}
           accept={ASSET_TYPES.join(',')} maxFiles={6} maxFileSize={MAX_PROJECT_ASSET_BYTES}
-          status={status} runStartedAt={runs.current?.startedAt} activityLabel={activityLabel}
+          status={paused ? 'paused' : status} runStartedAt={runs.current?.startedAt} activityLabel={activityLabel}
           restoreDraft={runs.current?.unsent} onDraftRestored={() => runs.clearUnsent(chat.id)}
           onSubmit={message => {
             send({ ...message, text: withShot(message.text, shot) });

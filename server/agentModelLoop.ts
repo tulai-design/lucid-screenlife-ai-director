@@ -59,7 +59,7 @@ export async function streamReply(
       const toolCalls = (result.toolCalls ?? []).map(call => ({
         id: call.id, type: 'function' as const, function: { name: call.name, arguments: JSON.stringify(call.arguments) },
       }));
-      usage = { ...usage, status: 'complete', tulai: { order: result.id, units: result.charged },
+      usage = { ...usage, status: 'complete',
         reportedInputTokens: result.usage?.input, reportedOutputTokens: result.usage?.output };
       return { content: result.text ?? '', text, toolCalls, continuation: {}, finishReason: result.finishReason ?? null };
     } finally {

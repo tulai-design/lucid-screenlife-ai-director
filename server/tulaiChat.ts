@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { maximumCharge, maxTurnUnits, type TulaiEvent, type TulaiTier, type TurnReview } from '../src/director/tulai.ts';
+import { CreditPause, maximumCharge, maxTurnUnits, selectedTiers, tierTerms, type TulaiEvent, type TulaiTier } from '../src/director/tulai.ts';
 import type { AgentTool } from '../src/director/agentPrompts.ts';
 import type { ModelProfile, RoleSettings } from '../src/director/agentProtocol.ts';
 import type { ChatDelivery, ChatQuote, ChatRequest, Message } from './tulaiClient.ts';
@@ -13,9 +13,7 @@ export type TulaiInvocation = (messages: ProviderMessage[], tools: AgentTool[] |
   onText: (delta: string) => void) => Promise<ChatDelivery>;
 type Send = (event: TulaiEvent) => void;
 const disconnected = '创作授权已失效，请重新连接图来账号。';
-const changed = '档位或价格已变化，请刷新后重新确认。';
-const exhausted = '本轮剩余额度不足以发起下一次调用，已停止。';
-const insufficient = '可用积分不足，请到图来账号中心查看余额。';
+const changed = '档位或价格已变化，请刷新档位后重新选择。';
 const missing = '此档位已停用或暂不支持工具调用，请重新选择。';
 
 // This list is shared by the HTTP entry and the agent. New standalone
@@ -24,15 +22,21 @@ export function tulaiRoute(method: string | undefined, path: string) {
   if (method === 'GET' && (path === '/config' || path === '/tools')) return 'catalog';
   if (method === 'GET' && path === '/receipts') return 'verified';
   if (method === 'POST' && (path === '/run' || path === '/context/compact' ||
-      /^\/(?:review|stage-check|workspace-receipt|manuscript-save)\/[a-f0-9-]{36}$/.test(path))) return 'verified';
+      /^\/(?:stage-check|workspace-receipt|manuscript-save)\/[a-f0-9-]{36}$/.test(path))) return 'verified';
 }
 
-function explain(error: unknown) {
-  if (error instanceof BodyError) return error;
+function needsCredits(error: unknown) {
+  const code = (error as { message?: string } | null)?.message;
+  return code === 'CREDITS_LOW' || code === 'TURN_LIMIT_EXCEEDED';
+}
+
+function explain(error: unknown, tierId?: string) {
+  if (error instanceof BodyError || error instanceof CreditPause) return error;
   const failure = error as { message?: string; status?: number; name?: string };
+  if (tierId && needsCredits(error)) return new CreditPause(tierId);
   const message = ({
-    TASK_DENIED: disconnected, LOGIN_REQUIRED: disconnected, CREDITS_LOW: insufficient,
-    TURN_LIMIT_EXCEEDED: exhausted, TURN_LIMIT_CHANGED: exhausted, TASK_CHANGED: changed,
+    TASK_DENIED: disconnected, LOGIN_REQUIRED: disconnected,
+    TURN_LIMIT_CHANGED: changed, TASK_CHANGED: changed,
     GENERATION_UNAVAILABLE: missing, TOOLS_UNAVAILABLE: missing,
     QUOTE_EXPIRED: '报价已过期，请重新发起。', RATE_LIMITED: '请求较多，请稍后再试。',
   } as Record<string, string>)[failure?.message ?? ''];
@@ -93,7 +97,7 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
     let quote: ChatQuote | undefined;
     let submitted = false;
     const receipt = (status: 'pending' | 'delivered' | 'closed', row?: ChatDelivery) => {
-      send({ type: 'tulai-receipt', order: quote!.id, tier: tier.tier, turn: turnId, status,
+      send({ type: 'tulai-receipt', order: quote!.id, createdAt: row?.createdAt, tier: tier.tier, turn: turnId, status,
         charged: row?.charged ?? 0, total: row?.turn.charged ?? quote!.turn.charged });
     };
     try {
@@ -102,8 +106,7 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
       quote = await client.quoteChat(request);
       if (!validReceipt(quote, tier, request) || quote.requestKey !== request.requestKey || quote.uid !== identity.uid ||
         !(Date.parse(quote.expiresAt) > Date.now())) throw new BodyError(changed);
-      if (quote.units > quote.turn.remaining) throw new BodyError(exhausted);
-      if (quote.units > quote.available) throw new BodyError(insufficient);
+      if (quote.units > quote.turn.remaining || quote.units > quote.available) throw new CreditPause(tier.id);
       signal.throwIfAborted();
       if (identity.expiresAt <= Date.now()) throw new BodyError(disconnected);
       receipt('pending');
@@ -111,6 +114,7 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
       let row: ChatDelivery;
       try { row = await client.confirmChat({ ...request, quoteId: quote.id }); }
       catch (error) {
+        if (needsCredits(error)) throw error;
         // The server might have accepted the charge before the response was lost.
         // Never resubmit a confirmation or synthesize a new order to find out.
         signal.throwIfAborted();
@@ -152,7 +156,9 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
         }).catch(() => {});
       }
       signal.throwIfAborted();
-      throw explain(error);
+      const failure = explain(error, tier.id);
+      if (failure instanceof CreditPause) send({ type: 'tulai-paused', reason: 'credits', tierId: tier.id });
+      throw failure;
     }
   };
 }
@@ -162,10 +168,7 @@ export function hostedProfile(tulai: TulaiTier): ModelProfile {
     contextWindow: tulai.chat.context, tulai };
 }
 
-// Each handler owns a single session's pending reviews. The stream that asked
-// for approval is the only holder of the associated request and role choices.
 export function createTulaiChat(session: StudioSession) {
-  const pending = new Map<string, { review: TurnReview; finish: (limit: number) => void }>();
   const { identity, lifetime } = session;
   async function list(): Promise<TulaiTier[]> {
     if (!identity.tasks) return [];
@@ -178,48 +181,28 @@ export function createTulaiChat(session: StudioSession) {
         .map(({ id, tier, deliveryVersion, rate, chat }) => ({ id, tier, deliveryVersion, rate, chat }));
     } catch (error) { throw explain(error); }
   }
-  function decide(id: string, value: unknown) {
-    const entry = pending.get(id);
-    if (!entry || lifetime.signal.aborted || entry.review.expiresAt <= Date.now()) throw new BodyError('本轮确认已失效。', 410);
-    const limit = (value as { limit?: number } | null)?.limit;
-    const first = maximumCharge(entry.review.tiers[0].rate);
-    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0 || limit > maxTurnUnits ||
-        limit > entry.review.available || (limit && (limit < first || entry.review.kind === 'summary' && limit !== first))) {
-      throw new BodyError('请核对本轮积分上限。');
-    }
-    entry.finish(limit);
-  }
-  async function prepare(id: string, roles: RoleSettings | undefined, kind: TurnReview['kind'], send: Send, parent: AbortSignal) {
+  async function prepare(id: string, roles: RoleSettings | undefined, terms: unknown, send: Send, parent: AbortSignal) {
     const signal = AbortSignal.any([parent, lifetime.signal]);
     signal.throwIfAborted();
     if (!identity.tasks || identity.expiresAt <= Date.now()) throw new BodyError(disconnected);
-    const ids = new Set([id]);
-    for (const [member, config] of Object.entries(roles ?? {})) if (member !== 'director' && config?.profileId) ids.add(config.profileId);
+    const ids = selectedTiers(id, roles);
     const available = await list();
-    const tiers = [...ids].map(service => {
+    const tiers = ids.map(service => {
       const tier = available.find(t => t.id === service);
       if (!tier) throw new BodyError(missing);
       return tier;
     });
     signal.throwIfAborted();
-    if (pending.size >= 8) throw new BodyError('请先处理正在等待确认的对话。');
-    const review: TurnReview = { type: 'tulai-review', kind, id: randomUUID(), tiers, available: identity.available,
-      expiresAt: Math.min(Date.now() + 120_000, identity.expiresAt) };
-    const limit = await new Promise<number>(resolve => {
-      const finish = (limit: number) => {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', cancel);
-        pending.delete(review.id);
-        resolve(limit);
-      };
-      const cancel = () => finish(0);
-      const timer = setTimeout(cancel, review.expiresAt - Date.now());
-      signal.addEventListener('abort', cancel, { once: true });
-      pending.set(review.id, { review, finish });
-      send(review);
-    });
-    signal.throwIfAborted();
-    if (!limit) throw new BodyError('未确认本轮用分，已取消。');
+    // A send uses the terms shown in that tab, never a silently updated
+    // tariff. No client-supplied balance or ceiling authorizes a charge.
+    if (!isDeepStrictEqual(terms, tiers.map(tierTerms))) throw new BodyError(changed);
+    const limit = Math.min(identity.available, maxTurnUnits);
+    if (!Number.isSafeInteger(limit) || limit < maximumCharge(tiers[0].rate)) {
+      send({ type: 'tulai-paused', reason: 'credits', tierId: id });
+      throw new CreditPause(id);
+    }
+    // The SDK groups all tool steps and crew members under one immutable
+    // wallet snapshot. Each quote/confirmation still checks live funds.
     const turn = randomUUID();
     return new Map<string, Provider>(tiers.map(tier => [tier.id, {
       ...hostedProfile(tier), apiKey: '', createdAt: Date.now(),
@@ -232,13 +215,13 @@ export function createTulaiChat(session: StudioSession) {
       const { tasks } = await session.client.tasks({ action: 'list' });
       lifetime.signal.throwIfAborted();
       const items = tasks.flatMap(row => row.kind === 'chat' && row.productId === 'lucid' && row.turn ? [{
-        type: 'tulai-receipt', order: row.id, tier: row.tier, turn: row.turn.id,
+        type: 'tulai-receipt', order: row.id, createdAt: row.createdAt, tier: row.tier, turn: row.turn.id,
         status: row.refundedAt ? 'refunded' : row.status === 'delivered' ? 'delivered' :
           ['stopped', 'failed', 'cancelled'].includes(row.status) ? 'closed' : 'pending',
         charged: row.charged, total: row.turn.charged,
       }] : []);
-      return { items, available: identity.available };
+      return { items, available: identity.available, sharedUnits: identity.sharedUnits, exclusiveUnits: identity.exclusiveUnits };
     } catch (error) { throw explain(error); }
   }
-  return { list, decide, prepare, receipts };
+  return { list, prepare, receipts };
 }

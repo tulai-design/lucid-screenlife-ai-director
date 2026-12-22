@@ -7,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { creditText, TULAI_PORTRAITS, type PortraitCommand, type PortraitQuote, type PortraitStatus, type PortraitTier } from '../director/tulai';
 import { directorFetch, studioIdentity, workspaceKey } from './demoConfig';
+import { refreshWallet } from './tulaiOrderStore';
+import { useStudioWallet } from './TulaiOrders';
 import { beginTulai } from './tulaiSession';
 import { forgetPortrait, portraitJobs, readPortrait, rememberPortrait, storePortrait,
   type PortraitJob, type PortraitScope } from './tulaiPortraitJobs';
@@ -44,13 +46,17 @@ async function request(command?: PortraitCommand, signal?: AbortSignal) {
 async function check(job: PortraitJob, command: PortraitCommand, signal?: AbortSignal) {
   const row: PortraitStatus = await (await request(command, signal)).json();
   if (row.id !== job.order || row.serviceId !== job.serviceId) throw Error('原单与当前立绘不匹配。');
+  if (command.action === 'confirm' || command.action === 'cancel' ||
+      command.action === 'details' && !['queued', 'running', 'submitting', 'receiving'].includes(row.status)) {
+    void refreshWallet().catch(() => {});
+  }
   return row;
 }
 
 export function PortraitDialog({ target, close, onQueued }: {
   target: Target; close(): void; onQueued(job: PortraitJob, status?: PortraitStatus): void;
 }) {
-  const account = studioIdentity()!;
+  const account = useStudioWallet()!;
   const [text, setText] = useState(() => draft(target.projectId));
   const [tiers, setTiers] = useState<PortraitTier[]>();
   const [tierId, setTier] = useState('');

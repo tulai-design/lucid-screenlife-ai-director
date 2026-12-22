@@ -122,6 +122,7 @@ export function useMessageQueues(input: Inputs) {
       const flight = runs.start(scope.id, (runSignal, publish) => runDirectorConversation(entry, {
         chatId:scope.id, project, episode, assets, bundled: bundledAgentAssets(project), resources, manuscriptEpisodes, framing, videoExport,
         roles, skills, disabledSkills, onWorkspace, reasoningEffort: entry.reasoningEffort,
+        tulaiTerms: entry.tulaiTerms,
         onAddFiles: files => projects.addFiles(scope.projectId, files),
         onGeneratedImage: image => projects.addGeneratedImage(scope.projectId, image),
         onSaveManuscript: (messageId, saveId, draft) => projects.saveManuscript(scope.projectId, scope.id, messageId, saveId, draft),
@@ -148,7 +149,8 @@ export function useMessageQueues(input: Inputs) {
     }
   }, [input.projects.chats, input.projects.episodes, input.modelsAvailable, input.profiles]);
 
-  async function enqueue(scope: ChatScope, message: ComposerMessage, reasoningEffort: QueuedReasoning | undefined, immediate: boolean) {
+  async function enqueue(scope: ChatScope, message: ComposerMessage, reasoningEffort: QueuedReasoning | undefined, immediate: boolean,
+    tulaiTerms?: QueuedChatMessage['tulaiTerms']) {
     if (message.text.trim().length > MAX_CHAT_MESSAGE_LENGTH) throw new Error(`每条群聊消息最多 ${MAX_CHAT_MESSAGE_LENGTH} 字符。`);
     const { profiles, projects, runs } = current.current;
     const problem = modelProblem(profiles, message.model, reasoningEffort);
@@ -159,7 +161,7 @@ export function useMessageQueues(input: Inputs) {
     for (const file of message.files) {
       if (!isSupportedAsset(file.type) || !file.size || file.size > MAX_PROJECT_ASSET_BYTES) throw new Error(`请检查 ${file.name} 的格式和大小。`);
     }
-    const entry = { ...message, id: crypto.randomUUID(), version: 0, reasoningEffort,
+    const entry = { ...message, tulaiTerms, id: crypto.randomUUID(), version: 0, reasoningEffort,
       sources: message.sources.map(({ image: _image, ...source }) => source) };
     const running = runs.wait(scope.id);
     await projects.updateMessageQueue(scope, queue => putQueuedMessage(queue, entry, immediate));

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { STUDIO_AUTH_PATH, STUDIO_SESSION_PATH, STUDIO_SESSION_REQUIRED, studioLoginUrl, studioReturnPath } from '../src/director/studioAuth.ts';
-import { TULAI_AUTH, TULAI_CALLBACK, TULAI_VIEW, type StudioIdentity } from '../src/director/tulai.ts';
+import { TULAI_AUTH, TULAI_CALLBACK, TULAI_PICTURE, TULAI_VIEW, type StudioIdentity } from '../src/director/tulai.ts';
 import { json, readJson } from './localHttp.ts';
 import type { Connect, Login, ProductOptions, ProductSession, TulaiUser } from './tulaiClient.ts';
 
@@ -30,6 +30,10 @@ function redirect(response: ServerResponse, location: string) {
 function required(response: ServerResponse) {
   json(response, 401, { code: STUDIO_SESSION_REQUIRED, message: '请重新登录图来账号。' });
 }
+function wallet({ benefits }: TulaiUser) {
+  return { available: benefits.totalUnits, sharedUnits: benefits.sharedUnits, exclusiveUnits: benefits.exclusiveUnits };
+}
+
 function unavailable(response: ServerResponse) {
   json(response, 503, { message: '图来账号暂时无法连接，请稍后重试。' });
 }
@@ -76,7 +80,7 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
     if (!session || request.headers[TULAI_VIEW] !== session.identity.view) { required(response); return; }
     return session;
   }
-  async function verify(request: IncomingMessage, response: ServerResponse, requireView = true) {
+  async function resolveSession(request: IncomingMessage, response: ServerResponse, requireView: boolean) {
     const s = active(request);
     if (!s || (requireView && request.headers[TULAI_VIEW] !== s.identity.view)) { required(response); return; }
     try {
@@ -89,8 +93,8 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
       const user = await checking;
       if (active(request) === s && workspace(user) === s.identity.workspace && user.uid === s.identity.uid && user.tasks === s.identity.tasks) {
         s.identity.nickname = user.nickname;
-        s.identity.available = user.benefits.totalUnits;
-        return s;
+        Object.assign(s.identity, wallet(user));
+        return { session: s, user };
       }
     } catch (error) {
       if ((error as { status?: number })?.status === 429) {
@@ -101,6 +105,9 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
     }
     forget(cookie(request, sessionName));
     required(response);
+  }
+  async function verify(request: IncomingMessage, response: ServerResponse) {
+    return (await resolveSession(request, response, true))?.session;
   }
   async function begin(request: IncomingMessage, response: ServerResponse) {
     const body = await readJson(request, 4096) as { next?: unknown; tasks?: unknown; renew?: unknown } | null;
@@ -153,7 +160,7 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
       const seconds = Math.floor((client.expiresAt - Date.now()) / 1000);
       if (seconds <= 0 || active(request) !== prior || user.tasks !== flow.tasks ||
           (prior && (prior.identity.workspace !== space || prior.identity.uid !== user.uid))) throw Error('账号或权限已变化');
-      const identity = { uid: user.uid, nickname: user.nickname, workspace: space, tasks: user.tasks, available: user.benefits.totalUnits, account: options.origin,
+      const identity = { uid: user.uid, nickname: user.nickname, workspace: space, tasks: user.tasks, ...wallet(user), account: options.origin,
         view: randomUUID(), expiresAt: client.expiresAt };
       const key = opaque();
       forget(cookie(request, sessionName));
@@ -169,10 +176,19 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
     if (request.method === 'GET' && path === TULAI_CALLBACK) return complete(request, response, query);
     if (request.method === 'POST' && path === TULAI_AUTH + '/begin') return begin(request, response);
     if (request.method === 'GET' && path === STUDIO_SESSION_PATH) {
-      const s = await verify(request, response, false);
-      if (!s) return;
-      json(response, 200, s.identity);
-      delete s.identity.notice;
+      const resolved = await resolveSession(request, response, false);
+      if (!resolved) return;
+      const { session, user } = resolved;
+      // The SDK already selects the product photo or the account default.
+      // Don't retain uploads in server sessions or send them on every heartbeat.
+      const { avatar, picture } = user;
+      const display: StudioIdentity = { ...session.identity, avatar };
+      if (avatar === 'custom' && picture && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(picture)) {
+        display.pictureKey = createHash('sha256').update(display.view).update(picture).digest('hex');
+        if (request.headers[TULAI_PICTURE] !== display.pictureKey) display.picture = picture;
+      }
+      json(response, 200, display);
+      delete session.identity.notice;
       return;
     }
     if (request.method === 'POST' && path === TULAI_AUTH + '/enter') {

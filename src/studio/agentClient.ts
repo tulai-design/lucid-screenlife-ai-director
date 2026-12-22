@@ -1,6 +1,6 @@
 import { directorFetch, demoWorkspace, tulaiWorkspace } from './demoConfig.ts';
-import { recordReceipt, requestReview, ReviewCancelled } from './tulaiOrderStore.ts';
-import type { TulaiEvent } from '../director/tulai.ts';
+import { recordReceipt, refreshWallet } from './tulaiOrderStore.ts';
+import { CreditPause, type ChatTerms, type TulaiEvent } from '../director/tulai.ts';
 import { DEFAULT_IMAGE_OPTIONS, SEARCH_SERVICES } from '../director/capabilities.ts';
 import type { ReceiptBinding } from '../director/recoveryProtocol.ts';
 import { PRODUCTION_PROTOCOL } from '../director/productionContract.ts';
@@ -166,27 +166,29 @@ export async function recoverImage(taskId: string, signal: AbortSignal) {
   return image;
 }
 
-export async function requestCompaction(input: CompactionInput, signal: AbortSignal) {
+export async function requestCompaction(input: CompactionInput, signal: AbortSignal, terms?: ChatTerms[]) {
   let result: CompactionResult | undefined;
   await requestAgentEvents('/context/compact', input, signal, event => {
     if (event.type === 'context-summary') result = event.result;
-  });
+  }, terms);
   if (!result) throw new Error('导演服务未返回完整摘要');
   return result;
 }
 
-export async function requestDirector(input: AgentInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {
-  return requestAgentEvents('/run', input, signal, onUpdate);
+export async function requestDirector(input: AgentInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>, terms?: ChatTerms[]) {
+  return requestAgentEvents('/run', input, signal, onUpdate, terms);
 }
 
-async function requestAgentEvents(path: string, input: AgentInput | CompactionInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>) {
-  const response = await directorFetch(`${AGENT_PATH}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
+async function requestAgentEvents(path: string, input: AgentInput | CompactionInput, signal: AbortSignal, onUpdate: (event: DirectorUpdate) => void | Promise<void>, terms?: ChatTerms[]) {
+  const body = tulaiWorkspace ? { ...input, tulaiTerms: terms } : input;
+  const response = await directorFetch(`${AGENT_PATH}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
   if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
     await readResponse(response);
     throw new Error('导演服务返回了未知格式');
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   const pending = new Set<Promise<void>>();
+  let walletChanged = false;
   let updateFailed = false;
   let updateError: unknown;
   let partial: string[] = [];
@@ -209,17 +211,11 @@ async function requestAgentEvents(path: string, input: AgentInput | CompactionIn
         if (!line) continue;
         if (updateFailed) throw updateError;
         const event: AgentEvent | TulaiEvent = JSON.parse(line);
-        if (event.type === 'tulai-review' || event.type === 'tulai-receipt') {
+        if (event.type === 'tulai-paused' || event.type === 'tulai-receipt') {
           if (!tulaiWorkspace) throw Error('当前工作区无法使用图来积分。');
-          if (event.type === 'tulai-receipt') { recordReceipt(event); continue; }
-          const subject = 'messages' in input ? input.messages.at(-1)?.text ?? input.title : '整理历史对话';
-          const limit = await requestReview(event, subject, signal);
-          signal.throwIfAborted();
-          const decision = await directorFetch(`${AGENT_PATH}/review/${encodeURIComponent(event.id)}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit }), signal,
-          });
-          if (!limit && (decision.ok || decision.status === 410)) throw new ReviewCancelled();
-          await readResponse(decision);
+          walletChanged = true;
+          if (event.type === 'tulai-paused') throw new CreditPause(event.tierId);
+          recordReceipt(event);
           continue;
         }
         if (event.type === 'done') {
@@ -244,6 +240,7 @@ async function requestAgentEvents(path: string, input: AgentInput | CompactionIn
     }
   } finally {
     await reader.cancel().catch(() => {});
+    if (walletChanged) void refreshWallet().catch(() => {});
     // Browser tools may still be saving a receipt when a round is stopped.
     await Promise.all(pending);
   }

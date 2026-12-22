@@ -76,7 +76,7 @@ export async function requireVisualDecision(tx: IDBTransaction, chat: StudioChat
   await currentArtifact(tx, row.target);
 }
 
-export async function decideVisualApproval(card: VisualApproval, action: VisualAction, reason = '', model?: string) {
+export async function decideVisualApproval(card: VisualApproval, action: VisualAction, reason = '', model?: string, tulaiTerms?: import('../director/tulai.ts').ChatTerms[]) {
   const { projectId, chatId, id } = card;
   if (action === 'reject' && !reason.trim()) throw Error('请填写希望美术修改的内容');
   if (reason.length > 2000) throw Error('修改意见最多 2000 字');
@@ -108,7 +108,7 @@ export async function decideVisualApproval(card: VisualApproval, action: VisualA
       next.continuationId = queued?.id ?? crypto.randomUUID();
       chat.messageQueue = putQueuedMessage(queued ? removeQueuedMessage(queue, queued.id) : queue, {
         ...(queued ? { ...queued, version: queued.version + 1 } : {
-          id: next.continuationId, version: 0, model, files: [], sources: [], text: visualDecisionText(next),
+          id: next.continuationId, version: 0, model, files: [], sources: [], text: visualDecisionText(next), tulaiTerms,
         }),
         visualDecision: { approvalId: id, target: next.target, action },
       }, true);

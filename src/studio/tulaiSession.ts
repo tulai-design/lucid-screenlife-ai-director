@@ -1,6 +1,7 @@
 import { STUDIO_AUTH_PATH, STUDIO_SESSION_EXPIRED, STUDIO_SESSION_PATH, studioLoginUrl } from '../director/studioAuth';
 import { TULAI_AUTH, type StudioIdentity } from '../director/tulai';
 import { bindWorkspace, closeWorkspace, directorFetch, tulaiWorkspace } from './demoConfig';
+import { refreshWallet } from './tulaiOrderStore';
 import { closeWorkspaceDatabase } from './workspaceDatabase';
 
 const viewKey = 'lucid:current-view';
@@ -33,8 +34,7 @@ export async function signOutTulai() {
 }
 
 export async function openTulai() {
-  const check = () => fetch(STUDIO_SESSION_PATH, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12_000) });
-  const response = await check();
+  const response = await fetch(STUDIO_SESSION_PATH, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12_000) });
   if (response.status === 401) { location.replace(studioLoginUrl(here())); return false; }
   if (!response.ok) throw Error('无法核对账号。');
   const user: StudioIdentity = await response.json();
@@ -65,9 +65,7 @@ export async function openTulai() {
     }
     checking = true;
     try {
-      const current = await check();
-      if (current.status === 401) return leave();
-      if (current.ok && (await current.json()).view !== user.view) leave(true);
+      await refreshWallet();
     } catch { /* A network outage should not delete local work. */ }
     finally { checking = false; }
   }

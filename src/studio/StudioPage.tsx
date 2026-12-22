@@ -45,7 +45,6 @@ import { useMediaExports } from './useMediaExports';
 import { browserMp4Supported, chooseBrowserMp4, renderBrowserMp4 } from './browserMp4';
 import { useStudioProjects } from './useStudioProjects';
 import ModelsPage, { MODELS_PAGE_TITLE } from './ModelsPage';
-import { TulaiConfirmation } from './TulaiOrders';
 import ModelDialog from './ModelDialog';
 import ProjectLibrary, { NewProjectDialog } from './ProjectLibrary';
 import { byLastEdit, latestProjectChats } from './projectGallery';
@@ -954,7 +953,6 @@ export default function StudioPage() {
   const trialPreview = scenePreview ?? (view === 'conversation' ? runs.current?.stageCheck : undefined);
   return (
     <main className="studio" data-focus-stage={section === 'create' && view === 'stage' && focusMode || undefined}>
-      {tulaiWorkspace && <TulaiConfirmation />}
       {section === 'create' && trialPreview && <StageCheckPreview key={trialPreview.id} check={trialPreview} />}
       <StudioNavigation section={section} pageTitle={pageTitle}
         projectId={project.id} chatId={chat?.id} projects={projectOptions} chats={projects.chatSummaries} episodes={projects.episodes}
@@ -1104,7 +1102,7 @@ export default function StudioPage() {
               }}
               onCommit={change => projects.commitChat(project.id, chat.id, change)} onDecision={(id, status, proposal) => projects.decide(project.id, chat.id, id, status, proposal)}
               onSaveDesign={(id, change) => projects.saveDesign(project.id, chat.id, id, change)}
-              onManuscriptDecision={(id, action, card) => projects.decideManuscript(project.id, chat.id, id, action, card)}
+              onManuscriptDecision={(id, action, card, terms) => projects.decideManuscript(project.id, chat.id, id, action, card, terms)}
               onPreview={(script, options) => play(undefined, { script, framing: options.framing ?? framing,
                 throughLine: options.throughLine, cutVersion: options.cutVersion }, options.positionMs)} onViewScript={() => changeView('script')} onOpenCheckLine={openCheckLine} previewBusy={previewBusy} /></Suspense>}
           </div>

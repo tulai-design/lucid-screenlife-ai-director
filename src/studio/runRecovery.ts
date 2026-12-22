@@ -130,7 +130,7 @@ export async function releaseRoughCut(fence: RunFence) {
   });
   announceRun();
 }
-export async function settleRun(fence: RunFence, status:'completed'|'paused'|'failed',reason='') {
+export async function settleRun(fence: RunFence, status:'completed'|'paused'|'failed',reason='',pausedTier?:string) {
   await write(ARTIFACT_STORES,async tx=>{
     await assertRunFence(tx,fence);
     const store=tx.objectStore('productionRuns'),run=await result<RecoveryRun>(store.get(fence.runId));
@@ -141,7 +141,7 @@ export async function settleRun(fence: RunFence, status:'completed'|'paused'|'fa
     }
     const chat=await result<StudioChat>(tx.objectStore('chats').get(run.chatId)),episode=await result<StudioEpisode>(tx.objectStore('episodes').get(fence.episodeId));
     const pending=hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending'));
-    await result(store.put({...run,status:pending?'waiting_approval':status,reason:reason.slice(0,500),token:null,revision:run.revision+1,updatedAt:Date.now()}));
+    await result(store.put({...run,status:pending?'waiting_approval':status,pausedTier,reason:reason.slice(0,500),token:null,revision:run.revision+1,updatedAt:Date.now()}));
     if(status==='completed'&&!pending&&chat.messageQueue)await result(tx.objectStore('chats').put({...chat,messageQueue:{...chat.messageQueue,paused:undefined,activeId:undefined}}));
     await result(tx.objectStore('runLeases').delete(runLeaseId(fence.projectId,fence.episodeId)));
   });announceRun();

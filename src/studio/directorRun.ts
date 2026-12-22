@@ -1,5 +1,5 @@
 import { demoWorkspace } from './demoConfig';
-import { ReviewCancelled } from './tulaiOrderStore';
+import { CreditPause, type ChatTerms } from '../director/tulai';
 import { matchesStage, stageBinding } from '../stages/registry.ts';
 import { checkBeatResult, locateBeat, targetsBeat, type BeatRange } from '../director/beatRevision';
 import { editorialDrafts, planDraft, planningConversation, reviewState, reviewTarget, selectedEditorialNotes } from './manuscriptReview';
@@ -59,6 +59,7 @@ export function bundledAgentAssets({ baseUrl, bundledAssets }: Pick<Parameters<t
 
 type DirectorRunContext = Parameters<typeof prepareContextInput>[0] & {
   chatId: string; resumeId?: string;
+  tulaiTerms?: ChatTerms[];
   framing: StageFraming;
   onWorkspace: WorkspaceAction;
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
@@ -834,7 +835,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     fence=fenceFor(claimed);releaseLease=maintainRunLease(fence,error=>browserTools.abort(error));
     await onCommit(stored=>stored);
     const recovery=context.resumeId?{tasks:await resumeHandoffs(project.id,roundId),outputs:claimed.outputs}:undefined;
-    await requestDirector({...prepared,runFence:fence,recovery},signal,receive);
+    await requestDirector({...prepared,runFence:fence,recovery},signal,receive,context.tulaiTerms);
     signal.throwIfAborted();
     cancelTimers();
     await persist();
@@ -854,6 +855,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     if (directorReply?.failure||blocked) status = 'failed';
     if(fence)await settleRun(fence,status==='failed'?'failed':'completed',directorReply?.failure??blocked?.failure??blocked?.handoff?.outcome?.summary??'');
   } catch (failure) {
+    const paused = failure instanceof CreditPause;
     browserTools.abort();
     if(fence) { try { await checkRunFence(fence); await cancelHandoffs(project.id, roundId); } catch { /* A replacement attempt owns its tasks now. */ } }
     cancelTimers();
@@ -868,16 +870,15 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
           : request);
         const modelUsage = reply.modelUsage?.map(usage => usage.status === 'streaming'
           ? { ...usage, endedAt, status: 'interrupted' as const } : usage);
-        run.set(id, { ...reply, tools, modelRequests, modelUsage, endedAt, replyStatus: stopSignal.aborted ? 'stopped' : 'interrupted' });
+        run.set(id, { ...reply, tools, modelRequests, modelUsage, endedAt, replyStatus: paused ? 'paused' : stopSignal.aborted ? 'stopped' : 'interrupted' });
       }
       try { await persist(); finished = true; }
       catch { error = '当前回复尚未保存到浏览器。'; }
     }
-    const cancelled = failure instanceof ReviewCancelled;
-    status = stopSignal.aborted || cancelled ? 'stopped' : 'failed';
+    status = stopSignal.aborted || paused ? 'stopped' : 'failed';
     if (status === 'failed') error ||= failure instanceof Error ? failure.message : '导演请求失败';
-    const reason = cancelled ? failure.message : error || '已手动停止，可从检查点继续';
-    if(fence)await settleRun(fence,status==='stopped'?'paused':'failed',reason).catch(()=>{});
+    const reason = paused ? failure.message : error || '已手动停止，可从检查点继续';
+    if(fence)await settleRun(fence,status==='stopped'?'paused':'failed',reason,paused ? failure.tierId : undefined).catch(()=>{});
   } finally {
     releaseLease?.();
     cancelTimers();

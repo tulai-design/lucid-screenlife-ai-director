@@ -9,7 +9,8 @@ import { useStudioTheme } from './useStudioTheme';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { STUDIO_NAME, SUPPORT_PATH } from '../branding';
-import { demoWorkspace, studioIdentity, tulaiWorkspace } from './demoConfig';
+import { TulaiAccount } from './TulaiOrders';
+import { demoWorkspace, tulaiWorkspace } from './demoConfig';
 import { SIMULATOR_PATH, STUDIO_PATH, STUDIO_DEMO_PATH } from '../director/stageApi';
 import type { ProjectSummary, StudioChatSummary, StudioEpisode } from './projectStore';
 import StudioProjectTree from './StudioProjectTree';
@@ -140,18 +141,15 @@ export default function StudioNavigation({
         onDeleteChat={chat => { setOpen(false); onDeleteChat(chat); }} />
     </div>
     <div className="studio-sidebar-footer">
-      {tulaiWorkspace && <Button asChild variant="ghost" className="studio-desktop-link studio-linked-user">
-        <a href={href('settings')} onClick={event => choose('settings', event)} title={'图来 UID ' + studioIdentity()!.uid}>
-          <span>{studioIdentity()!.nickname}</span>
-        </a>
-      </Button>}
+      {tulaiWorkspace && <TulaiAccount settings={href('settings')} onSettings={event => choose('settings', event)}
+        signingOut={signingOut} onSignOut={onSignOut} />}
       {demoWorkspace && <Button asChild variant="ghost" className="studio-desktop-link"><a href={SIMULATOR_PATH} title="选择模拟器">
         <RiComputerLine size={17} aria-hidden="true" /> <span>体验模拟器</span>
       </a></Button>}
       <div className="studio-sidebar-footer-actions">
         <Button variant="ghost" size="icon-sm" className="studio-theme-toggle" title={`外观：${themeLabel}（点击切换）`} aria-label={`切换外观，当前${themeLabel}`}
           onClick={cycleTheme}><ThemeIcon size={16} aria-hidden="true" /></Button>
-        {onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut}
+        {!tulaiWorkspace && onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录" disabled={signingOut}
           onClick={() => { setOpen(false); onSignOut(); }}><LogOut size={16} aria-hidden="true" /></Button>}
       </div>
     </div>

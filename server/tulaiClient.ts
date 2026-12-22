@@ -5,8 +5,8 @@ import { TULAI_CALLBACK, type TulaiTier, type TulaiRate, type PortraitRequest, t
 // Structural boundary to the optional, server-only product SDK. Self-hosted
 // builds never resolve the private package or contact the account service.
 export type TulaiUser = {
-  uid: string; nickname: string; product_id: string; application_id: string;
-  product_user_id: string; tasks: boolean; benefits: { totalUnits: number };
+  uid: string; nickname: string; avatar: string; picture?: string; product_id: string; application_id: string;
+  product_user_id: string; tasks: boolean; benefits: { totalUnits: number; sharedUnits: number; exclusiveUnits: number };
 };
 export type Call = { id: string; name: string; arguments: Record<string, unknown> };
 export type Message = { role: 'system' | 'user'; content: string }
@@ -30,7 +30,7 @@ export interface ChatQuote extends Receipt {
   uid: string; requestKey: string; expiresAt: string; available: number;
 }
 export interface ChatDelivery extends Receipt {
-  status: string; available: boolean; canCancel: boolean; charged: number;
+  createdAt: string; status: string; available: boolean; canCancel: boolean; charged: number;
   text: string | null; finishReason?: 'stop' | 'tool_calls'; toolCalls?: Call[];
   usage?: { input: number; output: number };
 }
@@ -52,7 +52,7 @@ export interface ProductSession {
   tasks(command: { action: 'services' }): Promise<{ productId: string; items: Service[] }>;
   tasks(command: { action: 'list' }): Promise<{ tasks: {
     kind: string; id: string; productId: string; tier: string; turn?: Receipt['turn'];
-    status: string; charged: number; refundedAt: string | null;
+    createdAt: string; status: string; charged: number; refundedAt: string | null;
   }[] }>;
   tasks(command: { action: 'details' | 'cancel' | 'save'; id: string }): Promise<Delivery>;
   tasks(command: { action: 'confirm'; quoteId: string; requestKey: string; serviceId: string;

@@ -24,6 +24,7 @@ function toolKind(name: string): ToolKind {
 function laneSummary(message: ProjectMessage) {
   if (message.handoff?.state === 'blocked') return memberWorkStatus(message, false);
   if (message.failure || message.replyStatus === 'interrupted') return '需要处理';
+  if (message.replyStatus === 'paused') return '已暂停';
   if (message.replyStatus === 'stopped') return '已停止';
   if (message.proposal?.status === 'pending' || message.manuscriptProposal?.status === 'pending') return '待审阅';
   if (message.videoExport?.status === 'approval') return '等待确认导出';
@@ -136,8 +137,9 @@ export default function StudioLiveSession({
   const elapsed = runningRound ? relative(Math.max(now, Date.now())) : Math.max(0.01, ...replies.map(message => relative(message.endedAt ?? message.startedAt ?? startedAt)));
   const blocked = replies.some(message => message.videoExport?.status === 'approval' || message.proposal?.status === 'pending' || message.manuscriptProposal?.status === 'pending');
   const failed = replies.at(-1)?.failure || replies.at(-1)?.replyStatus === 'interrupted';
+  const paused = replies.at(-1)?.replyStatus === 'paused';
   const stopped = replies.some(message => message.replyStatus === 'stopped');
-  const status = runningRound ? `运行中 · ${elapsed.toFixed(1)} 秒` : blocked ? '等待群主确认' : stopped ? '本轮已停止' : failed ? '本轮需要处理' : '本轮已结束';
+  const status = runningRound ? `运行中 · ${elapsed.toFixed(1)} 秒` : blocked ? '等待群主确认' : paused ? '本轮已暂停' : stopped ? '本轮已停止' : failed ? '本轮需要处理' : '本轮已结束';
   const selectedManuscript = resources.find(item => item.kind === 'manuscript' && item.id === episode.selectedManuscriptId);
   const researchCount = resources.filter(item => item.kind === 'research').length;
   const enabledSkills = skills.filter(item => !disabledSkills.includes(item.id));

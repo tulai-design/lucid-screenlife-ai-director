@@ -69,7 +69,7 @@ export interface ComposerModel {
 }
 
 /** The same states as the AI SDK's `useChat().status`, so you can pass it on. */
-export type ComposerStatus = "ready" | "submitted" | "streaming" | "error";
+export type ComposerStatus = "ready" | "submitted" | "streaming" | "paused" | "error";
 
 export interface ComposerMessage {
   text: string;
@@ -114,6 +114,8 @@ interface AIComposerProps {
     message: ComposerMessage,
     options: { signal: AbortSignal }
   ) => unknown;
+  /** Keep the draft editable while the selected model cannot accept new work. */
+  sendDisabled?: boolean;
   onQueue?(message: ComposerMessage, mode: 'next' | 'immediate'): Promise<void>;
   /**
    * Drives the run from your chat instead of from `onSubmit`'s promise:
@@ -1308,6 +1310,7 @@ export default function AIComposer({
   onSuggestionUsed,
   placeholder = "Ask anything. Type @ to add context",
   onSubmit,
+  sendDisabled = false,
   onQueue,
   status,
   runStartedAt,
@@ -1442,8 +1445,8 @@ export default function AIComposer({
     : pending;
   const hasInput = value.trim().length > 0 || uploads.length > 0;
   const queueMode = Boolean(onQueue) && (busy || queuePending);
-  const canQueue = queueMode && hasInput && !overLimit && !queueSaving;
-  const canSend = hasInput && !busy && !overLimit && !queueSaving && !queueMode;
+  const canQueue = !sendDisabled && queueMode && hasInput && !overLimit && !queueSaving;
+  const canSend = !sendDisabled && hasInput && !busy && !overLimit && !queueSaving && !queueMode;
 
   useLayoutEffect(() => {
     const next = pendingCaretRef.current;
@@ -1527,6 +1530,10 @@ export default function AIComposer({
   useEffect(() => {
     const wasBusy = wasBusyRef.current;
     wasBusyRef.current = busy;
+    if (status === "paused") {
+      setRun(null);
+      return;
+    }
     if (!(status && wasBusy) || busy) {
       return;
     }

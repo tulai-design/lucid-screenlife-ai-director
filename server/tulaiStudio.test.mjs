@@ -33,8 +33,8 @@ async function site(t) {
               async enterWorkspace(){ state.entries++; return true; },
               async info() {
                 if (state.rejected) throw Object.assign(Error('sensitive detail'), {status:state.rejected});
-                return { uid: owner, nickname: 'writer', product_id: 'lucid', application_id: options.clientId, tasks,
-                  benefits: { totalUnits: 300 }, product_user_id: 'subject-' + owner };
+                return { uid: owner, nickname: 'writer', avatar: state.avatar ?? 'fox', picture: state.picture, product_id: 'lucid', application_id: options.clientId, tasks,
+                  benefits: { totalUnits: 300, exclusiveUnits: 275, sharedUnits: 25 }, product_user_id: 'subject-' + owner };
               },
             };
           },
@@ -50,9 +50,9 @@ async function site(t) {
   await once(server, 'listening');
   t.after(async () => { auth.close(); server.close(); await once(server, 'close'); });
   const jar = new Map();
-  const api = async (path, data, view, anonymous = false) => {
+  const api = async (path, data, view, anonymous = false, headers = {}) => {
     const result = await fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, { redirect:'manual',
-      method:data ? 'POST' : 'GET', headers:{'content-type':'application/json', ...view && {'x-lucid-view':view},
+      method:data ? 'POST' : 'GET', headers:{'content-type':'application/json', ...headers, ...view && {'x-lucid-view':view},
         cookie:anonymous ? '' : [...jar.values()].join('; ')}, body:JSON.stringify(data) });
     if (!anonymous) for (const value of result.headers.getSetCookie()) {
       assert.match(value, /HttpOnly; SameSite=Lax/);
@@ -82,6 +82,8 @@ test('one-time login, scoped workspace, consent cancellation and account changes
   const first = await current();
   assert.equal(first.tasks,false);
   assert.equal(first.available,300);
+  assert.equal(first.exclusiveUnits,275);
+  assert.equal(first.sharedUnits,25);
   assert.doesNotMatch(JSON.stringify(first),/subject-|token|verifier/);
   assert.equal((await api('studio-auth/begin',{tasks:true})).status,401);
   assert.equal((await api('studio-auth/enter',{},first.view)).status,200);
@@ -107,6 +109,36 @@ test('one-time login, scoped workspace, consent cancellation and account changes
   await api(await start());
   assert.notEqual((await current()).workspace,first.workspace);
   assert.equal(state.closed,3);
+});
+
+test('product pictures are private to a login and unchanged photos are omitted from balance checks', async t => {
+  const { api, start, state, current } = await site(t);
+  await api(await start());
+  const preset = await current();
+  assert.equal(preset.avatar, 'fox');
+  assert.equal(preset.picture, undefined);
+  state.avatar = 'custom';
+  state.picture = 'data:image/webp;base64,UklGRg==';
+  const first = await current();
+  assert.equal(first.picture, state.picture);
+  assert.ok(first.pictureKey);
+  const check = () => api('auth/get-session', undefined, first.view, false, { 'x-lucid-picture': first.pictureKey });
+  const reused = await check();
+  assert.equal(reused.data.picture, undefined);
+  assert.equal(reused.data.pictureKey, first.pictureKey);
+  state.picture = 'data:image/webp;base64,V0VCUA==';
+  const changed = await check();
+  assert.notEqual(changed.data.pictureKey, first.pictureKey);
+  assert.equal(changed.data.picture, state.picture);
+  state.picture = 'https://example.invalid/avatar';
+  assert.equal((await current()).picture, undefined);
+  state.picture = first.picture;
+  await api(await start(first.view));
+  const next = await current();
+  assert.notEqual(next.pictureKey, first.pictureKey);
+  assert.notEqual(next.view, first.view);
+  state.avatar = 'none';
+  assert.equal((await current()).picture, undefined);
 });
 
 test('temporary outage preserves the workspace, revocation closes the application session',async t => {

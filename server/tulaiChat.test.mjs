@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chatMessages, createTulaiChat, invocation, tulaiRoute } from './tulaiChat.ts';
+import { chatTerms, CreditPause, maxTurnUnits, tierTerms } from '../src/director/tulai.ts';
 import { streamReply } from './agentModelLoop.ts';
 
 const tier = { id: 'tier-3', tier: '轻快', deliveryVersion: 2, rate: { mode: 'meter', units: 30, unit: '千 Token',
@@ -12,7 +13,7 @@ const suggest = { id: 'call_0', name: 'read_note', arguments: {} };
 function site() {
   const state = { count:0, confirms:0, events:[], status:[], actions:[], requests:[] };
   const session = {
-    identity:{tasks:true,uid:'100001',available:500,expiresAt:Date.now()+300000},
+    identity:{tasks:true,uid:'100001',available:500,sharedUnits:100,exclusiveUnits:400,expiresAt:Date.now()+300000},
     lifetime:new AbortController(),
     client:{
       async tasks({action,id}) {
@@ -72,20 +73,14 @@ test('text projection combines system blocks, preserves tool results and rejects
   assert.throws(()=>chatMessages([...input,{role:'system',content:'late'}]),/位置/);
 });
 
-test('one consent is bound to the issuing session, exact director and participating tiers',async()=>{
+test('sending uses the selected tier and the same wallet snapshot for all tool steps without a review',async()=>{
   const {session,chat,state,signal,send} = site();
   assert.deepEqual(await chat.list(),[tier]);
-  await assert.rejects(chat.prepare(tier.id,{writer:{profileId:'tier-4'}},'chat',send,signal),/重新选择/);
-  const ready = Promise.withResolvers();
-  const waiting = chat.prepare(tier.id,{},'chat',ready.resolve,signal);
-  const review = await ready.promise;
-  assert.deepEqual(review.tiers,[tier]);
-  assert.throws(()=>site().chat.decide(review.id,{limit:200}),/失效/);
-  for(const limit of [-1,50,101.5,'101',501]) assert.throws(()=>chat.decide(review.id,{limit}),/上限/);
-  chat.decide(review.id,{limit:150});
-  assert.throws(()=>chat.decide(review.id,{limit:150}),/失效/);
-  const provider = (await waiting).get(tier.id);
+  const terms = chatTerms([{tulai:tier}],tier.id);
+  await assert.rejects(chat.prepare(tier.id,{writer:{profileId:'tier-4'}},terms,send,signal),/重新选择/);
+  const provider = (await chat.prepare(tier.id,{},terms,send,signal)).get(tier.id);
   assert.equal(state.count,0);
+  assert.deepEqual(state.events,[]);
   const log = [];
   const trace={member:'director',step:1,emit:e=>log.push(e),idleSeconds:15,id:'abc'};
   state.suggest = suggest;
@@ -93,20 +88,24 @@ test('one consent is bound to the issuing session, exact director and participat
   assert.equal(result.toolCalls[0].function.arguments,'{}');
   assert.equal(Object.hasOwn(state.requests[0].tools[0].parameters,'required'),false);
   state.suggest = null;
+  session.identity.available = 488;
   await streamReply(provider,[...input,{role:'assistant',content:null,tool_calls:result.toolCalls},
     {role:'tool',content:'灯',tool_call_id:suggest.id}],signal,trace,'',tools);
   assert.equal(state.requests[1].turnId,state.requests[0].turnId);
-  assert.equal(state.requests[1].turnLimit,150);
+  assert.equal(state.requests[1].turnLimit,500);
   assert.notEqual(state.requests[0].requestKey,state.requests[1].requestKey);
   assert.equal(log.find(e=>e.type==='text-delta').delta,'一盏灯');
   const usage=log.filter(e=>e.type==='context-usage').map(e=>e.usage);
   assert.deepEqual(usage.map(e=>e.status),['streaming','complete','streaming','complete']);
   assert.equal(usage[0].requestKey,usage[1].requestKey);
   assert.notEqual(usage[0].requestKey,usage[2].requestKey);
-  assert.deepEqual(usage[3].tulai,{order:state.row.id,units:12});
+  assert.ok(usage.every(row=>!Object.hasOwn(row,'tulai')));
+  assert.equal(state.events.at(-1).charged,12);
   assert.ok(!log.some(e=>e.type==='model-request'));
   const report=await chat.receipts();
   assert.equal(report.items.length,1);
+  assert.equal(report.sharedUnits,100);
+  assert.equal(report.available,488);
   assert.doesNotMatch(JSON.stringify(report),/private/);
   session.lifetime.abort();
   await assert.rejects(provider.tulai(input,tools,signal,()=>{}));
@@ -118,34 +117,91 @@ test('hosted routes separate static tools and tier lists from private receipts a
     assert.equal(tulaiRoute('GET',path),'catalog');
     assert.equal(tulaiRoute('PUT',path),undefined);
   }
-  for (const name of ['stage-check','workspace-receipt','manuscript-save','review']) {
+  for (const name of ['stage-check','workspace-receipt','manuscript-save']) {
     assert.equal(tulaiRoute('POST','/'+name+'/'+randomUUID()),'verified');
   }
   assert.equal(tulaiRoute('GET','/receipts'),'verified');
+  assert.equal(tulaiRoute('POST','/review/'+randomUUID()),undefined);
   assert.equal(tulaiRoute('POST','/models'),undefined);
   assert.equal(tulaiRoute('POST','/run/extra'),undefined);
 });
 
-test('a summary permits only its quoted cap, and ending a session discards pending reviews',async()=>{
-  const {session,chat,state,signal}=site();
-  const ready=Promise.withResolvers();
-  const waiting=chat.prepare(tier.id,undefined,'summary',ready.resolve,signal);
-  const review=await ready.promise;
-  assert.throws(()=>chat.decide(review.id,{limit:200}),/上限/);
-  session.lifetime.abort();
-  await assert.rejects(waiting,{name:'AbortError'});
-  assert.throws(()=>chat.decide(review.id,{limit:100}),/失效/);
-  assert.equal(state.count,0);
+test('a crew shares the account snapshot across selected tiers, regardless of role order or repeated assignments',async()=>{
+  const {chat,session,state,send,signal}=site();
+  const other={...tier,id:'tier-7'};
+  const last={...tier,id:'tier-8'};
+  const list=session.client.tasks;
+  session.client.tasks=async request=>{
+    if(request.action!=='services')return list(request);
+    return {productId:'lucid',items:[tier,other,last].map(data=>({kind:'chat',available:true,...data}))};
+  };
+  const roles={writer:{profileId:other.id},editor:{profileId:last.id},director:{profileId:'unselected'}};
+  const terms=chatTerms([last,tier,other].map(tulai=>({tulai})),tier.id,
+    {editor:roles.editor,writer:roles.writer,art_director:roles.writer});
+  assert.deepEqual(terms.map(item=>item.id),[tier.id,other.id,last.id]);
+  const providers=await chat.prepare(tier.id,roles,terms,send,signal);
+  await providers.get(tier.id).tulai(input,tools,signal,()=>{});
+  await providers.get(other.id).tulai(input,tools,signal,()=>{});
+  assert.equal(state.requests[0].turnId,state.requests[1].turnId);
+  assert.equal(state.requests[0].turnLimit,state.requests[1].turnLimit);
+  assert.notEqual(state.requests[0].serviceId,state.requests[1].serviceId);
+  assert.equal(state.events.filter(row=>row.type==='tulai-receipt'&&row.status==='delivered').length,2);
 });
 
-test('declining a review and closing a pending stream never place an order',async()=>{
-  const {chat,state}=site();
-  const stop=new AbortController();
-  await assert.rejects(chat.prepare(tier.id,undefined,'summary',review=>chat.decide(review.id,{limit:0}),stop.signal),/取消/);
-  let review;
-  await assert.rejects(chat.prepare(tier.id,{},'chat',event=>{review=event;stop.abort();},stop.signal));
-  assert.throws(()=>chat.decide(review.id,{limit:100}),/失效/);
+test('missing, stale and cross-tier terms stop before a quote, even if a queued message is replayed',async()=>{
+  const {chat,state,send,signal}=site();
+  for (const mismatch of [undefined,[],[{...tierTerms(tier),id:'tier-4'}],
+    [{...tierTerms(tier),rate:{...tier.rate,units:31}}],[{...tierTerms(tier),deliveryVersion:5}],
+    [{...tierTerms(tier),tier:'专业'}],[{...tierTerms(tier),available:10_000}]]) {
+    await assert.rejects(chat.prepare(tier.id,{},mismatch,send,signal),/变化/);
+  }
   assert.equal(state.count,0);
+  assert.deepEqual(state.events,[]);
+});
+
+test('low funds pause once without an order, and a user retry reads the replenished balance',async()=>{
+  const {session,chat,state,send,signal}=site();
+  const prepare=()=>chat.prepare(tier.id,undefined,[tierTerms(tier)],send,signal);
+  session.identity.available=99;
+  await assert.rejects(prepare(),CreditPause);
+  assert.deepEqual(state.events,[{type:'tulai-paused',reason:'credits',tierId:tier.id}]);
+  assert.equal(state.count,0);
+  session.identity.available=100;
+  await (await prepare()).get(tier.id).tulai(input,undefined,signal,()=>{});
+  assert.equal(state.requests[0].turnLimit,100);
+  session.identity.available=maxTurnUnits+10;
+  await (await prepare()).get(tier.id).tulai(input,undefined,signal,()=>{});
+  assert.equal(state.requests[1].turnLimit,maxTurnUnits);
+  session.lifetime.abort();
+  await assert.rejects(prepare(),{name:'AbortError'});
+  assert.equal(state.confirms,2);
+});
+
+test('a changed wallet between steps stops the agent instead of requesting another turn',async()=>{
+  for (const failure of ['CREDITS_LOW','TURN_LIMIT_EXCEEDED','remaining','concurrent']) {
+    const {session,state,run}=site();
+    const quote=session.client.quoteChat;
+    session.client.quoteChat=async request=>{
+      const row=await quote(request);
+      if(failure==='remaining') return {...row,turn:{...state.row.turn,remaining:3}};
+      if(failure==='concurrent') return {...row,available:0};
+      throw Error(failure);
+    };
+    await assert.rejects(run(),CreditPause);
+    assert.equal(state.count,1);
+    assert.equal(state.confirms,0);
+    assert.deepEqual(state.events,[{type:'tulai-paused',reason:'credits',tierId:tier.id}]);
+  }
+});
+
+test('loss of funds at confirmation pauses without retrying the charge or streaming',async()=>{
+  const {session,state,run}=site();
+  session.client.confirmChat=async()=>{state.confirms++;throw Error('CREDITS_LOW');};
+  await assert.rejects(run(),CreditPause);
+  assert.deepEqual(state.events.map(event=>event.type),['tulai-receipt','tulai-paused']);
+  assert.equal(state.count,1);
+  assert.equal(state.confirms,1);
+  assert.deepEqual(state.status,[]);
 });
 
 test('declines changed prices, cross-account quotes, unavailable credit and stale turns before submitting',async()=>{

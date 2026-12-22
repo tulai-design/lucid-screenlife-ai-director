@@ -2018,6 +2018,7 @@
   gap: 10px;
   margin: 0;
 }
+.ui-ard-stats[data-hosted] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
 .ui-ard-stat {
   display: grid;
   gap: 2px;

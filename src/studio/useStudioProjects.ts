@@ -195,8 +195,8 @@ export function useStudioProjects(report: (message: string) => void) {
   }
 
   function decideManuscript(projectId: string, chatId: string, messageId: string, action: DraftAction,
-    expected: NonNullable<ProjectMessage['manuscriptProposal']>) {
-    return save(projectId, () => decideManuscriptProposal(projectId, chatId, messageId, action, expected), ({ episode, chat }) => {
+    expected: NonNullable<ProjectMessage['manuscriptProposal']>, terms?: import('../director/tulai').ChatTerms[]) {
+    return save(projectId, () => decideManuscriptProposal(projectId, chatId, messageId, action, expected, terms), ({ episode, chat }) => {
       if (action === 'cut' || action === 'plan') showEpisode(episode);
       showChat(chat);
     });

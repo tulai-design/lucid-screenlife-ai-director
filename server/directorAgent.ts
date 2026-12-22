@@ -1516,12 +1516,18 @@ async function runAgent(
   }
 }
 
-function agentEvents(response: ServerResponse) {
+function agentEvents(response: ServerResponse, controller: AbortController) {
   response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
   response.flushHeaders();
   const heartbeat = setInterval(() => { if (!response.destroyed && !response.writableNeedDrain) response.write('\n'); }, 15000);
   return {
-    emit(event: AgentEvent | TulaiEvent) { if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`); },
+    emit(event: AgentEvent | TulaiEvent) {
+      if (response.destroyed || controller.signal.aborted) return;
+      response.write(`${JSON.stringify(event)}\n`);
+      // A member can run out of funds inside a tool. Stop its siblings too,
+      // before the agent can treat this as a recoverable tool failure.
+      if (event.type === 'tulai-paused') controller.abort();
+    },
     close() { clearInterval(heartbeat); response.end(); },
   };
 }
@@ -1545,12 +1551,6 @@ export function createDirectorAgentHandler(session?: StudioSession) {
         if (!tulaiRoute(request.method, path)) { json(response, 404, { message: '当前工作区不支持此操作。' }); return; }
         if (request.method === 'GET' && path === '/receipts') {
           json(response, 200, await hosted.receipts());
-          return;
-        }
-        const reviewId = /^\/review\/([a-f0-9-]{36})$/.exec(path)?.[1];
-        if (request.method === 'POST' && reviewId) {
-          hosted.decide(reviewId, await readJson(request, 256));
-          json(response, 200, { accepted: true });
           return;
         }
         if (request.method === 'GET' && path === '/tools') {
@@ -1588,7 +1588,7 @@ export function createDirectorAgentHandler(session?: StudioSession) {
       if (path === '/tools' && request.method === 'PUT') { json(response, 200, await tools!.save(await readJson(request, 12000))); return; }
       if (path === '/models' && request.method === 'POST') { json(response, 200, { models: await models!.catalog(await readJson(request, 12000)) }); return; }
       if (path === '/context/compact' && request.method === 'POST') {
-        const value = await readJson(request, 900_000) as { profileId?: unknown; previous?: unknown; transcript?: unknown } | null;
+        const value = await readJson(request, 900_000) as { profileId?: unknown; previous?: unknown; transcript?: unknown; tulaiTerms?: unknown } | null;
         if (!value || typeof value.profileId !== 'string' || typeof value.transcript !== 'string' || !value.transcript.trim() ||
             value.transcript.length > MAX_COMPACTION_BATCH_CHARS ||
             (value.previous !== undefined && (typeof value.previous !== 'string' || value.previous.length > MAX_CONTEXT_SUMMARY_CHARS))) {
@@ -1600,10 +1600,10 @@ export function createDirectorAgentHandler(session?: StudioSession) {
         const config = hosted ? localTools() : await tools!.load();
         const local = hosted ? undefined : (await models!.load()).get(value.profileId);
         if (!hosted && (!local || !providerReady(local))) throw new BodyError('压缩需要已连接的模型', 412);
-        const stream = agentEvents(response);
+        const stream = agentEvents(response, controller);
         const deadline = startAgentDeadline(signal, config.agentTiming.roundMaxMinutes * 60_000, '压缩上下文达到运行时限');
         try {
-          const provider = hosted ? (await hosted.prepare(value.profileId, undefined, 'summary', stream.emit, deadline.signal)).get(value.profileId)! : local!;
+          const provider = hosted ? (await hosted.prepare(value.profileId, undefined, value.tulaiTerms, stream.emit, deadline.signal)).get(value.profileId)! : local!;
           const result = await compactContext(provider, { previous: value.previous as string | undefined, transcript: value.transcript }, deadline.signal, config.agentTiming.modelIdleSeconds);
           stream.emit({ type: 'context-summary', id: randomUUID(), result });
           stream.emit({ type: 'done' });
@@ -1658,7 +1658,8 @@ export function createDirectorAgentHandler(session?: StudioSession) {
         return;
       }
       if (path !== '/run' || request.method !== 'POST') { json(response, 404, { message: '找不到导演服务接口' }); return; }
-      const input = parseInput(await readJson(request, 10 * 1024 * 1024));
+      const body = await readJson(request, 10 * 1024 * 1024) as { tulaiTerms?: unknown };
+      const input = parseInput(body);
       for (const sheet of input.designDecision?.sheets ?? []) if (await hashContract(sheet.body) !== sheet.ref.contentHash) throw new BodyError('设计单正文与版本不一致');
       if (input.projectBible && await hashContract(input.projectBible.body) !== input.projectBible.contentHash) throw new BodyError('Project Bible 正文 hash 无效');
       for (const candidate of input.scriptCandidates ?? []) {
@@ -1674,13 +1675,13 @@ export function createDirectorAgentHandler(session?: StudioSession) {
         throw new BodyError('所选模型和接口不支持此思考档位，请重新选择');
       }
       if (hosted && input.assets.some(asset => asset.image)) throw new BodyError('当前图来对话只支持文字，请移除图片附件后重试。');
-      const stream = agentEvents(response);
+      const stream = agentEvents(response, controller);
       const bound=bindings.scope(input.runFence!,stream.emit);
       const emit = bound.emit;
       const { roundMaxMinutes } = toolConfig.agentTiming;
       const deadline = startAgentDeadline(signal, roundMaxMinutes * 60_000, `本轮群聊达到 ${roundMaxMinutes} 分钟的总时限`);
       try {
-        const providers = hosted ? await hosted.prepare(input.profileId, input.team?.roles, 'chat', stream.emit, deadline.signal) : local!;
+        const providers = hosted ? await hosted.prepare(input.profileId, input.team?.roles, body.tulaiTerms, stream.emit, deadline.signal) : local!;
         await runAgent(providers.get(input.profileId)!, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit));
       }
       catch (error) {

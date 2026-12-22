@@ -85,7 +85,7 @@ export interface ProjectMessage extends Omit<AgentMessage, 'role'> {
   artifactDeliveries?: { ref: ArtifactRef; summary: string }[];
   modelUsage?: ContextUsage[];
   modelRequests?: import('../director/modelDiagnostics').RequestDiagnostic[];
-  replyStatus?: 'streaming' | 'stopped' | 'interrupted';
+  replyStatus?: 'streaming' | 'paused' | 'stopped' | 'interrupted';
   manuscriptProposal?: ManuscriptProposal & Pick<QueuedChatMessage, 'model' | 'reasoningEffort'> & {
     continuation?: { id: string; action: 'cut' | 'plan' };
     episodeId: string; previousId: string | null; status: 'saved' | 'pending' | 'applied' | 'rejected' | 'superseded';
@@ -580,7 +580,7 @@ export async function applyChatProposal(projectId: string, chatId: string, messa
 
 export type DraftAction = 'saved' | 'cut' | 'plan' | 'rejected';
 export async function decideManuscriptProposal(projectId: string, chatId: string, messageId: string, action: DraftAction,
-  expected: NonNullable<ProjectMessage['manuscriptProposal']>) {
+  expected: NonNullable<ProjectMessage['manuscriptProposal']>, tulaiTerms?: QueuedChatMessage['tulaiTerms']) {
   return write(ARTIFACT_STORES, async tx => {
     const chats = tx.objectStore('chats');
     const chat: StudioChat | undefined = await result(chats.get(chatId));
@@ -609,7 +609,7 @@ export async function decideManuscriptProposal(projectId: string, chatId: string
       const owner = chat.messages.slice().reverse().find(item => item.role === 'user');
       const media = action === 'cut' && owner && owner.id === message.roundId ? requestedMedia(owner.text) : undefined;
       const entry: QueuedChatMessage = {
-        id: continuation.id, version: 0, model: proposal.model, reasoningEffort: proposal.reasoningEffort,
+        id: continuation.id, version: 0, model: proposal.model, reasoningEffort: proposal.reasoningEffort, tulaiTerms,
         text: action === 'plan' ? `已确认原稿《${resource.title}》，请先出拍摄方案，暂不开拍。` : `已确认原稿《${resource.title}》，继续编排本集剧本。`, sources: [], files: [],
         manuscriptDecision: { action, approvalId: manuscriptApprovalId, artifact: resource.artifact,
           ...(media?.image && { image: true }), ...(media?.speech && { speech: true }) },

@@ -1,17 +1,146 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ArrowUpRight, Check, CircleDashed, RefreshCw, Sparkles } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { ArrowUpRight, Check, ChevronUp, CircleGauge, LogOut, PauseCircle, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Popover } from 'radix-ui';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { creditText, maximumCharge, maxTurnUnits, rateText, type TulaiTier } from '../director/tulai';
+import { creditText, rateText, type StudioIdentity, type TulaiTier, type TurnReceipt } from '../director/tulai';
 import { studioIdentity } from './demoConfig';
-import type { ContextUsage } from '../director/contextProtocol';
 import { beginTulai } from './tulaiSession';
-import StudioModal from './StudioModal';
-import { currentReview, latestOrders, observeOrders, refreshOrders, type Decision } from './tulaiOrderStore';
+import { currentWallet, latestOrders, observeOrders, refreshOrders, refreshWallet } from './tulaiOrderStore';
 import type { useDirectorModels } from './useDirectorModels';
 import './TulaiOrders.css';
+
+const outside = { target: '_blank', rel: 'noopener noreferrer' };
+const stamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+export function useStudioWallet() {
+  return useSyncExternalStore(observeOrders, currentWallet);
+}
+
+function RecentOrder({ row }: { row: TurnReceipt }) {
+  const when = Date.parse(row.createdAt ?? '');
+  const value = row.status === 'pending' ? '处理中' : row.status === 'refunded' ? '已退款' :
+    row.status === 'closed' && !row.charged ? '未扣分' : creditText(row.charged);
+  return <a className="studio-tulai-order" {...outside} title={'订单 ' + row.order}
+    href={studioIdentity()!.account + '/tasks?product=lucid&id=' + encodeURIComponent(row.order)}>
+    <span>{row.tier}</span>
+    {Number.isFinite(when) && <time dateTime={row.createdAt}>{stamp.format(when)}</time>}
+    <span>{value}</span>
+  </a>;
+}
+
+function AccountUsage({ settings, onSettings, onSignOut, signingOut }: AccountProps) {
+  const identity = studioIdentity()!;
+  const { available, sharedUnits, exclusiveUnits } = useStudioWallet()!;
+  const recent = useSyncExternalStore(observeOrders, latestOrders);
+  const [revision, setRevision] = useState(0);
+  const [status, setStatus] = useState<'pending' | 'ready' | 'error'>('pending');
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus('pending');
+    void refreshOrders(controller.signal).then(() => {
+      if (!controller.signal.aborted) setStatus('ready');
+    }, () => { if (!controller.signal.aborted) setStatus('error'); });
+    return () => controller.abort();
+  }, [revision]);
+  return <>
+    <div className="studio-wallet-head">
+      <h2>可用积分</h2>
+      <a {...outside} href={identity.account + '/wallet'}>全部明细 <ArrowUpRight size={14} /></a>
+    </div>
+    <div className="studio-wallet-total">
+      <strong>{(available / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 })}</strong>
+      <Button asChild size="sm" variant="secondary">
+        <a {...outside} href={identity.account + '/wallet?redeem=1'}>兑换积分</a>
+      </Button>
+    </div>
+    <div className="studio-wallet-share" aria-hidden="true">
+      {exclusiveUnits > 0 && <i style={{ flex: exclusiveUnits }} />}
+      {sharedUnits > 0 && <i className="shared" style={{ flex: sharedUnits }} />}
+    </div>
+    <div className="studio-wallet-split">
+      <span>入戏专属 <b>{(exclusiveUnits / 10).toLocaleString('zh-CN')}</b></span>
+      <span>通用 <b>{(sharedUnits / 10).toLocaleString('zh-CN')}</b></span>
+    </div>
+    {identity.tasks && <section aria-label="最近对话用分">
+      <div className="studio-wallet-head">
+        <h3>最近对话</h3>
+        <a {...outside} href={identity.account + '/tasks?product=lucid'}>全部订单 <ArrowUpRight size={14} /></a>
+      </div>
+      {recent.slice(0, 3).map(row => <RecentOrder key={row.order} row={row} />)}
+      {!recent.length && status !== 'error' && <p role="status">{status === 'pending' ? '正在读取…' : '暂无使用记录'}</p>}
+    </section>}
+    {status === 'error' && <p role="status">暂时无法更新 <Button size="xs" variant="ghost" onClick={() => setRevision(n => n + 1)}>重试</Button></p>}
+    <div className="studio-wallet-actions">
+      <a className="studio-wallet-settings" href={settings} onClick={onSettings}><SlidersHorizontal size={15} />角色与模型</a>
+      <a className="studio-wallet-settings" {...outside} href={identity.account + '/profile'}>个人资料 <ArrowUpRight size={14} /></a>
+      {onSignOut && <Button variant="ghost" size="icon-sm" className="studio-sign-out" title="退出登录" aria-label="退出登录"
+        disabled={signingOut} onClick={onSignOut}><LogOut size={15} aria-hidden="true" /></Button>}
+    </div>
+  </>;
+}
+
+type AccountProps = {
+  settings: string;
+  onSettings(event: MouseEvent<HTMLAnchorElement>): void;
+  onSignOut?: () => void;
+  signingOut: boolean;
+};
+
+export function AccountAvatar({ user }: { user: Readonly<StudioIdentity> }) {
+  const { nickname, account, avatar, picture, pictureKey } = user;
+  const source = avatar === 'custom' ? picture
+    : avatar === 'bloom' ? account + '/bloom.svg'
+    : avatar && ['cat', 'lamb', 'fox', 'rabbit', 'penguin', 'bear'].includes(avatar)
+      ? account + '/portraits/' + avatar + '.webp' : undefined;
+  const key = pictureKey ?? avatar;
+  const [failed, setFailed] = useState<string>();
+  return <span className="studio-account-avatar" data-avatar={avatar} aria-hidden="true">
+    {source && key !== failed
+      ? <img key={key} src={source} alt="" referrerPolicy="no-referrer" draggable={false} onError={() => setFailed(key)} />
+      : Array.from(nickname.trim())[0]?.toUpperCase()}
+  </span>;
+}
+
+export function TulaiAccount(props: AccountProps) {
+  const [open, setOpen] = useState(false);
+  const user = useStudioWallet()!;
+  const { nickname, uid, available } = user;
+  return <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Trigger asChild>
+      <Button variant="ghost" className="studio-linked-user" title={nickname + ' · UID ' + uid + ' · ' + creditText(available)}
+        aria-label={'积分使用情况，' + nickname + '，可用 ' + creditText(available)}>
+        <AccountAvatar user={user} />
+        <span className="studio-account-copy"><strong>{nickname}</strong><small>{creditText(available)}</small></span>
+        <ChevronUp size={15} aria-hidden="true" />
+      </Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content className="studio-wallet" aria-label="积分使用情况" align="start" side="top" sideOffset={8} collisionPadding={12}>
+        <AccountUsage {...props} onSettings={event => { setOpen(false); props.onSettings(event); }} />
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
+}
+
+export function CreditNotice({ low, onResume }: { low: boolean; onResume?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function check() {
+    setBusy(true);
+    setFailed(false);
+    try { await refreshWallet(); }
+    catch { setFailed(true); }
+    finally { setBusy(false); }
+  }
+  const Icon = low ? CircleGauge : PauseCircle;
+  return <div className="studio-credit-notice">
+    <Icon size={18} aria-hidden="true" />
+    <span role="status">{failed ? '暂时无法刷新积分' : low ? '可用积分不足' : '创作已暂停'}</span>
+    {low ? <>
+      <Button variant="ghost" size="icon-sm" aria-label="刷新积分" title="刷新积分" disabled={busy} onClick={check}><RefreshCw size={14} /></Button>
+      <Button asChild size="sm" variant="secondary"><a {...outside} href={studioIdentity()!.account + '/wallet?redeem=1'}>兑换积分</a></Button>
+    </> : onResume && <Button size="sm" variant="secondary" onClick={onResume}>继续任务</Button>}
+  </div>;
+}
 
 function tariff(tier: TulaiTier) {
   const rate = tier.rate;
@@ -20,99 +149,10 @@ function tariff(tier: TulaiTier) {
   return <span className="studio-tulai-tariff">{parts.map(part => part && <span key={part}>{part}</span>)}</span>;
 }
 
-function Charge({ request }: { request: Decision }) {
-  const { review, decide } = request;
-  const first = maximumCharge(review.tiers[0].rate);
-  const maximum = Math.min(maxTurnUnits, review.available);
-  const summary = review.kind === 'summary';
-  const [text, setText] = useState(() => String(Math.max(first, Math.min(maximum, first * (summary ? 1 : 3))) / 10));
-  const units = /^\d{1,7}(?:\.\d)?$/.test(text.trim()) ? Math.round(Number(text) * 10) : 0;
-  const warning = maximum < first ? '可用积分不足以发起一次调用。' : units < first ? '本轮上限至少需要 ' + creditText(first) :
-    units > maximum ? '本轮上限不能超过 ' + creditText(maximum) : '';
-  return <Dialog open onOpenChange={open => { if (!open) decide(0); }}>
-    <StudioModal className="studio-tulai-dialog">
-      <DialogHeader>
-        <DialogTitle>{summary ? '整理对话' : '本轮创作'}</DialogTitle>
-        <DialogDescription className="studio-tulai-subject">{request.subject}</DialogDescription>
-      </DialogHeader>
-      <div className="studio-tulai-body">
-        <div className="studio-tulai-rates">
-          {review.tiers.map(tier => <div key={tier.id}><strong>{tier.tier}</strong>{tariff(tier)}</div>)}
-        </div>
-        <div className="studio-tulai-balance"><span>{studioIdentity()!.nickname} · UID {studioIdentity()!.uid}</span>
-          <span>可用 {creditText(review.available)}</span></div>
-        {summary ? <p>本次最多使用 {creditText(first)}。</p> : <>
-          <div className="studio-tulai-limit">
-            <Label htmlFor="studio-tulai-limit">本轮积分上限</Label>
-            <Input id="studio-tulai-limit" inputMode="decimal" value={text} maxLength={9} autoComplete="off"
-              aria-invalid={!!warning} aria-describedby="studio-tulai-note" onChange={event => setText(event.target.value)} />
-          </div>
-          <p id="studio-tulai-note">导演和成员共用上限。工具回传可能触发多次调用，按每次实际交付结算。</p>
-        </>}
-        {warning && <p role="alert" className="studio-dialog-error">{warning}</p>}
-      </div>
-      <DialogFooter>
-        <Button variant="ghost" onClick={() => decide(0)}>取消</Button>
-        <Button disabled={!!warning} onClick={() => decide(units)}>{summary ? '确认整理' : '确认创作'}{!warning && ' · 最多 ' + creditText(units)}</Button>
-      </DialogFooter>
-    </StudioModal>
-  </Dialog>;
-}
-
-export function TulaiConfirmation() {
-  const request = useSyncExternalStore(observeOrders, currentReview);
-  return request ? <Charge key={request.review.id} request={request} /> : null;
-}
-
-const orderLink = (order: string) => studioIdentity()!.account + '/tasks?product=lucid&id=' + encodeURIComponent(order);
-
-export function ReplyCredits({ usage }: { usage: ContextUsage[] }) {
-  // A tool round may involve multiple paid model deliveries. Count each
-  // original order once. The account center owns subsequent refunds.
-  const settled = new Map(usage.flatMap(row => row.tulai ? [[row.tulai.order, row.tulai.units] as const] : []));
-  if (!settled.size) return null;
-  const total = creditText([...settled.values()].reduce((sum, units) => sum + units, 0));
-  return <Dialog>
-    <DialogTrigger asChild>
-      <Button className="studio-reply-credits" size="xs" variant="ghost" title="查看交付时的用分"
-        aria-label={'查看回复用分，' + total}>{total}</Button>
-    </DialogTrigger>
-    <StudioModal className="studio-tulai-dialog">
-      <DialogHeader>
-        <DialogTitle>回复用分</DialogTitle>
-        <DialogDescription>{settled.size} 次交付 · 共 {total}</DialogDescription>
-      </DialogHeader>
-      <div className="studio-tulai-body studio-reply-orders">
-        {[...settled].map(([id, units], index) => <Button variant="ghost" asChild key={id} className="studio-tulai-order">
-          <a href={orderLink(id)} target="_blank" rel="noopener noreferrer" title={id}>
-            <span>第 {index + 1} 次<small>#{id.slice(0, 8)}</small></span>
-            <span>{creditText(units)} <ArrowUpRight size={14} /></span>
-          </a>
-        </Button>)}
-      </div>
-    </StudioModal>
-  </Dialog>;
-}
-
 export function TulaiModels({ models }: { models: ReturnType<typeof useDirectorModels> }) {
   const identity = studioIdentity()!;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const recent = useSyncExternalStore(observeOrders, latestOrders);
-  const [balance, setBalance] = useState<number>();
-  const [unavailable, setUnavailable] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const lastOrder = recent[0]?.order;
-  const lastStatus = recent[0]?.status;
-  useEffect(() => {
-    if (!identity.tasks) return;
-    const controller = new AbortController();
-    setUnavailable(false);
-    void refreshOrders(controller.signal).then(value => {
-      if (!controller.signal.aborted) setBalance(value);
-    }).catch(() => { if (!controller.signal.aborted) setUnavailable(true); });
-    return () => controller.abort();
-  }, [identity, revision, lastOrder, lastStatus]);
   async function authorize() {
     setPending(true);
     setError('');
@@ -125,11 +165,11 @@ export function TulaiModels({ models }: { models: ReturnType<typeof useDirectorM
   return <div className="studio-model-services studio-tulai-models">
     <section aria-label="图来 AI">
       <h2 className="studio-page-subheading">图来 AI
-        {identity.tasks && <Button variant="ghost" size="icon-sm" aria-label="刷新档位" title="刷新档位与用分"
-          disabled={!models.available && !models.connectionError} onClick={() => { models.refresh(); setRevision(n => n + 1); }}><RefreshCw size={14} /></Button>}
+        {identity.tasks && <Button variant="ghost" size="icon-sm" aria-label="刷新档位" title="刷新档位"
+          disabled={!models.available && !models.connectionError} onClick={() => models.refresh()}><RefreshCw size={14} /></Button>}
       </h2>
       {!identity.tasks ? <>
-        <p className="studio-model-note">授权后可选创作档位，每轮开始前确认积分上限。</p>
+        <p className="studio-model-note">授权后可选创作档位。发送对话按所选档位自动扣分，生成立绘前另行确认。</p>
         <Button variant="secondary" disabled={pending} onClick={() => void authorize()}>
           {pending ? '正在连接…' : '授权使用图来 AI'}<ArrowUpRight size={15} aria-hidden="true" />
         </Button>
@@ -147,19 +187,5 @@ export function TulaiModels({ models }: { models: ReturnType<typeof useDirectorM
         </Button>)}
       </>}
     </section>
-    {identity.tasks && <section aria-label="近期用分">
-      <h2 className="studio-page-subheading">近期用分
-        <Button asChild size="sm" variant="ghost"><a href={identity.account + '/tasks?product=lucid'} rel="noopener noreferrer" target="_blank">全部订单 <ArrowUpRight /></a></Button>
-      </h2>
-      {unavailable ? <p className="studio-model-note" role="status">暂时无法核对用分。</p> :
-        <p className="studio-model-note">{identity.nickname} · {balance === undefined ? '正在核对余额…' : '可用 ' + creditText(balance)}</p>}
-      {recent.slice(0, 6).map(row => <Button variant="ghost" asChild key={row.order} className="studio-tulai-order">
-        <a href={orderLink(row.order)} target="_blank" rel="noopener noreferrer" title={row.order}>
-          <span>{row.tier}<small>#{row.order.slice(0, 8)}</small></span>
-          {row.status === 'pending' ? <span><CircleDashed size={14} /> 待核对</span> :
-            <span>{row.status === 'refunded' ? '已退款' : (row.status === 'closed' ? '已结束 · ' : '') + creditText(row.charged)}</span>}
-        </a>
-      </Button>)}
-    </section>}
   </div>;
 }

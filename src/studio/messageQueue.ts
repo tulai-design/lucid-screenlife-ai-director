@@ -14,6 +14,7 @@ export interface QueuedChatMessage extends ComposerMessage {
   id: string;
   version: number;
   reasoningEffort?: QueuedReasoning;
+  tulaiTerms?: import('../director/tulai.ts').ChatTerms[];
   visualDecision?: import('../director/visualApproval.ts').VisualDecision;
   manuscriptDecision?: ManuscriptDecision;
   designPick?: import('./designPlanStore.ts').DesignPick;
