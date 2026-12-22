@@ -54,7 +54,9 @@ export async function streamReply(
     };
     emit({ type: 'context-usage', id, usage });
     try {
-      const result = await provider.tulai(messages, tools, signal, delta => { idle.refresh(); onDelta('text', delta); });
+      const result = await provider.tulai(messages, tools, signal,
+        delta => { idle.refresh(); onDelta('text', delta); },
+        delta => { idle.refresh(); onDelta('reasoning', delta); });
       signal.throwIfAborted();
       const toolCalls = (result.toolCalls ?? []).map(call => ({
         id: call.id, type: 'function' as const, function: { name: call.name, arguments: JSON.stringify(call.arguments) },
@@ -63,6 +65,7 @@ export async function streamReply(
         reportedInputTokens: result.usage?.input, reportedOutputTokens: result.usage?.output };
       return { content: result.text ?? '', text, toolCalls, continuation: {}, finishReason: result.finishReason ?? null };
     } finally {
+      finishThought();
       idle.clear();
       if (usage.status === 'streaming') usage = { ...usage, status: 'interrupted' };
       emit({ type: 'context-usage', id, usage: { ...usage, updatedAt: Date.now(), endedAt: Date.now() } });

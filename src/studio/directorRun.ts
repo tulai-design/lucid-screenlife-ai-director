@@ -44,7 +44,6 @@ import {
 import type { QueuedChatMessage } from './messageQueue';
 import type { DirectorRunOutcome, DirectorRunProgress, RunningStageCheck } from './useDirectorRuns';
 
-const STREAM_PAINT_INTERVAL = 32;
 const STREAM_SAVE_INTERVAL = 550;
 
 export function bundledAgentAssets({ baseUrl, bundledAssets }: Pick<Parameters<typeof prepareContextInput>[0]['project'], 'baseUrl' | 'bundledAssets'>): ReadonlyMap<string, BundledAgentAsset> {
@@ -512,10 +511,10 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
           ...(update.proposal && { proposal: { ...pendingProposal(update.proposal), exportAfterApply: update.exportAfterApply } }) });
         break;
     }
-    if (paintTimer === undefined) paintTimer = window.setTimeout(() => {
+    if (paintTimer === undefined) paintTimer = window.requestAnimationFrame(() => {
       paintTimer = undefined;
       showRun();
-    }, STREAM_PAINT_INTERVAL);
+    });
     if (!checkpointed || update.type === 'member-joined' || update.type === 'message-end') {
       checkpointed = true;
       window.clearTimeout(saveTimer);
@@ -528,7 +527,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
   }
 
   function cancelTimers() {
-    window.clearTimeout(paintTimer);
+    if (paintTimer !== undefined) window.cancelAnimationFrame(paintTimer);
     window.clearTimeout(saveTimer);
   }
 

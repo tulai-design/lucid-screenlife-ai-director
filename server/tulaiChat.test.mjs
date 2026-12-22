@@ -44,7 +44,11 @@ function site() {
         if (state.lost) throw TypeError('no response');
         return state.row;
       },
-      async streamChat({ id, received, onText }){
+      async streamChat({ id, received, onText, onReasoning, receivedReasoning }){
+        if(state.thinking){
+          assert.equal(receivedReasoning,received?'查阅灯塔记录':'');
+          if(!received){onReasoning('查阅');onReasoning('灯塔记录');}
+        }
         state.status.push({id,received});
         assert.equal(id,state.row.id);
         if(state.partial && !received){onText('一');throw Error('STREAM_INTERRUPTED');}
@@ -110,6 +114,32 @@ test('sending uses the selected tier and the same wallet snapshot for all tool s
   session.lifetime.abort();
   await assert.rejects(provider.tulai(input,tools,signal,()=>{}));
   assert.equal(state.count,2);
+});
+
+test('hosted reasoning is separate, closes on text or tools and resumes without duplication',async()=>{
+  for(const member of ['director','writer']){
+    const {chat,signal,send,state}=site();
+    const terms=chatTerms([{tulai:tier}],tier.id);
+    const provider=(await chat.prepare(tier.id,{},terms,send,signal)).get(tier.id);
+    const events=[];
+    const trace={member,step:1,emit:e=>events.push(e),idleSeconds:15,id:'test'};
+    state.thinking=true;
+    state.partial=true;
+    const answer=await streamReply(provider,input,signal,trace,'',tools);
+    assert.equal(answer.content,'一盏灯');
+    assert.equal(state.confirms,1);
+    const kind=member==='director'?'text-delta':'member-text';
+    assert.deepEqual(events.filter(e=>e.type!=='context-usage').map(e=>[e.type,e.delta]),[
+      ['reasoning-delta','查阅'],['reasoning-delta','灯塔记录'],['reasoning-end',undefined],[kind,'一'],[kind,'盏灯'],
+    ]);
+    state.suggest=suggest;
+    state.partial=false;
+    events.length=0;
+    const suggestion=await streamReply(provider,input,signal,trace,'',tools);
+    assert.equal(suggestion.toolCalls[0].function.name,'read_note');
+    assert.equal(events.filter(e=>e.type==='reasoning-end').length,1);
+    assert.doesNotMatch(JSON.stringify([state.requests,answer,suggestion]),/查阅|灯塔记录/);
+  }
 });
 
 test('hosted routes separate static tools and tier lists from private receipts and operations',()=>{

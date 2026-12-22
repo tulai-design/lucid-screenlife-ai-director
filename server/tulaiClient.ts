@@ -61,7 +61,8 @@ export interface ProductSession {
   downloadFile(input: { action: 'download'; id: string }): Promise<{ data: Uint8Array; mime: string }>;
   quoteChat(input: ChatRequest): Promise<ChatQuote>;
   confirmChat(input: ChatRequest & { quoteId: string }): Promise<ChatDelivery>;
-  streamChat(input: { id: string; onText: (delta: string) => void; received?: string; signal: AbortSignal }): Promise<ChatDelivery>;
+  streamChat(input: { id: string; onText: (delta: string) => void; received?: string;
+    onReasoning?: (delta: string) => void; receivedReasoning?: string; signal: AbortSignal }): Promise<ChatDelivery>;
 }
 export interface Login {
   url: URL; state: string; expiresAt: number;

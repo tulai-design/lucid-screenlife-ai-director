@@ -10,7 +10,7 @@ import type { Provider } from './directorModels.ts';
 import { BodyError } from './localHttp.ts';
 
 export type TulaiInvocation = (messages: ProviderMessage[], tools: AgentTool[] | undefined, signal: AbortSignal,
-  onText: (delta: string) => void) => Promise<ChatDelivery>;
+  onText: (delta: string) => void, onReasoning?: (delta: string) => void) => Promise<ChatDelivery>;
 type Send = (event: TulaiEvent) => void;
 const disconnected = '创作授权已失效，请重新连接图来账号。';
 const changed = '档位或价格已变化，请刷新档位后重新选择。';
@@ -85,7 +85,7 @@ function validReceipt(row: ChatQuote | ChatDelivery, tier: TulaiTier, request: C
 
 export function invocation(session: StudioSession, tier: TulaiTier, turnId: string, turnLimit: number, send: Send): TulaiInvocation {
   const { client, lifetime, identity } = session;
-  return async (messages, tools, parent, onText) => {
+  return async (messages, tools, parent, onText, onReasoning) => {
     const signal = AbortSignal.any([parent, lifetime.signal]);
     const request: ChatRequest = {
       messages: chatMessages(messages), requestKey: randomUUID(), serviceId: tier.id, turnId, turnLimit,
@@ -123,12 +123,20 @@ export function invocation(session: StudioSession, tier: TulaiTier, turnId: stri
         row = original;
       }
       if (row.id !== quote.id || !validReceipt(row, tier, request)) throw new BodyError(changed);
-      let received = '';
-      const stream = () => client.streamChat({ id: quote!.id, received, signal, onText(delta) {
-        signal.throwIfAborted();
-        received += delta;
-        onText(delta);
-      } });
+      let received = '', receivedReasoning = '';
+      const stream = () => client.streamChat({
+        id: quote!.id, received, receivedReasoning, signal,
+        onReasoning: onReasoning && (delta => {
+          signal.throwIfAborted();
+          receivedReasoning += delta;
+          onReasoning(delta);
+        }),
+        onText(delta) {
+          signal.throwIfAborted();
+          received += delta;
+          onText(delta);
+        },
+      });
       signal.throwIfAborted();
       try { row = await stream(); }
       catch (error) {

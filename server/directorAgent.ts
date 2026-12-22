@@ -1517,7 +1517,7 @@ async function runAgent(
 }
 
 function agentEvents(response: ServerResponse, controller: AbortController) {
-  response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+  response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
   response.flushHeaders();
   const heartbeat = setInterval(() => { if (!response.destroyed && !response.writableNeedDrain) response.write('\n'); }, 15000);
   return {
