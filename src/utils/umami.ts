@@ -4,6 +4,7 @@ export interface RuntimeEnv {
   UMAMI_DOMAINS?: string;
   UMAMI_HOST_URL?: string;
   STUDIO_AUTH_REQUIRED?: boolean;
+  STUDIO_TULAI?: boolean;
   STUDIO_DEMO_ENABLED?: boolean;
 }
 

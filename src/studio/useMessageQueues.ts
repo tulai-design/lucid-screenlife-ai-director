@@ -1,4 +1,5 @@
-import { runLeaseId } from './runFence';
+import { productionLock } from './runFence';
+import { workspaceKey } from './demoConfig';
 import { listRecoveryRuns } from './runRecovery';
 import type { WorkspaceAction } from './workspaceActions';
 import { useEffect, useRef } from 'react';
@@ -33,7 +34,7 @@ interface Inputs {
 
 async function withQueueLock(id: string, run: () => Promise<void>) {
   if (!navigator.locks) return run();
-  await navigator.locks.request(`${STUDIO_STORAGE_NAMESPACE}:message-queue:${id}`, { ifAvailable: true }, async lock => {
+  await navigator.locks.request(workspaceKey(`${STUDIO_STORAGE_NAMESPACE}:message-queue:${id}`), { ifAvailable: true }, async lock => {
     if (lock) await run();
   });
 }
@@ -82,7 +83,7 @@ export function useMessageQueues(input: Inputs) {
       const currentRound = await (runs.wait(scope.id) ?? pendingRound);
       pendingRound = undefined;
       if (signal.aborted) return;
-      if(navigator.locks){const locks=await navigator.locks.query();if(locks.held?.some(lock=>lock.name===`lucid:production:${runLeaseId(scope.projectId,scope.episodeId)}`))return;}
+      if(navigator.locks){const locks=await navigator.locks.query();if(locks.held?.some(lock=>lock.name===productionLock(scope.projectId,scope.episodeId)))return;}
       const snapshot = await projects.readQueuedConversation(scope);
       if (signal.aborted) return;
       const { chat, episode, project, assets, resources, episodes } = snapshot;

@@ -9,6 +9,9 @@ import { createDirectorAgentHandler } from './directorAgent';
 import { createDirectorExportService } from './directorExport';
 import { BodyError, json } from './localHttp';
 import { createStudioAuth, writeAuthError } from './studioAuth';
+import { TULAI_AUTH } from '../src/director/tulai';
+import { tulaiConfig } from './tulaiClient';
+import { createTulaiStudio } from './tulaiStudio';
 import { createPortfolioStore } from './portfolioStore';
 import { PORTFOLIO_API, PUBLISH_API } from '../src/portfolio/publication';
 
@@ -20,8 +23,10 @@ if (publicOrigin && (!['https:', 'http:'].includes(publicOrigin.protocol) || pub
   throw new Error('DIRECTOR_PUBLIC_ORIGIN must be an HTTP(S) origin without a path, credentials, query, or fragment');
 }
 const password = process.env.DIRECTOR_STUDIO_PASSWORD;
+const product = await tulaiConfig(process.env, publicOrigin);
+const tulai = product && createTulaiStudio(product);
 const studioAuth = password ? await createStudioAuth(password, publicOrigin) : undefined;
-const handleAgent = createDirectorAgentHandler();
+const handleAgent = tulai ? undefined : createDirectorAgentHandler();
 const exportService = createDirectorExportService({ restricted: true, inContainer: process.env.DIRECTOR_CONTAINER_RENDER === '1' });
 const portfolio = createPortfolioStore();
 const renderOrigin = new URL(`http://${host === '::' || host === '::1' ? '[::1]' : '127.0.0.1'}:${port}`).origin;
@@ -62,7 +67,7 @@ const publicEnvironment = Object.fromEntries(
   ['UMAMI_SCRIPT_URL', 'UMAMI_WEBSITE_ID', 'UMAMI_DOMAINS', 'UMAMI_HOST_URL', 'METING_API_URL'].map(key => [key, process.env[key] ?? '']),
 );
 const demoEnabled = process.env.DIRECTOR_STUDIO_DEMO_ENABLED === 'true';
-const envScript = `window.__ENV__ = ${JSON.stringify({ ...publicEnvironment, STUDIO_AUTH_REQUIRED: Boolean(studioAuth), STUDIO_DEMO_ENABLED: demoEnabled })};\n`;
+const envScript = `window.__ENV__ = ${JSON.stringify({ ...publicEnvironment, STUDIO_AUTH_REQUIRED: Boolean(studioAuth || tulai), STUDIO_TULAI: Boolean(tulai), STUDIO_DEMO_ENABLED: demoEnabled })};\n`;
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -78,6 +83,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return;
   }
 
+  if (tulai && (inRoute(path, TULAI_AUTH) || inRoute(path, STUDIO_AUTH_PATH))) {
+    if (!sameOrigin(request, publicOrigin!)) { json(response, 403, { message: '请从当前站点登录。' }); return; }
+    await tulai.handle(request, response, path, search);
+    return;
+  }
   if (inRoute(path, STUDIO_AUTH_PATH)) {
     if (!studioAuth) { json(response, 404, { message: '此站点未启用导演台登录。' }); return; }
     const sessionCheck = path === STUDIO_SESSION_PATH && request.method === 'GET';
@@ -102,6 +112,13 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
 
   if (inRoute(path, '/api/director')) {
+    if (tulai) {
+      if (!sameOrigin(request, publicOrigin!)) { json(response, 403, { message: '请从当前导演台操作。' }); return; }
+      const session = await tulai.verify(request, response);
+      if (!session) return;
+      json(response, 404, { message: '图来模式未开放这项服务。' });
+      return;
+    }
     const exporting = inRoute(path, EXPORT_PATH);
     const publishing = path === PUBLISH_API;
     if (!exporting && !publishing && !inRoute(path, AGENT_PATH)) {
@@ -134,7 +151,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
           { message: error instanceof BodyError ? error.message : '保存作品失败，请检查服务器空间和发布目录' });
       }
     } else if (exporting) exportService.handle(request, response, subpath + search, renderOrigin);
-    else handleAgent(request, response, subpath + search);
+    else handleAgent!(request, response, subpath + search);
     return;
   }
 
@@ -149,11 +166,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return;
   }
   if (!demoEnabled && inRoute(path, STUDIO_DEMO_PATH)) { redirect(response, '/'); return; }
-  if (studioAuth && inRoute(path, STUDIO_PATH)) {
+  if ((studioAuth || tulai) && inRoute(path, STUDIO_PATH)) {
     response.setHeader('Cache-Control', 'no-store');
     const origin = requestOrigin(request);
     if (!origin) { json(response, 400, { message: '无法识别导演台的访问地址。' }); return; }
-    const active = await studioAuth.hasSession(request, origin);
+    const active = tulai ? tulai.active(request) : await studioAuth!.hasSession(request, origin);
     const login = path.replace(/\/+$/, '') === STUDIO_LOGIN_PATH;
     if (login && active) { redirect(response, studioReturnPath(new URLSearchParams(search).get('next'))); return; }
     if (!login && !active) { redirect(response, studioLoginUrl(request.url!)); return; }
@@ -167,10 +184,11 @@ const server = createServer((request, response) => {
 
 server.listen(port, host, () => {
   console.info(`${APP_NAME} listening on ${host}:${port}`);
-  if (!studioAuth) console.info('Set DIRECTOR_STUDIO_PASSWORD to enable hosted Studio model and tool APIs.');
+  if (!studioAuth && !tulai) console.info('Set DIRECTOR_STUDIO_PASSWORD to enable hosted Studio model and tool APIs.');
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => {
+  tulai?.close();
   void exportService.close();
   const timeout = setTimeout(() => server.closeAllConnections(), 5000);
   timeout.unref();

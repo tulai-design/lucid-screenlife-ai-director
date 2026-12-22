@@ -1,10 +1,12 @@
 import { runFenceSchema, type RunFence } from '../director/recoveryProtocol.ts';
 import { result, database, write } from './workspaceDatabase.ts';
 import { artifactFailure } from '../director/artifactValidation.ts';
+import { workspaceKey } from './demoConfig.ts';
 
 export const RUN_CHANGED = 'lucid:run-checkpoint';
 export const LEASE_MS = 20_000;
 export const runLeaseId = (projectId: string, episodeId: string) => `${projectId}:${episodeId}`;
+export const productionLock = (projectId: string, episodeId: string) => workspaceKey(`lucid:production:${runLeaseId(projectId,episodeId)}`);
 export const backgroundLeaseId = (runId: string) => `background:${runId}`;
 export function announceRun() { window.dispatchEvent(new Event(RUN_CHANGED)); }
 export async function assertRunFence(tx: IDBTransaction, fence: RunFence) {
@@ -30,7 +32,7 @@ export async function withProductionLock<T>(projectId: string, episodeId: string
     const timer=setInterval(()=>{void write('runLeases',async tx=>{const store=tx.objectStore('runLeases'),held=await result(store.get(id));if(held?.token===token)await result(store.put({...held,expiresAt:Date.now()+LEASE_MS}));}).catch(()=>{});},5000);
     try{return await run(false);}finally{clearInterval(timer);await write('runLeases',async tx=>{const store=tx.objectStore('runLeases');if((await result(store.get(id)))?.token===token)await result(store.delete(id));});}
   }
-  return navigator.locks.request(`lucid:production:${runLeaseId(projectId,episodeId)}`, { ifAvailable: true }, async lock => {
+  return navigator.locks.request(productionLock(projectId,episodeId), { ifAvailable: true }, async lock => {
     if (!lock) throw new Error('本集正在另一个标签页执行，请在原页面停止或等待完成');
     signal.throwIfAborted(); return run(true);
   });

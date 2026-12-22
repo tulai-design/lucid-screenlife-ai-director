@@ -1,4 +1,4 @@
-import { demoWorkspace } from './demoConfig';
+import { demoWorkspace, workspaceKey } from './demoConfig';
 import { useEffect, useState } from 'react';
 import { EXPORT_PATH, type ExportJobState, type ExportRequest } from '../director/stageApi';
 import { getEpisodeForExport, type ProjectAsset } from './projectStore';
@@ -10,15 +10,15 @@ type Format = 'mp4' | 'wav';
 function rememberJob(key: string, id?: string) {
   try {
     if (demoWorkspace) return;
-    if (id) sessionStorage.setItem(key, id);
-    else sessionStorage.removeItem(key);
+    if (id) sessionStorage.setItem(workspaceKey(key), id);
+    else sessionStorage.removeItem(workspaceKey(key));
   } catch { /* Export also works with browser storage disabled. */ }
 }
 
 function restoreJob(key: string, format: Format): ExportJobState | null {
   try {
     if (demoWorkspace) return null;
-    const id = sessionStorage.getItem(key);
+    const id = sessionStorage.getItem(workspaceKey(key));
     return id ? { id, format, title: '', status: 'preparing', stepIndex: -1, totalSteps: 0, line: 0 } : null;
   } catch {
     return null;

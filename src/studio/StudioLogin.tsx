@@ -15,16 +15,21 @@ import {
 import { STUDIO_PASSWORD_LIMIT, STUDIO_SESSION_PATH, STUDIO_USERNAME, studioReturnPath } from '../director/studioAuth';
 import { studioAuthClient, studioAuthenticationRequired } from './studioAuthClient';
 import { STUDIO_DEMO_PATH } from '../director/stageApi';
-import { demoStudioPath, studioDemoEnabled } from './demoConfig';
+import { demoStudioPath, studioDemoEnabled, tulaiWorkspace } from './demoConfig';
 import LoginWave from './LoginWave';
 import './theme.css';
 import './StudioLogin.css';
 
-export default function StudioLogin() {
+export default function StudioLogin({ retry = false }: { retry?: boolean }) {
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState(() => {
+    if (!tulaiWorkspace) return '';
+    if (retry) return '暂时无法核对图来账号，请稍后再试。';
+    const reason = new URLSearchParams(location.search).get('reason');
+    return reason === 'cancelled' ? '已取消登录。' : reason === 'expired' ? '登录已失效，请重新登录。' : '';
+  });
   const next = studioReturnPath(new URLSearchParams(location.search).get('next'));
 
   useEffect(() => {
@@ -36,9 +41,18 @@ export default function StudioLogin() {
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !password) return;
+    if (pending || (!password && !tulaiWorkspace)) return;
     setPending(true);
     setFailure('');
+    if (tulaiWorkspace) {
+      if (retry) { location.reload(); return; }
+      try { await (await import('./tulaiSession')).beginTulai(next); }
+      catch (e) {
+        setFailure(e instanceof Error ? e.message : '暂时无法连接图来账号。');
+        setPending(false);
+      }
+      return;
+    }
     try {
       const { error } = await studioAuthClient.signIn.username({ username: STUDIO_USERNAME, password, rememberMe: true });
       if (error) {
@@ -81,6 +95,7 @@ export default function StudioLogin() {
         <form className="studio-login-form" onSubmit={event => void signIn(event)} aria-labelledby="studio-login-title">
           <div className="studio-login-still" aria-hidden="true" />
           <h2 id="studio-login-title">登录导演台</h2>
+          {!tulaiWorkspace && <>
           <input className="sr-only" name="username" autoComplete="username" value={STUDIO_USERNAME} readOnly tabIndex={-1} aria-label="账号" />
           <Label htmlFor="studio-access-password">访问密码</Label>
           <div className="studio-login-password">
@@ -92,9 +107,10 @@ export default function StudioLogin() {
               {visible ? <EyeOff size={17} /> : <Eye size={17} />}
             </Button>
           </div>
+          </>}
           {failure && <p id="studio-login-error" className="studio-login-error" role="alert">{failure}</p>}
-          <Button className="studio-login-submit" type="submit" disabled={pending}>
-            {pending ? '正在登录…' : '进入导演台'}
+          <Button className="studio-login-submit" type="submit" disabled={pending} aria-busy={pending}>
+            {pending ? (tulaiWorkspace ? '正在连接…' : '正在登录…') : retry ? '重新连接' : tulaiWorkspace ? '使用图来账号继续' : '进入导演台'}
             {!pending && <ArrowRight size={16} aria-hidden="true" />}
           </Button>
         </form>

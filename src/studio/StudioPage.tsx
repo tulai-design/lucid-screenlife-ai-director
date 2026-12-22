@@ -1,4 +1,4 @@
-import { studioPreferences, demoWorkspace, studioBasePath } from './demoConfig';
+import { studioPreferences, demoWorkspace, studioBasePath, tulaiWorkspace, studioIdentity } from './demoConfig';
 import { clock, cutArtwork, shotCue, shotReference, stepSummary, type ShotReference } from './shotReference';
 import { reviewDubbing } from './dubbingReview';
 import StudioMediaPlayer from './StudioMediaPlayer';
@@ -175,6 +175,10 @@ function NumberField({ label, value, min, step, onChange }: {
 
 export default function StudioPage() {
   const { notices, notify, dismiss, pendingTasks, beginTask } = useStudioNotices();
+  const initialNotice = useRef(studioIdentity()?.notice);
+  useEffect(() => {
+    if (initialNotice.current) { notify(initialNotice.current); initialNotice.current = undefined; }
+  }, []);
   const [signingOut, setSigningOut] = useState(false);
   const [mobileActivityAnchor, setMobileActivityAnchor] = useState<HTMLDivElement | null>(null);
   const [canExportLocally] = useState(browserMp4Supported);
@@ -243,7 +247,7 @@ export default function StudioPage() {
   const capacityModel = models.profiles.find(profile => profile.id === capacityModelId);
   const capabilities = useCapabilities(project.stageId);
   useEffect(() => {
-    if (demoWorkspace || !studioAuthenticationRequired) return;
+    if (demoWorkspace || tulaiWorkspace || !studioAuthenticationRequired) return;
     let redirecting = false;
     function expired() {
       if (redirecting) return;
@@ -258,6 +262,7 @@ export default function StudioPage() {
     if (signingOut) return;
     setSigningOut(true);
     try {
+      if (tulaiWorkspace) { await (await import('./tulaiSession')).signOutTulai(); return; }
       const { studioAuthClient } = await import('./studioAuthClient');
       const { error } = await studioAuthClient.signOut();
       if (error) throw new Error(error.message || '无法退出登录。');
@@ -273,7 +278,7 @@ export default function StudioPage() {
   const productionStage = productionStageFor(project.stageId);
   const exportMethod = supportsExport(project.stageId, preferredExportMethod) ? preferredExportMethod : productionStage.exports[0];
   const fixedFraming = 'fixedFraming' in productionStage ? productionStage.fixedFraming : undefined;
-  const canPublish = !demoWorkspace && supportsPublication(project.stageId);
+  const canPublish = !demoWorkspace && !tulaiWorkspace && supportsPublication(project.stageId);
   const videoSettings = useMemo(() => ({ ...videoDefaults, ...episode?.framing, ...fixedFraming }), [videoDefaults, episode?.framing, fixedFraming]);
   const { preset, resolution, stageScale = DEFAULT_VIDEO_OPTIONS.stageScale, quality = DEFAULT_VIDEO_OPTIONS.quality } = videoSettings;
   const framing = useMemo(() => ({ preset, stageScale }), [preset, stageScale]);
