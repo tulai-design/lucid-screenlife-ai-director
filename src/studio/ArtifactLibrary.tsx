@@ -38,7 +38,10 @@ function ArtifactDocument({ artifact, source, create }: {
   </section>)}</>;
   if (artifact.kind === 'audio_cue') return <>{artifact.body.cues.map(cue => <article key={cue.id}><h3>{cue.beat.sceneId} · {cue.beat.beatId}</h3><p>{cue.intent}</p><dl>
     <dt>音轨</dt><dd>{cue.trackId} · {cue.source.kind === 'builtin' ? cue.source.soundId : '项目音频'}</dd>
-    <dt>触发</dt><dd>{cue.triggerEventId} + {cue.offsetMs} ms</dd><dt>播放</dt><dd>{cue.action} · {Math.round(cue.volume * 100)}% · {cue.durationMs} ms{cue.loop ? ' · 循环' : ''}</dd>
+    <dt>触发</dt><dd>{cue.triggerEventId}{cue.offsetMs > 0 && ` + ${cue.offsetMs} ms`}</dd>
+    <dt>动作</dt><dd>{cue.action === 'stop' ? '停止' : <>
+      {cue.action === 'fade' ? '淡变至' : '播放 · '}{Math.round(cue.volume * 100)}%
+    </>}{cue.durationMs > 0 && ` · ${cue.durationMs} ms`}{cue.loop && cue.action === 'play' && ' · 循环'}</dd>
   </dl>
     {create && cue.action === 'play' && <div className="studio-artifact-actions">
       <Button size="sm" variant="outline" onClick={() => create({ kind: 'sound', prompt: cue.intent })}><AudioLines />制作音效</Button>

@@ -66,9 +66,9 @@ export default function StudioMediaPlayer({ src, video = false, name, take, show
       <Button variant="ghost" size="icon-sm" aria-label={playing ? '暂停媒体' : '播放媒体'} onClick={() => {
         if (playing) media.current?.pause(); else void media.current?.play().catch(() => setError('播放未能开始，请重试'));
       }}>{playing ? <Pause size={16} /> : <Play size={16} />}</Button>
-      {showSeekButtons && <><Button variant="ghost" size="icon-sm" aria-label="后退 10 秒" disabled={!duration} onClick={() => seek(-10)}><RotateCcw size={15} /></Button>
-      <Button variant="ghost" size="icon-sm" aria-label="前进 10 秒" disabled={!duration} onClick={() => seek(10)}><RotateCw size={15} /></Button></>}
-      <span>{showSeekButtons ? `${clock(time)} / ${clock(duration)}` : `${time.toFixed(2)} / ${duration.toFixed(2)} 秒`}</span>
+      {showSeekButtons && duration >= 10 && <><Button variant="ghost" size="icon-sm" aria-label="后退 10 秒" onClick={() => seek(-10)}><RotateCcw size={15} /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label="前进 10 秒" onClick={() => seek(10)}><RotateCw size={15} /></Button></>}
+      <span>{elapsedLabel(time, duration, !showSeekButtons)}</span>
       <Button variant="ghost" size="icon-sm" aria-label={muted ? '取消静音' : '静音'} onClick={() => { if (media.current) media.current.muted = !muted; setMuted(!muted); }}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</Button>
     </div>
     {error && <p role="alert">{error}</p>}
@@ -76,6 +76,18 @@ export default function StudioMediaPlayer({ src, video = false, name, take, show
 }
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+function elapsedLabel(time: number, duration: number, precise = false) {
+  if (!duration) return '–:––';
+  return precise || duration < 10
+    ? `${time.toFixed(2)} / ${duration.toFixed(2)} 秒`
+    : `${clock(time)} / ${clock(duration)}`;
+}
+
+function clipTime(seconds: number, duration = seconds) {
+  if (!duration) return '–:––';
+  return duration < 10 ? `${seconds.toFixed(2)} 秒` : clock(seconds);
+}
 
 function useAudio(src: string) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -107,7 +119,7 @@ export function VoicePlayer({ src, name, title, file }: { src: string; name: str
       {player.playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
     </Button>
     <span className="studio-voice-name" title={name}>{title}</span>
-    <span className="studio-voice-time">{player.time > 0 && `${clock(player.time)} / `}{clock(player.duration)}</span>
+    <span className="studio-voice-time">{player.time > 0 ? elapsedLabel(player.time, player.duration) : clipTime(player.duration)}</span>
     {player.error ? <p role="alert">{player.error}</p> :
       <TakeWaveform compact file={file} time={player.time} duration={player.duration} onSeek={time => player.seekTo(time / player.duration)} />}
   </div>;
@@ -131,11 +143,11 @@ export function MusicPlayer({ src, name, title, subtitle, cover, kicker }: {
       <strong title={title}>{title}</strong>
       {subtitle && <small>{subtitle}</small>}
       <div className="studio-music-progress">
-        <span>{clock(player.time)}</span>
+        <span>{clipTime(player.time, player.duration)}</span>
         <Button variant="ghost" className="studio-music-seek" aria-label="拖动播放进度" disabled={!player.duration} onClick={event => player.seekTo(seekRatio(event))}>
           <Progress value={player.progress * 100} />
         </Button>
-        <span>{clock(player.duration)}</span>
+        <span>{clipTime(player.duration)}</span>
       </div>
       {player.error && <p role="alert">{player.error}</p>}
     </div>
