@@ -7,6 +7,7 @@ import { artifactSlice } from '../src/director/artifactSlices.ts';
 import { creativeMode, writingMode } from '../src/director/creationIntent.ts';
 import { creativeBrief, QC_OBJECTIVE, type CreativeBrief } from '../src/director/creativeBrief.ts';
 import { randomUUID } from 'node:crypto';
+import { resumeToolHistory } from './tulaiChat.ts';
 import { capabilitiesFor, memberSystemPrompt, roleCapabilities } from '../src/director/agentPrompts.ts';
 import type { AgentEvent, AgentInput, SpecialistRole } from '../src/director/agentProtocol.ts';
 import { artifactFailure, artifactIssues, ArtifactValidationError } from '../src/director/artifactValidation.ts';
@@ -269,6 +270,7 @@ export class MemberTasks {
       if(resumed)conversation.push({role:'user',content:`本次从中断检查点继续，已保存输出：${JSON.stringify(record.outputArtifacts)}。先读取和复用这些交付，不重复保存或提交收费任务。`});
       if (record.repair) conversation.push({ role: 'user', content: `定点返工约束（只能改指定 Beat；保持未涉及场次与已确认对白；重新生成行号并全稿试跑）：${JSON.stringify(record.repair)}` });
       const submissions = new SubmissionProgress();
+      if (resumed) resumeToolHistory(input.recovery?.toolReturn, id, model, conversation, access.names);
       const trial = !resumed && !record.repair && member === 'script_engineer' && draft.purpose === 'produce'
         ? firstPlanTrial(input, envelope, access, model.contextWindow) : undefined;
       for (let step = 0; ; step++) {

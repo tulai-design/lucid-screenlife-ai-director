@@ -15,11 +15,14 @@ export type Message = { role: 'system'; content: string }
   | { role: 'user'; content: string | UserPart[] }
   | { role: 'assistant'; content: string | null; toolCalls?: Call[] }
   | { role: 'tool'; content: string; callId: string };
+export type TaskBalance = { available: number; sharedUnits: number; exclusiveUnits: number; held: number; pendingChat: boolean };
 export type ChatProgress =
+  | { phase: 'wallet' }
   | { phase: 'response' | 'tool'; elapsedMs: number }
   | { phase: 'snapshot' | 'receipt' }
   | { phase: 'text'; firstMs: number; lastMs: number; chunks: number };
 export interface ChatRequest {
+  reservation?: 'balance-v1';
   reasoningEffort?: import('../src/director/modelReasoning.ts').ReasoningEffort;
   serviceId: string;
   requestKey: string;
@@ -35,6 +38,7 @@ interface Receipt {
   turn: { id: string; limit: number; charged: number; remaining: number; held: number };
 }
 export interface ChatQuote extends Receipt {
+  reservation?: 'balance-v1';
   uid: string; requestKey: string; expiresAt: string; available: number;
 }
 export interface ChatDelivery extends Receipt {
@@ -58,7 +62,8 @@ export interface ProductSession {
   enterWorkspace(): Promise<boolean>;
   expiresAt: number;
   tasks(command: { action: 'services' }): Promise<{ productId: string; items: Service[] }>;
-  tasks(command: { action: 'list' }): Promise<{ tasks: {
+  tasks(command: { action: 'balance' }): Promise<TaskBalance & { productId: string }>;
+  tasks(command: { action: 'list'; includeBalance?: true }): Promise<{ balance?: TaskBalance; tasks: {
     kind: string; id: string; productId: string; tier: string; turn?: Receipt['turn'];
     createdAt: string; status: string; charged: number; refundedAt: string | null;
   }[] }>;

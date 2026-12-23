@@ -24,12 +24,12 @@ function walletSnapshot() {
   return (wallet: StudioWallet | StudioIdentity) => {
     if (request <= applied) return;
     applied = request;
-    const { available, sharedUnits, exclusiveUnits } = wallet;
+    const { available, sharedUnits, exclusiveUnits, held, pendingChat } = wallet;
     const prior = currentWallet()!;
     const { nickname, avatar, picture, pictureKey } = 'view' in wallet ? wallet : prior;
     if (prior.available === available && prior.sharedUnits === sharedUnits && prior.exclusiveUnits === exclusiveUnits &&
-        prior.nickname === nickname && prior.avatar === avatar && prior.picture === picture) return;
-    account = { ...prior, available, sharedUnits, exclusiveUnits, nickname, avatar, picture, pictureKey };
+        prior.held === held && prior.pendingChat === pendingChat && prior.nickname === nickname && prior.avatar === avatar && prior.picture === picture) return;
+    account = { ...prior, available, sharedUnits, exclusiveUnits, held, pendingChat, nickname, avatar, picture, pictureKey };
     notify();
   };
 }

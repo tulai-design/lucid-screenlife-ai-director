@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chatMessages, createTulaiChat, invocation, tulaiRoute } from './tulaiChat.ts';
+import { chatMessages, createTulaiChat, invocation, resumeToolHistory, tulaiRoute } from './tulaiChat.ts';
 import { chatTerms, CreditPause, maxTurnUnits, tierTerms, rateText, tokenPriceRows } from '../src/director/tulai.ts';
 import { streamReply } from './agentModelLoop.ts';
 
@@ -10,6 +10,23 @@ const tier = { id: 'tier-3', tier: '轻快', deliveryVersion: 2, rate: { mode: '
 const input = [{ role: 'user', content: '塔顶有什么？' }];
 const tools = [{type:'function',function:{name:'read_note',description:'读取笔记',parameters:{type:'object',additionalProperties:false,properties:{},required:undefined}}}];
 const suggest = { id: 'call_0', name: 'read_note', arguments: {} };
+test('恢复的工具结果只交给原成员与原档位，工具权限变化时不继续', () => {
+  const target = randomUUID();
+  const checkpoint = { target, tierId: tier.id, order: randomUUID(), text: null,
+    calls: [{ id: 'call_0', name: 'read_note', args: '{}', result: '灯塔' }] };
+  const provider = { id: tier.id, invokeTulai() { assert.fail('不得发起调用'); } };
+  const allowed = new Set(['read_note']);
+  const messages = [];
+  resumeToolHistory(checkpoint, 'director', provider, messages, allowed);
+  resumeToolHistory(checkpoint, target, { id: tier.id }, messages, allowed);
+  assert.throws(() => resumeToolHistory(checkpoint, target, { ...provider, id: 'tier-4' }, messages, allowed), /档位/);
+  assert.throws(() => resumeToolHistory(checkpoint, target, provider, messages, new Set()), /工具/);
+  assert.deepEqual(messages, []);
+  resumeToolHistory(checkpoint, target, provider, messages, allowed);
+  assert.deepEqual(messages.map(row => row.role), ['assistant', 'tool', 'user']);
+  assert.deepEqual(messages[1], { role: 'tool', tool_call_id: 'call_0', content: '灯塔' });
+});
+
 function site(efforts, rate = tier.rate) {
   const state = { count:0, confirms:0, events:[], status:[], actions:[], requests:[] };
   const session = {
@@ -24,6 +41,8 @@ function site(efforts, rate = tier.rate) {
           {kind:'rewrite',available:true,...tier,id:'tier-5'},
           {kind:'chat',available:true,...tier,id:'tier-6',chat:{...tier.chat,tools:false}},
         ]};
+        if (action === 'balance') return { productId: 'lucid', available: session.identity.available, held: 0,
+          sharedUnits: 0, exclusiveUnits: session.identity.available, pendingChat: false, ...state.balance };
         if (action === 'list') return {tasks:[{...state.row,refundedAt:null,text:'private'}, {...state.row,productId:'other'}, {...state.row,kind:'rewrite'}]};
         assert.equal(id,state.row.id);
         return state.row;
@@ -32,8 +51,9 @@ function site(efforts, rate = tier.rate) {
         state.count++;
         state.requests.push(request);
         const {turnId,turnLimit,requestKey,serviceId} = request;
-        const quote = {id:randomUUID(), productId:'lucid', requestKey,uid:'100001',available:500,
-          kind:'chat',tier:tier.tier,rate,units:100,deliveryVersion:2,serviceId,turnId,turnLimit,
+        const available = session.identity.available;
+        const quote = {id:randomUUID(), productId:'lucid', requestKey,uid:'100001',available,reservation:request.reservation,
+          kind:'chat',tier:tier.tier,rate,units:rate.mode === 'fixed' ? rate.units : Math.min(available,rate.cap),deliveryVersion:2,serviceId,turnId,turnLimit,
           turn:{id:turnId,limit:turnLimit,charged:0,remaining:turnLimit,held:0},expiresAt:new Date(Date.now()+60000).toISOString()};
         state.row = {...quote,available:false,canCancel:true,charged:0,status:'queued'};
         return {...quote,...state.override};
@@ -54,8 +74,9 @@ function site(efforts, rate = tier.rate) {
         assert.equal(id,state.row.id);
         if(state.partial && !received){onText('一');throw Error('STREAM_INTERRUPTED');}
         if(!state.suggest) onText(received?'盏灯':'一盏灯');
-        state.row = {...state.row,status:'delivered',available:true,canCancel:false,charged:12,
-          turn:{...state.row.turn,charged:12,remaining:state.row.turn.limit-12},
+        const charged = Math.min(12, state.row.units);
+        state.row = {...state.row,status:'delivered',available:true,canCancel:false,charged,
+          turn:{...state.row.turn,charged,remaining:state.row.turn.limit-charged},
           text:state.suggest?null:'一盏灯',finishReason:state.suggest?'tool_calls':'stop',toolCalls:state.suggest?[state.suggest]:undefined};
         return state.row;
       },
@@ -121,7 +142,7 @@ test('hosted text-only tiers and invalid references cannot quote or submit, lost
   await assert.rejects(visual(look,tools,signal,()=>{}),/图片无法读取/);
   assert.equal(state.count,1);
   assert.deepEqual(state.actions,[]);
-  assert.deepEqual(state.events.map(e=>e.status),['pending','closed']);
+  assert.deepEqual(state.events,[]);
 });
 
 test('hosted effort stays with a tool turn, unsupported levels are refused before quoting, and timings contain no generated text',async()=>{
@@ -270,7 +291,7 @@ test('missing, stale and cross-tier terms stop before a quote, even if a queued 
 test('low funds pause once without an order, and a user retry reads the replenished balance',async()=>{
   const {session,chat,state,send,signal}=site();
   const prepare=()=>chat.prepare(tier.id,undefined,[tierTerms(tier)],send,signal);
-  session.identity.available=99;
+  session.identity.available=0;
   await assert.rejects(prepare(),CreditPause);
   assert.deepEqual(state.events,[{type:'tulai-paused',reason:'credits',tierId:tier.id}]);
   assert.equal(state.count,0);
@@ -306,7 +327,7 @@ test('loss of funds at confirmation pauses without retrying the charge or stream
   const {session,state,run}=site();
   session.client.confirmChat=async()=>{state.confirms++;throw Error('CREDITS_LOW');};
   await assert.rejects(run(),CreditPause);
-  assert.deepEqual(state.events.map(event=>event.type),['tulai-receipt','tulai-paused']);
+  assert.deepEqual(state.events.map(event=>event.type),['tulai-paused']);
   assert.equal(state.count,1);
   assert.equal(state.confirms,1);
   assert.deepEqual(state.status,[]);
@@ -319,6 +340,66 @@ test('declines changed prices, cross-account quotes, unavailable credit and stal
     state.override=override;
     await assert.rejects(run(),/核对|变化|不足/);
     assert.equal(state.confirms,0);
+  }
+});
+
+test('one remaining tenth keeps the chosen effort and completes the response, an empty wallet waits for user action', async () => {
+  const {session,state,chat,signal,send}=site(['high']);
+  session.identity.available=1;
+  const provider=(await chat.prepare(tier.id,undefined,[tierTerms(tier)],send,signal)).get(tier.id);
+  const seen=[];
+  const delivered=await provider.invokeTulai(input,tools,signal,s=>seen.push(s),undefined,'high');
+  assert.deepEqual(seen,['一盏灯']);
+  assert.equal(delivered.charged,1);
+  assert.equal(state.requests[0].turnLimit,1);
+  assert.equal(state.requests[0].reservation,'balance-v1');
+  assert.equal(state.requests[0].reasoningEffort,'high');
+  assert.equal(state.requests[0].maxOutput,undefined);
+  session.identity.available=0;
+  await assert.rejects(chat.prepare(tier.id,undefined,[tierTerms(tier)],send,signal),CreditPause);
+  assert.equal(state.confirms,1);
+});
+
+test('waiting reads balances only, stops on logout, and never converts a stale or unconfirmed charge into a second submission', async () => {
+  for (const step of ['quote','confirm']) {
+    const {session,state,run}=site();
+    const method = step === 'quote' ? 'quoteChat' : 'confirmChat';
+    const submit = session.client[method];
+    let attempts=0;
+    session.client[method]=async args=>{
+      if (!attempts++) throw Object.assign(Error(step === 'quote' ? 'CREDITS_PENDING' : 'RESERVATION_CHANGED'),{status:409});
+      return submit(args);
+    };
+    await run();
+    assert.equal(state.confirms,1);
+    assert.equal(state.actions.filter(a=>a==='balance').length,1);
+    assert.deepEqual(state.events.map(e=>e.status),['pending','delivered']);
+    if(step==='confirm')assert.notEqual(state.requests[0].requestKey,state.requests[1].requestKey);
+  }
+  const {session,state,run}=site();
+  session.identity.available=0;
+  state.balance={pendingChat:true,held:100};
+  session.client.quoteChat=async()=>{throw Object.assign(Error('CREDITS_PENDING'),{status:409})};
+  const blocked=run();
+  setTimeout(()=>session.lifetime.abort(),20);
+  await assert.rejects(blocked,{name:'AbortError'});
+  assert.equal(state.confirms,0);
+  assert.deepEqual(state.actions,['balance']);
+  assert.deepEqual(state.events,[]);
+});
+
+test('a receipt must keep the accepted reservation and a changed quote cannot invent a discount',async()=>{
+  for (const change of ['units','receipt','marker','charge']) {
+    const {session,state,run}=site();
+    if(change==='units')state.override={units:1};
+    if(change==='marker')state.override={reservation:undefined};
+    if(change==='receipt'||change==='charge'){
+      const stream=session.client.streamChat;
+      session.client.streamChat=async args=>({...await stream(args),...(change==='receipt'?{units:80}:{charged:101})});
+    }
+    await assert.rejects(run(),/变化/);
+    assert.equal(state.confirms,change==='receipt'||change==='charge'?1:0);
+    assert.ok(!state.events.some(e=>e.status==='delivered'));
   }
 });
 

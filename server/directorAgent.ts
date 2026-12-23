@@ -15,7 +15,7 @@ import { productionStageFor } from '../src/stages/production.ts';
 import { estimateTokens } from '../src/director/contextProtocol.ts';
 import { providerTasks } from './providerTasks.ts';
 import { ReceiptBindings } from './receiptBindings.ts';
-import { runFenceSchema } from '../src/director/recoveryProtocol.ts';
+import { runFenceSchema, toolReturnSchema } from '../src/director/recoveryProtocol.ts';
 import { handoffRecordSchema } from '../src/director/handoffProtocol.ts';
 import { manualPlaybackReview, quantitativeQc } from '../src/director/quantitativeQc.ts';
 import { artifactSlice } from '../src/director/artifactSlices.ts';
@@ -62,7 +62,7 @@ import { BodyError, json, localOrigin, readJson } from './localHttp';
 import { type ToolCall } from './chatCompletion';
 import { type ProviderMessage } from './modelRequest';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
-import { createTulaiChat, hostedProfile, tulaiRoute } from './tulaiChat.ts';
+import { createTulaiChat, hostedProfile, resumeToolHistory, tulaiRoute } from './tulaiChat.ts';
 import { visionUnavailable } from '../src/director/tulai.ts';
 import type { StudioSession } from './tulaiStudio.ts';
 import type { TulaiEvent } from '../src/director/tulai.ts';
@@ -275,7 +275,9 @@ function parseInput(value: unknown): AgentInput {
   const runFence=parsedFence.data;
   if(runFence.runId!==input.artifactScope.runId||runFence.projectId!==input.artifactScope.projectId||runFence.episodeId!==input.artifactScope.episodeId)throw new BodyError('运行执行权与作用域不一致');
   if(input.recovery&&(!Array.isArray(input.recovery.tasks)||input.recovery.tasks.length>200||!Array.isArray(input.recovery.outputs)||input.recovery.outputs.length>500||input.recovery.tasks.some(task=>!handoffRecordSchema.safeParse(task).success)||input.recovery.outputs.some(ref=>!artifactRefSchema.safeParse(ref).success)))throw new BodyError('恢复记录无效');
-  const recovery=input.recovery?{tasks:input.recovery.tasks.map(task=>handoffRecordSchema.parse(task)),outputs:input.recovery.outputs.map(ref=>artifactRefSchema.parse(ref))}:undefined;
+  const savedTools = toolReturnSchema.optional().safeParse(input.recovery?.toolReturn);
+  if (!savedTools.success) throw new BodyError('工具回传记录无效');
+  const recovery=input.recovery?{toolReturn:savedTools.data,tasks:input.recovery.tasks.map(task=>handoffRecordSchema.parse(task)),outputs:input.recovery.outputs.map(ref=>artifactRefSchema.parse(ref))}:undefined;
   if(recovery?.outputs.some(ref=>ref.projectId!==runFence.projectId||ref.episodeId&&ref.episodeId!==runFence.episodeId))throw new BodyError('恢复工件越出当前运行');
   if(recovery?.tasks.some(task=>task.envelope.chatId!==input.chatId||task.envelope.runId!==runFence.runId||task.projectId!==runFence.projectId||task.envelope.episodeId!==runFence.episodeId))throw new BodyError('恢复任务越出当前运行');
   return {
@@ -1419,6 +1421,7 @@ async function runAgent(
     messages.push({ role: 'user', content });
     ensureContinuityFits(messages, directorProvider.contextWindow);
   }
+  resumeToolHistory(input.recovery?.toolReturn, 'director', directorProvider, messages, director.names);
   for (let step = 0; ; step++) {
     signal.throwIfAborted();
     id ??= startDirectorMessage();

@@ -833,7 +833,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     const claimed=await claimRun(prepared,chatId,ownedWebLock,context.resumeId);
     fence=fenceFor(claimed);releaseLease=maintainRunLease(fence,error=>browserTools.abort(error));
     await onCommit(stored=>stored);
-    const recovery=context.resumeId?{tasks:await resumeHandoffs(project.id,roundId),outputs:claimed.outputs}:undefined;
+    const recovery=context.resumeId?{tasks:await resumeHandoffs(project.id,roundId),outputs:claimed.outputs,toolReturn:claimed.toolReturn}:undefined;
     await requestDirector({...prepared,runFence:fence,recovery},signal,receive,context.tulaiTerms);
     signal.throwIfAborted();
     cancelTimers();
@@ -877,7 +877,7 @@ async function runConversation(message: ComposerMessage, context: DirectorRunCon
     status = stopSignal.aborted || paused ? 'stopped' : 'failed';
     if (status === 'failed') error ||= failure instanceof Error ? failure.message : '导演请求失败';
     const reason = paused ? failure.message : error || '已手动停止，可从检查点继续';
-    if(fence)await settleRun(fence,status==='stopped'?'paused':'failed',reason,paused ? failure.tierId : undefined).catch(()=>{});
+    if(fence)await settleRun(fence,status==='stopped'?'paused':'failed',reason,paused ? failure.tierId : undefined,paused ? failure.toolReturn : undefined).catch(()=>{});
   } finally {
     releaseLease?.();
     cancelTimers();

@@ -214,7 +214,7 @@ async function requestAgentEvents(path: string, input: AgentInput | CompactionIn
         if (event.type === 'tulai-paused' || event.type === 'tulai-receipt') {
           if (!tulaiWorkspace) throw Error('当前工作区无法使用图来积分。');
           walletChanged = true;
-          if (event.type === 'tulai-paused') throw new CreditPause(event.tierId);
+          if (event.type === 'tulai-paused') throw new CreditPause(event.tierId, event.toolReturn);
           recordReceipt(event);
           continue;
         }

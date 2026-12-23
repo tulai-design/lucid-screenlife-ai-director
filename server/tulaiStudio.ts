@@ -183,6 +183,14 @@ export function createTulaiStudio({ connect, options }: { connect: Connect; opti
       // Don't retain uploads in server sessions or send them on every heartbeat.
       const { avatar, picture } = user;
       const display: StudioIdentity = { ...session.identity, avatar };
+      // Profile refreshes normally need one read. Distinguish a held wallet
+      // from an empty one before the composer suggests buying more.
+      if (display.tasks && !display.available) {
+        const balance = await session.client.tasks({ action: 'balance' });
+        if (balance.productId !== 'lucid' || active(request) !== session) { required(response); return; }
+        const { available, sharedUnits, exclusiveUnits, held, pendingChat } = balance;
+        Object.assign(display, { available, sharedUnits, exclusiveUnits, held, pendingChat });
+      }
       if (avatar === 'custom' && picture && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(picture)) {
         display.pictureKey = createHash('sha256').update(display.view).update(picture).digest('hex');
         if (request.headers[TULAI_PICTURE] !== display.pictureKey) display.picture = picture;

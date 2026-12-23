@@ -104,7 +104,7 @@ export async function claimRun(input: AgentInput, chatId: string, ownedWebLock: 
       : input.scriptCandidates?.length ? 'SCRIPT_CHECKED' : input.episode?.manuscript || input.episode?.source ? 'MANUSCRIPT_SAVED' : 'INIT';
     const next=recoveryRunSchema.parse({protocolVersion:PRODUCTION_PROTOCOL,id,projectId,episodeId,chatId,attempt,revision:(previous?.revision??0)+1,token,updatedAt:Date.now(),
       status:'running',reason:'',stage:previous?.stage??initialStage,lastCompletedStage:previous?.lastCompletedStage??initialStage,template:previous?.template??templateFor(input.team?.members??[]),
-      outputs:previous?.outputs??[],lockedInputs:previous?.lockedInputs??lockedInputs,manuscript:input.episode?.manuscript?.artifact??null,manuscriptApprovalId:episode.manuscriptApprovalId??null,
+      toolReturn:previous?.toolReturn,outputs:previous?.outputs??[],lockedInputs:previous?.lockedInputs??lockedInputs,manuscript:input.episode?.manuscript?.artifact??null,manuscriptApprovalId:episode.manuscriptApprovalId??null,
       episodeRevision:episode.revision,scriptHash,framing:{preset:input.stageFraming?.preset??'16:9',stageScale:input.stageFraming?.stageScale??'normal'},snapshot:previous?.snapshot??input});
     await result(store.put(next));
     await result(leaseStore.put({id:leaseId,projectId,episodeId,runId:id,attempt,token,expiresAt:Date.now()+LEASE_MS}));
@@ -130,7 +130,7 @@ export async function releaseRoughCut(fence: RunFence) {
   });
   announceRun();
 }
-export async function settleRun(fence: RunFence, status:'completed'|'paused'|'failed',reason='',pausedTier?:string) {
+export async function settleRun(fence: RunFence, status:'completed'|'paused'|'failed',reason='',pausedTier?:string,toolReturn?:RecoveryRun['toolReturn']) {
   await write(ARTIFACT_STORES,async tx=>{
     await assertRunFence(tx,fence);
     const store=tx.objectStore('productionRuns'),run=await result<RecoveryRun>(store.get(fence.runId));
@@ -141,7 +141,8 @@ export async function settleRun(fence: RunFence, status:'completed'|'paused'|'fa
     }
     const chat=await result<StudioChat>(tx.objectStore('chats').get(run.chatId)),episode=await result<StudioEpisode>(tx.objectStore('episodes').get(fence.episodeId));
     const pending=hasQueueApproval(chat,episode)||chat.messages.some(message=>message.workspaceDeletions?.some(item=>item.status==='pending'));
-    await result(store.put({...run,status:pending?'waiting_approval':status,pausedTier,reason:reason.slice(0,500),token:null,revision:run.revision+1,updatedAt:Date.now()}));
+    await result(store.put({...run,status:pending?'waiting_approval':status,pausedTier,
+      toolReturn:status==='completed'?undefined:toolReturn??run.toolReturn,reason:reason.slice(0,500),token:null,revision:run.revision+1,updatedAt:Date.now()}));
     if(status==='completed'&&!pending&&chat.messageQueue)await result(tx.objectStore('chats').put({...chat,messageQueue:{...chat.messageQueue,paused:undefined,activeId:undefined}}));
     await result(tx.objectStore('runLeases').delete(runLeaseId(fence.projectId,fence.episodeId)));
   });announceRun();

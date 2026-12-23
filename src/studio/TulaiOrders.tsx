@@ -30,7 +30,7 @@ function RecentOrder({ row }: { row: TurnReceipt }) {
 
 function AccountUsage({ settings, onSettings, onSignOut, signingOut }: AccountProps) {
   const identity = studioIdentity()!;
-  const { available, sharedUnits, exclusiveUnits } = useStudioWallet()!;
+  const { available, sharedUnits, exclusiveUnits, held } = useStudioWallet()!;
   const recent = useSyncExternalStore(observeOrders, latestOrders);
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState<'pending' | 'ready' | 'error'>('pending');
@@ -61,6 +61,7 @@ function AccountUsage({ settings, onSettings, onSignOut, signingOut }: AccountPr
       <span>入戏专属 <b>{(exclusiveUnits / 10).toLocaleString('zh-CN')}</b></span>
       <span>通用 <b>{(sharedUnits / 10).toLocaleString('zh-CN')}</b></span>
     </div>
+    {!!held && <div className="studio-wallet-pending" role="status"><span>处理中</span><b>{creditText(held)}</b></div>}
     {identity.tasks && <section aria-label="最近对话用分">
       <div className="studio-wallet-head">
         <h3>最近对话</h3>
@@ -104,13 +105,14 @@ export function AccountAvatar({ user }: { user: Readonly<StudioIdentity> }) {
 export function TulaiAccount(props: AccountProps) {
   const [open, setOpen] = useState(false);
   const user = useStudioWallet()!;
-  const { nickname, uid, available } = user;
+  const { nickname, uid, available, held } = user;
+  const amount = !available && held ? '积分结算中' : creditText(available);
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
-      <Button variant="ghost" className="studio-linked-user" title={nickname + ' · UID ' + uid + ' · ' + creditText(available)}
-        aria-label={'积分使用情况，' + nickname + '，可用 ' + creditText(available)}>
+      <Button variant="ghost" className="studio-linked-user" title={nickname + ' · UID ' + uid + ' · ' + amount}
+        aria-label={'积分使用情况，' + nickname + '，' + (!available && held ? amount : '可用 ' + amount)}>
         <AccountAvatar user={user} />
-        <span className="studio-account-copy"><strong>{nickname}</strong><small>{creditText(available)}</small></span>
+        <span className="studio-account-copy"><strong>{nickname}</strong><small>{amount}</small></span>
         <ChevronUp size={15} aria-hidden="true" />
       </Button>
     </Popover.Trigger>
@@ -125,6 +127,30 @@ export function TulaiAccount(props: AccountProps) {
 export function CreditNotice({ low, onResume }: { low: boolean; onResume?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const wallet = useStudioWallet();
+  const settling = low && Boolean(wallet?.held);
+  // A session refresh omits holds if there are still spendable credits.
+  // Only a tier whose minimum exceeds that remainder needs a second read.
+  const verifyRemainder = low && !!wallet?.available && wallet.held === undefined;
+  useEffect(() => {
+    if (!verifyRemainder) return;
+    const controller = new AbortController();
+    void refreshOrders(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [verifyRemainder]);
+  useEffect(() => {
+    if (!settling) return;
+    let stopped = false;
+    let timer: number;
+    let wait = 1800;
+    const update = async () => {
+      if (!document.hidden) await refreshWallet().catch(() => {});
+      wait = Math.min(15_000, Math.round(wait * 1.5));
+      if (!stopped) timer = window.setTimeout(update, wait);
+    };
+    timer = window.setTimeout(update, wait);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [settling]);
   async function check() {
     setBusy(true);
     setFailed(false);
@@ -135,10 +161,11 @@ export function CreditNotice({ low, onResume }: { low: boolean; onResume?: () =>
   const Icon = low ? CircleGauge : PauseCircle;
   return <div className="studio-credit-notice">
     <Icon size={18} aria-hidden="true" />
-    <span role="status">{failed ? '暂时无法刷新积分' : low ? '可用积分不足' : '创作已暂停'}</span>
+    <span role="status">{failed ? '暂时无法刷新积分' : settling ? '正在等待积分结算' :
+      low ? wallet?.available ? '可用积分不足' : onResume ? '积分已用完，进度已保留' : '积分已用完' : '创作已暂停'}</span>
     {low ? <>
       <Button variant="ghost" size="icon-sm" aria-label="刷新积分" title="刷新积分" disabled={busy} onClick={check}><RefreshCw size={14} /></Button>
-      <Button asChild size="sm" variant="secondary"><a {...outside} href={studioIdentity()!.account + '/wallet?redeem=1'}>兑换积分</a></Button>
+      {!settling && <Button asChild size="sm" variant="secondary"><a {...outside} href={studioIdentity()!.account + '/wallet?redeem=1'}>兑换积分</a></Button>}
     </> : onResume && <Button size="sm" variant="secondary" onClick={onResume}>继续任务</Button>}
   </div>;
 }

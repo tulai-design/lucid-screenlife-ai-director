@@ -73,6 +73,7 @@ export async function streamReply(
           stream.firstReasoningMs ??= elapsed();
           onDelta('reasoning', delta);
         }, provider.reasoningEffort, progress => {
+          if (progress.phase === 'wallet') { idle.refresh(); return; }
           if (progress.phase === 'text') {
             const { firstMs, lastMs, chunks } = progress;
             stream.upstream = { firstMs, lastMs, chunks };
@@ -87,7 +88,7 @@ export async function streamReply(
           stream[key] = progress.elapsedMs;
           idle.refresh();
           emit({ type: 'context-usage', id, usage: { ...usage, stream: { ...stream }, updatedAt: Date.now() } });
-        });
+        }, member === 'director' ? 'director' : id);
       signal.throwIfAborted();
       const toolCalls = (result.toolCalls ?? []).map(call => ({
         id: call.id, type: 'function' as const, function: { name: call.name, arguments: JSON.stringify(call.arguments) },

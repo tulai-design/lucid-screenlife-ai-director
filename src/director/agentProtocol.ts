@@ -226,7 +226,7 @@ export interface AgentInput {
   visualDecision?: import('./visualApproval.ts').VisualDecision;
   manuscriptDecision?: ManuscriptDecision;
   designDecision?: import('./designPlan.ts').DesignDecision;
-  recovery?: { tasks: import('./handoffProtocol').HandoffRecord[]; outputs: ArtifactRef[] };
+  recovery?: { tasks: import('./handoffProtocol').HandoffRecord[]; outputs: ArtifactRef[]; toolReturn?: import('./recoveryProtocol').ToolReturn };
 
   protocolVersion: typeof PRODUCTION_PROTOCOL;
   projectBible?: Extract<ProductionArtifact, { kind: 'project_bible' }>;

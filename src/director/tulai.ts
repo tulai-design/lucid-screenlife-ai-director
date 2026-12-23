@@ -1,3 +1,4 @@
+import type { ToolReturn } from './recoveryProtocol.ts';
 import type { ReasoningEffort } from './modelReasoning.ts';
 
 export const TULAI_AUTH = '/api/studio-auth';
@@ -19,6 +20,8 @@ export interface StudioIdentity {
   view: string;
   tasks: boolean;
   available: number;
+  held?: number;
+  pendingChat?: boolean;
   sharedUnits: number;
   exclusiveUnits: number;
   expiresAt: number;
@@ -43,6 +46,7 @@ export interface TulaiTier {
   chat: { stream: boolean; tools: boolean; vision?: true; maxOutput: number; context?: number; efforts?: ReasoningEffort[] };
 }
 export const creditText = (units: number) => (units / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + ' 积分';
+export const minimumCharge = (rate: TulaiRate) => rate.mode === 'fixed' ? rate.units : Math.max(1, rate.minimum ?? 0);
 export const maximumCharge = (rate: TulaiRate) => rate.mode === 'fixed' ? rate.units : rate.cap;
 // The platform quotes decimal credits per million. Move the decimal point
 // for display without rounding small cache prices or changing the terms.
@@ -92,8 +96,10 @@ export function chatTerms(profiles: readonly { tulai?: TulaiTier }[], primary: s
 
 export class CreditPause extends Error {
   readonly tierId: string;
-  constructor(tierId: string) {
+  readonly toolReturn?: ToolReturn;
+  constructor(tierId: string, toolReturn?: ToolReturn) {
     super('可用积分不足');
+    this.toolReturn = toolReturn;
     this.tierId = tierId;
   }
 }
@@ -107,8 +113,8 @@ export interface TurnReceipt {
   charged: number;
   total: number;
 }
-export type TulaiEvent = { type: 'tulai-paused'; reason: 'credits'; tierId: string } | TurnReceipt;
-export type StudioWallet = Pick<StudioIdentity, 'available' | 'sharedUnits' | 'exclusiveUnits'>;
+export type TulaiEvent = { type: 'tulai-paused'; reason: 'credits'; tierId: string; toolReturn?: ToolReturn } | TurnReceipt;
+export type StudioWallet = Pick<StudioIdentity, 'available' | 'sharedUnits' | 'exclusiveUnits' | 'held' | 'pendingChat'>;
 export type StudioOrders = StudioWallet & { items: TurnReceipt[] };
 export const maxTurnUnits = 99_999_999;
 

@@ -1,5 +1,5 @@
 import { demoWorkspace, studioPreferences, tulaiWorkspace, studioIdentity } from './demoConfig';
-import { chatTerms, CreditPause, maximumCharge, visionUnavailable, type ChatTerms } from '../director/tulai';
+import { chatTerms, CreditPause, minimumCharge, visionUnavailable, type ChatTerms } from '../director/tulai';
 import { CreditNotice, useStudioWallet } from './TulaiOrders';
 import { demoScripts, guide, sampleProject } from './demoFlow';
 import DemoGuide from './DemoGuide';
@@ -419,10 +419,10 @@ export default function DirectorConversation({
   const wallet = useStudioWallet();
   const paused = tulaiWorkspace && !active && recovery?.status === 'paused' && Boolean(recovery.pausedTier);
   const pausedTier = paused ? models.find(profile => profile.id === recovery.pausedTier)?.tulai : undefined;
-  const low = Boolean(!active && wallet && model?.tulai && wallet.available < maximumCharge(model.tulai.rate));
-  const needCredits = pausedTier && wallet ? wallet.available < maximumCharge(pausedTier.rate) : low;
+  const low = Boolean(!active && wallet && model?.tulai && wallet.available < minimumCharge(model.tulai.rate));
+  const needCredits = pausedTier && wallet ? wallet.available < minimumCharge(pausedTier.rate) : low;
   const summaryTier = compactPause && models.find(profile => profile.id === compactPause)?.tulai;
-  const summaryLow = Boolean(!active && wallet && summaryTier && wallet.available < maximumCharge(summaryTier.rate));
+  const summaryLow = Boolean(!active && wallet && summaryTier && wallet.available < minimumCharge(summaryTier.rate));
   const backgroundRuns = new Set(recoveryRuns.filter(row => row.status === 'background').map(row => row.id));
   const drafts = useMemo(() => reviewVersions(conversation, resources, episode), [conversation, resources, episode]);
   const cutVersions = useMemo(() => new Map(conversation.filter(item => item.proposal?.roughCut).map((item, i) => [item.id, i + 1])), [conversation]);
