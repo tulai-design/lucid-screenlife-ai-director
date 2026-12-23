@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { PortraitCommand, PortraitQuote, PortraitStatus, PortraitTier } from '../src/director/tulai.ts';
 import { BodyError, json, readJson } from './localHttp.ts';
-import type { Delivery, ProductSession } from './tulaiClient.ts';
+import type { Delivery, ProductSession, Service } from './tulaiClient.ts';
 import type { StudioSession } from './tulaiStudio.ts';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -31,6 +31,10 @@ function single(row: { kind: string; editing?: true; panels?: unknown; batch?: u
 async function tiers(client: ProductSession): Promise<PortraitTier[]> {
   const { productId, items } = await client.tasks({ action: 'services' });
   if (productId !== 'lucid') throw unavailable();
+  return portraitTiers(items);
+}
+
+export function portraitTiers(items: Service[]): PortraitTier[] {
   return items.flatMap(row => row.kind === 'portrait' && row.available && single(row) &&
       (row.rate.mode === 'fixed' || row.rate.mode === 'piece')
     ? [{ id: row.id, tier: row.tier, spec: row.spec, units: row.rate.units }] : []);

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { acceptsMedia, editLimit, mediaKinds, mediaUnits, type MediaCommand, type MediaQuote,
   type MediaStatus, type MediaTier } from '../src/director/tulaiMedia.ts';
 import { BodyError, json, readJson } from './localHttp.ts';
-import type { Delivery, MediaDelivery, ProductSession } from './tulaiClient.ts';
+import type { Delivery, MediaDelivery, ProductSession, Service } from './tulaiClient.ts';
 import type { StudioSession } from './tulaiStudio.ts';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -48,11 +48,15 @@ export function mediaCommand(body: unknown): MediaCommand {
 async function directory(client: ProductSession) {
   const { productId, items } = await client.tasks({ action: 'services' });
   if (productId !== 'lucid') throw missing();
+  return mediaTiers(items);
+}
+
+export function mediaTiers(items: Service[]) {
   const list: MediaTier[] = [];
   for (const row of items) {
     if (!row.available || row.kind === 'chat' || row.kind === 'rewrite' || !tierId.test(row.id)) continue;
     const { id, tier, spec, deliveryVersion, rate } = row;
-    if (row.kind === 'portrait' && (!row.editing || row.panels)) continue;
+    if (row.kind === 'portrait' && (!row.editing || row.panels || row.batch)) continue;
     if (row.kind !== 'portrait' && !mediaKinds.includes(row.kind)) continue;
     if (!Number.isSafeInteger(rate.units) || rate.units <= 0 || !Number.isSafeInteger(deliveryVersion) || deliveryVersion < 1) continue;
     const kind = row.kind === 'portrait' ? 'edit' : row.kind;

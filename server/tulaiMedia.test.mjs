@@ -1,3 +1,4 @@
+import { readProposal } from '../src/director/mediaProposal.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -184,4 +185,25 @@ test('配音绑定原台词与档位版本，停用后仍能保存，删项目�
   assert.equal(asset.voiceTake.episodeId, scope.episodeId);
   await deleteLocalProject(scope.projectId);
   await assert.rejects(storeGeneration(job, [blob('audio/mpeg')], signal));
+});
+
+test('素材草稿不能指定渠道、原图、音色、价格或触发生成', () => {
+  assert.deepEqual(readProposal({kind:'sound',prompt:'  短促敲门声  '}, ['sound']),{kind:'sound',prompt:'短促敲门声'});
+  for(const value of [null,{}, {kind:'speech',prompt:'读'}, ...['','   ','a'.repeat(3001),'x\0'].map(prompt=>({kind:'sound',prompt})),
+    ...['action','sourceId','reference','serviceId','price','speaker','voice','endpoint','kindId'].map(key=>({kind:'sound',prompt:'abc',[key]:true}))]){
+    assert.throws(()=>readProposal(value,['sound']));
+  }
+});
+
+test('同一草稿两个标签并发确认只占用一个本地任务，入库后原消息可以回放两份文件', async () => {
+  const {quote,input}=fixture(), scope=await project(), key=scope.chatId+'/message/video';
+  const start=()=>rememberGeneration(scope,{...quote,id:randomUUID()},input.prompt,undefined,key);
+  const result=await Promise.allSettled([start(),start()]);
+  assert.equal(result.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(result.find(r=>r.status==='rejected').reason.message,/草稿已有订单/);
+  const [job]=await generationJobs(scope.projectId);
+  const files=await storeGeneration(job,[blob(song.mime),blob(other.mime,'sound')],signal);
+  assert.equal(files.length,2);
+  for(const file of files)assert.equal(file.source.proposalId,key);
+  await deleteLocalProject(scope.projectId);
 });

@@ -228,7 +228,7 @@ export interface ProjectAsset {
   type: string;
   file: Blob;
   addedAt: number;
-  source?: { kind: 'generated'; music?: boolean } | { kind: 'web'; url: string };
+  source?: { kind: 'generated'; music?: boolean; proposalId?: string } | { kind: 'web'; url: string };
   /** 音乐封面（仅 Suno 生成的音乐有）。 */
   cover?: Blob;
 }

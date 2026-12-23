@@ -52,7 +52,7 @@ export interface ChatDelivery extends Receipt {
 interface PortraitFields {
   kind: 'portrait'; productId: string; editing?: true; panels?: unknown; batch?: unknown;
 }
-type Service = (TulaiTier & { kind: 'chat'; available: boolean })
+export type Service = (TulaiTier & { kind: 'chat'; available: boolean })
   | (Omit<PortraitFields, 'productId'> & { id: string; tier: string; spec: string; available: boolean;
       rate: { mode: 'fixed' | 'piece'; units: number }; deliveryVersion: number })
   | { id: string; kind: MediaKind; tier: string; spec: string; rate: MediaRate; available: boolean; deliveryVersion: number }

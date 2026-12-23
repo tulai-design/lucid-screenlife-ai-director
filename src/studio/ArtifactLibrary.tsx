@@ -2,16 +2,22 @@ import StudioModal from './StudioModal';
 import { CatalogSearch } from './StudioCatalog';
 import { contractsFor } from '../stages/contracts.ts';
 import { Fragment, useEffect, useState } from 'react';
-import { Layers, ArrowUpRight, TriangleAlert, CircleCheck } from 'lucide-react';
+import { Layers, ArrowUpRight, TriangleAlert, CircleCheck, Film, Music2, AudioLines } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ARTIFACT_LABELS, manuscriptMarkdown } from '../director/artifactValidation';
+import type { MediaProposal } from '../director/tulaiMedia';
 import type { ArtifactRef, ProductionArtifact } from '../director/artifactProtocol';
 import { ARTIFACTS_CHANGED, inspectArtifact, listArtifacts, type ArtifactListing } from './artifactStore';
+import { shotDraft } from './artifactGeneration';
 import MessageMarkdown from './MessageMarkdown';
 
-function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
+type ArtifactActions = { episodeId: string; create(draft: MediaProposal): void };
+
+function ArtifactDocument({ artifact, source, create }: {
+  artifact: ProductionArtifact; source?: ProductionArtifact; create?: ArtifactActions['create'];
+}) {
   const stage = contractsFor(artifact.stageId);
   if (artifact.kind === 'design_sheet') return <MessageMarkdown text={artifact.body.blocks.map(block => block.markdown).join('\n\n')} />;
   if (artifact.kind === 'manuscript') return <MessageMarkdown manuscript text={manuscriptMarkdown(artifact.stageId, artifact.body)} />;
@@ -24,12 +30,21 @@ function ArtifactDocument({ artifact }: { artifact: ProductionArtifact }) {
       {stage.describeBlocking(beat).map(item => <Fragment key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></Fragment>)}<dt>复位</dt><dd>{beat.camera.resetAt}</dd>
       <dt>字幕</dt><dd>{beat.subtitlePolicy === 'none' ? '无字幕' : `${beat.subtitleRegions.length} 个安全区域`}</dd>
       {beat.assets.length > 0 && <><dt>配图</dt><dd>{beat.assets.length} 项</dd></>}
-    </dl></article>)}
+    </dl>
+    {create && <div className="studio-artifact-actions">
+      <Button size="sm" variant="outline" onClick={() => create(shotDraft(artifact, scene, beat, source))}><Film />生成视频</Button>
+    </div>}
+    </article>)}
   </section>)}</>;
   if (artifact.kind === 'audio_cue') return <>{artifact.body.cues.map(cue => <article key={cue.id}><h3>{cue.beat.sceneId} · {cue.beat.beatId}</h3><p>{cue.intent}</p><dl>
     <dt>音轨</dt><dd>{cue.trackId} · {cue.source.kind === 'builtin' ? cue.source.soundId : '项目音频'}</dd>
     <dt>触发</dt><dd>{cue.triggerEventId} + {cue.offsetMs} ms</dd><dt>播放</dt><dd>{cue.action} · {Math.round(cue.volume * 100)}% · {cue.durationMs} ms{cue.loop ? ' · 循环' : ''}</dd>
-  </dl></article>)}{artifact.body.silence.map((cue, index) => <article key={index}><h3>{cue.beat.sceneId} · {cue.beat.beatId}</h3><p>静默 {cue.durationMs} ms · {cue.intent}</p></article>)}</>;
+  </dl>
+    {create && cue.action === 'play' && <div className="studio-artifact-actions">
+      <Button size="sm" variant="outline" onClick={() => create({ kind: 'sound', prompt: cue.intent })}><AudioLines />制作音效</Button>
+      <Button size="sm" variant="outline" onClick={() => create({ kind: 'music', prompt: cue.intent })}><Music2 />制作配乐</Button>
+    </div>}
+  </article>)}{artifact.body.silence.map((cue, index) => <article key={index}><h3>{cue.beat.sceneId} · {cue.beat.beatId}</h3><p>静默 {cue.durationMs} ms · {cue.intent}</p></article>)}</>;
   if (artifact.kind === 'script_check') return <>
     <h3>{artifact.body.status === 'passed' ? '试跑通过' : '试跑未通过'}</h3><p>{artifact.body.coverage === 'full' ? '全稿' : '部分'} · {artifact.body.checkedSteps} / {artifact.body.totalSteps} 步</p>
     {artifact.body.issues.map((issue, index) => <p key={index}>{issue.lines && `L${issue.lines.start} · `}{issue.message}</p>)}
@@ -61,13 +76,16 @@ function ago(time: number) {
 }
 
 /** 工件浏览器：左侧按类型筛选、搜索并浏览；右侧看正文、版本和上游依赖。 */
-function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
+function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange, actions }: {
+  actions?: ArtifactActions;
   projectId: string; initial?: ArtifactRef; open: boolean; onOpenChange(open: boolean): void;
 }) {
   const [items, setItems] = useState<ArtifactListing[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<ArtifactRef | undefined>(initial);
   const [artifact, setArtifact] = useState<ProductionArtifact>();
+  const [source, setSource] = useState<ProductionArtifact>();
+  const episodeId = actions?.episodeId;
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<ProductionArtifact['kind'] | 'all'>('all');
   const [error, setError] = useState('');
@@ -85,12 +103,16 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
     return () => { live = false; window.removeEventListener(ARTIFACTS_CHANGED, update); };
   }, [projectId, open]);
   useEffect(() => {
-    setArtifact(undefined); setError('');
+    setArtifact(undefined); setSource(undefined); setError('');
     if (!open || !selected) return;
     let live = true;
-    void inspectArtifact(projectId, selected).then(value => { if (live) setArtifact(value); }, reason => { if (live) setError(String(reason)); });
+    void inspectArtifact(projectId, selected).then(async value => {
+      const original = episodeId && value.kind === 'storyboard' && value.episodeId === episodeId
+        ? await inspectArtifact(projectId, value.body.manuscript).catch(() => undefined) : undefined;
+      if (live) { setArtifact(value); setSource(original); }
+    }, reason => { if (live) setError(String(reason)); });
     return () => { live = false; };
-  }, [projectId, selected, open]);
+  }, [projectId, selected, open, episodeId]);
   const current = selected && items.find(item => item.ref.id === selected.id);
   const stale = current?.status === 'stale' || current && current.ref.revision !== selected?.revision;
   const kinds = KIND_ORDER.filter(value => items.some(item => item.ref.kind === value));
@@ -128,7 +150,9 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
           </header>
           <Tabs key={`${artifact.id}:${artifact.revision}`} defaultValue="content" className="studio-artifact-tabs">
             <TabsList><TabsTrigger value="content">内容</TabsTrigger><TabsTrigger value="json">JSON</TabsTrigger></TabsList>
-            <TabsContent value="content" className="studio-artifact-document"><ArtifactDocument artifact={artifact} /></TabsContent>
+            <TabsContent value="content" className="studio-artifact-document"><ArtifactDocument artifact={artifact} source={source}
+              create={actions && artifact.projectId === projectId && artifact.episodeId === actions.episodeId
+                ? draft => { onOpenChange(false); actions.create(draft); } : undefined} /></TabsContent>
             <TabsContent value="json"><pre>{JSON.stringify(artifact.body, null, 2)}</pre></TabsContent>
           </Tabs>
         </> : <div className="studio-artifact-placeholder"><Layers size={28} aria-hidden="true" /><p>{selected ? '正在读取工件…' : '选择一份工件，查看正文和上游版本'}</p></div>}
@@ -138,18 +162,18 @@ function ArtifactBrowserDialog({ projectId, initial, open, onOpenChange }: {
 }
 
 /** 单个工件入口：iconOnly 时只显示图标，用于贴在对应的媒体上。 */
-export default function ArtifactLibrary({ projectId, initial, label = '制作工件', iconOnly = false }: { projectId: string; initial?: ArtifactRef; label?: string; iconOnly?: boolean }) {
+export default function ArtifactLibrary({ projectId, initial, label = '制作工件', iconOnly = false, actions }: { actions?: ArtifactActions; projectId: string; initial?: ArtifactRef; label?: string; iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button type="button" aria-label={iconOnly ? label : '打开制作工件'} title={label} className="studio-artifact-trigger" data-icon-only={iconOnly ? '' : undefined} variant="ghost" size={iconOnly ? 'icon-sm' : 'sm'} onClick={() => setOpen(true)}>
       <Layers size={14} />{!iconOnly && <span>{label}</span>}{initial && !iconOnly && <ArrowUpRight size={13} />}
     </Button>
-    <ArtifactBrowserDialog projectId={projectId} initial={initial} open={open} onOpenChange={setOpen} />
+    <ArtifactBrowserDialog projectId={projectId} actions={actions} initial={initial} open={open} onOpenChange={setOpen} />
   </>;
 }
 
 /** 一条回复产出的所有工件：收成一行紧凑标签，最多显示 3 个，其余折进「更多」。 */
-export function ArtifactDeliveries({ projectId, deliveries }: { projectId: string; deliveries: { ref: ArtifactRef; summary: string }[] }) {
+export function ArtifactDeliveries({ projectId, deliveries, actions }: { actions?: ArtifactActions; projectId: string; deliveries: { ref: ArtifactRef; summary: string }[] }) {
   const [open, setOpen] = useState(false);
   const [initial, setInitial] = useState<ArtifactRef>();
   if (!deliveries.length) return null;
@@ -162,6 +186,6 @@ export function ArtifactDeliveries({ projectId, deliveries }: { projectId: strin
       <em data-kind={ref.kind}>{ARTIFACT_LABELS[ref.kind]}</em><span>{summary}</span>
     </Button>)}
     {hidden > 0 && <Button variant="ghost" size="xs" className="studio-artifact-chip" onClick={() => launch(deliveries[3].ref)}>另外 {hidden} 份</Button>}
-    <ArtifactBrowserDialog projectId={projectId} initial={initial} open={open} onOpenChange={setOpen} />
+    <ArtifactBrowserDialog projectId={projectId} actions={actions} initial={initial} open={open} onOpenChange={setOpen} />
   </div>;
 }

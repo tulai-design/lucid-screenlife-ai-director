@@ -99,6 +99,7 @@ export function isAgentTiming(value: unknown): value is AgentTiming {
 }
 
 export interface ToolSettings {
+  tulaiMedia?: readonly import('./tulaiMedia.ts').Generation[];
   fish?: { configured: boolean; hasKey: boolean; environment: boolean };
   disabled: DirectorToolId[];
   searchService: SearchService;

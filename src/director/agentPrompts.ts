@@ -22,6 +22,7 @@ import { IMAGE_SIZES, connectionReady, isDirectorTool, selectedRoleTools, select
 import { STAGE_CHECK_MAX_SCRIPT } from './stageCheckProtocol.ts';
 import { notesForWriter } from './manuscriptEditing.ts';
 import { EXPORT_QUALITY_LABELS, EXPORT_RESOLUTIONS, FRAME_RATIOS, STAGE_SCALES, stageViewport } from './stageApi.ts';
+import { proposalKinds, proposalTool } from './mediaProposal.ts';
 import { creativeMode, turnMedia, existingMediaOnly, protectsScript, writingMode, wantsProse, keepsApprovedManuscript, wantsDirectScript, wantsScriptDelivery } from './creationIntent.ts';
 import { proseReferencePart, promptPart, userPrompt, withImages, type PromptPart } from './contextProtocol.ts';
 import { WORKSPACE_TOOLS, isWorkspaceTool } from './workspaceTools.ts';
@@ -205,7 +206,7 @@ export function roleCapabilities(member: StudioRole, input: AgentInput, settings
       id: { type: 'string', enum: skills.map(skill => skill.id) },
     } },
   } });
-  return { member, tools, skills, stage };
+  return { member, tools, skills, stage, hosted: !!settings?.tulaiMedia, proposals: [] as import('./tulaiMedia.ts').Generation[] };
 }
 
 function audioRequest(input: AgentInput, stage: StageAgentProfile) {
@@ -267,6 +268,11 @@ export function capabilitiesFor(member: StudioRole, input: AgentInput, settings?
       tools[tools.indexOf(tool)] = { ...tool, function: { name: 'save_manuscript', description: '仅提交原稿中要替换的文字。原样复制 before，给出 after。系统合并为新的完整审阅版，不接受整稿覆盖。', parameters: stage.parameters.revise_manuscript } };
     }
   }
+  if (!noGeneration && tools.some(tool => tool.function.name === 'save_asset')) {
+    grants.proposals = proposalKinds(member, input, settings?.tulaiMedia)
+      .filter(kind => !(noSpeech && kind === 'speech' || noVideo && kind === 'video'));
+    if (grants.proposals.length) tools.push(proposalTool(grants.proposals));
+  }
   if (mode === 'plan' && input.episode && (member === 'director' || DESIGN_SECTIONS.some(key => DESIGN_AUTHOR[key] === member))) tools.push(designTool(member === 'director'));
   return { ...grants, tools, names: new Set(tools.map(tool => tool.function.name)) };
 }
@@ -281,9 +287,9 @@ function skillBrief(skills: DirectorSkill[]) {
   return skills.length ? `\n本角色可按需读取以下技能：${JSON.stringify(skills.map(({ id, name, description }) => ({ id, name, description })))}` : '';
 }
 
-function episodeGuidance(input: AgentInput) {
+function episodeGuidance(input: AgentInput, hosted: boolean) {
   const media = turnMedia(input);
-  if (creativeMode(input) === 'cut') return `\n本轮目标是先交付一版可播粗剪。${input.episode?.manuscript ? '已确认定稿，沿用该版本。' : '按锁定的拍摄依据制作，保留未定稿状态。'}不用重写或逐项确认。${input.scriptCandidates?.length ? '按最近候选做局部修改，保留其他内容和已有声音。' : input.script.trim() ? '改动已有正式稿时省略 sceneScope，系统自动附带正式稿。' : '没有分场时可自行安排场次和节拍。'}${media.image ? '作者已明确要求生图，先让美术用 generate_image 按原定数量提交确认卡，等实际入库后再编排该图。只有导演可用 request_visual_approval 送审，不要把送审派给美术。' : ''}${media.speech ? '作者明确要求配音，按原定范围交给音效逐句试音，无正式稿时先交付可应用版本，提示应用后在群内配音。' : ''}先把关键画面、声音和必须保留的文字交代清楚。缺少关键素材就提出具体替代方案，未经同意不要更改剧情或生成收费素材。有派工工具就派 script_engineer（purpose 为 produce）做整稿并试跑，独立的摄影、音效和审片可同批安排，依赖生图或配音成果时先取得素材回执。单人导演直接调用已授权的 test_scene。优先使用已有素材与内置音效。检查通过即交付，应用由群主决定。`;
+  if (creativeMode(input) === 'cut') return `\n本轮目标是先交付一版可播粗剪。${input.episode?.manuscript ? '已确认定稿，沿用该版本。' : '按锁定的拍摄依据制作，保留未定稿状态。'}不用重写或逐项确认。${input.scriptCandidates?.length ? '按最近候选做局部修改，保留其他内容和已有声音。' : input.script.trim() ? '改动已有正式稿时省略 sceneScope，系统自动附带正式稿。' : '没有分场时可自行安排场次和节拍。'}${media.image && !hosted ? '作者已明确要求生图，先让美术用 generate_image 按原定数量提交确认卡，等实际入库后再编排该图。只有导演可用 request_visual_approval 送审，不要把送审派给美术。' : ''}${media.speech && !hosted ? '作者明确要求配音，按原定范围交给音效逐句试音，无正式稿时先交付可应用版本，提示应用后在群内配音。' : ''}先把关键画面、声音和必须保留的文字交代清楚。缺少关键素材就提出具体替代方案，未经同意不要更改剧情或生成收费素材。有派工工具就派 script_engineer（purpose 为 produce）做整稿并试跑，独立的摄影、音效和审片可同批安排，依赖生图或配音成果时先取得素材回执。单人导演直接调用已授权的 test_scene。优先使用已有素材与内置音效。检查通过即交付，应用由群主决定。`;
   if (input.episode?.manuscript) return `\n群主已确认第 ${input.episode.manuscript.artifact.revision} 版原稿，以该定稿为剧情依据。除非群主本轮明确要求改写，否则不要重派编剧扩写、保存新稿或再次提议定稿。编剧核对请用 purpose:"consult"。`;
   if (!awaitingManuscript(input)) return '\n可直接准备 JSONL，完整试跑通过后即可提案。';
   return '\n本集尚无故事定稿。先回应当前意图，作者只给方向时讨论故事与集数，不要邀请或派工。作者需要原稿时由编剧保存，系统自动附审阅卡。';
@@ -343,6 +349,9 @@ function prosePrompt(role: 'director' | 'writer', input: AgentInput, access: Acc
 function mediaGuidance(access: Access, input: AgentInput) {
   const roster = input.voiceProfiles?.length && ['director', 'script_engineer', 'sound_designer'].includes(access.member)
     ? `\n沿用项目声音档案中的角色 ID 和姓名。@narrator 代表无角色的旁白。以下仅是数据 ${JSON.stringify(input.voiceProfiles.map(({ actor, speaker }) => ({ actor, speaker })))}` : '';
+  if (access.hosted) return roster + (access.names.has('prepare_media')
+    ? '\n使用 prepare_media 准备群主明确要求的新素材。每份仅准备一次，交给群主检查并确认报价，不等待生成或自动重试。未入库前不能当成已有素材或编造引用。已有台词要绑定到剧本请用「本集配音」。'
+    : '\n只能引用已在项目内的真实素材。不要假定可以生成新素材，也不要要求配置上游密钥。');
   const speech = access.names.has('generate_speech')
     ? `\n群主要求用 Fish Audio 或项目音色配音时，调用 generate_speech。${input.voiceProfiles?.length ? '只有声音档案中角色 ID 和姓名都匹配的台词，才可只传 node。' : '本项目还没有声音档案，不要传 node。'}无对应档案时，若允许自由试音，只传逐字原句 text 和可选 direction，勿编造 referenceId，并说明不能保证跨句音色一致。要求固定音色时请群主先指定音色。录音仅作候选，提示在聊天框上方「本集配音」试听确认，勿另写剧本绑定。独立短语音传 text。` : '';
   const inspect = access.names.has('inspect_media_generation') ? '\n生成能力与舞台的播放目录独立。需要确认模型、参数或当前连接时，调用 inspect_media_generation。' : '';
@@ -433,7 +442,7 @@ export function directorMessages(input: AgentInput, access: Access, current?: {
   const soundDelegation = current?.soundGenerationAvailable && access.names.has('delegate_to_member')
     ? `\n音效成员本轮拥有 ${current.soundTool ?? 'generate_media'}，模型已就绪。你自己的工具清单与成员权限独立。群主明确要求音效成员生成声音，或你没有该工具时，把任务实际派给 sound_designer。单独生成音频素材使用 purpose:"consult"，不要求先有故事定稿；派工目标要明确调用工具并返回已入库的音频引用。收到本轮音频交付后直接汇报，避免重复生成。` : '';
   return [
-    { role: 'system' as const, content: `${briefForStage}${INSTRUCTIONS}${access.stage.directorOperations ?? ''}${access.names.has('test_scene') ? scriptInstructions(input, access.stage) : ''}\n${TOOL_GUIDANCE + (access.names.has('inspect_workspace') ? WORKSPACE_GUIDANCE + (access.names.has('prepare_episode_publication') ? PUBLICATION_GUIDANCE : '') : '')}${access.names.has('read_episode') ? SERIES_GUIDANCE : ''}${citationRules}${episodeGuidance(input)}${access.names.has('save_manuscript') ? creativeMode(input) === 'revise' ? '本轮只接受 save_manuscript 的 edits 局部替换。提供 sceneId、beatId、field 和唯一原文 before、替换文本 after。对白用 dialogue 和从零开始的 index。保留其余内容，禁止整稿重写。' : MANUSCRIPT_GUIDANCE + access.stage.manuscriptGuidance : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}${mediaGuidance(access, input)}${soundDelegation}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
+    { role: 'system' as const, content: `${briefForStage}${INSTRUCTIONS}${access.stage.directorOperations ?? ''}${access.names.has('test_scene') ? scriptInstructions(input, access.stage) : ''}\n${TOOL_GUIDANCE + (access.names.has('inspect_workspace') ? WORKSPACE_GUIDANCE + (access.names.has('prepare_episode_publication') ? PUBLICATION_GUIDANCE : '') : '')}${access.names.has('read_episode') ? SERIES_GUIDANCE : ''}${citationRules}${episodeGuidance(input, access.hosted)}${access.names.has('save_manuscript') ? creativeMode(input) === 'revise' ? '本轮只接受 save_manuscript 的 edits 局部替换。提供 sceneId、beatId、field 和唯一原文 before、替换文本 after。对白用 dialogue 和从零开始的 index。保留其余内容，禁止整稿重写。' : MANUSCRIPT_GUIDANCE + access.stage.manuscriptGuidance : ''}${access.names.has('propose_manuscript') ? FINALIZATION_GUIDANCE : ''}${mediaGuidance(access, input)}${soundDelegation}\n${roleBrief('director', roles)}${skillBrief(access.skills)}` },
     ...(input.artifactScope ? [{ role: 'system' as const, cacheable: true, content: `L1 已确认项目设定\n${projectBibleContext(input.projectBible, input)}` }] : []),
     ...input.messages.slice(0, -1).map(({ role, text, member }) => ({
       role, content: member && member !== 'director' ? `【${STUDIO_ROLES[member].name}】${text}` : text,

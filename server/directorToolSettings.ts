@@ -20,6 +20,7 @@ const SEARCH_URLS: Record<SearchService, string> = {
 export interface SearchConnection { baseUrl: string; apiKey: string }
 export interface ToolConfig {
   localOnly?: boolean;
+  tulaiMedia?: ToolSettings['tulaiMedia'];
   fishKey?: string;
   disabled: DirectorToolId[];
   searchService: SearchService;
@@ -70,6 +71,7 @@ export function publicTools(settings: ToolConfig): ToolSettings {
   const { apiKey, ...options } = settings.image;
   return {
     fish: { configured: !!fishKey(settings), hasKey: !!settings.fishKey, environment: !settings.localOnly && !!process.env.FISH_API_KEY?.trim() },
+    ...(settings.localOnly && settings.tulaiMedia ? { tulaiMedia: settings.tulaiMedia } : {}),
     disabled: settings.disabled, searchService: settings.searchService, search,
     image: { ...options, hasKey: Boolean(apiKey), configured: Boolean(apiKey) }, agentTiming: settings.agentTiming,
   };

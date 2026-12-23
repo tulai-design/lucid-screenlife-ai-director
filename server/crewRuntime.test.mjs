@@ -164,3 +164,35 @@ test('new role settings reject old IDs, old fields and overprivileged browser ca
   const access = capabilitiesFor('writer', { ...base, team: { roles: { writer: { skillIds: [] } } } }, ready);
   assert.equal(access.names.has('read_skill'), false);
 });
+
+test('图来草稿需有本轮请求、对应角色和素材权限，禁用的能力不交给模型', () => {
+  const available = { ...ready, disabled: ['generate_speech','generate_media','generate_image'], tulaiMedia: ['portrait','edit','speech','video','music','sound'] };
+  function access(role, text, settings = available, values = {}) {
+    const result = capabilitiesFor(role,{...base, messages:[{role:'user', text}], ...values},settings);
+    const tool = result.tools.find(t => t.function.name === 'prepare_media');
+    assert.equal(Boolean(tool), result.names.has('prepare_media'));
+    assert.deepEqual(tool?.function.parameters.properties.kind.enum ?? [], result.proposals);
+    return result.proposals;
+  }
+  const request = '请生成一段海边的视频，制作安静的配乐，再合成一句旁白';
+  assert.deepEqual(access('director', request), ['speech', 'video', 'music']);
+  assert.deepEqual(access('art_director', request), ['video']);
+  assert.deepEqual(access('sound_designer', request), ['speech', 'music']);
+  for (const role of ['writer', 'script_engineer', 'qc_reviewer', 'cinematographer']) assert.deepEqual(access(role, request), []);
+  assert.deepEqual(access('director', request, ready), []);
+  assert.deepEqual(access('director', request, {...available,tulaiMedia: ['music']}), ['music']);
+  assert.deepEqual(access('director', request, {...available,disabled: [...available.disabled, 'save_asset']}), []);
+  assert.deepEqual(access('art_director', request, available, {team:{roles:{art_director:{toolIds:[]}}}}), []);
+  assert.deepEqual(access('director', request, available, {workspaceTools:false}), []);
+  assert.deepEqual(access('director', '请重绘这张图'), ['edit']);
+  assert.deepEqual(access('director', '请画一张立绘'), ['portrait']);
+  const recovery = { toolReturn: { calls: [{ name:'prepare_media' }] } };
+  assert.deepEqual(access('director','请画一张立绘',available,{recovery}),['portrait']);
+  assert.deepEqual(access('director','请画一张立绘',{...available,tulaiMedia:['video']},{recovery}),[]);
+  assert.deepEqual(access('director','请画一张立绘',available,{recovery,team:{roles:{director:{toolIds:[]}}}}),[]);
+  assert.deepEqual(access('director','请画一张立绘',available,{recovery:{}}),[]);
+  assert.deepEqual(access('director', '不要生成视频，只制作脚步声音效'), ['sound']);
+  for(const text of ['你好', '先聊聊', '能不能生成视频？','请只用现有素材，制作一段视频', '不要生成配音', '请先估价这段视频']) {
+    assert.deepEqual(access('director', text), [], text);
+  }
+});

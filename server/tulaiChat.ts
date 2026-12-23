@@ -9,6 +9,9 @@ import type { ChatDelivery, ChatProgress, ChatQuote, ChatRequest, Message, UserP
 import type { StudioSession } from './tulaiStudio.ts';
 import type { ProviderMessage } from './modelRequest.ts';
 import type { Provider } from './directorModels.ts';
+import type { Generation } from '../src/director/tulaiMedia.ts';
+import { portraitTiers } from './tulaiPortraits.ts';
+import { mediaTiers } from './tulaiMedia.ts';
 import { BodyError } from './localHttp.ts';
 
 export type TulaiInvocation = (messages: ProviderMessage[], tools: AgentTool[] | undefined, signal: AbortSignal,
@@ -293,23 +296,31 @@ export function hostedProfile(tulai: TulaiTier): ModelProfile {
 
 export function createTulaiChat(session: StudioSession) {
   const { identity, lifetime } = session;
-  async function list(): Promise<TulaiTier[]> {
+  async function catalog() {
     if (!identity.tasks) return [];
     try {
       const services = await session.client.tasks({ action: 'services' });
       if (services.productId !== 'lucid') throw new BodyError(disconnected);
       lifetime.signal.throwIfAborted();
-      return services.items.filter(t => t.kind === 'chat').filter(t => t.available && t.chat?.tools &&
-        (t.rate.mode === 'fixed' || t.rate.mode === 'tokens' || t.rate.mode === 'meter' && t.rate.unit === '千 Token'))
-        .map(({ id, tier, deliveryVersion, rate, chat }) => ({ id, tier, deliveryVersion, rate, chat }));
+      return services.items;
     } catch (error) { throw explain(error); }
   }
+  function chatTiers(items: Awaited<ReturnType<typeof catalog>>): TulaiTier[] {
+    return items.filter(t => t.kind === 'chat').filter(t => t.available && t.chat?.tools &&
+        (t.rate.mode === 'fixed' || t.rate.mode === 'tokens' || t.rate.mode === 'meter' && t.rate.unit === '千 Token'))
+        .map(({ id, tier, deliveryVersion, rate, chat }) => ({ id, tier, deliveryVersion, rate, chat }));
+  }
+  async function list() { return chatTiers(await catalog()); }
   async function prepare(id: string, roles: RoleSettings | undefined, terms: unknown, send: Send, parent: AbortSignal) {
     const signal = AbortSignal.any([parent, lifetime.signal]);
     signal.throwIfAborted();
     if (!identity.tasks || identity.expiresAt <= Date.now()) throw new BodyError(disconnected);
     const ids = selectedTiers(id, roles);
-    const available = await list();
+    const items = await catalog();
+    const available = chatTiers(items);
+    const media = new Set<Generation>(mediaTiers(items).map(t => t.kind));
+    if (portraitTiers(items).length) media.add('portrait');
+    const tulaiMedia = [...media];
     const tiers = ids.map(service => {
       const tier = available.find(t => t.id === service);
       if (!tier) throw new BodyError(missing);
@@ -336,7 +347,7 @@ export function createTulaiChat(session: StudioSession) {
     const turn = randomUUID();
     return new Map<string, Provider>(tiers.map(tier => [tier.id, {
       ...hostedProfile(tier), apiKey: '', createdAt: Date.now(),
-      invokeTulai: invocation(session, tier, turn, limit, send),
+      tulaiMedia, invokeTulai: invocation(session, tier, turn, limit, send),
     }]));
   }
   async function receipts() {

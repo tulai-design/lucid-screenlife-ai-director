@@ -9,7 +9,7 @@ export type GenerationScope = { projectId: string; episodeId: string; chatId: st
 export type GenerationJob = GenerationScope & {
   kind: 'tulai-portrait' | 'tulai-media'; generation?: Generation; id: string; order: string; serviceId: string; tier: string; units: number;
   requestKey: string; prompt: string; runId: string; taskId: string; assetId: string; createdAt: number;
-  fileHash?: string; secondHash?: string; secondId?: string; take?: VoiceTake;
+  proposalId?: string; fileHash?: string; secondHash?: string; secondId?: string; take?: VoiceTake;
 };
 
 const store = 'providerOperations';
@@ -25,10 +25,11 @@ export async function generationJobs(projectId: string): Promise<GenerationJob[]
 
 // Commit the recovery address before placing an order. A second tab cannot
 // claim this quote again, even if the first confirmation response was lost.
-export class UnresolvedVoice extends Error {}
+export class UnresolvedGeneration extends Error {}
+export class UnresolvedVoice extends UnresolvedGeneration {}
 
 export async function rememberGeneration(scope: GenerationScope, quote: PortraitQuote | MediaQuote, prompt: string,
-  line?: Pick<VoiceLine, 'actor' | 'speaker' | 'node' | 'text'>) {
+  line?: Pick<VoiceLine, 'actor' | 'speaker' | 'node' | 'text'>, proposalId?: string) {
   const generation = 'kind' in quote ? quote.kind : 'portrait';
   if (line && (generation !== 'speech' || line.text !== prompt)) throw Error('台词已变化，请重新核对。');
   const take: VoiceTake | undefined = generation === 'speech' && 'deliveryVersion' in quote ? {
@@ -39,7 +40,7 @@ export async function rememberGeneration(scope: GenerationScope, quote: Portrait
     projectId: scope.projectId, episodeId: scope.episodeId, chatId: scope.chatId, generation,
     kind: generation === 'portrait' ? 'tulai-portrait' : 'tulai-media',
     id: 'tulai:' + generation + ':' + quote.id, order: quote.id, serviceId: quote.serviceId,
-    ...(generation === 'music' && { secondId: crypto.randomUUID() }), ...(take && { take }),
+    ...(proposalId && { proposalId }), ...(generation === 'music' && { secondId: crypto.randomUUID() }), ...(take && { take }),
     tier: quote.tier, units: quote.units, requestKey: quote.requestKey, prompt,
     assetId: crypto.randomUUID(), taskId: crypto.randomUUID(), runId: crypto.randomUUID(), createdAt: Date.now(),
   };
@@ -50,9 +51,12 @@ export async function rememberGeneration(scope: GenerationScope, quote: Portrait
     if (!project || episode?.projectId !== scope.projectId || episode.stageId !== project.stageId ||
         chat?.projectId !== scope.projectId || chat.episodeId !== scope.episodeId) throw Error(missing);
     const operations = tx.objectStore(store);
-    if (line) {
+    if (line || proposalId) {
       const pending = await result<GenerationJob[]>(operations.index('projectId').getAll(scope.projectId));
-      if (pending.some(item => item.kind === 'tulai-media' && item.generation === 'speech' &&
+      if (proposalId && pending.some(item => item.proposalId === proposalId && !item.fileHash)) {
+        throw new UnresolvedGeneration('这份草稿已有订单，请先到媒体素材取回，或核对后移除记录。');
+      }
+      if (line && pending.some(item => item.kind === 'tulai-media' && item.generation === 'speech' &&
           item.episodeId === scope.episodeId && item.take?.node === line.node && !item.fileHash)) {
         throw new UnresolvedVoice('本句已有一笔订单，请先取回录音或核对后移除记录。');
       }
@@ -63,7 +67,7 @@ export async function rememberGeneration(scope: GenerationScope, quote: Portrait
 }
 
 function matches(a: GenerationJob | undefined, b: GenerationJob) {
-  return a?.kind === b.kind && a.generation === b.generation && a.secondId === b.secondId && a.projectId === b.projectId && a.chatId === b.chatId && a.episodeId === b.episodeId &&
+  return a?.kind === b.kind && a.generation === b.generation && a.proposalId === b.proposalId && a.secondId === b.secondId && a.projectId === b.projectId && a.chatId === b.chatId && a.episodeId === b.episodeId &&
     a.runId === b.runId && a.taskId === b.taskId && a.assetId === b.assetId && a.order === b.order && a.serviceId === b.serviceId;
 }
 export function forgetGeneration(job: GenerationJob) {
@@ -111,7 +115,7 @@ function projectFile(job: GenerationJob, file: Blob, index: number, count: numbe
   const id = index === 0 ? job.assetId : job.secondId;
   if (!id) throw Error('无法核对素材编号。');
   return { id, projectId: job.projectId, name, type: file.type, file,
-    addedAt: job.createdAt, source: { kind: 'generated', ...(kind === 'music' && { music: true }) },
+    addedAt: job.createdAt, source: { kind: 'generated', ...(job.proposalId && { proposalId: job.proposalId }), ...(kind === 'music' && { music: true }) },
     ...(job.take && { voiceTake: job.take }) };
 }
 

@@ -43,3 +43,13 @@
 .studio-portrait-dialog .studio-modal-body { grid-template-columns: minmax(0, 1fr); }
 .studio-portrait-dialog [data-slot="select-trigger"] { max-width: 100%; min-width: 0; }
 .studio-portrait-jobs { grid-template-columns: minmax(0, 1fr); }
+.studio-media-suggestion { min-width: 0; max-width: min(100%, 38rem); margin-block: 10px; }
+.studio-media-suggestion .studio-media-draft {
+  display: inline-flex; gap: 8px; max-width: 100%; min-height: 38px; border-radius: 12px; font-weight: 550;
+}
+.studio-media-suggestion .studio-media-draft > span {
+  display: block; max-width: 20em; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--studio-muted); font-weight: 400;
+}
+.studio-media-suggestion .studio-media-draft > svg:last-child { color: var(--studio-muted); }
+.studio-artifact-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }

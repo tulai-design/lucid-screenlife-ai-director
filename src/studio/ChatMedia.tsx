@@ -1,3 +1,4 @@
+import { tulaiWorkspace } from './demoConfig';
 import { AudioLines, Film, Music2 } from 'lucide-react';
 import type { ProjectAsset, ProjectMessage } from './projectStore';
 import { useObjectUrl } from './MediaPreviewDialog';
@@ -18,7 +19,7 @@ function Media({ asset, title, delivery, projectId, music: musicTask }: {
   const artifact = delivery && <ArtifactLibrary projectId={projectId} initial={delivery.ref} label={`查看「${title}」的制作工件`} iconOnly />;
   if (!src) return null;
   if (music) return <figure className="studio-media-card" data-kind="music">
-    <MusicPlayer src={src} name={asset.name} title={title} cover={cover} kicker="AI 音乐" subtitle={`Suno${format ? ` · ${format}` : ''}`} />
+    <MusicPlayer src={src} name={asset.name} title={title} cover={cover} kicker="AI 音乐" subtitle={`${tulaiWorkspace ? '图来' : 'Suno'}${format ? ` · ${format}` : ''}`} />
     {artifact}
   </figure>;
   if (!video) return <figure className="studio-media-card" data-kind="audio">

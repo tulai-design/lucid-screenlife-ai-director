@@ -12,6 +12,7 @@ import ManuscriptReviewCard from './ManuscriptReviewCard';
 import DesignPlanCard from './DesignPlanCard';
 import type { DesignChange } from './designPlanStore';
 import ChatMedia from './ChatMedia';
+import { useChatGeneration } from './ChatGeneration';
 import { mediaPreviewMessage } from './chatMediaAttachments';
 import MediaChargeCard, { type PendingCharge } from './MediaChargeCard';
 import RunRecovery, { useRecoveryRuns } from './RunRecoveryNotice';
@@ -115,6 +116,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   create_skill: ['正在保存技能', '已保存技能'],
   read_skill: ['正在读取技能', '已读取技能'],
   web_search: ['正在搜索网页', '已返回搜索来源'],
+  prepare_media: ['正在准备素材草稿', '已准备素材草稿'],
   generate_image: ['正在生成图片', '已生成图片'],
   save_asset: ['正在保存素材', '已保存素材'],
   inspect_media_generation: ['正在核对媒体生成能力', '已核对媒体生成能力'],
@@ -174,6 +176,7 @@ interface Props {
   onRename(title: string): Promise<unknown>;
   onDeleteChat(): void;
   onAddFiles(files: File[]): Promise<ProjectAsset[]>;
+  onMediaSaved(asset: ProjectAsset): void;
   onGeneratedImage(image: GeneratedImage): Promise<ProjectAsset>;
   onCommit(change: (stored: StudioChat) => StudioChat): Promise<StudioChat>;
   onDecision(id: string, status: CutAction, expected: NonNullable<ProjectMessage['proposal']>): Promise<unknown>;
@@ -326,7 +329,7 @@ export default function DirectorConversation({
   runs, messageQueues, project, episode, chat, charges, recentChats, episodeChats, visible, shot, onPinShot, workTarget, onLocateWork, onWorkTargetUsed, onSelectChat, onOpenCreatedEpisode, onOpenPublication, onOpenResources, resources, manuscriptEpisodes, draft, suggestion, onSuggestionUsed, onDraftChange, assets, framing, videoExport,
   isExportSubmitting, onExportDecision, models, roles, skills, toolSettings,
   disabledSkills, onDirectorModelChange, onSettings, onConfigureCapacity, onAssets, onImportImage, onSaveManuscript, onWorkspace, workspaceEpisodes, onDeleteWorkspace, onBibleDecision, onSaveResearch, onChatList, onRename, onDeleteChat,
-  onNotice, onAddFiles, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onSaveExample, onOpenCheckLine, previewBusy, projectPicker, authoring, dubbingCard,
+  onNotice, onAddFiles, onMediaSaved, onGeneratedImage, onCommit, onDecision, onSaveDesign, onManuscriptDecision, onPreview, onViewScript, onSaveExample, onOpenCheckLine, previewBusy, projectPicker, authoring, dubbingCard,
 }: Props) {
   const active = runs.activeChats.has(chat.id);
   const liveMessages = runs.current?.liveMessages;
@@ -351,6 +354,8 @@ export default function DirectorConversation({
   const [effortByModel, setEffortByModel] = useState<ReadonlyMap<string, ReasoningEffort | 'default'>>(() => new Map());
   const [applying, setApplying] = useState(false);
   const [localSeed, setLocalSeed] = useState<string>();
+  const generation = useChatGeneration({ project, chat, visible, assets, onAssets, onSaved: onMediaSaved,
+    onLibrary: () => onOpenResources('media') });
   const [teamOpen, setTeamOpen] = useState(false);
   const [starterPending, setStarterPending] = useState<SpecialistRole>();
   const starterLock = useRef(false);
@@ -972,7 +977,7 @@ export default function DirectorConversation({
           return status === 'submitted' || status === 'expired' && result.status === 'released'
             ? { ...message, videoExport: result } : message;
         }) }))} />}
-      {inlineDeliveries(item).rest.length > 0 && <ArtifactDeliveries projectId={project.id} deliveries={inlineDeliveries(item).rest} />}
+      {inlineDeliveries(item).rest.length > 0 && <ArtifactDeliveries projectId={project.id} actions={generation.artifactActions} deliveries={inlineDeliveries(item).rest} />}
       {item.failure && <div className="studio-message-diagnostic">
         <p className="studio-member-error studio-diagnostic-summary" role="status">{diagnosticSummary(item.failure)}</p>
         <DiagnosticDetails title="回复失败" summary={diagnosticSummary(item.failure)} sections={[{ title: '错误原因', text: item.failure }]} />
@@ -1069,6 +1074,7 @@ export default function DirectorConversation({
     startedAt: runs.current?.startedAt,
   });
   return <section ref={conversationRef} className="studio-conversation" data-welcome={isEmpty} data-active={active || undefined} data-working-role={activeRole} data-live-panel={liveOpen && !compact} aria-label="创作群聊">
+    {generation.dialog}
     <StudioTeam showActions={!isEmpty} title={chat.title} members={members} roles={chatRoles(roles, chat)} profiles={models} director={model} working={working} busy={active}
       liveOpen={liveOpen && sessionView !== 'works'} onToggleLive={() => liveOpen && sessionView !== 'works' ? closeWork() : openWork()}
       worksOpen={liveOpen && sessionView === 'works'} workCount={works.length}
@@ -1113,6 +1119,7 @@ export default function DirectorConversation({
         return item && <>
           {charges.filter(request => request.taskId === item.id).map(request => <MediaChargeCard key={request.id} request={request} />)}
           {renderMedia(item)}
+          {generation.suggestions(item)}
           {renderExample(item)}
           {item.manuscriptProposal && <ManuscriptReviewCard card={item.manuscriptProposal} episode={episode} episodes={workspaceEpisodes} resources={resources}
             versions={drafts} busy={active || applying} onModify={version => void startWithMember(`请修改第 ${version} 版原稿，`)}

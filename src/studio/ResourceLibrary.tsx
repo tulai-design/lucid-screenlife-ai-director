@@ -670,7 +670,7 @@ export default function ResourceLibrary({
         <div className="studio-library-bar">
           <CatalogSearch label={atProjects ? '搜索项目' : '搜索资源、正文或文件名'} query={query} onChange={setQuery} />
           {!atProjects && <>
-            <ArtifactLibrary projectId={project.id} />
+            <ArtifactLibrary projectId={project.id} actions={generationScope && { episodeId: generationScope.episodeId, create }} />
             <Button variant="ghost" size="icon" className="studio-library-view" title={compact ? '切换到画廊' : '切换到列表'}
               aria-label={compact ? '切换到画廊' : '切换到列表'} onClick={() => setCompact(!compact)}>{compact ? <LayoutGrid /> : <List />}</Button>
           </>}

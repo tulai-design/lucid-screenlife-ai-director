@@ -20,6 +20,7 @@ const validId = (id: string) => id === ENVIRONMENT_ID || ASSET_ID.test(id);
 const missing = (error: unknown) => error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
 export interface Provider extends Pick<ModelProfile, 'id' | 'label' | 'baseUrl' | 'model' | 'protocol' | 'reasoningEffort' | 'tulai'>, ContextCapacity {
+  tulaiMedia?: import('../src/director/tulaiMedia.ts').Generation[];
   invokeTulai?: import('./tulaiChat.ts').TulaiInvocation;
   apiKey: string;
   createdAt: number;

@@ -63,6 +63,8 @@ import { type ToolCall } from './chatCompletion';
 import { type ProviderMessage } from './modelRequest';
 import { openModelStore, providerReady, publicProfile, type Provider } from './directorModels';
 import { createTulaiChat, hostedProfile, resumeToolHistory, tulaiRoute } from './tulaiChat.ts';
+import { readProposal } from '../src/director/mediaProposal.ts';
+import { generationNames } from '../src/director/tulaiMedia.ts';
 import { visionUnavailable } from '../src/director/tulai.ts';
 import type { StudioSession } from './tulaiStudio.ts';
 import type { TulaiEvent } from '../src/director/tulai.ts';
@@ -400,6 +402,7 @@ async function runAgent(
 ) {
   const imageTasks=providerTasks();
   const generatedMediaTasks = mediaTasks();
+  const preparedDrafts = new Set<string>();
   const voices = customVoices();
   const { memberMaxMinutes, modelIdleSeconds } = config.agentTiming;
   const assets = input.assets.map(({ ref, name, type }) => ({ ref, name, type }));
@@ -683,6 +686,7 @@ async function runAgent(
     const tool = { id: `${step}:${call.id}`, name, trace: { input: inputDiagnostic.text,inputTokens:estimateTokens(args),truncated:inputDiagnostic.truncated } };
     let imageResult: AgentToolCall['image'];
     let mediaResult: AgentToolCall['media'];
+    let creation: AgentToolCall['creation'];
     const running = (detail?: string) => emit({ type: 'tool', id: messageId, tool: { ...tool, state: 'running', detail, image: imageResult, media: mediaResult } });
     async function saveMedia(media: GeneratedMedia, result: NonNullable<AgentToolCall['media']>) {
       const receipt = await requestWorkspace(messageId, { name: 'persist_generated_media', media, toolId: tool.id }, toolSignal);
@@ -746,7 +750,22 @@ async function runAgent(
         args = JSON.stringify(name === 'read_script' ? { startLine: value.startLine, endLine: value.endLine } : { candidate: assigned.script, mode: 'playback' });
       }
 
-      if (name === 'propose_design') {
+      if (name === 'prepare_media') {
+        if (!provider.invokeTulai) throw Error('当前工作区未开启图来素材。');
+        const draft = readProposal(JSON.parse(args || '{}'), access.proposals);
+        const key = JSON.stringify(draft);
+        const restored = input.recovery?.toolReturn?.calls.some(call => {
+          if (call.name !== 'prepare_media') return false;
+          try {
+            return JSON.parse(call.result)?.status === 'awaiting_confirmation' &&
+              JSON.stringify(readProposal(JSON.parse(call.args), access.proposals)) === key;
+          } catch { return false; }
+        });
+        if (!restored && !preparedDrafts.has(key)) creation = draft;
+        preparedDrafts.add(key);
+        detail = generationNames[draft.kind] + '草稿待确认';
+        output = { kind: draft.kind, status: 'awaiting_confirmation', generated: false };
+      } else if (name === 'propose_design') {
         const value = JSON.parse(args || '{}');
         let part: DesignDraft;
         if (access.member === 'director') {
@@ -1294,7 +1313,7 @@ async function runAgent(
     }
     const content = JSON.stringify(output);
     const outputDiagnostic = diagnosticSnapshot(output);
-    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult, media: mediaResult,
+    emit({ type: 'tool', id: messageId, tool: { ...tool, state: failure ? 'error' : 'done', detail, sources, stageCheck, stageCheckId, image: imageResult, media: mediaResult, creation: failure ? undefined : creation,
       trace: { ...tool.trace, output: outputDiagnostic.text, outputTokens: estimateTokens(content ?? ''),
         truncated: tool.trace.truncated || outputDiagnostic.truncated, error: toolError, upstream } } });
     if (completedTask) scriptFinished(completedTask);
@@ -1697,6 +1716,7 @@ export function createDirectorAgentHandler(session?: StudioSession) {
         if (hosted && isReasoningEffort(input.reasoningEffort) && !supportedEffort(director, input.reasoningEffort)) {
           throw new BodyError('此档位已不支持所选思考强度，请刷新后重新选择。');
         }
+        if (hosted) toolConfig.tulaiMedia = director.tulaiMedia;
         await runAgent(director, providers, toolConfig, input, emit, deadline.signal, checks.runner(emit), manuscripts.runner(emit), videoExports.runner(emit), workspace.runner(emit));
       }
       catch (error) {

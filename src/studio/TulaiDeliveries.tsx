@@ -18,7 +18,7 @@ const labels = { queued: '排队中', submitting: '正在提交', running: '生�
 
 type JobProps = { job: GenerationJob; initial?: GenerationStatus; onSaved(assets: ProjectAsset[], job: GenerationJob): void; onRemove(id: string): void };
 
-function GenerationRow({ job, initial, onSaved, onRemove }: JobProps) {
+export function GenerationRow({ job, initial, onSaved, onRemove }: JobProps) {
   const identity = studioIdentity()!;
   const kind = generationOf(job);
   const title = generationNames[kind];
@@ -143,12 +143,11 @@ function GenerationRow({ job, initial, onSaved, onRemove }: JobProps) {
   </div>;
 }
 
-export function GenerationJobs({ projectId, submitted, onSaved, speechEpisode }: {
-  projectId: string; submitted?: Submission; speechEpisode?: string; onSaved(assets: ProjectAsset[], job: GenerationJob): void;
-}) {
+export function useGenerationOrders(projectId: string | undefined, submitted?: Submission, speechEpisode?: string) {
   const [jobs, setJobs] = useState<GenerationJob[]>([]);
   const [failure, setFailure] = useState(false);
   useEffect(() => {
+    if (!projectId) return;
     let active = true;
     const load = () => void generationJobs(projectId).then(list => {
       if (active) { setJobs(speechEpisode ? list.filter(job => generationOf(job) === 'speech' && job.episodeId === speechEpisode) : list); setFailure(false); }
@@ -157,9 +156,17 @@ export function GenerationJobs({ projectId, submitted, onSaved, speechEpisode }:
     window.addEventListener('focus', load);
     return () => { active = false; window.removeEventListener('focus', load); };
   }, [projectId, submitted, speechEpisode]);
+  const remove = (id: string) => setJobs(rows => rows.filter(row => row.id !== id));
+  return { jobs, failure, remove };
+}
+
+export function GenerationJobs({ projectId, submitted, onSaved, speechEpisode }: {
+  projectId: string; submitted?: Submission; speechEpisode?: string; onSaved(assets: ProjectAsset[], job: GenerationJob): void;
+}) {
+  const { jobs, failure, remove } = useGenerationOrders(projectId, submitted, speechEpisode);
   if (failure) return <p className="studio-dialog-error" role="alert">无法读取本机素材记录，请在图来账号中心查看原单。</p>;
   return jobs.length ? <section className="studio-portrait-jobs" aria-label={jobs.every(job => generationOf(job) === 'portrait') ? '立绘订单' : '素材订单'}>
     {jobs.map(job => <GenerationRow key={job.id} job={job} initial={submitted?.job.id === job.id ? submitted.status : undefined}
-      onSaved={onSaved} onRemove={id => setJobs(rows => rows.filter(row => row.id !== id))} />)}
+      onSaved={onSaved} onRemove={remove} />)}
   </section> : null;
 }

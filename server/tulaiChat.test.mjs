@@ -445,3 +445,20 @@ test('split tariffs keep full precision and recheck even a changed cached rate b
   await assert.rejects(provider.invokeTulai(input,tools,signal,()=>{}), /变化/);
   assert.equal(state.confirms,1);
 });
+
+test('图来对话只提议同一目录中开放的单项能力，模型看不到渠道、价格或档位 ID', async () => {
+  const { session, chat, signal, send, state } = site();
+  const item = { id:'tier-8',available:true,rate:{mode:'fixed',units:3},deliveryVersion:1,tier:'sample',spec:'test' };
+  const tasks = session.client.tasks;
+  session.client.tasks = async request => {
+    const response = await tasks(request);
+    if (request.action === 'services') response.items.push(
+      {...item,kind:'video'},{...item,kind:'speech',available:false},{...item,kind:'portrait',panels:3},
+      {...item,kind:'portrait',editing:true},{...item,kind:'portrait',editing:true,batch:true},
+      {...item,kind:'sound',rate:{mode:'meter',units:3,unit:'百字'}});
+    return response;
+  };
+  const provider = (await chat.prepare(tier.id,{},chatTerms([{tulai:tier}],tier.id),send,signal)).get(tier.id);
+  assert.deepEqual(provider.tulaiMedia,['video','edit']);
+  assert.deepEqual(state.actions,['services']);
+});

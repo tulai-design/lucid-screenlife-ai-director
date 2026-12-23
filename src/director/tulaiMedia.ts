@@ -4,6 +4,7 @@ export const TULAI_MEDIA = '/api/director/media-orders';
 export const mediaKinds = ['speech', 'video', 'music', 'sound'] as const;
 export type MediaKind = typeof mediaKinds[number];
 export type Generation = 'portrait' | 'edit' | MediaKind;
+export type MediaProposal = { kind: Generation; prompt: string };
 export const generationNames = {
   portrait: '立绘', edit: '改图', speech: '配音', video: '视频', music: '音乐', sound: '音效',
 };

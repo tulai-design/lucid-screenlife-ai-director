@@ -11,14 +11,14 @@ import type { VoiceLine } from '../director/speech';
 import { workspaceKey } from './demoConfig';
 import { useStudioWallet } from './TulaiOrders';
 import { beginTulai } from './tulaiSession';
-import { forgetGeneration, rememberGeneration, voiceReference, UnresolvedVoice, type GenerationScope } from './tulaiGenerationJobs';
+import { forgetGeneration, rememberGeneration, voiceReference, UnresolvedGeneration, type GenerationScope } from './tulaiGenerationJobs';
 import { checkGeneration, generationQuote, generationTiers, message, referenceData, RejectedQuote,
   type GenerationQuote, type Submission } from './tulaiGenerationClient';
 import type { ProjectAsset } from './projectStore';
 import StudioModal from './StudioModal';
 import './TulaiGeneration.css';
 
-export type Creation = { kind: Generation; prompt?: string; sourceId?: string; line?: VoiceLine; voice?: string };
+export type Creation = { kind: Generation; prompt?: string; proposalId?: string; sourceId?: string; line?: VoiceLine; voice?: string };
 const words = {
   portrait: ['生成立绘', '画面描述', '一位戴蓝围巾的灯塔守望者，半身立绘，柔和侧光', '生成 1 张'],
   edit: ['参考图改图', '修改要求', '保留人物和构图，把背景换成雨后的海边', '生成 1 张'],
@@ -126,8 +126,8 @@ export function GenerationDialog({ target, creation, assets = [], close, onQueue
       }
       if (Date.parse(quote.expiresAt) <= Date.now()) { setExpired(true); return; }
       if (quote.available < quote.units) return;
-      const job = await rememberGeneration(target, quote, prompt, line).catch((failure: unknown) => {
-        if (failure instanceof UnresolvedVoice) throw failure;
+      const job = await rememberGeneration(target, quote, prompt, line, creation.proposalId).catch((failure: unknown) => {
+        if (failure instanceof UnresolvedGeneration) throw failure;
         throw Error('未能保存订单记录，尚未提交。请检查项目和浏览器存储空间。');
       });
       if (signal.aborted) { await forgetGeneration(job); return; }

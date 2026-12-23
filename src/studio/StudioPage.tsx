@@ -1077,7 +1077,7 @@ export default function StudioPage() {
               onNotice={notify}
               isExportSubmitting={id => exportSubmissions.current.has(id)} onExportDecision={decideChatExport}
               models={models.profiles} roles={models.roles} toolSettings={capabilities.settings}
-              skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onGeneratedImage={image => projects.addGeneratedImage(project.id, image)}
+              skills={capabilities.skills} disabledSkills={capabilities.disabledSkills} onMediaSaved={projects.receiveGeneration} onGeneratedImage={image => projects.addGeneratedImage(project.id, image)}
               onDirectorModelChange={id => models.configureRole('director', { profileId: id })}
               onAssets={() => navigate('resources', { resourceTab: 'media' })}
               onImportImage={url => { setImageLink(url); navigate('resources', { resourceTab: 'media' }); }}

@@ -150,7 +150,9 @@ function RoleDialog({ role, instructions, capabilities, onSave, onClose }: {
             {search('工具')}
             {!visibleTools.length && <p className="studio-config-help" role="status">没有匹配的工具</p>}
             {visibleTools.map(id => {
-              const tool = DIRECTOR_TOOLS[id];
+              const tool = tulaiWorkspace && id === 'save_asset'
+                ? { name: '准备与登记素材', description: '起草素材供你确认，或登记已入库的文件。' }
+                : DIRECTOR_TOOLS[id];
               const disabled = settings?.disabled.includes(id);
               return <div key={id} className="studio-permission">
                 <Label htmlFor={`role-tool-${id}`}><strong>{tool.name}</strong><span>{disabled ? '已在工具页停用' : PROJECT_READ_TOOLS.includes(id) ? '项目内所有成员均可查阅' : connectionReady(settings, id) ? tool.description : '待配置服务'}</span></Label>
