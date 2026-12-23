@@ -107,7 +107,8 @@ export async function servePortraits(session: StudioSession, request: IncomingMe
   } catch (error) {
     if (error instanceof RejectedQuote) { json(response, 409, { rejected: true, message: error.message }); return; }
     if (error instanceof BodyError) { json(response, error.status, { message: error.message }); return; }
-    const problem = error as { status?: number; message?: string };
+    const problem = error as { status?: number; message?: string; retryAfter?: number };
+    if (problem?.status === 429) response.setHeader('Retry-After', String(problem.retryAfter ?? 15));
     if (session.lifetime.signal.aborted || problem?.status === 401 || problem?.status === 403) {
       json(response, 401, { message: '创作授权已失效，请重新登录。' }); return;
     }

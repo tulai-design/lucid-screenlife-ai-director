@@ -5,7 +5,7 @@ import 'fake-indexeddb/auto';
 import { portraitCommand, portraitOperation } from './tulaiPortraits.ts';
 import { createProject, deleteLocalProject, listAssets, listChats, listEpisodes } from '../src/studio/projectStore.ts';
 import { listArtifacts, readArtifact } from '../src/studio/artifactStore.ts';
-import { forgetPortrait, portraitJobs, readPortrait, rememberPortrait, storePortrait } from '../src/studio/tulaiPortraitJobs.ts';
+import { forgetGeneration, generationJobs, readGeneration, rememberGeneration, storeGeneration } from '../src/studio/tulaiGenerationJobs.ts';
 
 globalThis.window = new EventTarget();
 const request = { serviceId: 'tier-4', requestKey: randomUUID(), prompt: '晚风里的灯塔' };
@@ -96,23 +96,23 @@ const signal=new AbortController().signal;
 
 test('a failed local write is atomic, recovery uses the same asset and provider receipt exactly once',async t=>{
   const scope=await project();
-  const job=await rememberPortrait(scope,quote,request.prompt);
-  await assert.rejects(rememberPortrait(scope,quote,request.prompt));
+  const job=await rememberGeneration(scope,quote,request.prompt);
+  await assert.rejects(rememberGeneration(scope,quote,request.prompt));
   const put=IDBObjectStore.prototype.put;
   const quota=t.mock.method(IDBObjectStore.prototype,'put',function(...args){
     if(this.name==='providerOperations') throw new DOMException('quota','QuotaExceededError');
     return put.apply(this,args);
   });
-  await assert.rejects(storePortrait(job,file,signal),{name:'QuotaExceededError'});
+  await assert.rejects(storeGeneration(job,[file],signal),{name:'QuotaExceededError'});
   quota.mock.restore();
   assert.deepEqual(await listAssets(scope.projectId),[]);
   assert.deepEqual(await listArtifacts(scope.projectId),[]);
-  const [original]=await portraitJobs(scope.projectId);
+  const [original]=await generationJobs(scope.projectId);
   assert.equal(original.fileHash,undefined);
-  const pair=await Promise.all([storePortrait(original,file,signal),storePortrait(original,file,signal)]);
-  assert.equal(pair[0].id,pair[1].id);
-  const [saved]=await portraitJobs(scope.projectId);
-  const value=await readPortrait(saved);
+  const pair=await Promise.all([storeGeneration(original,[file],signal),storeGeneration(original,[file],signal)]);
+  assert.equal(pair[0][0].id,pair[1][0].id);
+  const [saved]=await generationJobs(scope.projectId);
+  const [value]=await readGeneration(saved);
   assert.equal(value.id,job.assetId);
   assert.equal(await value.file.text(),'fixture');
   assert.equal((await listAssets(scope.projectId)).length,1);
@@ -120,19 +120,19 @@ test('a failed local write is atomic, recovery uses the same asset and provider 
   assert.equal(artifacts.length,1);
   const record=await readArtifact({...scope,actor:'owner'},artifacts[0].ref);
   assert.deepEqual(record.body.origin,{kind:'generated',provider:'图来',taskId:quote.id});
-  await assert.rejects(storePortrait(job,new Blob(['other'],{type:'image/webp'}),signal),/变化/);
-  await forgetPortrait(job);
-  assert.deepEqual(await portraitJobs(scope.projectId),[]);
+  await assert.rejects(storeGeneration(job,[new Blob(['other'],{type:'image/webp'})],signal),/变化/);
+  await forgetGeneration(job);
+  assert.deepEqual(await generationJobs(scope.projectId),[]);
   assert.equal((await listAssets(scope.projectId)).length,1);
 });
 
 test('late results cannot follow the editor to another project or revive a deleted project',async()=>{
   const a=await project(), b=await project();
-  const job=await rememberPortrait(a,{...quote,id:randomUUID()},request.prompt);
-  await assert.rejects(storePortrait({...job,...b},file,signal));
+  const job=await rememberGeneration(a,{...quote,id:randomUUID()},request.prompt);
+  await assert.rejects(storeGeneration({...job,...b},[file],signal));
   await deleteLocalProject(a.projectId);
-  assert.deepEqual(await portraitJobs(a.projectId),[]);
-  await assert.rejects(storePortrait(job,file,signal));
+  assert.deepEqual(await generationJobs(a.projectId),[]);
+  await assert.rejects(storeGeneration(job,[file],signal));
   assert.deepEqual(await listAssets(b.projectId),[]);
   assert.deepEqual(await listAssets(a.projectId),[]);
 });

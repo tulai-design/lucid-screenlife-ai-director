@@ -1,7 +1,7 @@
 export const ASSET_TYPES = [
   'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif',
   'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/flac',
-  'video/mp4',
+  'video/mp4', 'video/webm',
 ] as const;
 
 export const MAX_PROJECT_ASSET_BYTES = 25 * 1024 * 1024;
@@ -16,7 +16,7 @@ const BUNDLED_ASSET_TYPES: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
   avif: 'image/avif', svg: 'image/svg+xml', bmp: 'image/bmp',
   mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', flac: 'audio/flac',
-  mp4: 'video/mp4',
+  mp4: 'video/mp4', webm: 'video/webm',
 };
 
 export function bundledAssetType(path: string) {

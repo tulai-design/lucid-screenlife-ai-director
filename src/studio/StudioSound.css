@@ -87,7 +87,7 @@
 .dub-use small { text-align: end; }
 .dub-desk footer { margin-inline: var(--gutter); padding-block: 12px 17px; color: var(--studio-muted); font-size: 12px; overflow-wrap: anywhere; }
 .dub-desk footer span { max-height: 15dvh; overflow-y: auto; }
-.dub-desk footer[data-ready='true'] span:not(.dub-warning)::before { content: ''; display: inline-block; vertical-align: 1px; margin-right: 7px; background: light-dark(#098a63,#65e2bb); width: 6px; height: 6px; border-radius: 50%; }
+.dub-desk footer[data-ready='true'] span:not(.dub-warning):not(:empty)::before { content: ''; display: inline-block; vertical-align: 1px; margin-right: 7px; background: light-dark(#098a63,#65e2bb); width: 6px; height: 6px; border-radius: 50%; }
 .dub-desk footer[data-busy='true'] span::before { background: var(--accent); }
 .studio-dialog.studio-voice-manager { --modal-width: 620px; }
 .studio-voice-manager .studio-modal-body { overflow-wrap: anywhere; }
@@ -130,3 +130,7 @@
   .dub-desk .dub-split { grid-template-columns: minmax(0,34%) minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
   .dub-rail-head { flex-wrap: wrap; }
 }
+
+.dub-desk .studio-portrait-jobs { flex: none; margin: 0 var(--gutter) 12px; overflow-y: auto; max-height: 24dvh; }
+.dub-desk footer:has(> span:only-child:empty) { padding-block: 0; min-height: 12px; }
+.dub-desk #dub-tier { width: min(100%, 28rem); min-height: 42px; }

@@ -1,7 +1,9 @@
 import { demoWorkspace, tulaiWorkspace } from './demoConfig';
-import { PortraitDialog, PortraitJobs } from './TulaiPortraits';
-import type { PortraitJob, PortraitScope } from './tulaiPortraitJobs';
-import type { PortraitStatus } from '../director/tulai';
+import { GenerationDialog, type Creation } from './TulaiGenerationDialog';
+import { GenerationJobs } from './TulaiDeliveries';
+import { generationOf, type GenerationScope } from './tulaiGenerationJobs';
+import type { Submission } from './tulaiGenerationClient';
+import { generationNames, mediaKinds as generationKinds } from '../director/tulaiMedia';
 import StudioPageFrame from './StudioPageFrame';
 import StudioModal from './StudioModal';
 import { CatalogSearch } from './StudioCatalog';
@@ -10,7 +12,7 @@ import { ContextMenu } from '@base-ui/react/context-menu';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ChevronRight, Code2, Copy, Download, Ellipsis, ExternalLink, Eye, FileText,
-  FolderOpen, Globe, Image, LayoutGrid, Link2, List, MonitorPlay, Plus, Upload, Trash2, WandSparkles,
+  FolderOpen, Globe, Image, LayoutGrid, Link2, List, MonitorPlay, Plus, Upload, Trash2, WandSparkles, Mic2, Clapperboard, AudioLines, Music2, ImagePlus,
 } from 'lucide-react';
 import { episodeLabel } from './EpisodeLibrary';
 import { formatUpdated } from './projectGallery';
@@ -106,8 +108,8 @@ type Deletion = { id: string; label: string; kind: Extract<DeleteTargetKind, 'as
 
 interface Props {
   project: StudioProject;
-  portraitScope?: PortraitScope;
-  onPortraitSaved(asset: ProjectAsset): void;
+  generationScope?: GenerationScope;
+  onMediaSaved(asset: ProjectAsset): void;
   episodes: StudioEpisode[];
   resources: ProjectResource[];
   assets: ProjectAsset[];
@@ -401,7 +403,7 @@ function ResourceTile(props: FileProps) {
 }
 
 export default function ResourceLibrary({
-  portraitScope, onPortraitSaved,
+  generationScope, onMediaSaved,
   project, episodes, resources, assets, projectPicker, projectOptions, onOpenProject, loading, folder, initialManuscriptId, imageLink, onImageLinkHandled,
   onFolderChange, onOpenEpisode, onUpload, onSaveResearch, onDeleteResource, onDeleteAsset, onNotice,
 }: Props) {
@@ -412,8 +414,14 @@ export default function ResourceLibrary({
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [mediaDialog, setMediaDialog] = useState<'upload' | 'image' | 'research'>();
-  const [painting, setPainting] = useState(() => tulaiWorkspace && new URLSearchParams(location.search).get('portrait') === 'new');
-  const [submitted, setSubmitted] = useState<{ job: PortraitJob; status?: PortraitStatus }>();
+  const [creation, create] = useState<Creation | undefined>(() => {
+    if (!tulaiWorkspace) return;
+    const params = new URLSearchParams(location.search);
+    const kind = (['portrait', 'edit', ...generationKinds] as const).find(item => item === params.get('generate'));
+    if (kind) return { kind };
+    if (params.get('portrait') === 'new') return { kind: 'portrait' };
+  });
+  const [submitted, setSubmitted] = useState<Submission>();
   const [quickLookFileId, setQuickLookFileId] = useState(initialManuscriptId ? `manuscript:${initialManuscriptId}` : undefined);
   const [deleting, setDeleting] = useState<Deletion>();
   const atProjects = folder === 'projects';
@@ -611,15 +619,24 @@ export default function ResourceLibrary({
     : file.kind === 'media' && file.entry.kind === 'local' ? file.entry.asset.file.size : 0), 0), 0);
   const overview = !folder && !term;
   const title = folders.find(item => item.key === folder)?.name;
+  const generate = (kind: Creation['kind']) => () => requestAnimationFrame(() => create({ kind }));
   const addMenu = <Menu.Root>
     <Menu.Trigger render={<Button className="studio-page-action" />} disabled={locked || uploading}>
       <Plus />{uploading ? '上传中…' : '添加资源'}
     </Menu.Trigger>
     <Menu.Portal><Menu.Positioner align="end" sideOffset={6} className="z-50"><Menu.Popup className="studio-project-menu">
       <Menu.Item onClick={() => requestAnimationFrame(() => setMediaDialog('upload'))}><Upload />上传素材</Menu.Item>
-      {portraitScope && <Menu.Item onClick={() => requestAnimationFrame(() => setPainting(true))}><WandSparkles />生成立绘</Menu.Item>}
       <Menu.Item onClick={() => requestAnimationFrame(() => setMediaDialog('image'))}><Link2 />导入图片链接</Menu.Item>
       <Menu.Item onClick={() => requestAnimationFrame(() => setMediaDialog('research'))}><Globe />添加参考资料</Menu.Item>
+      {generationScope && <>
+        <Menu.Separator />
+        <Menu.Item onClick={generate('portrait')}><WandSparkles />生成立绘</Menu.Item>
+        <Menu.Item onClick={generate('edit')}><ImagePlus />参考图改图</Menu.Item>
+        <Menu.Item onClick={generate('video')}><Clapperboard />生成视频</Menu.Item>
+        <Menu.Item onClick={generate('speech')}><Mic2 />合成配音</Menu.Item>
+        <Menu.Item onClick={generate('music')}><Music2 />生成音乐</Menu.Item>
+        <Menu.Item onClick={generate('sound')}><AudioLines />生成音效</Menu.Item>
+      </>}
     </Menu.Popup></Menu.Positioner></Menu.Portal>
   </Menu.Root>;
 
@@ -662,12 +679,12 @@ export default function ResourceLibrary({
           <Button variant="ghost" aria-pressed={!folder} onClick={() => onFolderChange(undefined)}>全部</Button>
           {folders.map(group => <Button variant="ghost" key={group.key} aria-pressed={folder === group.key} onClick={() => onFolderChange(group.key)}>{group.name}</Button>)}
         </nav>}
-        {tulaiWorkspace && !atProjects && !loading && <PortraitJobs projectId={project.id} submitted={submitted} onSaved={asset => {
-          onPortraitSaved(asset);
+        {tulaiWorkspace && !atProjects && !loading && <GenerationJobs projectId={project.id} submitted={submitted} onSaved={(saved, job) => {
+          saved.forEach(onMediaSaved);
           setQuery('');
           setMediaType('全部');
           onFolderChange('media');
-          onNotice('立绘已存入「媒体素材」');
+          onNotice(generationNames[generationOf(job)] + '已存入「媒体素材」');
         }} />}
         {loading ? <p role="status" className="studio-index-empty">正在读取资源…</p> : atProjects ? <>
           <h2 className="studio-page-subheading">全部项目</h2>
@@ -736,23 +753,24 @@ export default function ResourceLibrary({
       onClose={() => setDeleting(undefined)} />}
 
     {/* Upload & Link/Research Dialogs */}
-    {painting && portraitScope && !locked && <PortraitDialog target={{ ...portraitScope, title: project.title }}
+    {creation && generationScope && !locked && <GenerationDialog assets={assets} creation={creation} target={{ ...generationScope, title: project.title }}
       close={() => {
-        setPainting(false);
+        create(undefined);
         const url = new URL(location.href);
-        if (url.searchParams.has('portrait')) {
+        if (url.searchParams.has('portrait') || url.searchParams.has('generate')) {
+          url.searchParams.delete('generate');
           url.searchParams.delete('portrait');
           history.replaceState(history.state, '', url);
         }
       }}
-      onQueued={(job, status) => { setSubmitted({ job, status }); setQuery(''); }} />}
+      onQueued={submitted => { setSubmitted(submitted); setQuery(''); }} />}
     {mediaDialog === 'upload' && <Dialog open onOpenChange={open => { if (!open) setMediaDialog(undefined); }}>
       <StudioModal className="studio-library-upload">
         <DialogHeader>
           <DialogTitle>上传项目素材</DialogTitle>
           <DialogDescription>图片、音频和视频保存在当前项目，任意一集都能用 @ 引用。</DialogDescription>
         </DialogHeader>
-        <div className="studio-modal-body"><FileUpload className="studio-upload-dialog" dropLabel="拖入文件或点击选择" dropHint="支持图片、音频和 MP4，每个文件最多 25 MB" acceptedFileTypes={[...ASSET_TYPES]}
+        <div className="studio-modal-body"><FileUpload className="studio-upload-dialog" dropLabel="拖入文件或点击选择" dropHint="支持图片、音频、MP4 和 WebM，每个文件最多 25 MB" acceptedFileTypes={[...ASSET_TYPES]}
           maxFiles={12} maxFileSize={MAX_PROJECT_ASSET_BYTES} onUpload={async (file, { onProgress }) => { await onUpload([file]); onProgress(100); showMedia(); }} /></div>
       </StudioModal>
     </Dialog>}

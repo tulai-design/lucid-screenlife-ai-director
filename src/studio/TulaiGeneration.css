@@ -35,3 +35,11 @@
   .studio-portrait-actions { margin-inline-start: auto; }
   .studio-portrait-dialog.studio-modal [data-slot='dialog-footer'] button { padding-inline: 14px; font-size: 13px; }
 }
+
+.studio-generation-source { max-height: 18dvh; max-width: 100%; border-radius: 12px; object-fit: contain; justify-self: center; }
+.studio-generation-player { display: grid; gap: 6px; min-width: 0; }
+.studio-generation-player strong { font-size: 13px; font-weight: 500; color: var(--studio-muted); }
+.studio-generation-player video { max-height: 45dvh; }
+.studio-portrait-dialog .studio-modal-body { grid-template-columns: minmax(0, 1fr); }
+.studio-portrait-dialog [data-slot="select-trigger"] { max-width: 100%; min-width: 0; }
+.studio-portrait-jobs { grid-template-columns: minmax(0, 1fr); }

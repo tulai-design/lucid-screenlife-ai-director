@@ -18,10 +18,16 @@ import StudioModal from './StudioModal';
 import StarterIcon from './StarterIcon';
 import StudioMediaPlayer from './StudioMediaPlayer';
 
+import { tulaiWorkspace } from './demoConfig';
+import { GenerationDialog, type Creation } from './TulaiGenerationDialog';
+import { GenerationJobs } from './TulaiDeliveries';
+import type { Submission } from './tulaiGenerationClient';
+import { VoiceChoice, useVoices, voiceKey, type Voices } from './TulaiVoices';
+
 type Row = DubbingReview['rows'][number];
 type Role = Pick<VoiceProfile, 'actor' | 'speaker'>;
 type Props = {
-  initialProfiles?: boolean; quick: boolean; review: DubbingReview; episode: StudioEpisode; projects: ReturnType<typeof useStudioProjects>;
+  chatId?: string; initialProfiles?: boolean; quick: boolean; review: DubbingReview; episode: StudioEpisode; projects: ReturnType<typeof useStudioProjects>;
   capabilities: ReturnType<typeof useCapabilities>; selectedLine: number; onClose(): void;
 };
 const roleKey = (role: Role) => JSON.stringify([role.actor, role.speaker]);
@@ -63,17 +69,19 @@ function VoiceFields({ value, change, optional }: { value: typeof defaults; chan
   </div>;
 }
 
-function ProfileForm({ role, profile, save, busy, tryVoice }: {
+function ProfileForm({ role, profile, save, busy, tryVoice, voices }: {
+  voices: Voices;
   role: Role; profile?: VoiceProfile; save(value?: VoiceProfile): void; busy: boolean; tryVoice(value: VoiceProfile): void;
 }) {
   const [value, change] = useState(profile ?? { ...defaults, actor: role.actor, speaker: role.speaker });
   const parsed = profileSchema.safeParse(value);
+  const valid = !tulaiWorkspace || !!voices.items?.some(tier => voiceKey(tier) === value.referenceId);
   const edited = !profile || value.referenceId !== profile.referenceId || value.direction !== profile.direction || value.speed !== profile.speed;
   return <>
     <div className="dub-profile-title">
       <span aria-hidden="true">{Array.from(role.speaker)[0] || <Mic2 />}</span>
       <div><h3>{role.speaker || '新建角色档案'}</h3>
-        <p>{role.actor && role.actor !== '@narrator' ? `${role.actor} · ` : ''}{profile ? `语速 ${profile.speed}×` : '待设置音色'}</p></div>
+        <p>{role.actor && role.actor !== '@narrator' ? `${role.actor} · ` : ''}{profile ? tulaiWorkspace ? voices.items?.find(t => voiceKey(t) === profile.referenceId)?.tier ?? '已设置' : `语速 ${profile.speed}×` : '待设置音色'}</p></div>
     </div>
     {!role.actor && <div className="dub-cast">
       <div><Label htmlFor="dub-name">角色名</Label>
@@ -81,14 +89,17 @@ function ProfileForm({ role, profile, save, busy, tryVoice }: {
       <div><Label htmlFor="dub-actor">剧本角色 ID</Label>
         <Input id="dub-actor" maxLength={80} value={value.actor} onChange={e => change({ ...value, actor: e.target.value })} placeholder="例如 lu，以字母开头" /></div>
     </div>}
-    <p>同一项目中，角色 ID 和姓名相同的角色共用音色。修改后，已确认的台词会提示复核。</p>
-    <VoiceFields value={value} change={v => change({ ...value, ...v })} />
+    {tulaiWorkspace ? <VoiceChoice voices={voices} disabled={busy} value={value.referenceId}
+      onChange={referenceId => change({ ...value, referenceId, speed: 1, direction: '' })} /> : <>
+      <p>同一项目中，角色 ID 和姓名相同的角色共用音色。修改后，已确认的台词会提示复核。</p>
+      <VoiceFields value={value} change={v => change({ ...value, ...v })} />
+    </>}
     <div className="dub-actions">
-      <Button disabled={!parsed.success || busy} onClick={() => save(parsed.data)}>保存档案</Button>
-      <Button variant="outline" disabled={!parsed.success || busy || edited} title={edited ? '请先保存档案' : undefined} onClick={() => parsed.success && tryVoice(parsed.data)}>去试音</Button>
+      <Button disabled={!valid || !parsed.success || busy} onClick={() => save(parsed.data)}>保存档案</Button>
+      <Button variant="outline" disabled={!valid || !parsed.success || busy || edited} title={edited ? '请先保存档案' : undefined} onClick={() => parsed.success && tryVoice(parsed.data)}>去试音</Button>
       {profile && <Button variant="ghost" disabled={busy} onClick={() => save()}>移除档案</Button>}
     </div>
-    {!parsed.success && value.referenceId && <p className="dub-warning">请检查角色名、角色 ID 和音色 ID，表演指示无需括号。</p>}
+    {!parsed.success && value.referenceId && <p className="dub-warning">请检查角色名、角色 ID 和音色设置。</p>}
   </>;
 }
 
@@ -99,7 +110,7 @@ async function approveRecording(projects: Props['projects'], episode: StudioEpis
   return projects.approveVoice(episode, row.node, take);
 }
 
-export function ChatDubbing({ review, episode, projects, capabilities, disabled }: Pick<Props, 'review' | 'episode' | 'projects' | 'capabilities'> & { disabled: boolean }) {
+export function ChatDubbing({ review, episode, projects, capabilities, disabled, chatId }: Pick<Props, 'chatId' | 'review' | 'episode' | 'projects' | 'capabilities'> & { disabled: boolean }) {
   const [expanded, expand] = useState(false);
   const [desk, openDesk] = useState<{ line: number; profiles: boolean }>();
   const [notice, setNotice] = useState<{ text: string; node?: string; assetId?: string }>();
@@ -173,13 +184,17 @@ export function ChatDubbing({ review, episode, projects, capabilities, disabled 
         </article>;
       })}
     </div>}
-    {desk && <DubbingDesk quick={false} initialProfiles={desk.profiles} review={review} episode={episode} projects={projects}
+    {desk && <DubbingDesk chatId={chatId} quick={false} initialProfiles={desk.profiles} review={review} episode={episode} projects={projects}
       capabilities={capabilities} selectedLine={desk.line} onClose={() => openDesk(undefined)} />}
   </section>;
 }
 
-export default function DubbingDesk({ initialProfiles, quick, review, episode, projects, capabilities, selectedLine, onClose }: Props) {
+export default function DubbingDesk({ chatId, initialProfiles, quick, review, episode, projects, capabilities, selectedLine, onClose }: Props) {
   const { project, assets } = projects;
+  const voices = useVoices();
+  const [creation, create] = useState<Creation>();
+  const [submitted, setSubmitted] = useState<Submission>();
+  const target = tulaiWorkspace && chatId ? { chatId, episodeId: episode.id, projectId: project.id, title: project.title } : undefined;
   const { rows, confirmed, missing, unverified, batch, files } = review;
   const [tab, setTab] = useState(initialProfiles ? 'profiles' : rows.length ? 'lines' : 'free');
   const [node, setNode] = useState(rows.find(item => item.line === selectedLine)?.node ?? rows[0]?.node);
@@ -201,7 +216,8 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
   const upload = useRef<HTMLInputElement>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const disabled = capabilities.settings?.disabled.includes('generate_speech');
-  const available = capabilities.settings?.fish?.configured && !disabled;
+  const available = tulaiWorkspace ? !!target && !!voices.items?.length : capabilities.settings?.fish?.configured && !disabled;
+  const matchingVoice = (id: string) => voices.items?.find(item => voiceKey(item) === id);
   const freeRequest = speechSchema.safeParse({ ...cleanSettings(free), text });
   const audio = assets.filter(item => item.type.startsWith('audio/')).sort((a, b) => b.addedAt - a.addedAt);
   const initial = row?.status === '已确认' ? row.current : row?.candidate ?? row?.current ?? row?.versions[0];
@@ -222,6 +238,7 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
     }).finally(() => { setBusy(false); controller.current = null; });
   }
   async function record(request: Speech, signal: AbortSignal, line?: Row) {
+    if (tulaiWorkspace) throw Error('请使用图来配音档位。');
     const blob = await generateSpeech(request, signal);
     const durationMs = await duration(blob, signal);
     signal.throwIfAborted();
@@ -270,17 +287,27 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
   const unbound = audio.filter(item => !inUse.has(item.id) && (!item.voiceTake?.episodeId || item.voiceTake.episodeId === episode.id));
   return <Dialog open onOpenChange={open => { if (!open) { controller.current?.abort(); onClose(); } }}>
     <StudioModal className="dub-desk" data-quick={quick}>
-      <DialogHeader><DialogTitle><StarterIcon role="sound_designer" />{quick ? 'Fish Audio · 自由合成' : '配音工作台'}</DialogTitle>
+      <DialogHeader><DialogTitle><StarterIcon role="sound_designer" />{quick ? tulaiWorkspace ? '自由合成' : 'Fish Audio · 自由合成' : '配音工作台'}</DialogTitle>
         <DialogDescription>{quick ? project.title : `${episode.title} · 已确认 ${confirmed} / ${rows.length} · ${missing} 句未配音`}</DialogDescription>
       </DialogHeader>
       {!quick && <Tabs value={tab} onValueChange={navigate}><TabsList aria-label="配音功能">
         {Object.entries({ lines: '逐句配音', profiles: '声音档案', free: '自由合成', check: '成片检查' }).map(([id, title]) =>
           <TabsTrigger key={id} value={id} disabled={busy}>{title}</TabsTrigger>)}
       </TabsList></Tabs>}
+      {target && <GenerationJobs speechEpisode={episode.id} projectId={project.id} submitted={submitted}
+        onSaved={([asset]) => {
+          if (!asset) return;
+          projects.receiveGeneration(asset);
+          if (asset.voiceTake?.node === row?.node) select(asset.id);
+          if (!asset.voiceTake?.node) setLast(asset.id);
+          setNotice(asset.voiceTake?.node ? '已存为候选录音，试听后可确认使用。' : '已保存到项目素材库。');
+        }} />}
+      {creation && target && <GenerationDialog target={target} creation={creation}
+        onQueued={value => { setSubmitted(value); setNotice(''); }} close={() => create(undefined)} />}
       {tab === 'lines' && (row ? <div className="dub-split">
         <div className="dub-rail">
           <div className="dub-rail-head"><strong>本集台词</strong>
-            <Button variant="outline" size="xs" disabled={busy || !available || !batch.length} onClick={() => setBatchReady(true)}>批量补录 {batch.length} 句</Button></div>
+            {!tulaiWorkspace && <Button variant="outline" size="xs" disabled={busy || !available || !batch.length} onClick={() => setBatchReady(true)}>批量补录 {batch.length} 句</Button>}</div>
           {rows.map(item => <Button key={item.node} variant="ghost" className="dub-line" aria-pressed={item.node === row.node} disabled={busy} onClick={() => focus(item)}>
             <strong><small>{String(item.line).padStart(2, '0')}</small>{item.speaker}</strong><span data-status={item.status}>{item.status}</span><p>{item.text}</p>
           </Button>)}
@@ -295,8 +322,9 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
               <div className="dub-meta"><strong>{row.speaker}</strong><span>L{row.line} · {row.node}</span><span className="dub-badge" data-status={row.status}>{row.status}</span></div>
               <blockquote>{row.text}</blockquote>
               <div className="dub-actions">
-                {row.profile && <Button size="sm" disabled={busy || !available} onClick={() => generate([row])}><Mic2 size={14} />{row.versions.length ? '再录一版' : '生成本句'}</Button>}
-                <Button size="sm" variant={row.profile ? 'outline' : 'default'} disabled={busy} onClick={() => { setRoleId(roleKey(row)); navigate('profiles'); }}><SlidersHorizontal size={14} />{row.profile ? `声音档案 · ${row.profile.speed}×` : '设置声音档案'}</Button>
+                {row.profile && <Button size="sm" disabled={busy || !available || tulaiWorkspace && !matchingVoice(row.profile.referenceId)}
+                  onClick={() => tulaiWorkspace ? create({ kind: 'speech', line: row, voice: row.profile!.referenceId }) : generate([row])}><Mic2 size={14} />{row.versions.length ? '再录一版' : '生成本句'}</Button>}
+                <Button size="sm" variant={row.profile ? 'outline' : 'default'} disabled={busy} onClick={() => { setRoleId(roleKey(row)); navigate('profiles'); }}><SlidersHorizontal size={14} />{row.profile ? tulaiWorkspace ? matchingVoice(row.profile.referenceId)?.tier ?? '更新声音档案' : `声音档案 · ${row.profile.speed}×` : '设置声音档案'}</Button>
               </div>
             </div>
             <div className="dub-takes">
@@ -319,7 +347,7 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
                 </SelectContent>
               </Select>
               {(picked || row.url) && <Recording key={picked?.id ?? row.url} asset={picked} src={row.url} />}
-              {take && <p className="dub-take-meta">{take.speaker ?? '自由合成'} · {take.speed}×{take.direction && ` · ${take.direction}`} · 「{take.text}」</p>}
+              {take && <p className="dub-take-meta">{take.speaker ?? '自由合成'} · {tulaiWorkspace ? matchingVoice(take.referenceId ?? '')?.tier ?? '项目录音' : take.speed + '×'}{take.direction && ` · ${take.direction}`} · 「{take.text}」</p>}
               {otherTake && !(isBound && row.status === '已确认') && <p className="dub-warning">录音来自不同的台词或音色，请试听核对。</p>}
               <div className="dub-takes-foot">
                 {row.voice && <Button variant="ghost" size="sm" disabled={busy} onClick={() => apply()}>解除配音</Button>}
@@ -335,16 +363,22 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
             <strong>{item.speaker}</strong><span>{profileFor(project.voiceProfiles, item) ? '已配置' : '待设置'}</span><p>{item.actor === '@narrator' ? '未指定角色' : item.actor} · 本集 {rows.filter(row => roleKey(row) === roleKey(item)).length} 句</p>
           </Button>)}
         </div>
-        <div className="dub-main" key={roleKey(role)}><ProfileForm key={roleKey(role) + JSON.stringify(profile)} role={role} profile={profile} busy={busy} save={saveProfile} tryVoice={tryVoice} /></div>
+        <div className="dub-main" key={roleKey(role)}><ProfileForm voices={voices} key={roleKey(role) + JSON.stringify(profile)} role={role} profile={profile} busy={busy} save={saveProfile} tryVoice={tryVoice} /></div>
       </div>}
       {tab === 'free' && <div className="dub-main dub-single">
         {!!project.voiceProfiles?.length && <div className="dub-actions"><span>套用档案</span>{project.voiceProfiles.map(item => <Button variant="outline" size="xs" key={roleKey(item)} disabled={busy} onClick={() => setFree(item)}>{item.speaker}</Button>)}</div>}
         <div className="dub-read-head"><Label htmlFor="dub-text">朗读文本</Label><small>{text.length} / 2000</small></div>
         <Textarea id="dub-text" maxLength={2000} rows={4} value={text} placeholder="输入旁白、广播或试音台词，合成后保存到项目素材库…" onChange={event => setText(event.target.value)} />
+        {tulaiWorkspace ? <>
+          <VoiceChoice voices={voices} value={free.referenceId} disabled={busy}
+            onChange={referenceId => setFree({ ...defaults, referenceId })} />
+          <div className="dub-actions"><Button size="sm" disabled={!available || !text.trim() || !matchingVoice(free.referenceId)}
+            onClick={() => create({ kind: 'speech', voice: free.referenceId, prompt: text })}><Mic2 size={14} />合成配音</Button></div>
+        </> : <>
         <VoiceFields value={free} change={setFree} optional />
         <div className="dub-actions"><Button size="sm" disabled={!freeRequest.success || !available || busy} onClick={() => run(async signal => {
           setLast(await record(freeRequest.data!, signal)); return '已保存到项目素材库。';
-        })}><Mic2 size={14} />合成并保存</Button></div>
+        })}><Mic2 size={14} />合成并保存</Button></div></>}
         {last && files.has(last) && <><p className="dub-take-meta">{files.get(last)?.name}</p><Recording key={last} asset={files.get(last)} /></>}
       </div>}
       {tab === 'check' && <div className="dub-main dub-single">
@@ -371,7 +405,7 @@ export default function DubbingDesk({ initialProfiles, quick, review, episode, p
           {unbound.map(item => <div className="dub-use" key={item.id}><strong>{item.voiceTake?.speaker ?? '项目音频'}</strong><span>{item.name}</span><small>{item.id.slice(0, 6)}</small></div>)}
         </>}
       </div>}
-      <footer data-ready={!!available} data-busy={busy}><span className={error ? 'dub-warning' : ''} role={error ? 'alert' : 'status'}>{error || notice || (available ? 'Fish Audio 已就绪' : disabled ? 'Fish Audio 已停用 · 前往工具页开启' : '未配置 Fish Audio · 前往工具页配置，或直接导入本地录音')}</span>
+      <footer data-ready={!!available} data-busy={busy}><span className={error ? 'dub-warning' : ''} role={error ? 'alert' : 'status'}>{error || notice || (tulaiWorkspace ? !target ? '请先选中本集对话' : '' : available ? 'Fish Audio 已就绪' : disabled ? 'Fish Audio 已停用 · 前往工具页开启' : '未配置 Fish Audio · 前往工具页配置，或直接导入本地录音')}</span>
         {busy && <Button variant="outline" size="xs" onClick={() => controller.current?.abort()}><Square size={12} />停止</Button>}
       </footer>
     </StudioModal>

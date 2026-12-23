@@ -352,14 +352,14 @@ const DoneCheck = ({ reduceMotion }: { reduceMotion: boolean | null }) => (
 const statusLine = (item: QueueItem): string => {
   switch (item.status) {
     case "queued":
-      return "Waiting";
+      return "等待中";
     case "uploading":
       return `${Math.round(item.progress)}%`;
     case "done":
-      return "Uploaded";
+      return "已上传";
     case "error":
     case "rejected":
-      return item.error?.message ?? "Upload failed";
+      return item.error?.message ?? "上传失败";
     default:
       return "";
   }
@@ -443,17 +443,17 @@ const QueueRow = ({
           )}
           {item.status === "error" && (
             <button
-              aria-label={`Retry ${name}`}
+              aria-label={`重试 ${name}`}
               className={cn(iconButton, "w-auto gap-1 px-2 text-xs")}
               onClick={() => onRetry(item.id)}
               type="button"
             >
               <RotateCw aria-hidden="true" className="size-3" />
-              Retry
+              重试
             </button>
           )}
           <button
-            aria-label={inFlight ? `Cancel ${name}` : `Remove ${name}`}
+            aria-label={inFlight ? `取消 ${name}` : `移除 ${name}`}
             className={iconButton}
             onClick={() => onRemove(item.id)}
             type="button"
@@ -579,7 +579,7 @@ export default function FileUpload({
           message:
             reason instanceof Error && reason.message
               ? reason.message
-              : "Upload failed",
+              : "上传失败",
           code: "UPLOAD_FAILED",
         };
         updateItem(item.id, { status: "error", error });
@@ -710,13 +710,13 @@ export default function FileUpload({
         !acceptedFileTypes.some((type) => matchesAcceptedType(file, type))
       ) {
         return {
-          message: `Not ${describeAcceptedTypes(acceptedFileTypes)}`,
+          message: "不支持此格式",
           code: "INVALID_FILE_TYPE",
         };
       }
       if (file.size > maxFileSize) {
         return {
-          message: `Larger than ${formatBytes(maxFileSize)}`,
+          message: `超过 ${formatBytes(maxFileSize)}`,
           code: "FILE_TOO_LARGE",
         };
       }
@@ -750,7 +750,7 @@ export default function FileUpload({
       }
       setNotice(
         skipped
-          ? `${skipped} ${skipped === 1 ? "file was" : "files were"} not added. The limit is ${limit}.`
+          ? `还有 ${skipped} 个文件未添加，最多选择 ${limit} 个文件。`
           : null
       );
       if (added.length) {
@@ -985,11 +985,11 @@ export default function FileUpload({
                 className="text-xs text-zinc-500 tabular-nums dark:text-zinc-400"
               >
                 <span className="text-zinc-900 dark:text-zinc-100">{done}</span>{" "}
-                of {items.length} uploaded
+                / {items.length} 已上传
                 {failed > 0 && (
                   <span className="text-red-600 dark:text-red-400">
                     {" "}
-                    · {failed} failed
+                    · {failed} 份失败
                   </span>
                 )}
               </output>
@@ -998,7 +998,7 @@ export default function FileUpload({
                 onClick={clearAll}
                 type="button"
               >
-                {busy ? "Cancel all" : "Clear"}
+                {busy ? "取消全部" : "清空列表"}
               </button>
             </div>
           </motion.div>

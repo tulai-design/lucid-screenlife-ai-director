@@ -35,7 +35,7 @@ export type ChargeTarget = { projectId: string; chatId: string; taskId: string; 
 async function previousSubmissionUnknown(projectId: string, episodeId: string, charge: MediaCharge) {
   const db = await database();
   const store = db.transaction('providerOperations').objectStore('providerOperations');
-  const operations: (ProviderOperation | MediaOperation | import('./tulaiPortraitJobs').PortraitJob)[] = await result(store.index('projectId').getAll(projectId));
+  const operations: (ProviderOperation | MediaOperation | import('./tulaiGenerationJobs').GenerationJob)[] = await result(store.index('projectId').getAll(projectId));
   let last: ProviderOperation | MediaOperation | undefined;
   for (const item of operations) {
     if (!('baseUrl' in item)) continue;

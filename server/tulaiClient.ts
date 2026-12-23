@@ -2,8 +2,11 @@ import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TULAI_CALLBACK, type TulaiTier, type TulaiRate, type PortraitRequest, type PortraitQuote, type PortraitStatus } from '../src/director/tulai.ts';
 
+import type { MediaFile, MediaKind, MediaRate, MediaRequest } from '../src/director/tulaiMedia.ts';
+
 // Structural boundary to the optional, server-only product SDK. Self-hosted
 // builds never resolve the private package or contact the account service.
+
 export type TulaiUser = {
   uid: string; nickname: string; avatar: string; picture?: string; product_id: string; application_id: string;
   product_user_id: string; tasks: boolean; benefits: { totalUnits: number; sharedUnits: number; exclusiveUnits: number };
@@ -51,10 +54,14 @@ interface PortraitFields {
 }
 type Service = (TulaiTier & { kind: 'chat'; available: boolean })
   | (Omit<PortraitFields, 'productId'> & { id: string; tier: string; spec: string; available: boolean;
-      rate: { mode: 'fixed' | 'piece'; units: number } })
-  | { kind: 'rewrite' | 'speech' | 'music' | 'sound' | 'video'; available: boolean };
+      rate: { mode: 'fixed' | 'piece'; units: number }; deliveryVersion: number })
+  | { id: string; kind: MediaKind; tier: string; spec: string; rate: MediaRate; available: boolean; deliveryVersion: number }
+  | { kind: 'rewrite'; available: boolean };
 export type PortraitDelivery = Omit<PortraitStatus, 'saved'> & PortraitFields & { savedAt: string | null };
-export type Delivery = ChatDelivery | PortraitDelivery | { id: string; kind: 'rewrite' | 'speech' | 'music' | 'sound' | 'video' };
+export type MediaDelivery = Omit<PortraitStatus, 'saved'> & { kind: MediaKind; productId: string;
+  savedAt: string | null; files?: MediaFile[] };
+type QuoteFields = PortraitQuote & { uid: string; productId: string; deliveryVersion: number };
+export type Delivery = ChatDelivery | PortraitDelivery | MediaDelivery | { id: string; kind: 'rewrite' };
 
 export interface ProductSession {
   info(): Promise<TulaiUser>;
@@ -69,7 +76,11 @@ export interface ProductSession {
   }[] }>;
   tasks(command: { action: 'details' | 'cancel' | 'save'; id: string }): Promise<Delivery>;
   tasks(command: { action: 'confirm'; quoteId: string; requestKey: string; serviceId: string;
-    input: { kind: 'portrait'; prompt: string } }): Promise<Delivery>;
+    input: { kind: 'portrait' | MediaKind; prompt: string } }): Promise<Delivery>;
+  quoteMedia(input: MediaRequest): Promise<QuoteFields & { kind: MediaKind }>;
+  downloadMedia(item: MediaDelivery, component: number): Promise<{ data: Uint8Array; mime: MediaFile['mime'] }>;
+  quoteEdit(input: PortraitRequest & { reference: string }): Promise<QuoteFields & PortraitFields>;
+  confirmEdit(input: PortraitRequest & { quoteId: string; reference: string }): Promise<PortraitDelivery>;
   quoteImage(input: PortraitRequest): Promise<PortraitQuote & PortraitFields & { uid: string }>;
   downloadFile(input: { action: 'download'; id: string }): Promise<{ data: Uint8Array; mime: string }>;
   quoteChat(input: ChatRequest): Promise<ChatQuote>;

@@ -387,7 +387,7 @@ export function useStudioProjects(report: (message: string) => void) {
   }
 
   return {
-    receivePortrait: (asset: ProjectAsset) => {
+    receiveGeneration: (asset: ProjectAsset) => {
       if (current.current === asset.projectId) setAssets(items => items.some(item => item.id === asset.id) ? items : [...items, asset]);
     },
     saveAsset: (project: StudioProject, command: Parameters<typeof saveProjectAsset>[1], scope: ArtifactScope, signal: AbortSignal) =>

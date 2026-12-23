@@ -973,7 +973,7 @@ export default function StudioPage() {
           }} />
       </Suspense>}
       {episode && review && dubbingEpisode === episode.id && <Suspense fallback={null}>
-        <DubbingDesk key={episode.id} quick={section === 'tools'} review={review} episode={episode} projects={projects} capabilities={capabilities}
+        <DubbingDesk key={episode.id} chatId={chat?.episodeId === episode.id ? chat.id : undefined} quick={section === 'tools'} review={review} episode={episode} projects={projects} capabilities={capabilities}
           selectedLine={selectedLine} onClose={() => setDubbingEpisode(undefined)} />
       </Suspense>}
       <div className="studio-main">
@@ -1029,9 +1029,9 @@ export default function StudioPage() {
           onCreate={createNewEpisode} onUpdate={(id, title, summary) => projects.updateEpisodeDetails(project.id, id, title, summary)}
           onChooseManuscript={(id, resourceId) => projects.selectManuscript(project.id, id, resourceId)} onNotice={notify} />}
         {section === 'resources' && <ResourceLibrary key={project.id} project={project} episodes={projects.episodes} resources={projects.resources}
-          portraitScope={tulaiWorkspace && episode && chat && chat.episodeId === episode.id
+          generationScope={tulaiWorkspace && episode && chat && chat.episodeId === episode.id
             ? { projectId: project.id, episodeId: episode.id, chatId: chat.id } : undefined}
-          onPortraitSaved={projects.receivePortrait}
+          onMediaSaved={projects.receiveGeneration}
           assets={projects.assets} projectPicker={projectPicker('resources')} projectOptions={projectOptions} onOpenProject={id => void chooseProject(id, 'resources')} loading={loadingProject} folder={route.resourceTab} initialManuscriptId={route.initialManuscriptId}
           imageLink={imageLink} onImageLinkHandled={() => setImageLink(undefined)} onFolderChange={resourceTab => navigate('resources', { resourceTab })}
           onOpenEpisode={(episodeId, targetView = 'script') => {
@@ -1048,9 +1048,9 @@ export default function StudioPage() {
         {workspaceOpened && <div className="studio-workspace" data-view={view} data-stage-open={stageOpen} hidden={section !== 'create'}>
           <div className="studio-authoring" hidden={view !== 'conversation'}>
             {chat && episode && !loadingProject && <Suspense fallback={<p className="studio-empty">正在打开创作群聊…</p>}><DirectorConversation key={chat.id}
-              dubbingCard={!tulaiWorkspace && view === 'conversation' && review && (review.rows.length > 0 || chat.messages.some(item =>
+              dubbingCard={view === 'conversation' && review && (review.rows.length > 0 || chat.messages.some(item =>
                 item.role === 'user' && /配音|音色|试音|声音档案|fish\s*audio/i.test(item.text))) && <Suspense fallback={null}>
-                <ChatDubbing key={episode.id} review={review} episode={episode} projects={projects} capabilities={capabilities}
+                <ChatDubbing key={episode.id} chatId={chat.id} review={review} episode={episode} projects={projects} capabilities={capabilities}
                   disabled={exportBusy || runs.activeChats.has(chat.id)} />
               </Suspense>}
               runs={runs} messageQueues={messageQueues} onWorkspace={onWorkspace} workspaceEpisodes={projects.episodes} onDeleteWorkspace={deleteWorkspace} project={project} episode={episode} chat={chat} assets={projects.assets} resources={projects.resources}

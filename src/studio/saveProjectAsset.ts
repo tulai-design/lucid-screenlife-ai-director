@@ -1,3 +1,4 @@
+import { mediaLimit } from '../director/tulaiMedia';
 import type { ProductionArtifact } from '../director/artifactProtocol';
 import { artifactFailure } from '../director/artifactValidation';
 import { ASSET_ID, bundledAssetType, isSupportedAsset, MAX_PROJECT_ASSET_BYTES, MAX_RENDER_ASSET_BYTES } from '../director/projectAssets';
@@ -40,7 +41,10 @@ export async function saveProjectAsset(project: StudioProject, { data, sourceArt
     name = source.split('/').at(-1)!;
   }
   signal.throwIfAborted();
-  if (!isSupportedAsset(type) || !file.size || file.size > (type.startsWith('video/') ? MAX_RENDER_ASSET_BYTES : MAX_PROJECT_ASSET_BYTES)) {
+  const origin = originalSource?.artifact.body.origin;
+  const hostedAudio = type.startsWith('audio/') && origin?.kind === 'generated' && origin.provider === '图来';
+  const limit = type.startsWith('video/') ? MAX_RENDER_ASSET_BYTES : hostedAudio ? mediaLimit : MAX_PROJECT_ASSET_BYTES;
+  if (!isSupportedAsset(type) || !file.size || file.size > limit) {
     artifactFailure('INVALID_CONTRACT', '素材格式或文件大小超出限制', ['source']);
   }
   if (scope.actor === 'sound_designer' && !type.startsWith('audio/')) artifactFailure('PERMISSION_DENIED', '音效成员可登记音频素材', ['source']);
