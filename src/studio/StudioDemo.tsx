@@ -3,7 +3,6 @@ import { ArrowRight, ArrowUp, Check, ChevronLeft, Clapperboard, Pause, Play, Rot
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import LucidLogo from '../components/LucidLogo';
-import { PRODUCT_NAME } from '../branding';
 import { demoStudioPath } from './demoConfig';
 import { INITIAL_STAGE_PROGRESS, type DirectorStageApi } from '../director/stageApi';
 import { CrewPortrait } from './CrewPortrait';
@@ -64,7 +63,6 @@ export default function StudioDemo() {
   const [ending, setEnding] = useState<Ending>('promise');
   const scene = useRef<HTMLElement>(null);
   const prompt = useRef<HTMLElement>(null);
-  useEffect(() => { document.title = `导演台体验 · ${PRODUCT_NAME}`; }, []);
   useEffect(() => {
     if (step && matchMedia('(max-width: 850px)').matches) {
       (step === 2 ? scene : prompt).current?.scrollIntoView({ block: 'nearest' });

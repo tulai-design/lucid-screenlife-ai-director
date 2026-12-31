@@ -1,5 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import sirv from 'sirv';
 import { APP_NAME } from '../src/branding';
 import { AGENT_PATH } from '../src/director/agentProtocol';
@@ -18,6 +22,8 @@ import { createTulaiStudio } from './tulaiStudio';
 import { tulaiRoute } from './tulaiChat';
 import { createPortfolioStore } from './portfolioStore';
 import { PORTFOLIO_API, PUBLISH_API } from '../src/portfolio/publication';
+import { publicPages } from './publicPages';
+import { isSearchFile, searchFile } from './searchFiles';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8080);
@@ -36,12 +42,29 @@ const exportService = createDirectorExportService({ restricted: true, inContaine
 const portfolio = createPortfolioStore();
 const renderOrigin = new URL(`http://${host === '::' || host === '::1' ? '[::1]' : '127.0.0.1'}:${port}`).origin;
 const clientDir = fileURLToPath(new URL('../dist/', import.meta.url));
-const serve = sirv(clientDir, { single: true, etag: true, gzip: true, setHeaders(response, pathname) {
+const renderPage = publicPages(
+  await readFile(join(clientDir, 'index.html'), 'utf8'),
+  JSON.parse(await readFile(join(clientDir, '.vite/manifest.json'), 'utf8')),
+);
+const serve = sirv(clientDir, { etag: true, gzip: true, setHeaders(response, pathname) {
   if (response.hasHeader('Cache-Control')) return;
   const cache = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable'
     : pathname === '/index.html' || !/\.[^/]+$/.test(pathname) ? 'no-cache' : 'public, max-age=3600';
   response.setHeader('Cache-Control', cache);
 } });
+
+const compress = promisify(gzip);
+async function sendDocument(request: IncomingMessage, response: ServerResponse, status: number, type: string, content: string) {
+  const gzipAccepted = request.headers['accept-encoding']?.split(',').some(value => value.trim() === 'gzip');
+  const compressed = gzipAccepted && content.length > 4096;
+  const body = compressed ? await compress(content, { level: 4 }) : Buffer.from(content);
+  if (!response.hasHeader('Cache-Control')) response.setHeader('Cache-Control', status === 200 ? 'no-cache' : 'no-store');
+  response.writeHead(status, {
+    'Content-Type': type + '; charset=utf-8', 'Content-Length': body.length, Vary: 'Accept-Encoding',
+    ...(compressed && { 'Content-Encoding': 'gzip' }),
+  });
+  response.end(request.method === 'HEAD' ? undefined : body);
+}
 
 function inRoute(path: string, route: string) {
   return path === route || path.startsWith(`${route}/`);
@@ -87,6 +110,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     json(response, 400, { message: '请求地址无效' });
     return;
   }
+
+  if ((inRoute(path, '/api') && !path.startsWith(`${PORTFOLIO_API}/media/`)) ||
+      path.endsWith('.json') || path.endsWith('.jsonl') || path === '/healthz' || path === '/env-config.js' ||
+      inRoute(path, STUDIO_PATH)) response.setHeader('X-Robots-Tag', 'noindex');
 
   if (tulai && (inRoute(path, TULAI_AUTH) || inRoute(path, STUDIO_AUTH_PATH))) {
     if (!sameOrigin(request, publicOrigin!)) { json(response, 403, { message: '请从当前站点登录。' }); return; }
@@ -202,7 +229,25 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (login && active) { redirect(response, studioReturnPath(new URLSearchParams(search).get('next'))); return; }
     if (!login && !active) { redirect(response, studioLoginUrl(request.url!)); return; }
   }
-  serve(request, response);
+  if (path === '/index.html') {
+    response.writeHead(308, { Location: '/' + search, 'Cache-Control': 'no-cache' }).end();
+    return;
+  }
+  if (/\.[^/]+$/.test(path) && !isSearchFile(path)) {
+    serve(request, response);
+    return;
+  }
+
+  const origin = requestOrigin(request)?.origin;
+  if (!origin) { json(response, 400, { message: '无法识别站点的访问地址。' }); return; }
+  if (isSearchFile(path)) {
+    const file = await searchFile(path, origin, demoEnabled, portfolio.catalog);
+    return sendDocument(request, response, file.status, file.type, file.content);
+  }
+  const page = await renderPage(new URL(origin + request.url!), demoEnabled, portfolio.catalog);
+  if (page.indexable) response.setHeader('Link', '</llms.txt>; rel="describedby"');
+  else response.setHeader('X-Robots-Tag', 'noindex');
+  await sendDocument(request, response, page.status, 'text/html', page.html);
 }
 
 const server = createServer((request, response) => {

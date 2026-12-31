@@ -464,7 +464,7 @@ export default function StudioPage() {
   }
 
   useEffect(() => {
-    document.title = `${PRODUCT_NAME} · 导演台`;
+    if (!demoWorkspace) document.title = `${PRODUCT_NAME} · 导演台`;
     const onBack = () => handlePop.current();
     window.addEventListener('popstate', onBack);
     return () => {

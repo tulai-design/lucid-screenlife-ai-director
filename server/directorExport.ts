@@ -23,6 +23,7 @@ import { APP_NAME } from '../src/branding';
 import { productionStageFor } from '../src/stages/production.ts';
 import { resolveStoryAssetUrl } from '../src/director/storyLoader';
 import { createPortfolioStore, mediaRange } from './portfolioStore';
+import { isSearchFile, searchFile } from './searchFiles';
 import { PORTFOLIO_API, PUBLICATION_ID, PUBLISH_API } from '../src/portfolio/publication';
 
 const runFile = promisify(execFile);
@@ -668,6 +669,16 @@ export function directorExport(): Plugin {
     const service = createDirectorExportService();
     const portfolio = createPortfolioStore();
     server.httpServer?.once('close', () => void service.close());
+    server.middlewares.use((request, response, next) => {
+      const path = request.url?.split('?', 1)[0];
+      if (!path || !isSearchFile(path) || (request.method !== 'GET' && request.method !== 'HEAD')) return next();
+      const origin = localOrigin(request);
+      if (!origin) return next();
+      void searchFile(path, origin, server.config.env.VITE_STUDIO_DEMO_ENABLED === 'true', portfolio.catalog).then(file => {
+        response.writeHead(file.status, { 'Content-Type': file.type + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+        response.end(request.method === 'HEAD' ? undefined : file.content);
+      }).catch(next);
+    });
     server.middlewares.use(EXPORT_PATH, (request, response) => {
       const origin = localOrigin(request);
       if (!origin) { json(response, 403, { message: '开发预览的媒体导出只接受本机请求' }); return; }

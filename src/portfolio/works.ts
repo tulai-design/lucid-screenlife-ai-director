@@ -49,3 +49,24 @@ export const FEATURED_EXAMPLES: PublishedWork[] = [
     } : { replayUrl: `${simulatorPath(BUNDLED_STORY_STAGE.id)}?${new URLSearchParams({ story: work.id, autoplay: '1', hud: '0' })}` }),
   }] };
 });
+
+export interface PublicCatalog {
+  published: PublishedWork[];
+  showExamples: boolean;
+}
+
+// Direct links and simulator examples still work when the owner hides the
+// bundled titles. Only the visible list belongs in the gallery and sitemap.
+export function catalogWorks({ published, showExamples }: PublicCatalog) {
+  const ids = new Set(published.map(work => work.id));
+  const examples = FEATURED_EXAMPLES.filter(example => !ids.has(example.id));
+  const works = [...published, ...examples];
+  const visible = (showExamples ? works : published).filter(work => work.episodes.length > 0);
+  return { works, visible, examples: showExamples ? examples : [] };
+}
+
+export function workKind(work: PublishedWork, full = false) {
+  if (work.episodes[0]?.stageBinding?.stageId === 'galgame') return '视觉小说';
+  if (work.episodes.length > 1) return full ? '原创剧集' : '剧集';
+  return full ? '屏幕电影' : '短片';
+}

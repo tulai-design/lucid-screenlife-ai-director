@@ -417,7 +417,6 @@ export default function GalgameStage() {
     const request = new AbortController();
     loadWork(directory, request.signal).then(work => {
       if (request.signal.aborted) return;
-      document.title = `${work.story.manifest.title} · Galgame`;
       setLoaded({ work, initial: startRun(work.story) });
     }).catch(error => { if (!request.signal.aborted) setError(error.message); });
     return () => request.abort();

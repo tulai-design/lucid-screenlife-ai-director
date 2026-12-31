@@ -1,0 +1,25 @@
+/* Subsets of the installed OFL family, refreshed with
+   .github/scripts/subset-public-fonts.py. New titles fall through to the
+   complete font without changing the Studio or the stage documents. */
+@font-face {
+  font-family: 'Lucid Cinema';
+  src: url('/fonts/frexsansgb/cinema-Regular.woff2') format('woff2');
+  font-display: swap;
+  font-weight: 400;
+}
+@font-face {
+  font-family: 'Lucid Cinema';
+  src: url('/fonts/frexsansgb/cinema-Medium.woff2') format('woff2');
+  font-display: swap;
+  font-weight: 500;
+}
+@font-face {
+  font-family: 'Lucid Cinema';
+  src: url('/fonts/frexsansgb/cinema-SemiBold.woff2') format('woff2');
+  font-display: swap;
+  font-weight: 600;
+}
+
+.cinema-root, .support-page, .support-dialog, .studio-demo {
+  --font-ui: 'Geist', 'Geist Fallback', 'Lucid Cinema', 'frexSansGB', 'frexSansGB Fallback', system-ui, sans-serif;
+}

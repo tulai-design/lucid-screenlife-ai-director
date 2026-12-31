@@ -1,4 +1,5 @@
 @import '../styles/ui-fonts.css';
+@import '../styles/public-fonts.css';
 @import '../styles/ui-focus.css';
 
 /* ==========================================================================
@@ -201,7 +202,7 @@ body:has(.cinema-root) {
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--cinema-ink-soft);
-  font-family: inherit;
+  font-family: 'Geist', system-ui, sans-serif;
   font-size: 11px;
 }
 
@@ -456,7 +457,7 @@ body:has(.cinema-root) {
   margin-bottom: 14px;
 }
 
-.cinema-spotlight-bar h2,
+.cinema-spotlight-bar h1,
 .cinema-section-heading h2 {
   display: inline-flex;
   align-items: center;
@@ -555,7 +556,17 @@ body:has(.cinema-root) {
   text-shadow: 0 4px 24px rgba(0, 0, 0, 0.55);
 }
 
-.cinema-hero-title button {
+.cinema-title-transcript {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cinema-hero-title a {
+  display: inline-block;
   max-width: 100%;
   padding: 0;
   border: 0;
@@ -2692,8 +2703,13 @@ html:has(.cinema-player) { overflow: hidden; }
 
   /* Ref 1 Full-Bleed Vertical Mobile Hero */
   .cinema-spotlight-bar {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
+  .cinema-spotlight-bar .cinema-rail-arrows { display: none; }
 
   .cinema-spotlight-grid,
   .cinema-spotlight-grid[data-side-count] {

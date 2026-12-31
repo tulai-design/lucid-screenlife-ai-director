@@ -7,6 +7,7 @@ import { directorAgent } from './server/directorAgent';
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), directorExport(), directorAgent()],
+  build: { manifest: true },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

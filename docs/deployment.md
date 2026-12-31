@@ -1,6 +1,6 @@
 # 部署入戏 · Lucid
 
-[回到 README](../README.md) · [Docker Compose](#docker-compose) · [Coolify](#coolify-从-ghcr-部署) · [体验入口](#体验入口配置) · [存储与升级](#存储与升级) · [导出](#画幅与服务器导出)
+[回到 README](../README.md) · [Docker Compose](#docker-compose) · [Coolify](#coolify-从-ghcr-部署) · [体验入口](#体验入口配置) · [搜索与分享](#搜索与分享) · [存储与升级](#存储与升级) · [导出](#画幅与服务器导出)
 
 放映厅和模拟器对观众开放。想在自己的域名下使用完整导演台，部署带 Node 服务的镜像。仅部署 `dist/` 也能在浏览器中编辑 JSONL、预览舞台和使用受支持的本机导出，服务器导出、模型服务和发布需要后端。
 
@@ -43,12 +43,30 @@ docker compose up -d --pull never
 
 ## 体验入口配置
 
-两个入口都默认关闭。启用后，登录页提供 [15 秒引导](../README.md#当一回导演) `/demo` 和自由体验 `/demo/studio`，放映厅页脚也能进入自由体验。关闭时访问这两个地址会回到首页。
+两个入口都默认关闭。启用后，登录页和放映厅页脚提供 [15 秒引导](../README.md#当一回导演) `/demo` 和自由体验 `/demo/studio`。关闭时访问这两个地址会回到首页。
 
 - Docker 或 Node 部署使用 `DIRECTOR_STUDIO_DEMO_ENABLED=true`。更新变量后重新创建容器或重启服务。已有 Coolify 服务需先同步 [Compose 配置](../docker-compose.coolify.yml) 中的同名变量。
 - Vite 本地开发或纯静态构建使用 `VITE_STUDIO_DEMO_ENABLED=true`。写进项目根目录的 `.env.local` 后，重启开发服务或重新构建。Node 部署以运行时开关为准。
 
 体验版只使用预设回复和站内素材，刷新后重置。正式导演台仍由 `DIRECTOR_STUDIO_PASSWORD` 控制。生产服务未设置密码时，公开内容与浏览器本地剧本功能可访问，模型、工具、发布和服务器导出服务均未启用。
+
+## 搜索与分享
+
+公开站点建议设置 `DIRECTOR_PUBLIC_ORIGIN`，让规范链接、分享图和站点地图使用同一个 HTTPS 域名。留空时，Node 服务按[反向代理](#反向代理)传入的 `Host` 和 `X-Forwarded-Proto` 生成地址。将下面三个路径和页面请求一并转发给应用，避免代理缓存旧片单。
+
+| 路径 | 用途 |
+| --- | --- |
+| `/robots.txt` | 声明站点地图位置，允许抓取页面以读取索引指令。 |
+| `/sitemap.xml` | 列出放映厅、可见作品、模拟器列表和各个舞台、支持页，以及已启用的两个体验入口。作品发布、改稿、下架后随请求更新。 |
+| `/llms.txt` | 提供 Markdown 阅读指南，介绍创作舞台、可见的内置作品和剧本参考。自建作品由放映厅和站点地图列出。 |
+
+分享某一集时保留 `?episode=…`，规范链接指向整部作品。正式导演台、登录页、个人片单、观看记录、内部舞台和回放标记为 `noindex`。隐藏内置示例后，原有直达链接和模拟器示例仍可使用，作品页标记为 `noindex` 并从站点地图和阅读指南中移除。索引指令不提供访问控制，需保密的内容请勿发布。
+
+Node 和 Docker 使用同次构建的 `dist/`（含 `.vite/manifest.json`）和 `dist-ssr/`。放映厅、作品、模拟器列表、支持页和 15 秒引导直接返回正文，模拟器运行和自由体验需要 JavaScript。Vite 本机开发和预览可查看三个搜索文件，页面元数据由浏览器更新。只上传 `dist/` 的静态站点没有动态搜索文件和服务端渲染。
+
+### 本地验收
+
+运行 `pnpm build`、`pnpm build:server` 后执行 `pnpm test:seo`。测试会启动临时站点，检查抓取、分享、浏览器导航和上下架。用 `CREW_BROWSER` 指定 Chrome 或 Edge 可执行文件路径。公开页面文案调整后，可在装有 `fonttools[woff]` 的 Python 环境运行 `python3 .github/scripts/subset-public-fonts.py` 刷新中文字体子集。未包含的字会自动使用完整字体。
 
 ## 存储与升级
 

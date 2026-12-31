@@ -35,25 +35,25 @@ import {
   Star,
 } from 'lucide-react';
 import {
-  PRODUCT_NAME,
   PUBLISHER_NAME,
   PUBLISHER_URL,
   REPOSITORY_URL,
   SITE_DOMAIN,
   SUPPORT_PATH,
-  TULAI_LOGO_DARK,
 } from '../branding';
-import { SIMULATOR_PATH, STUDIO_PATH } from '../director/stageApi';
+import { SIMULATOR_PATH, STUDIO_DEMO_PATH, STUDIO_PATH } from '../director/stageApi';
 import { demoStudioPath, studioDemoEnabled } from '../studio/demoConfig';
 import {
   EXAMPLES_HEADER,
   PORTFOLIO_API,
-  WORK_PATH,
   workHref,
   type PublishedEpisode,
   type PublishedWork,
 } from './publication';
-import { FEATURED_EXAMPLES } from './works';
+import { catalogWorks, workKind } from './works';
+import { portfolioPage, PRODUCT_INTRO } from '../seo/pages';
+import { updateHead } from '../seo/head';
+import { buildRouteUrl, parseRoute, tabHref, type NavTab, type PortfolioSnapshot, type RouteState } from './routes';
 import {
   formatClock,
   formatEpisodeCount,
@@ -71,50 +71,24 @@ import { STAGES } from '../stages/registry';
 import SimulatorList from '../stages/SimulatorList';
 import './portfolio.css';
 
-type NavTab = 'home' | 'catalog' | 'watchlist' | 'history' | 'simulator';
-
-interface RouteState {
-  tab: NavTab;
-  unavailable?: boolean;
-  workId?: string;
-  episodeId?: string;
-  autoPlay: boolean;
-}
-
-function parseRoute(): RouteState {
-  const path = window.location.pathname.replace(/\/+$/, '');
-  const params = new URLSearchParams(window.location.search);
-  const workId = path.startsWith(`${WORK_PATH}/`)
-    ? decodeURIComponent(path.slice(WORK_PATH.length + 1))
-    : undefined;
-  if (path && path !== WORK_PATH && !workId) {
-    return { tab: 'simulator', autoPlay: false, unavailable: path !== SIMULATOR_PATH };
-  }
-  const tab = workId ? window.history.state?.tab : params.get('tab');
-  return {
-    tab: tab === 'catalog' || tab === 'watchlist' || tab === 'history' || (workId && tab === 'simulator') ? tab : 'home',
-    workId,
-    episodeId: params.get('episode') ?? undefined,
-    autoPlay: params.get('play') === '1',
-  };
-}
-
-function tabHref(tab: NavTab) {
-  if (tab === 'simulator') return SIMULATOR_PATH;
-  return tab === 'home' ? '/' : `/?tab=${tab}`;
-}
-
-function buildRouteUrl(workId: string, episodeId?: string, play?: boolean): string {
-  const base = workHref(workId, episodeId);
-  if (!play) return base;
-  return base.includes('?') ? `${base}&play=1` : `${base}?play=1`;
-}
-
-function ArtworkTitle({ text, imageUrl, font }: { text: string; imageUrl?: string; font?: import('./publicationArtwork').PublicationTitleFont }) {
+function ArtworkTitle({ text, episode }: { text: string; episode?: PublishedEpisode }) {
   const [failedUrl, setFailedUrl] = useState<string>();
-  return imageUrl && failedUrl !== imageUrl
-    ? <img className="cinema-title-artwork" src={imageUrl} alt={text} onError={() => setFailedUrl(imageUrl)} />
-    : font ? <span className="publication-title-text" data-title-font={font}>{text}</span> : text;
+  if (episode?.titleImageUrl && failedUrl !== episode.titleImageUrl) {
+    const label = text === episode.title ? text : `${text} · ${episode.title}`;
+    return <>
+      <span className="cinema-title-transcript">{label}</span>
+      <img className="cinema-title-artwork" src={episode.titleImageUrl} alt="" onError={() => setFailedUrl(episode.titleImageUrl)} />
+    </>;
+  }
+  return episode?.titleFont ? <span className="publication-title-text" data-title-font={episode.titleFont}>{text}</span> : text;
+}
+
+function followLink(open: () => void) {
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    open();
+  };
 }
 
 function HorizontalRail({
@@ -281,26 +255,27 @@ function PosterCard({
   return (
     <article className="cinema-poster-card">
       <div className="cinema-poster-frame">
-        <button
-          type="button"
-          className="cinema-poster-trigger"
-          onClick={() => onOpenDetail(work)}
-          aria-label={`查看《${work.title}》详情与选集`}
-        >
-          <img src={work.coverUrl} style={{ objectPosition: work.coverPosition }} alt="" loading="lazy" />
-          <div className="cinema-poster-scrim" aria-hidden="true" />
-          <div className="cinema-poster-content">
-            <span className="cinema-brand-tag">
-              <LucidMark className="cinema-brand-mark-mini" />
-              {workKind(work)}
-            </span>
-            <h3>{work.title}</h3>
-            <p className="cinema-poster-meta">
-              {work.genre ? <span>{work.genre}</span> : null}
-              <span>{formatEpisodeCount(work.episodes.length)}</span>
-            </p>
-          </div>
-        </button>
+        <Button asChild variant="ghost">
+          <a href={workHref(work.id)}
+            className="cinema-poster-trigger"
+            onClick={followLink(() => onOpenDetail(work))}
+            aria-label={`查看《${work.title}》详情与选集`}
+          >
+            <img src={work.coverUrl} style={{ objectPosition: work.coverPosition }} alt="" loading="lazy" />
+            <div className="cinema-poster-scrim" aria-hidden="true" />
+            <div className="cinema-poster-content">
+              <span className="cinema-brand-tag">
+                <LucidMark className="cinema-brand-mark-mini" />
+                {workKind(work)}
+              </span>
+              <h3>{work.title}</h3>
+              <p className="cinema-poster-meta">
+                {work.genre ? <span>{work.genre}</span> : null}
+                <span>{formatEpisodeCount(work.episodes.length)}</span>
+              </p>
+            </div>
+          </a>
+        </Button>
 
         <div className="cinema-poster-quick">
           {firstEpisode && (
@@ -395,10 +370,10 @@ function HeroSpotlight({
       onMouseLeave={() => setPaused(false)}
     >
       <header className="cinema-spotlight-bar">
-        <h2 id="cinema-spotlight-heading">
-          <span>精选推荐</span>
+        <h1 id="cinema-spotlight-heading">
+          <span>入戏放映厅</span>
           <ChevronRight size={19} className="cinema-heading-arrow" aria-hidden="true" />
-        </h2>
+        </h1>
         {picks.length > 1 && (
           <div className="cinema-rail-arrows">
             <button type="button" onClick={() => move(-1)} aria-label="上一部推荐">
@@ -455,11 +430,13 @@ function HeroSpotlight({
               </span>
             </div>
 
-            <h1 className="cinema-hero-title">
-              <button type="button" onClick={() => onOpenDetail(heroWork, resumeEpisode)}>
-                <ArtworkTitle imageUrl={resumeEpisode?.titleImageUrl} font={resumeEpisode?.titleFont} text={resumeEpisode?.titleImageUrl ? resumeEpisode.title : heroWork.title} />
-              </button>
-            </h1>
+            <h2 className="cinema-hero-title">
+              <Button asChild variant="link">
+                <a href={workHref(heroWork.id)} onClick={followLink(() => onOpenDetail(heroWork, resumeEpisode))}>
+                  <ArtworkTitle text={heroWork.title} episode={resumeEpisode} />
+                </a>
+              </Button>
+            </h2>
 
             <div className="cinema-hero-meta">
               <span className="cinema-meta-year">{formatReleaseYear(heroWork.updatedAt)}</span>
@@ -530,26 +507,27 @@ function HeroSpotlight({
           const first = item.episodes[0];
           return (
             <article key={item.id} className="cinema-side-card">
-              <button
-                type="button"
-                className="cinema-side-trigger"
-                onClick={() => onOpenDetail(item)}
-                aria-label={`查看《${item.title}》`}
-              >
-                <img src={item.coverUrl} style={{ objectPosition: item.coverPosition }} alt="" loading="lazy" />
-                <div className="cinema-side-scrim" aria-hidden="true" />
-                <div className="cinema-side-copy">
-                  <span className="cinema-brand-tag">
-                    <LucidMark className="cinema-brand-mark-mini" />
-                    {workKind(item)}
-                  </span>
-                  <h3>{item.title}</h3>
-                  <p>
-                    {item.genre ? `${item.genre} · ` : ''}
-                    {formatEpisodeCount(item.episodes.length)}
-                  </p>
-                </div>
-              </button>
+              <Button asChild variant="ghost">
+                <a href={workHref(item.id)}
+                  className="cinema-side-trigger"
+                  onClick={followLink(() => onOpenDetail(item))}
+                  aria-label={`查看《${item.title}》`}
+                >
+                  <img src={item.coverUrl} style={{ objectPosition: item.coverPosition }} alt="" loading="lazy" />
+                  <div className="cinema-side-scrim" aria-hidden="true" />
+                  <div className="cinema-side-copy">
+                    <span className="cinema-brand-tag">
+                      <LucidMark className="cinema-brand-mark-mini" />
+                      {workKind(item)}
+                    </span>
+                    <h3>{item.title}</h3>
+                    <p>
+                      {item.genre ? `${item.genre} · ` : ''}
+                      {formatEpisodeCount(item.episodes.length)}
+                    </p>
+                  </div>
+                </a>
+              </Button>
               {first && (
                 <button
                   type="button"
@@ -566,12 +544,6 @@ function HeroSpotlight({
       </div>
     </section>
   );
-}
-
-function workKind(work: PublishedWork, full = false) {
-  if (work.episodes[0]?.stageBinding?.stageId === 'galgame') return '视觉小说';
-  if (work.episodes.length > 1) return full ? '原创剧集' : '剧集';
-  return full ? '屏幕电影' : '短片';
 }
 
 function WorkDetailView({
@@ -605,19 +577,12 @@ function WorkDetailView({
     [progressMap, work]
   );
 
-  const [selectedEpId, setSelectedEpId] = useState<string>(
-    () => initialEpisodeId ?? workProgress[0]?.episodeId ?? work.episodes[0]?.id ?? ''
-  );
+  const [selection, setSelectedEpId] = useState(initialEpisodeId);
+  const selectedEpId = work.episodes.find(ep => ep.id === selection)?.id ?? workProgress[0]?.episodeId ?? work.episodes[0]?.id;
   const [copied, setCopied] = useState(false);
   const selectedRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (initialEpisodeId && work.episodes.some((ep) => ep.id === initialEpisodeId)) {
-      setSelectedEpId(initialEpisodeId);
-    } else if (!work.episodes.some((ep) => ep.id === selectedEpId)) {
-      setSelectedEpId(workProgress[0]?.episodeId ?? work.episodes[0]?.id ?? '');
-    }
-  }, [initialEpisodeId, work, selectedEpId, workProgress]);
+  useEffect(() => { setSelectedEpId(initialEpisodeId); }, [initialEpisodeId]);
 
   useEffect(() => {
     const el = selectedRef.current;
@@ -689,7 +654,7 @@ function WorkDetailView({
             </span>
           </div>
 
-          <h1 id="cinema-detail-title"><ArtworkTitle imageUrl={activeEpisode?.titleImageUrl} font={activeEpisode?.titleFont} text={activeEpisode?.titleImageUrl ? activeEpisode.title : work.title} /></h1>
+          <h1 id="cinema-detail-title"><ArtworkTitle text={work.title} episode={activeEpisode} /></h1>
 
           <div className="cinema-detail-meta">
             <span>{formatReleaseYear(work.updatedAt)}</span>
@@ -820,7 +785,7 @@ function WorkDetailView({
                     <span>第 {ep.number} 集</span>
                     {isSelected && <span className="cinema-selected-dot">当前选中</span>}
                   </div>
-                  <h3><ArtworkTitle text={ep.title} imageUrl={ep.titleImageUrl} font={ep.titleFont} /></h3>
+                  <h3><ArtworkTitle text={ep.title} episode={ep} /></h3>
                   {ep.description && <p>{ep.description}</p>}
                 </div>
               </button>
@@ -866,13 +831,13 @@ function CinemaAura({ cover }: { cover: string }) {
   );
 }
 
-export default function Portfolio() {
-  const [published, setPublished] = useState<PublishedWork[]>([]);
-  const [showExamples, setShowExamples] = useState(false);
-  const [loading, setLoading] = useState(true);
+export default function Portfolio({ initial }: { initial?: PortfolioSnapshot }) {
+  const [published, setPublished] = useState<PublishedWork[]>(initial?.published ?? []);
+  const [showExamples, setShowExamples] = useState(initial?.showExamples ?? false);
+  const [loading, setLoading] = useState(!initial);
   const [failure, setFailure] = useState(false);
 
-  const [route, setRoute] = useState<RouteState>(() => parseRoute());
+  const [route, setRoute] = useState<RouteState>(() => initial?.route ?? parseRoute(location, history.state?.tab));
   const activeTab = route.tab;
   const inSimulator = !route.workId && activeTab === 'simulator';
   const [stageCover, setStageCover] = useState<string>(STAGES[0]?.cover ?? '');
@@ -882,8 +847,8 @@ export default function Portfolio() {
   const [searchOpen, setSearchOpen] = useState(false);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
-  const [progressMap, setProgressMap] = useState<WatchProgress[]>(() => readProgress());
-  const [watchlist, setWatchlist] = useState<string[]>(() => readWatchlist());
+  const [progressMap, setProgressMap] = useState<WatchProgress[]>(() => initial ? [] : readProgress());
+  const [watchlist, setWatchlist] = useState<string[]>(() => initial ? [] : readWatchlist());
 
   // Active immersive player state
   const [playingSession, setPlayingSession] = useState<{
@@ -891,8 +856,15 @@ export default function Portfolio() {
     episodeId: string;
   } | null>(null);
 
-  // Fetch published works from API
+  // The first client render matches the public HTML. Personal state belongs
+  // to this browser and is applied only once the page is interactive.
   useEffect(() => {
+    if (initial) {
+      setProgressMap(readProgress());
+      setWatchlist(readWatchlist());
+      if (initial.route.workId && history.state?.tab) setRoute(parseRoute(location, history.state.tab));
+      return;
+    }
     const abort = new AbortController();
     void fetch(PORTFOLIO_API, { signal: abort.signal, cache: 'no-store' })
       .then(async (response) => {
@@ -909,12 +881,12 @@ export default function Portfolio() {
         if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
-  }, []);
+  }, [initial]);
 
   // Browser back/forward sync
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
-      const next = parseRoute();
+      const next = parseRoute(location, event.state?.tab);
       const top = event.state?.contentTop ?? 0;
       requestAnimationFrame(() => mainRef.current?.scrollTo({ top }));
       setRoute(next);
@@ -942,22 +914,11 @@ export default function Portfolio() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [playingSession, searchOpen]);
 
-  // Simulator examples stay playable even when hidden from the cinema.
-  const works = useMemo(() => [
-    ...published,
-    ...FEATURED_EXAMPLES.filter(example => !published.some(work => work.id === example.id)),
-  ], [published]);
-  const playableWorks = useMemo(
-    () => (showExamples ? works : published).filter(item => item.episodes.length > 0),
-    [showExamples, works, published]
+  const demoEnabled = initial?.demoEnabled ?? studioDemoEnabled;
+  const { works, visible: playableWorks } = useMemo(
+    () => catalogWorks({ published, showExamples }), [published, showExamples]
   );
-
-  const activeWork = useMemo(() => {
-    if (!route.workId) return undefined;
-    return works.find(
-      (item) => item.id === route.workId || encodeURIComponent(item.id) === route.workId
-    );
-  }, [route.workId, works]);
+  const activeWork = works.find(item => item.id === route.workId);
 
   // Honor ?play=1 deep link once work is loaded
   useEffect(() => {
@@ -970,12 +931,12 @@ export default function Portfolio() {
     }
   }, [route.autoPlay, route.episodeId, activeWork]);
 
-  // Update document title
+  // History navigation never requests a new document. Keep its canonical
+  // link, preview and structured data in sync with the onscreen work.
   useEffect(() => {
-    document.title = activeWork
-      ? `${activeWork.title} · ${PRODUCT_NAME}`
-      : inSimulator ? `模拟器 · ${PRODUCT_NAME}` : `${PRODUCT_NAME} · 沉浸式屏幕剧集`;
-  }, [activeWork, inSimulator]);
+    if (loading || route === initial?.route) return;
+    updateHead(portfolioPage(initial?.origin ?? location.origin, route, playableWorks, activeWork));
+  }, [loading, initial, route, playableWorks, activeWork]);
 
   const navigate = useCallback(({ workId, episodeId, autoPlay = false, tab = activeTab }: Partial<RouteState> = {}) => {
     const nextUrl = workId ? buildRouteUrl(workId, episodeId, autoPlay) : tabHref(tab);
@@ -993,16 +954,8 @@ export default function Portfolio() {
     navigate({ tab });
   }
 
-  function followTab(tab: NavTab) {
-    return (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      selectTab(tab);
-    };
-  }
-
-  const goHome = followTab('home');
-  const openGallery = followTab('simulator');
+  const goHome = followLink(() => selectTab('home'));
+  const openGallery = followLink(() => selectTab('simulator'));
 
   const handleOpenWork = useCallback(
     (work: PublishedWork, episode?: PublishedEpisode) => {
@@ -1354,7 +1307,7 @@ export default function Portfolio() {
               <header className="cinema-collection-header">
                 <div>
                   <h1>全部片库</h1>
-                  <p>收录 {playableWorks.length} 部屏幕剧集与互动短片，点击封面即可选集播放</p>
+                  <p>收录 {playableWorks.length} 部屏幕电影与视觉小说，点击封面即可选集播放</p>
                 </div>
                 {genres.length > 2 && (
                   <div className="cinema-genre-pills" role="tablist" aria-label="按题材筛选">
@@ -1469,7 +1422,7 @@ export default function Portfolio() {
             <div className="cinema-footer-main">
               <div className="cinema-footer-brand">
                 <LucidLogo className="cinema-footer-logo" onClick={goHome} />
-                <p className="cinema-footer-tagline">沉浸式屏幕电影与互动剧集放映厅</p>
+                <p className="cinema-footer-tagline">{PRODUCT_INTRO}</p>
                 <a
                   href={`https://${SITE_DOMAIN}`}
                   className="cinema-footer-domain"
@@ -1513,7 +1466,10 @@ export default function Portfolio() {
                   <h3>创作工具</h3>
                   <a href={SIMULATOR_PATH} onClick={openGallery}>模拟器</a>
                   <a href={STUDIO_PATH}>AI 导演台</a>
-                  {studioDemoEnabled && <Button asChild variant="link"><a href={demoStudioPath}>免登录体验导演台</a></Button>}
+                  {demoEnabled && <>
+                    <Button asChild variant="link"><a href={STUDIO_DEMO_PATH}>15 秒引导</a></Button>
+                    <Button asChild variant="link"><a href={demoStudioPath}>免登录体验导演台</a></Button>
+                  </>}
                   <a href={PUBLISHER_URL} target="_blank" rel="noopener noreferrer">
                     {PUBLISHER_NAME}
                   </a>
@@ -1535,11 +1491,11 @@ export default function Portfolio() {
                 className="cinema-tulai-credit"
                 aria-label={`${PUBLISHER_NAME}出品`}
               >
-                <img src={TULAI_LOGO_DARK} alt={PUBLISHER_NAME} />
+                <img src="/brand/tulai-footer.png" width="176" height="70" alt={PUBLISHER_NAME} loading="lazy" decoding="async" />
                 <span>{PUBLISHER_NAME}出品</span>
               </a>
               <p className="cinema-footer-copy">
-                © {new Date().getFullYear()} {PUBLISHER_NAME} · {SITE_DOMAIN}
+                © {new Date().getUTCFullYear()} {PUBLISHER_NAME} · {SITE_DOMAIN}
               </p>
             </div>
           </footer>}

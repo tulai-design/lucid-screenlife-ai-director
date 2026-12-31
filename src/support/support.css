@@ -1,4 +1,5 @@
 @import '../styles/ui-fonts.css';
+@import '../styles/public-fonts.css';
 @import '../styles/ui-focus.css';
 
 html:has(.support-page), body:has(.support-page) {

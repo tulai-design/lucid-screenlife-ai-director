@@ -242,7 +242,12 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     catch (error) { if (!missing(error)) throw error; return true; }
   }
 
-  function revision(works: StoredWork[]) {
+  async function catalog() {
+    const [works, showExamples] = await Promise.all([list(), examplesVisible()]);
+    return { published: works.map(publicWork), showExamples };
+  }
+
+  function revision(works: PublishedWork[]) {
     const versions = works.map(work => [work.id, work.updatedAt]).sort();
     return createHash('sha256').update(JSON.stringify(versions)).digest('hex');
   }
@@ -299,10 +304,10 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.setHeader('Allow', 'GET, HEAD'); json(response, 405, { message: '作品集只提供读取' }); return; }
     if (subpath.startsWith('/media/') && await serveMedia(request, response, subpath.slice(7))) return;
     if (subpath === '' || subpath === '/') {
-      const works = await list();
-      response.setHeader(EXAMPLES_HEADER, await examplesVisible() ? 'visible' : 'hidden');
-      response.setHeader(REVISION_HEADER, revision(works));
-      json(response, 200, works.map(publicWork));
+      const { published, showExamples } = await catalog();
+      response.setHeader(EXAMPLES_HEADER, showExamples ? 'visible' : 'hidden');
+      response.setHeader(REVISION_HEADER, revision(published));
+      json(response, 200, published);
       return;
     }
     let id = '';
@@ -348,5 +353,5 @@ export function createPortfolioStore(directory = resolve(process.env.DIRECTOR_PU
     return json(response, 201, await publish(input, files));
   }
 
-  return { read, submit };
+  return { read, submit, catalog };
 }

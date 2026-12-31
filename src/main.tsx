@@ -15,17 +15,20 @@ const demoRoute = path === STUDIO_DEMO_PATH || path.startsWith(`${STUDIO_DEMO_PA
 const stage = resolveStage(path, params);
 const standaloneStory = stage?.mode === 'simulator' && stage.id === BUNDLED_STORY_STAGE.id && window.parent === window && isStoryPlayback(params);
 const Login = lazy(() => import('./studio/StudioLogin'));
-const Demo = lazy(() => import('./studio/StudioDemo'));
 const Studio = lazy(() => import('./studio/StudioPage'));
 const Replay = lazy(() => import('./portfolio/ReplayPlayer'));
-const SupportPage = lazy(() => import('./support/SupportPage'));
-const Portfolio = lazy(() => import('./portfolio/Portfolio'));
 
-function Root({ retry }: { retry: boolean }) {
+async function viewForRoute(retry: boolean) {
   if (retry) return <Login retry />;
   if (demoWorkspace) return <Studio />;
-  if (demoRoute && studioDemoEnabled) return <Demo />;
-  if (path === SUPPORT_PATH) return <SupportPage />;
+  if (demoRoute && studioDemoEnabled) {
+    const { default: Demo } = await import('./studio/StudioDemo');
+    return <Demo />;
+  }
+  if (path === SUPPORT_PATH) {
+    const { default: SupportPage } = await import('./support/SupportPage');
+    return <SupportPage />;
+  }
   if (path === STUDIO_LOGIN_PATH) return <Login />;
   if (path === STUDIO_PATH || path.startsWith(`${STUDIO_PATH}/`)) return <Studio />;
   if (standaloneStory || path.startsWith(`${REPLAY_PATH}/`)) return <Replay />;
@@ -33,7 +36,9 @@ function Root({ retry }: { retry: boolean }) {
     const View = runtimes[stage.id].View;
     return <View mode={stage.mode} />;
   }
-  return <Portfolio />;
+  const { default: Portfolio } = await import('./portfolio/Portfolio');
+  const catalog = document.getElementById('lucid-catalog')?.textContent;
+  return <Portfolio initial={catalog ? JSON.parse(catalog) : undefined} />;
 }
 
 if ((!stage || stage.mode === 'simulator') && path !== STUDIO_LOGIN_PATH && !demoRoute) initUmamiAnalytics();
@@ -53,10 +58,23 @@ async function mount() {
     if (!prepare) throw new Error('该舞台暂不支持浏览器导出');
     window.__LUCID_OFFLINE_STAGE__ = await prepare(root);
   }
+  // Vite dev and static hosts serve a shared template. A production
+  // document already has its own head, including the configured origin.
+  if (!document.head.querySelector('meta[data-lucid-head][name="robots"]') && (stage || demoRoute || path === SUPPORT_PATH ||
+      path.startsWith(STUDIO_PATH) || path.startsWith(REPLAY_PATH + '/'))) {
+    const [{ standalonePage }, { updateHead }] = await Promise.all([import('./seo/pages'), import('./seo/head')]);
+    const info = standalonePage(location.origin, path, params, studioDemoEnabled);
+    if (info) updateHead(info);
+  }
+  const view = await viewForRoute(retry);
+  if (root.dataset.rendered) {
+    ReactDOM.hydrateRoot(root, <React.StrictMode>{view}</React.StrictMode>);
+    return;
+  }
   app = ReactDOM.createRoot(root);
   app.render(
     <React.StrictMode>
-      <Suspense fallback={null}><Root retry={retry} /></Suspense>
+      <Suspense fallback={null}>{view}</Suspense>
     </React.StrictMode>,
   );
 }

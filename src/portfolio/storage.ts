@@ -119,6 +119,6 @@ export function formatEpisodeCount(count: number): string {
 
 export function formatReleaseYear(updatedAt: number): string {
   if (!updatedAt || updatedAt <= 0) return '2010';
-  const year = new Date(updatedAt).getFullYear();
+  const year = new Date(updatedAt).getUTCFullYear();
   return Number.isFinite(year) && year > 1990 ? String(year) : '2026';
 }

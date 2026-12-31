@@ -8,15 +8,6 @@ export interface RuntimeEnv {
   STUDIO_DEMO_ENABLED?: boolean;
 }
 
-declare global {
-  interface Window {
-    __ENV__?: RuntimeEnv;
-    umami?: {
-      track: (eventName?: string | Record<string, unknown>, eventData?: Record<string, unknown>) => void;
-    };
-  }
-}
-
 export function initUmamiAnalytics(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (document.querySelector('script[data-umami-injected="true"]')) return;

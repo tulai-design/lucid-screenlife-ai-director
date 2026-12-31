@@ -11,3 +11,10 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+interface Window {
+  __ENV__?: import('./utils/umami').RuntimeEnv;
+  umami?: {
+    track: (eventName?: string | Record<string, unknown>, eventData?: Record<string, unknown>) => void;
+  };
+}
